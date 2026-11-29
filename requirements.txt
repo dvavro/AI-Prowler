@@ -148,6 +148,12 @@ mcp==1.28.1
 # Required to serve the streamable-http MCP endpoint that Cloudflare Tunnel exposes.
 uvicorn==0.51.0
 
+# ── Phone assistant voicemail (2026-11-27) ─────────────────────────────────────
+# faster-whisper: transcribes caller voicemails on this PC (desk_transcribe.py) so the
+# audio never goes to Twilio's transcription. Pulls ctranslate2 + av. The model
+# (base.en by default, ~150 MB) downloads on first use into the Hugging Face cache.
+faster-whisper==1.2.1
+
 # ── Numeric / array support ────────────────────────────────────────────────────
 # numpy: required by chromadb and sentence-transformers. Listed explicitly to
 # ensure a compatible version is installed before those packages pull it in.

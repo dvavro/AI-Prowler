@@ -398,7 +398,8 @@ def _build_enabled(app, body, out: dict) -> None:
     nb.pack(fill="x", pady=(4, 0))
     tabs = {}
     for key, title in (("general", "⚙ General"), ("data", "💾 Data & backups"),
-                       ("team", "👥 Team"), ("web", "🌐 Web forms"), ("agent", "🤖 Agent")):
+                       ("team", "👥 Team"), ("web", "🌐 Web forms"), ("agent", "🤖 AI Agent"),
+                       ("phone", "📞 AI Phone")):          # 2026-11-28 (David): "AI Agent" / "AI Phone"
         if key == "team" and edition != "business":
             continue
         f = ttk.Frame(nb, padding=(8, 6))
@@ -410,6 +411,11 @@ def _build_enabled(app, body, out: dict) -> None:
         _build_team(app, tabs["team"], db, edition)
     _build_webforms(app, tabs["web"], db, edition)
     desk_gui_agent.build_agent_settings(app, tabs["agent"], on_saved=out.get("refresh_agent"))
+    try:                                   # 📞 Phone assistant (2026-11-27)
+        import desk_gui_phone
+        desk_gui_phone.build_phone_tab(app, tabs["phone"], db, edition)
+    except Exception as e:  # noqa: BLE001 — a broken tab must never take Settings down
+        ttk.Label(tabs["phone"], text=f"The phone settings couldn't load: {e}").pack(anchor="w")
 
     def apply(*_):
         if show.get():

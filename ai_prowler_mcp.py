@@ -8923,6 +8923,47 @@ def ticket_watchers(ticket_id: str, add: str = "", remove: str = "", ctx: "Conte
 
 
 @mcp.tool()
+def voice_calls(limit: int = 20, outcome: str = "", number: str = "", since: str = "", ticket_id: str = "",
+                ctx: "Context | None" = None) -> str:
+    """
+    List recent calls and voicemails taken by the Service Desk phone assistant (Twilio voice on the
+    business number). Each line: call id, time, caller number, what happened (ticket filed, added to a
+    ticket, transferred, voicemail, call back, quote agreed…), the ticket, topic, URGENT flag and a
+    one-line summary. The owner and managers see every call; other staff only calls tied to a ticket
+    they can see.
+
+    Args:
+        limit:     How many (default 20, max 500), newest first.
+        outcome:   Only one kind: ticket_filed, added_to_ticket, status_given, transferred, voicemail,
+                   unrouted, callback, quote_agreed, declined, hung_up.
+        number:    Only calls from this phone number (any format).
+        since:     Only calls on or after this date/time (ISO, e.g. 2026-11-20).
+        ticket_id: Only calls tied to this ticket.
+
+    Voice examples:
+        "Who called the business line today?"
+        "Any voicemails I haven't seen?"
+        "Show the calls about ticket 42"
+    """
+    return _desk_call("voice_calls", ctx, limit=limit, outcome=outcome, number=number, since=since,
+                      ticket_id=ticket_id)
+
+
+@mcp.tool()
+def get_call_transcript(call_sid: str, ctx: "Context | None" = None) -> str:
+    """
+    The word-for-word transcript of one phone-assistant call or voicemail — caller and assistant
+    turns with times. Get the call id from voice_calls. A caller who asked not to be recorded has no
+    transcript (only that fact is kept).
+
+    Voice examples:
+        "Read me the transcript of that last call"
+        "What did the caller say in the voicemail about the leak?"
+    """
+    return _desk_call("get_call_transcript", ctx, call_sid=call_sid)
+
+
+@mcp.tool()
 def tickets_settings(setting: str = "", value: "bool | str | None" = None,
                      ctx: "Context | None" = None) -> str:
     """
@@ -9102,6 +9143,112 @@ def _desk_twiml(reply: str) -> str:
         return "<?xml version='1.0' encoding='UTF-8'?><Response/>"
     return (f"<?xml version='1.0' encoding='UTF-8'?>"
             f"<Response><Message>{_dx.escape(reply)}</Message></Response>")
+
+
+# ── Service Desk phone assistant (2026-11-27, David): Twilio Voice webhooks ──────
+# desk_voice_http checks Twilio's signature (required) and runs the call flow in
+# desk_voice / desk_voicemail / desk_voice_relay. Both routers (server and personal)
+# send /voice-* here; /voice-relay is the ConversationRelay WebSocket (Phase 4).
+_VOICE_PATHS = ("/voice-webhook", "/voice-gather", "/voice-dial-done", "/voice-status", "/voice-recording",
+                "/voice-recording-done", "/voice-connect-action")
+
+
+def _voice_ctx() -> dict:
+    import desk_db as _vdb
+    import desk_voice_settings as _dvs
+    _db = _desk_db_path()
+    # 2026-11-28 (David: Jamie called and wasn't greeted by name): the phone code found the team
+    # through desk_alerts, which is only set up on the first alert after a restart — before that the
+    # team list was empty, so no employee was ever recognised. Hand it the server's users directly.
+    if _IS_SERVER_MODE:
+        _dvs.team_fn = _desk_team
+    _team = [u.get("phone") for u in _desk_team()] if _IS_SERVER_MODE else []
+    try:
+        _team.append(_vdb.get_settings(_db).get("alert_phone") or "")
+    except Exception:
+        pass
+    try:
+        from sms_backends import load_sms_config as _vlsc
+        _tok = (_vlsc() or {}).get("twilio_auth_token", "")
+    except Exception:
+        _tok = ""
+    return {"db": _db, "edition": _desk_edition(), "base_url": _desk_base_url(),
+            "business": _desk_business_name(), "team_phones": _team, "auth_token": _tok}
+
+
+def _voice_webhook_sync(path: str, body_bytes: bytes, headers_d: dict, query: str = "") -> tuple:
+    import urllib.parse as _vup
+    import desk_voice_http as _dvh
+    params = dict(_vup.parse_qsl(body_bytes.decode("utf-8", errors="replace"), keep_blank_values=True))
+    host = headers_d.get("x-forwarded-host") or headers_d.get("host", "localhost")
+    url = f"https://{host}{path}" + (f"?{query}" if query else "")
+    c = _voice_ctx()
+    return _dvh.handle(path, params, signature=headers_d.get("x-twilio-signature", ""), url=url,
+                       auth_token=c["auth_token"], db=c["db"], edition=c["edition"], base_url=c["base_url"],
+                       business=c["business"], team_phones=c["team_phones"], app_off=_desk_app_turned_off())
+
+
+async def _voice_asgi(scope, receive, send) -> None:
+    import asyncio as _vaio
+    chunks = []
+    while True:
+        _m = await receive()
+        if _m.get("type") == "http.request":
+            chunks.append(_m.get("body", b""))
+            if not _m.get("more_body", False):
+                break
+        elif _m.get("type") == "http.disconnect":
+            return
+    headers_d = {k.lower().decode("latin-1"): v.decode("utf-8", "ignore") for k, v in scope.get("headers", [])}
+    _st, _ct, _bd = await _vaio.get_running_loop().run_in_executor(
+        None, _voice_webhook_sync, scope.get("path", ""), b"".join(chunks), headers_d,
+        scope.get("query_string", b"").decode("latin-1"))
+    await send({"type": "http.response.start", "status": _st,
+                "headers": [[b"content-type", _ct], [b"content-length", str(len(_bd)).encode()]]})
+    await send({"type": "http.response.body", "body": _bd})
+
+
+async def _voice_relay_ws(scope, receive, send) -> None:
+    """ConversationRelay WebSocket: checks Twilio's signature on the handshake, then passes each
+    message to desk_voice_relay.Session and sends back what it returns."""
+    import asyncio as _vaio
+    import json as _vjson
+    import desk_voice_http as _dvh
+    import desk_voice_relay as _dvr
+    headers_d = {k.lower().decode("latin-1"): v.decode("utf-8", "ignore") for k, v in scope.get("headers", [])}
+    host = headers_d.get("x-forwarded-host") or headers_d.get("host", "localhost")
+    q = scope.get("query_string", b"").decode("latin-1")
+    sig = headers_d.get("x-twilio-signature", "")
+    c = await _vaio.get_running_loop().run_in_executor(None, _voice_ctx)
+    ok = any(_dvh.signature_ok(c["auth_token"], sig, f"{pfx}://{host}/voice-relay" + (f"?{q}" if q else ""), {})
+             for pfx in ("wss", "https"))
+    first = await receive()
+    if first.get("type") != "websocket.connect":
+        return
+    if not ok:
+        _log.warning("voice relay: refused WebSocket — missing or bad Twilio signature")
+        await send({"type": "websocket.close", "code": 1008})
+        return
+    await send({"type": "websocket.accept"})
+    session = _dvr.Session(c["db"], edition=c["edition"], base_url=c["base_url"], business=c["business"])
+    loop = _vaio.get_running_loop()
+    while True:
+        m = await receive()
+        if m.get("type") == "websocket.disconnect":
+            break
+        if m.get("type") != "websocket.receive":
+            continue
+        try:
+            data = _vjson.loads(m.get("text") or (m.get("bytes") or b"").decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        try:
+            outs = await loop.run_in_executor(None, session.on_message, data)
+        except Exception as _vre:
+            _log.warning("voice relay: turn failed: %s", _vre)
+            outs = [{"type": "text", "token": "Sorry, something went wrong. Let me take a message.", "last": True}]
+        for o in outs:
+            await send({"type": "websocket.send", "text": _vjson.dumps(o)})
 
 
 def _desk_start_email_intake() -> None:
@@ -9997,7 +10144,9 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
         "      restore_tickets_database (confirm=true after a clear yes), tickets_settings,\n"
         "      ticket_watchers (internal people emailed on every change of state; names are\n"
         "      looked up in the team, the caller's saved contacts, Jobs customers and past\n"
-        "      ticket contacts — 'Add Vicki to 42'). Customers only get one line when their\n"
+        "      ticket contacts — 'Add Vicki to 42'), voice_calls / get_call_transcript (the\n"
+        "      phone assistant's calls and voicemails, and what was said — 'who called today?').\n"
+        "      Customers only get one line when their\n"
         "      request is in progress and when it's closed (setting customer_status_updates).\n"
         "      Moves: Open→Assigned/Closed (assigning moves it to Assigned); Assigned→\n"
         "      In Progress/On Hold/Fixed/Closed/Open; In Progress→On Hold/Fixed/Closed/\n"
@@ -33842,6 +33991,11 @@ def _run_server_mode(port: int, token: str,
                 await mcp_asgi(scope, receive, send)
                 return
 
+            # Phone assistant (2026-11-27): the ConversationRelay WebSocket, signed by Twilio
+            if stype == "websocket" and scope.get("path", "") == "/voice-relay":
+                await _voice_relay_ws(scope, receive, send)
+                return
+
             if stype != "http":
                 await mcp_asgi(scope, receive, send)
                 return
@@ -33853,6 +34007,11 @@ def _run_server_mode(port: int, token: str,
             # ── OAuth / health endpoints (no bearer auth required) ────────────
             if path == "/health":
                 await _send_text(send, 200, "OK")
+                return
+
+            # ── Phone assistant webhooks (no bearer — signed by Twilio, required) ──
+            if path in _VOICE_PATHS and method == "POST":
+                await _voice_asgi(scope, receive, send)
                 return
 
             # ── SMS / WhatsApp webhooks (no bearer — signed by Twilio) ────────
@@ -36475,6 +36634,15 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
             path = scope.get("path", "")
             method = scope.get("method", "?")
             _log.debug("REQUEST  %s %s", method, path)
+
+            # Phone assistant (2026-11-27): Twilio Voice webhooks + the ConversationRelay
+            # WebSocket — no bearer token; each request must carry Twilio's signature.
+            if stype == "websocket" and path == "/voice-relay":
+                await _voice_relay_ws(scope, receive, send)
+                return
+            if stype == "http" and path in _VOICE_PATHS and method == "POST":
+                await _voice_asgi(scope, receive, send)
+                return
 
             # OAuth / health — no auth required
             if path in _OAUTH_PATHS or path.startswith("/authorize"):

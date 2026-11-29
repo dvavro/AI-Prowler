@@ -833,6 +833,13 @@ _RAW = [
      'Show, add or remove the internal people emailed whenever a ticket changes state '
      '(by name or email; names come from the team, saved contacts, customers and past contacts).', BOTH,
      False, None, True, 'Used by the Service Desk app.'),
+    ('voice_calls', 'service_desk', 'Phone calls',
+     'List recent calls and voicemails taken by the phone assistant: who called, what happened, the '
+     'ticket, topic and a one-line summary.', BOTH,
+     False, None, True, 'Used by the Service Desk app.'),
+    ('get_call_transcript', 'service_desk', 'Call transcript',
+     'Read the word-for-word transcript of one phone-assistant call or voicemail.', BOTH,
+     False, None, True, 'Used by the Service Desk app.'),
     ('agent_budget_update', 'estimator', 'Agent spending limits',
      "Set the AI agents' spending limits in cents (owner only).", BOTH,
      False, None, False, None),

@@ -31,6 +31,7 @@ import desk_rules as rules
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
 DOC_EXT = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv"}
 VIDEO_EXT = {".mp4", ".mov"}
+AUDIO_EXT = {".wav", ".mp3"}          # voicemail recordings (desk_voicemail, 2026-11-27)
 
 MB = 1024 * 1024
 MAX_FILE_BYTES = 25 * MB
@@ -53,7 +54,9 @@ def classify(filename: str) -> str:
         return "document"
     if ext in VIDEO_EXT:
         return "video"
-    allowed = ", ".join(sorted(PHOTO_EXT | DOC_EXT | VIDEO_EXT))
+    if ext in AUDIO_EXT:
+        return "document"       # stored as-is (audio/wav); the table's kinds are photo/document/video
+    allowed = ", ".join(sorted(PHOTO_EXT | DOC_EXT | VIDEO_EXT | AUDIO_EXT))
     raise AttachmentError(f"files of type {ext or '(none)'} are not accepted; allowed: {allowed}")
 
 

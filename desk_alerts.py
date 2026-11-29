@@ -193,15 +193,22 @@ def _send_alert(people: list, what: str, ticket: dict) -> list:
     sent = []
     link = _link(ticket["ticket_id"])
     body = what + (f"\n\nOpen it: {link}" if link else "")
+    # One text per phone number and one email per address for one alert (2026-11-28, David got two
+    # texts for T-0009: two people on the alert list share the same mobile).
+    texted, emailed = set(), set()
     for p in people:
         if p.get("id") and _call("push", p["id"], "Service Desk", what[:200],
                                  f"/desk/#{ticket['ticket_id']}", ticket["ticket_id"], default=False):
             sent.append(("push", p.get("id")))
-        if p.get("email") and _call("email", p["email"], f"[Service Desk] {what[:90]}", body,
-                                    default=False):
+        em = (p.get("email") or "").strip().lower()
+        if em and em not in emailed and _call("email", p["email"], f"[Service Desk] {what[:90]}", body,
+                                              default=False):
+            emailed.add(em)
             sent.append(("email", p.get("id")))
-        if (ticket.get("sms_fallback") or ticket.get("priority") == "P1") and p.get("phone"):
+        ph = desk_db._norm_phone(p.get("phone") or "")
+        if (ticket.get("sms_fallback") or ticket.get("priority") == "P1") and ph and ph not in texted:
             if _call("sms", p["phone"], f"Service Desk: {what[:300]}", default=False):
+                texted.add(ph)
                 sent.append(("sms", p.get("id")))
     return sent
 

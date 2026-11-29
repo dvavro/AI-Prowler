@@ -1155,7 +1155,7 @@ function uploadBox(estimateId, planSets) {
       () => "Reading " + ps.file + " again in the background…", "plan-reread");
   });
   const box = el("form", { class: "card section", id: "upload-box" },
-    el("strong", {}, "Upload plans"),
+    el("strong", {}, "Upload design plans"),
     el("p", { class: "muted" }, "PDF, PNG, JPG, TIFF, DXF or DWG, up to 300 MB. One click: the file is checked, added to the project and read. It only stops to ask if the check finds a problem. To read plans already in the project again, pick them in “This is” and press Read again — no new file needed."),
     planSets.length ? el("p", { class: "muted" }, "Got updated plans? Choose the file, pick “New revision of …” in “This is”, and upload. The old plans and everything measured on them are removed, so measure the new plans from scratch (AI Auto Measure/Count, ⚡ Run wiring), approve, then click 🔄 Update from the plans on the estimate.") : null,
     el("div", { class: "row" }, el("label", {}, "File", file), planSets.length ? el("label", {}, "This is", replaces) : null, send, reread),

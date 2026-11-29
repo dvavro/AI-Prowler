@@ -729,6 +729,10 @@ Source: "estimator\ui\web\symbol_art.js"; DestDir: "{app}\estimator\ui\web"; Fla
 ;             desk_gui_agent.py): Service Desk + Booking, the Jobs agent
 ;             (desk_jobs_agent.py, desk_agent_store.py) and the HR agent
 ;             (desk_hr_agent.py, desk_agent_hr_store.py). The wildcard ships them all.
+;             2026-11-27 phone assistant (Twilio voice): desk_voice.py, desk_voice_ai.py,
+;             desk_voice_http.py, desk_voice_quote.py, desk_voice_relay.py,
+;             desk_voice_settings.py, desk_voice_store.py, desk_voicemail.py and
+;             desk_transcribe.py (local Whisper via faster-whisper) — also by the wildcard.
 ; desk\     : the Service Desk app (/desk/) and the customer request / status
 ;             page (/support/). Required by ai_prowler_mcp.py once Service Desk
 ;             is switched on in Settings -> MCP Tool Configuration.

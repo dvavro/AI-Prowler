@@ -222,6 +222,29 @@ def _route(method, sub, q, body, ctype, actor, edition, db, services):
             team = []
         return _ok(entries=entries, team=team)
 
+    # ── Phone assistant (2026-11-27): call list / call card, the Phone tab, Try it
+    if sub == "/calls" and method == "GET":
+        import desk_voice_views as vv
+        return _ok(calls=vv.list_calls(db, actor, edition, limit=q.get("limit", 50), outcome=q.get("outcome", ""),
+                                       number=q.get("number", ""), since=q.get("since", ""),
+                                       ticket_id=q.get("ticket_id", "")))
+    m = re.fullmatch(r"/calls/([A-Za-z0-9_-]{1,64})", sub)
+    if m and method == "GET":
+        import desk_voice_views as vv
+        return _ok(call=vv.get_call(db, m.group(1), actor, edition))
+    if sub in ("/phone", "/phone/try") and a["role"] not in (rules.OWNER, rules.MANAGER):
+        raise desk_db.DeskError("only the owner or a manager can set up the phone assistant")
+    if sub == "/phone" and method == "GET":
+        import desk_voice_views as vv
+        return _ok(**vv.phone_settings(db, edition, team=(services.get("team") or (lambda: []))()))
+    if sub == "/phone/try" and method == "POST":
+        import desk_voice
+        b = _parse_json(body)
+        hist = [(h[0], h[1]) for h in (b.get("history") or []) if isinstance(h, (list, tuple)) and len(h) == 2]
+        return _ok(**desk_voice.rehearse(db, hist[-40:], str(b.get("text", ""))[:1000], edition=edition,
+                                         business=services.get("business", ""),
+                                         pretend_caller=str(b.get("pretend_caller", ""))))
+
     # ── Service Desk Agent: settings card + its virtual-assistant photo (2026-10-29)
     if sub.startswith("/agent"):
         import desk_agent_settings as das

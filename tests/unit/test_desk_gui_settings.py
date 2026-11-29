@@ -274,8 +274,9 @@ def test_not_enabled_shows_only_the_name(tkroot, monkeypatch, state):
 
 
 @pytest.mark.parametrize("edition,tabs", [("business", ["⚙ General", "💾 Data & backups", "👥 Team", "🌐 Web forms",
-                                                       "🤖 Agent"]),
-                                          ("solo", ["⚙ General", "💾 Data & backups", "🌐 Web forms", "🤖 Agent"])])
+                                                       "🤖 AI Agent", "📞 AI Phone"]),
+                                          ("solo", ["⚙ General", "💾 Data & backups", "🌐 Web forms", "🤖 AI Agent",
+                                                    "📞 AI Phone"])])
 def test_enabled_shows_everything_and_remembers_hide(tkroot, monkeypatch, state, db, edition, tabs):
     tk, root, app = tkroot
     monkeypatch.setattr(desk_gui_links, "desk_switched_on", lambda cfg=None: True)
@@ -285,6 +286,20 @@ def test_enabled_shows_everything_and_remembers_hide(tkroot, monkeypatch, state,
     assert out["status"].cget("text") == "(enabled)" and str(out["status"].cget("foreground")) == dgs.GREEN
     nb = out["notebook"]
     assert [nb.tab(t, "text") for t in nb.tabs()] == tabs
+    # 📞 Phone (2026-11-27) really built — not the "couldn't load" fallback; topics only on a server
+    def texts(w):
+        out_ = []
+        for c in w.winfo_children():
+            try:
+                out_.append(str(c.cget("text")))
+            except Exception:  # noqa: BLE001
+                pass
+            out_ += texts(c)
+        return out_
+    phone = texts(out["tabs"]["phone"])
+    assert not any("couldn't load" in t for t in phone), phone
+    assert any(t.startswith("Save phone settings") for t in phone)
+    assert any("Messages and routing" in t for t in phone) == (edition == "business")
     assert out["content"].winfo_manager() == "pack"              # shown
     out["show"].set(False)
     assert out["content"].winfo_manager() == "" and dgs.load_show() is False

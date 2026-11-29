@@ -1132,6 +1132,38 @@ def ticket_watchers(db_path, actor, edition, *, ticket_id, add="", remove="", di
     return _run(go)
 
 
+def voice_calls(db_path, actor, edition, *, limit=20, outcome="", number="", since="", ticket_id="") -> str:
+    """Recent phone-assistant calls and voicemails (2026-11-27). The owner and managers see every
+    call; other staff only calls tied to a ticket they can see."""
+    import desk_voice_views as vv
+
+    def go():
+        rows = vv.list_calls(db_path, actor, edition, limit=limit, outcome=outcome, number=number,
+                             since=since, ticket_id=(ticket_id or "").strip().upper())
+        if not rows:
+            return "No phone calls match."
+        lines = []
+        for c in rows:
+            bits = [c["started_at"][:16].replace("T", " "), c["from"] or "no caller ID", c["outcome_words"]]
+            if c["ticket_id"]:
+                bits.append(c["ticket_id"])
+            if c["topic"]:
+                bits.append(f"topic: {c['topic']}")
+            if c["urgent"]:
+                bits.append("URGENT")
+            if c["summary"]:
+                bits.append(c["summary"][:120])
+            lines.append(f"• {c['call_sid']} — " + " — ".join(bits))
+        return f"{len(rows)} call(s):\n" + "\n".join(lines)
+    return _run(go)
+
+
+def get_call_transcript(db_path, actor, edition, *, call_sid) -> str:
+    """The word-for-word transcript of one phone-assistant call or voicemail."""
+    import desk_voice_views as vv
+    return _run(lambda: vv.transcript_text(db_path, (call_sid or "").strip(), actor, edition))
+
+
 SETTING_HELP = {
     "customer_status_updates": "tell the customer, in one line, when their request is in progress and when it's closed",
     "own_tickets": "the Owner can file tickets to himself (Solo)",

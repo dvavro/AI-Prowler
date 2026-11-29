@@ -280,6 +280,7 @@ p.wz-url{font-size:13px;overflow-wrap:anywhere;margin:0}
     <button class="tab" data-filter="board">Board</button>
     <button class="tab hide" data-filter="bookings" id="tabBookings">📅 To approve</button>
     <button class="tab hide" data-filter="agent" id="tabAgent">🤖 Agent</button>
+    <button class="tab hide" data-filter="calls" id="tabCalls">📞 Calls</button>
     <button class="tab" data-filter="closed">Closed</button>
     <button class="tab hide" data-filter="reports" id="tabReports">📊 Reports</button>
     <button class="tab hide" data-filter="settings" id="tabSettings">⚙︎ Settings</button>
@@ -382,6 +383,7 @@ async function refreshNow() {
     else if (S.filter === 'reports') document.querySelector(".tab[data-filter='reports']").click();
     else if (S.filter === 'bookings') await showBookings();
     else if (S.filter === 'agent') await showAgent();
+    else if (S.filter === 'calls') await (S.call ? showCall(S.call) : showCalls());
     else await refreshList();
     loadDirectory(true);
   } finally { setTimeout(() => b.classList.remove('spin'), 350); }
@@ -493,6 +495,9 @@ async function start() {
   // 🤖 Agent (desk_agent.py): what the assistant suggested, for the owner and managers.
   // 2026-11-03 (David): also while its suggestions still wait with the agent off — they show as paused, Reject only.
   applyAgentTab();
+  // 📞 Calls (2026-11-27): the phone assistant's calls and voicemails — the team only, once it's on.
+  $('#tabCalls').classList.toggle('hide', ['customer', 'subcontractor'].includes(a.role)
+    || !(S.me.settings && S.me.settings.voice_mode && S.me.settings.voice_mode !== 'off'));
   $('#bell').classList.toggle('hide', !('serviceWorker' in navigator && 'PushManager' in window));
   await refreshList(); startPoll(); loadDirectory();
 }
@@ -507,6 +512,7 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
   else if (S.filter === 'reports') showReports();
   else if (S.filter === 'bookings') showBookings();
   else if (S.filter === 'agent') showAgent();
+  else if (S.filter === 'calls') showCalls();
   else refreshList();
 }));
 $('#fab').addEventListener('click', showNew);
@@ -787,6 +793,51 @@ function agentLine(b) {
     <div class="muted" style="font-size:13px">${esc(g.why || '')}${g.confidence != null ? ` · ${Math.round(g.confidence * 100)}% sure` : ''}</div>
     <div class="row" style="margin-top:6px">${b.status !== 'suggested' ? '<button class="b ghost" data-use>Use this</button>' : ''}
       ${g.practice ? `<button class="b ghost" data-fb="up" data-pid="${g.proposal_id}" title="Good suggestion">👍</button><button class="b ghost" data-fb="down" data-pid="${g.proposal_id}" title="Not right">👎</button>` : ''}</div>` : ''}</div>`;
+}
+
+// ── 📞 Calls: the phone assistant's calls and voicemails (desk_voice_views.py) ─
+// The owner and managers see every call; others only calls on a ticket they can see.
+const CALL_KINDS = [['', 'All'], ['voicemail', 'Voicemail'], ['unrouted', 'Unrouted'], ['callback', 'Call back'],
+  ['ticket_filed', 'Ticket filed'], ['transferred', 'Transferred'], ['quote_agreed', 'Quote agreed']];
+function callWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : iso + 'Z');
+  return isNaN(d) ? iso.slice(0, 16).replace('T', ' ') : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+async function showCalls(kind) {
+  S.call = null; S.callKind = kind === undefined ? (S.callKind || '') : kind;
+  let d;
+  try { d = await api('GET', '/desk-api/calls?limit=100' + (S.callKind ? '&outcome=' + encodeURIComponent(S.callKind) : '')); }
+  catch (e) { app.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  const chips = `<div class="card"><div class="row">${CALL_KINDS.map(([k, l]) =>
+    `<button class="b ${k === S.callKind ? '' : 'ghost'}" data-ck="${k}">${l}</button>`).join('')}</div></div>`;
+  app.innerHTML = chips + (d.calls.length ? d.calls.map(c => `<div class="card callc" data-call="${esc(c.call_sid)}" style="cursor:pointer">
+      <div class="row" style="justify-content:space-between"><b>${c.urgent ? '🚨 ' : ''}${esc(c.outcome_words)}</b>
+        <span class="muted" style="font-size:13px">${esc(callWhen(c.started_at))}${c.duration_s ? ' · ' + Math.round(c.duration_s / 60 * 10) / 10 + ' min' : ''}</span></div>
+      <div style="font-size:14px;margin-top:4px">${esc(c.from || 'No caller ID')}${c.ticket_id ? ` · <a href="#" data-open="${esc(c.ticket_id)}">${esc(c.ticket_id)}</a>` : ''}${c.topic ? ` · ${esc(c.topic)}` : ''}</div>
+      ${c.summary ? `<div class="muted" style="font-size:13px;margin-top:4px">${esc(c.summary)}</div>` : ''}
+      ${c.declined ? '<div class="muted" style="font-size:12px">Caller asked not to be recorded</div>' : ''}</div>`).join('')
+    : '<div class="card muted">No calls yet.</div>');
+  app.querySelectorAll('[data-ck]').forEach(b => b.addEventListener('click', () => showCalls(b.dataset.ck)));
+  app.querySelectorAll('.callc').forEach(el => el.addEventListener('click', e => {
+    if (e.target.closest('[data-open]')) return;                 // the ticket link opens the ticket
+    showCall(el.dataset.call);
+  }));
+}
+async function showCall(sid) {
+  S.call = sid;
+  let c;
+  try { c = (await api('GET', '/desk-api/calls/' + encodeURIComponent(sid))).call; }
+  catch (e) { app.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  const turns = c.turns.map(t => `<div style="margin:6px 0"><span class="muted" style="font-size:12px">${esc((t.at || '').slice(11, 19))}</span>
+      <b>${t.who === 'caller' ? 'Caller' : t.who === 'assistant' ? 'Assistant' : 'Note'}:</b> ${esc(t.text)}</div>`).join('');
+  app.innerHTML = `<div class="card"><button class="b ghost" id="callBack">‹ Calls</button>
+    <h3 style="margin:10px 0 4px">${c.urgent ? '🚨 ' : ''}${esc(c.outcome_words)} — ${esc(c.from || 'No caller ID')}</h3>
+    <div class="muted" style="font-size:13px">${esc(callWhen(c.started_at))}${c.duration_s ? ' · ' + c.duration_s + ' s' : ''}${c.topic ? ' · topic: ' + esc(c.topic) : ''}${c.routed_to ? ' · sent to ' + esc(c.routed_to) : ''}${c.transcript_status ? ' · ' + esc(c.transcript_status) : ''}</div>
+    ${c.ticket_id ? `<div style="margin-top:8px"><a href="#" data-open="${esc(c.ticket_id)}">Open ticket ${esc(c.ticket_id)}</a></div>` : ''}
+    ${c.summary ? `<p>${esc(c.summary)}</p>` : ''}</div>
+    <div class="card"><b>Transcript</b>${c.note ? `<p class="muted">${esc(c.note)}</p>` : (turns || '<p class="muted">Nothing was said.</p>')}</div>`;
+  $('#callBack').addEventListener('click', () => showCalls());
 }
 
 // ── 🤖 Agent: what the assistant suggested (desk_agent.py) ─────────────────

@@ -325,6 +325,43 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
             expires_at TEXT NOT NULL
         );""",
     ]),
+    # 3 (2026-11-27): the phone assistant (desk_voice). One row per call or voicemail,
+    # one row per spoken turn. Kept here so backups and restores carry them.
+    (3, [
+        """CREATE TABLE IF NOT EXISTS voice_calls (
+            call_sid        TEXT PRIMARY KEY,
+            kind            TEXT NOT NULL DEFAULT 'call',
+            from_number     TEXT NOT NULL DEFAULT '',
+            to_number       TEXT NOT NULL DEFAULT '',
+            contact_id      TEXT,
+            ticket_id       TEXT,
+            started_at      TEXT NOT NULL,
+            ended_at        TEXT,
+            duration_s      INTEGER,
+            outcome         TEXT NOT NULL DEFAULT '',
+            summary         TEXT NOT NULL DEFAULT '',
+            topic           TEXT NOT NULL DEFAULT '',
+            urgent          INTEGER NOT NULL DEFAULT 0,
+            declined        INTEGER NOT NULL DEFAULT 0,
+            recording_path  TEXT,
+            transcript_status TEXT NOT NULL DEFAULT '',
+            routed_to       TEXT NOT NULL DEFAULT '',
+            cost_usd        REAL NOT NULL DEFAULT 0,
+            state_json      TEXT NOT NULL DEFAULT '{}'
+        );""",
+        "CREATE INDEX IF NOT EXISTS ix_voice_calls_started ON voice_calls(started_at);",
+        "CREATE INDEX IF NOT EXISTS ix_voice_calls_from ON voice_calls(from_number, started_at);",
+        "CREATE INDEX IF NOT EXISTS ix_voice_calls_ticket ON voice_calls(ticket_id);",
+        """CREATE TABLE IF NOT EXISTS voice_turns (
+            turn_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_sid   TEXT NOT NULL,
+            at         TEXT NOT NULL,
+            who        TEXT NOT NULL,
+            text       TEXT NOT NULL,
+            confidence REAL
+        );""",
+        "CREATE INDEX IF NOT EXISTS ix_voice_turns_call ON voice_turns(call_sid, turn_id);",
+    ]),
 ]
 
 
@@ -464,6 +501,9 @@ SETTING_DEFAULTS.update(_agent_settings.DEFAULTS)
 # Customer page look (2026-10-30): page_* settings, checked by desk_page_look.validate
 import desk_page_look as _page_look  # noqa: E402
 SETTING_DEFAULTS.update(_page_look.DEFAULTS)
+# Phone assistant (2026-11-27): voice_* settings, checked by desk_voice_settings
+import desk_voice_settings as _voice_settings  # noqa: E402
+SETTING_DEFAULTS.update(_voice_settings.DEFAULTS)
 
 SETTING_CHOICES = {
     "sms_new_request_mode": ("off", "create", "ask", "link"),
@@ -546,6 +586,11 @@ def set_settings(db_path: str, values: dict, *, actor=None, edition: str = rules
     clean = {str(k): _checked_setting(str(k), v, edition) for k, v in values.items()}
     if not clean:
         return get_settings(db_path)
+    if any(k.startswith("voice_") for k in clean):          # rules across the phone settings
+        try:
+            _voice_settings.check_combo({**get_settings(db_path), **clean}, edition)
+        except ValueError as e:
+            raise DeskError(str(e)) from e
     now, who = utcnow_iso(), _actor_id(actor)
     conn = get_connection(db_path)
     try:
@@ -632,6 +677,13 @@ def _checked_setting(key: str, value, edition: str):
     if key.startswith("agent_"):
         try:
             _agent_settings.validate(key, value, edition)
+        except ValueError as e:
+            raise DeskError(str(e)) from e
+        if isinstance(value, str):
+            value = value.strip()
+    if key.startswith("voice_"):
+        try:
+            _voice_settings.validate(key, value, edition)
         except ValueError as e:
             raise DeskError(str(e)) from e
         if isinstance(value, str):
