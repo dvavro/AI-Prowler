@@ -1330,6 +1330,22 @@ def test_install_whisper_pin_matches_requirements_and_labels():
     assert "run the update" not in (ROOT / "desk_gui_phone.py").read_text(encoding="utf-8")
 
 
+# ── Save writes only real changes (full regression 2026-11-28: test_agent_gui_wheel) ──
+
+def test_saving_the_untouched_phone_tab_changes_nothing(env):
+    before = desk_db.get_settings(env["db"])
+    form = {k: before[k] for k in ("voice_mode", "voice_greeting", "voice_house_rules", "voice_text_people")}
+    form["voice_topics"] = [dict(t) for t in before["voice_topics"]]          # built-in rows: no employee/backup/on
+    ok, msg = gp.save(env["db"], form, r.BUSINESS, team=TEAM)
+    assert ok and "nothing changed" in msg
+    assert desk_db.get_settings(env["db"])["voice_topics"] == before["voice_topics"]
+    form["voice_house_rules"] = "Never book Sundays."                          # one real change → only that one
+    ok, _ = gp.save(env["db"], form, r.BUSINESS, team=TEAM)
+    after = desk_db.get_settings(env["db"])
+    assert ok and after["voice_house_rules"] == "Never book Sundays."
+    assert after["voice_topics"] == before["voice_topics"]
+
+
 # ── installer ──────────────────────────────────────────────────────────────────
 
 def test_installer_ships_the_new_files():

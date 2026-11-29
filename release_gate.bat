@@ -197,7 +197,7 @@ REM ── Suite 5: Estimator suite ──────────────�
 REM tests\estimator through run_tests_estimator.bat: throwaway Estimator database,
 REM background watcher off, no real emails or API calls, log in test_logs\.
 REM (2026-11-09, Coder 1 Sprint 27) Suite 5 calls run_tests_estimator.bat, the unified
-REM Coder 1 + Coder 2 runner; run_tests_estimate.bat is the older pre-unification runner.
+REM Coder 1 + Coder 2 runner. The older run_tests_estimate.bat was merged into it and removed (2026-11-28).
 echo [5/5] Running Estimator suite ...
 echo       Expected: ~1,300 tests (Coder 1 + Coder 2 tracks; browser tests run separately)
 echo.

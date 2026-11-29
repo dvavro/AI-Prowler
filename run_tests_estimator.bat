@@ -13,6 +13,9 @@ REM    run_tests_estimator.bat webapp          web app + JSON API   (tests\estim
 REM    run_tests_estimator.bat planengine      plan engine only     (tests\estimator\plan_engine)
 REM    run_tests_estimator.bat browser         Playwright browser tests (tests\estimator\browser; skipped elsewhere)
 REM    run_tests_estimator.bat browser --human the same in a visible, slowed-down browser, to watch
+REM    run_tests_estimator.bat setup           all Estimator tests + AI-Prowler's Setup / switch tests
+REM    run_tests_estimator.bat full            setup + the whole GUI suite too (about 20 minutes)
+REM  This is the ONLY Estimator runner: run_tests_estimate.bat was merged into it and removed (2026-11-28).
 REM    run_tests_estimator.bat -k login        any pytest args, applied to all Estimator tests
 REM    run_tests_estimator.bat coder2 -k sse   a track plus pytest args
 REM
@@ -43,7 +46,7 @@ if not exist "%PYTHON%" (
     set "PYTHON=python"
 )
 "%PYTHON%" -c "import pytest" 2>nul || "%PYTHON%" -m pip install pytest --quiet
-REM PyYAML: the Director playbooks are YAML (same check as Jamie's run_tests_estimate.bat).
+REM PyYAML: the Director playbooks are YAML.
 "%PYTHON%" -c "import yaml" 2>nul || "%PYTHON%" -m pip install pyyaml --quiet
 
 REM ---- pick the test folder from the first argument ----------------------
@@ -59,6 +62,11 @@ REM browser = the Playwright tests (Chromium); they're skipped on every other tr
 REM browser to watch it like a person.
 if /i "%~1"=="browser" (set "TARGET=tests\estimator\browser"& set "TRACK=browser"& set "ESTIMATOR_BROWSER=1"& shift)
 if /i "%~1"=="--human" (set "ESTIMATOR_BROWSER_HUMAN=1"& shift)
+REM setup / full: from Jamie's run_tests_estimate.bat, merged here 2026-11-28 (David: "have only 1 runner").
+REM setup = all Estimator tests + AI-Prowler's Setup / switch tests the Estimator hooks into; full = setup + the GUI suite.
+set "SETUP_TESTS=tests\test_setup_wizard.py' 'tests\unit\test_setup_choices_are_switches.py' 'tests\unit\test_desk_wizard.py' 'tests\unit\test_group_switch_one_truth.py' 'tests\gui\test_setup_choices_on_screen.py' 'tests\gui\test_setup_goes_to_the_right_place.py"
+if /i "%~1"=="setup" (set "TARGET=tests\estimator' '%SETUP_TESTS%"& set "TRACK=setup"& shift)
+if /i "%~1"=="full" (set "TARGET=tests\estimator' '%SETUP_TESTS%' 'tests\gui"& set "TRACK=full"& shift)
 
 REM Collect the remaining arguments (SHIFT doesn't change %%*).
 set "REST="

@@ -24,5 +24,14 @@ def test_s27_g02_gate_does_not_call_the_old_runner():
     assert "call run_tests_estimate.bat" not in _gate_text()
 
 
+def test_only_one_estimator_runner():
+    """2026-11-28 (David): one Estimator runner only. run_tests_estimate.bat was merged into
+    run_tests_estimator.bat (its setup / full modes came along) and removed."""
+    root = Path(__file__).resolve().parents[3]
+    assert not (root / "run_tests_estimate.bat").exists()
+    runner = (root / "run_tests_estimator.bat").read_text(encoding="utf-8", errors="replace")
+    assert '"%~1"=="setup"' in runner and '"%~1"=="full"' in runner
+
+
 def test_s27_g03_the_runner_the_gate_calls_exists():
     assert (REPO_ROOT / "run_tests_estimator.bat").is_file()

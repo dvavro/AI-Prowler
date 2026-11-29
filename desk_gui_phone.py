@@ -154,6 +154,13 @@ def save(db: str, form: dict, edition: str, team: list | None = None) -> tuple[b
         values = form_to_values(form, edition)
     except ValueError as e:
         return False, f"Not saved: {e}."
+    # Write only what really changed (2026-11-28, full regression: saving the tab untouched rewrote the
+    # built-in topics with blank employee/backup and "on", which counted as a change nobody made).
+    current = desk_db.get_settings(db)
+    values = {k: v for k, v in values.items() if _same_form(k, current.get(k)) != _same_form(k, v)}
+    mode = dict(MODE_LABELS).get(values.get("voice_mode", current.get("voice_mode", "")), "")
+    if not values:
+        return True, "Phone settings saved (nothing changed)." + (f" Calls: {mode}." if mode else "")
     old = vs.team_fn
     if team is not None:
         vs.team_fn = lambda: team
@@ -163,8 +170,21 @@ def save(db: str, form: dict, edition: str, team: list | None = None) -> tuple[b
         return False, f"Not saved: {e}."
     finally:
         vs.team_fn = old
-    mode = dict(MODE_LABELS).get(values.get("voice_mode", ""), "")
     return True, "Phone settings saved." + (f" Calls: {mode}." if mode else "")
+
+
+def _same_form(key: str, value):
+    """A value in the one shape the tab saves, so 'unchanged' compares equal: topic rows get blank
+    employee/backup and on=True when missing; text is stripped; lists stay lists."""
+    if key == "voice_topics":
+        return [(str(t.get("name") or "").strip(), str(t.get("listen") or "").strip(),
+                 str(t.get("employee") or ""), str(t.get("backup") or ""), t.get("on", True) is not False)
+                for t in (value or []) if str(t.get("name") or "").strip()]
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, tuple):
+        return list(value)
+    return value
 
 
 # ── Test my phone setup ────────────────────────────────────────────────────────
