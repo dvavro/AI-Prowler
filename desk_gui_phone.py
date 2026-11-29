@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path
 
 import desk_db
@@ -33,6 +34,15 @@ UNSURE_LABELS = (("callback", "File a call-back ticket"), ("transfer", "Transfer
 WHISPER_LABELS = (("tiny.en", "Tiny — fastest"), ("base.en", "Base — good (default)"),
                   ("small.en", "Small — better, slower"), ("medium.en", "Medium — best, slowest"))
 NOBODY = "— choose someone —"
+INSTALL_ASK = ("Install Whisper, the voicemail transcriber, on this PC?\n\n"
+               "It downloads up to about 100 MB of Python packages now (the speech model, about 150 MB more, "
+               "comes with the first voicemail). It takes a few minutes; you can keep working.\n\n"
+               "Nothing else in AI-Prowler changes. If it doesn't finish, voicemails are still filed "
+               "with the recording attached.")
+
+
+def whisper_label(installed: bool) -> str:
+    return "  Whisper installed" if installed else "  Whisper not installed — voicemails won't be transcribed"
 
 INT_FIELDS = ("voice_negotiation_steps", "voice_transcript_days", "voice_voicemail_seconds",
               "voice_max_call_minutes", "voice_calls_per_hour")
@@ -206,7 +216,8 @@ def setup_check(db: str, edition: str, *, base: str = "", sms_config: dict | Non
         except Exception:  # noqa: BLE001
             w = False
         lines.append((w, "Voicemail transcriber (Whisper) installed" if w else
-                      "Whisper isn't installed — voicemails are filed 'not transcribed'; run the update"))
+                      "Whisper isn't installed — voicemails are filed 'not transcribed'; click Install Whisper "
+                      "(AI Phone → Transcripts and recordings)"))
         if edition == rules.BUSINESS:
             u = s.get("voice_unrouted_to", "")
             lines.append((bool(u), f"Default (no topic matched) goes to: {u}" if u else
@@ -518,10 +529,41 @@ def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dic
     cb.pack(side="left")
     try:
         import desk_transcribe
-        wstate = "installed" if desk_transcribe.available()[0] else "not installed — run the update"
+        w_ok = bool(desk_transcribe.available()[0])
     except Exception:  # noqa: BLE001
-        wstate = "not installed — run the update"
-    ttk.Label(cb.master, text=f"  Whisper {wstate}", font=small, foreground="gray").pack(side="left")
+        desk_transcribe, w_ok = None, False
+    wlabel = tk.StringVar(value=whisper_label(w_ok))
+    ttk.Label(cb.master, textvariable=wlabel, font=small, foreground="gray").pack(side="left")
+    if not w_ok and desk_transcribe is not None:
+        # 2026-11-28 (David): an in-app update brings the phone files but never runs pip, so this
+        # installs Whisper without a full reinstall — same idea as "Install watchdog now?".
+        wbtn = ttk.Button(cb.master, text="Install Whisper")
+        wbtn.pack(side="left", padx=(6, 0))
+
+        def do_install():
+            from tkinter import messagebox
+            if not messagebox.askyesno("Install Whisper", INSTALL_ASK, parent=f):
+                return
+            wbtn.configure(state="disabled")
+            wlabel.set("  Whisper: installing… (a few minutes; you can keep working)")
+            box = {}
+            threading.Thread(target=lambda: box.update(res=desk_transcribe.install()), daemon=True,
+                             name="install-whisper").start()
+
+            def check():
+                if "res" not in box:
+                    f.after(1000, check)
+                    return
+                ok, text = box["res"]
+                wlabel.set(whisper_label(ok))
+                if ok:
+                    wbtn.pack_forget()
+                    messagebox.showinfo("Install Whisper", text, parent=f)
+                else:
+                    wbtn.configure(state="normal")
+                    messagebox.showerror("Install Whisper", text, parent=f)
+            f.after(1000, check)
+        wbtn.configure(command=do_install)
 
     # ── buttons
     b = ttk.Frame(f); b.pack(fill="x", pady=(8, 0))

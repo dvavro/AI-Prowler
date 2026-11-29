@@ -1286,6 +1286,50 @@ def test_try_it_without_history_uses_the_override_greeting(env):
     assert out["history"][0][1].startswith(LEXY)
 
 
+# ── Install Whisper from the AI Phone tab (in-app updates never run pip) ────────
+
+def test_install_whisper_runs_pip_into_our_python(monkeypatch):
+    seen = {}
+    states = iter([(False, "missing"), (True, "")])
+    monkeypatch.setattr(desk_transcribe, "available", lambda: next(states))
+    monkeypatch.setattr(desk_transcribe, "runner",
+                        lambda cmd, env, timeout: seen.update(cmd=cmd, env=env) or (0, "Successfully installed"))
+    ok, text = desk_transcribe.install()
+    assert ok and "Whisper is installed" in text
+    assert seen["cmd"][1:] == ["-m", "pip", "install", desk_transcribe.PIP_SPEC]
+    assert seen["env"]["PYTHONNOUSERSITE"] == "1"
+    assert not seen["cmd"][0].lower().endswith("pythonw.exe")
+
+
+def test_install_whisper_reports_pip_failure_and_never_raises(monkeypatch):
+    monkeypatch.setattr(desk_transcribe, "available", lambda: (False, "missing"))
+    monkeypatch.setattr(desk_transcribe, "runner",
+                        lambda cmd, env, timeout: (1, "Collecting faster-whisper\n\nERROR: No matching distribution"))
+    ok, text = desk_transcribe.install()
+    assert not ok and "No matching distribution" in text
+
+    def boom(cmd, env, timeout):
+        raise TimeoutError("took too long")
+    monkeypatch.setattr(desk_transcribe, "runner", boom)
+    ok, text = desk_transcribe.install()
+    assert not ok and "couldn't run" in text and "took too long" in text
+
+
+def test_install_whisper_skips_pip_when_already_there(monkeypatch):
+    monkeypatch.setattr(desk_transcribe, "available", lambda: (True, ""))
+    monkeypatch.setattr(desk_transcribe, "runner", lambda *a: pytest.fail("pip should not run"))
+    assert desk_transcribe.install() == (True, "Whisper is already installed.")
+
+
+def test_install_whisper_pin_matches_requirements_and_labels():
+    req = (ROOT / "requirements.txt").read_text(encoding="utf-8", errors="replace")
+    assert desk_transcribe.PIP_SPEC in req
+    assert "Install Whisper" in (ROOT / "desk_gui_phone.py").read_text(encoding="utf-8")
+    assert gp.whisper_label(True).strip() == "Whisper installed"
+    assert "won't be transcribed" in gp.whisper_label(False)
+    assert "run the update" not in (ROOT / "desk_gui_phone.py").read_text(encoding="utf-8")
+
+
 # ── installer ──────────────────────────────────────────────────────────────────
 
 def test_installer_ships_the_new_files():

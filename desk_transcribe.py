@@ -43,8 +43,67 @@ def available() -> tuple:
     try:
         import faster_whisper  # noqa: F401
     except Exception as e:  # noqa: BLE001
-        return False, f"Whisper isn't installed on this server ({type(e).__name__})"
+        import importlib
+        importlib.invalidate_caches()          # just installed by the button? look again
+        try:
+            import faster_whisper  # noqa: F401,F811
+        except Exception:  # noqa: BLE001
+            return False, f"Whisper isn't installed on this server ({type(e).__name__})"
     return True, ""
+
+
+# ── Install from the AI Phone tab (2026-11-28, David) ───────────────────────────
+# The in-app updater replaces files but never runs pip, so a 9.7.1 install that updates in
+# place gets the phone files without faster-whisper. The tab's "Install Whisper" button runs
+# this instead of a full reinstall — the same pattern as rag_gui's "Install watchdog now?".
+# Keep PIP_SPEC the same as requirements.txt (a test checks).
+PIP_SPEC = "faster-whisper==1.2.1"
+
+# Tests replace this: fn(cmd: list, env: dict, timeout: int) -> (returncode, output)
+runner = None
+
+
+def _python() -> str:
+    """AI-Prowler's own Python, as python.exe — pythonw.exe has no console for pip's output."""
+    import sys
+    from pathlib import Path
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
+        return str(exe.parent / "python.exe")
+    return str(exe)
+
+
+def _run_pip(cmd: list, env: dict, timeout: int) -> tuple:
+    import subprocess
+    import sys
+    kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env=env, timeout=timeout, **kw)
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def install(timeout: int = 1800) -> tuple:
+    """pip-install Whisper into AI-Prowler's own Python. Returns (ok, message in plain words).
+    Never raises. Same settings as the installer: PYTHONNOUSERSITE=1 so it lands in AI-Prowler's
+    Python, not a per-user folder another Python might see."""
+    import os
+    if available()[0]:
+        return True, "Whisper is already installed."
+    cmd = [_python(), "-m", "pip", "install", PIP_SPEC]
+    env = dict(os.environ, PYTHONNOUSERSITE="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
+    log.info("installing %s with %s", PIP_SPEC, cmd[0])
+    try:
+        rc, out = (runner or _run_pip)(cmd, env, timeout)
+    except Exception as e:  # noqa: BLE001 (timeout, no python.exe, ...)
+        return False, f"The install couldn't run: {e}"
+    if rc != 0:
+        tail = "\n".join([l for l in (out or "").splitlines() if l.strip()][-12:])
+        return False, "pip couldn't install Whisper:\n\n" + (tail or f"exit code {rc}")
+    if not available()[0]:
+        return False, ("pip finished, but AI-Prowler still can't load Whisper. "
+                       "Restart AI-Prowler and look again.")
+    return True, ("Whisper is installed. Voicemails will be transcribed from now on "
+                  "(the first one also downloads the speech model, about 150 MB).")
 
 
 class _online:

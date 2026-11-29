@@ -3211,7 +3211,7 @@ Your Twilio number can answer calls as well as texts. Set it up in AI-Prowler �
 
 **Seeing calls.** In the Service Desk app, **📞 Calls** lists every call and voicemail — what happened, the ticket, the topic, a one-line summary — and opens the word-for-word transcript. The owner and managers see every call; other staff see calls on tickets they can see. The transcript is also on the ticket as an internal note. Ask Claude "who called today?" or "read me the transcript of that voicemail" (tools voice_calls and get_call_transcript). Transcripts are kept for the days you set (365 by default). A caller who says they don't want to be recorded is handled without keeping their words.
 
-**Installing.** The update installs the voicemail transcriber (faster-whisper, about 55 MB) automatically; the first voicemail downloads the speech model (about 150 MB for "Base"). Without it, voicemails still open a ticket, marked "not transcribed", with the recording attached.
+**Installing.** The AI-Prowler installer installs the voicemail transcriber (faster-whisper) for you. The in-app update doesn't install Python packages, so if you updated in place, the 📞 AI Phone tab shows **"Whisper not installed"** with an **Install Whisper** button under *Transcripts and recordings*. Click it and say Yes. It downloads up to about 100 MB and takes a few minutes; you can keep working. The first voicemail after that downloads the speech model (about 150 MB for "Base"). Without Whisper, voicemails still open a ticket, marked "not transcribed", with the recording attached.
 
 ### Online booking (v9.6.1)
 
