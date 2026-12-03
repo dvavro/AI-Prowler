@@ -178,11 +178,18 @@ def test_new_caller_files_after_read_back_yes(env):
                           "args": {"title": "Gutter cleaning", "details": "clean the gutters at the front"}}]
     call(env)
     out = say(env, "I need my gutters cleaned")
-    assert "Here's what I have: clean the gutters at the front" in out and "yes or no" in out
+    # 2026-12-01: a new caller is asked their name and the number to call back before the read-back
+    assert "May I have your name" in out
+    out = say(env, "My name is Jane Smith.")
+    assert "Is 3 8 6, 5 5 5, 0 1 0 0 the best number to call you back?" in out and 'finishOnKey="#"' in out
+    out = say(env, "yes")
+    assert ("Here's what I have: Jane Smith, call back at 3 8 6, 5 5 5, 0 1 0 0. clean the gutters at the front"
+            in out and "yes or no" in out)
     assert desk_db.list_tickets(env["db"]) == []                 # nothing filed before the yes
     out = say(env, "yes please")
     tickets = desk_db.list_tickets(env["db"])
     assert len(tickets) == 1 and tickets[0]["source"] == "phone" and tickets[0]["title"] == "Gutter cleaning"
+    assert desk_db.get_contact(env["db"], tickets[0]["contact_id"])["name"] == "Jane Smith"
     assert dv._spell("T-0001") in out
     d = desk_db.get_ticket_detail(env["db"], "T-0001", edition=r.SOLO)
     note = [m for m in d["messages"] if m["channel"] == "voice"]
@@ -195,7 +202,9 @@ def test_status_link_text_after_filing(env):
     env["ai"].replies = [{"say": "", "action": "propose_ticket", "args": {"details": "wash the driveway"}}]
     call(env)
     say(env, "driveway")
-    say(env, "yes")
+    say(env, "Jane Smith")
+    say(env, "yes")                                               # the call-back number
+    say(env, "yes")                                               # the read-back
     say(env, "yes send it")
     assert any("/support/t/" in text for to, text in env["sms"] if to.endswith("5550100"))
 
@@ -219,8 +228,10 @@ def test_read_back_no_twice_files_callback(env):
     env["ai"].replies = [pt, pt]
     call(env)
     say(env, "I need help")
+    say(env, "Jane Smith")
+    say(env, "yes")
     say(env, "no that's wrong")
-    say(env, "something else")
+    assert "Here's what I have: Jane Smith" in say(env, "something else")   # name and number kept on a re-do
     out = say(env, "no")
     t = desk_db.list_tickets(env["db"])[0]
     assert t["title"].startswith("Call back") and "<Hangup/>" in out
@@ -240,6 +251,18 @@ def test_ai_unavailable_falls_back_to_callback(env, monkeypatch):
     monkeypatch.setattr(vai, "ready", lambda s, e: (False, "no Agent API Key is saved"))
     call(env)
     out = say(env, "hello")
+    # 2026-12-01: a message (recorded, to the owner on a personal install) - not "I can't help with that right now"
+    assert "<Record" in out and "take a message" in out and desk_db.list_tickets(env["db"]) == []
+
+
+def test_ai_unavailable_with_nowhere_for_a_message_files_callback(env, monkeypatch):
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24],
+           voice_unrouted_to="", voice_voicemail=False,
+           voice_topics=[dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS])
+    monkeypatch.setattr(vai, "ask_fn", None)
+    monkeypatch.setattr(vai, "ready", lambda s, e: (False, "no Agent API Key is saved"))
+    call(env, edition=r.BUSINESS)
+    out = say(env, "hello", edition=r.BUSINESS)
     assert "<Hangup/>" in out and desk_db.list_tickets(env["db"])[0]["title"].startswith("Call back")
 
 
@@ -251,11 +274,17 @@ def test_ai_cannot_say_a_price_itself(env):
     assert "$75" not in out and "don't want to guess" in out and "work out the price" not in out
 
 
-def test_silence_twice_files_callback(env):
+def test_silence_is_asked_again_three_times_then_a_message(env):
+    # 2026-12-01 (David): a quiet caller is asked "still there?", 3 tries, then a recorded message
     settings(env)
     call(env)
-    assert "didn't catch that" in say(env, "")
-    assert "<Hangup/>" in say(env, "")
+    assert "Are you still there? Is there anything else I can help you with?" in say(env, "")
+    assert "I'm still here" in say(env, "")
+    out = say(env, "")
+    assert "having trouble understanding you" in out and "<Record" in out and "<Hangup/>" not in out
+    st = store.get(env["db"], "CA1")["state"]
+    assert st["heard_poorly"] is True and st["miss_why"][-1] == "nothing was heard"
+    assert desk_db.list_tickets(env["db"]) == []                 # no call-back ticket for the owner
 
 
 # ── identity and privacy ───────────────────────────────────────────────────────
@@ -447,13 +476,29 @@ def test_personal_mode_needs_no_unrouted_handler(env):
     desk_db.set_settings(env["db"], {"voice_mode": "messages", "voice_voicemail": True}, edition=r.SOLO)
 
 
-def test_employee_without_mobile_refused(env):
+def test_employee_without_mobile_allowed_for_topics_and_default(env):
+    """2026-12-02 (David): a website-only business may have no texting - a topic person or the Default
+    needn't have a mobile number (the ticket is assigned to them in the app). The urgent copy is a text, so
+    it still needs one; someone not on the team is still refused."""
     topics = [dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS]
     topics[0]["employee"] = "nophone"
+    desk_db.set_settings(env["db"], {"voice_topics": topics}, edition=r.BUSINESS)
+    desk_db.set_settings(env["db"], {"voice_unrouted_to": "nophone"}, edition=r.BUSINESS)
     with pytest.raises(desk_db.DeskError, match="no mobile number"):
-        desk_db.set_settings(env["db"], {"voice_topics": topics}, edition=r.BUSINESS)
+        desk_db.set_settings(env["db"], {"voice_urgent_to": "nophone"}, edition=r.BUSINESS)
     with pytest.raises(desk_db.DeskError, match="isn't on the team"):
         desk_db.set_settings(env["db"], {"voice_unrouted_to": "ghost"}, edition=r.BUSINESS)
+
+
+def test_route_need_phone(env):
+    """The phone still skips a topic person with no mobile (they get a text); the website doesn't."""
+    import desk_voicemail as vm
+    topics = [dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS]
+    topics[1]["employee"] = "nophone"                     # Scheduling
+    s = {"voice_topics": topics, "voice_unrouted_to": "owner"}
+    assert vm.route(s, "Scheduling", r.BUSINESS)["via"] == "default"
+    web = vm.route(s, "Scheduling", r.BUSINESS, need_phone=False)
+    assert (web["assignee"], web["via"], web["topic"]) == ("nophone", "employee", "Scheduling")
 
 
 def test_bad_settings_refused(env):
@@ -611,6 +656,128 @@ def test_only_open_windows_offered_and_held(quoting, monkeypatch):
     assert held == ["2026-12-02T08:00-10:00"] and "Shall I book that?" in out
 
 
+def test_phone_booking_goes_to_the_scheduling_topic_not_every_manager(quoting, monkeypatch):
+    # 2026-12-02 (David: a phone booking went to David AND Vicki - it was filed with no one assigned)
+    import booking_flow
+    wins = [{"key": "2026-12-03T09:00-11:00", "label": "Thu 03 Dec, 9–11"}]
+    monkeypatch.setattr(booking_flow, "windows", lambda *a, **k: wins)
+    monkeypatch.setattr(booking_flow, "hold_for_checkout",
+                        lambda jdb, s, code, key, **k: {"hold_id": "H1", "service_code": code})
+    monkeypatch.setattr(booking_flow, "label_of", lambda key: key)
+    monkeypatch.setattr(vq, "_jobs_db", lambda: "jobs.db")
+    topics = [dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS]
+    sched = next(t for t in topics if t["name"] == "Scheduling")
+    sched["employee"] = "backup"                                          # Bea handles scheduling
+    server(quoting, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24],
+           voice_topics=topics)
+    quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
+                                                                      "answers": {"windows": 10, "screens": False}}},
+                             {"say": "", "action": "offer_times", "args": {"service": "WIN"}},
+                             {"say": "", "action": "pick_time", "args": {"choice": "first"}},
+                             {"say": "", "action": "agree", "args": {}}]
+    call(quoting, edition=r.BUSINESS)
+    for words in ("price for windows", "when can you come", "the first one"):
+        say(quoting, words, edition=r.BUSINESS)
+    say(quoting, "yes", edition=r.BUSINESS)
+    t = desk_db.list_tickets(quoting["db"])[0]
+    assert t["title"].startswith("Phone quote") and t["assignee"] == "backup"
+    d = desk_db.get_ticket_detail(quoting["db"], t["ticket_id"], edition=r.BUSINESS)
+    assert any("AI routing: TOPIC MATCH: Scheduling" in m["body"] for m in d["messages"])
+
+
+def test_booking_yes_answers_before_the_slow_text_is_sent(quoting, monkeypatch):
+    """2026-12-02 (David: booked T-0027, then "application error" - Twilio 11200, 15 s total timeout on the "Yes." turn).
+    The terms text may wait up to 15 s; the call must get its answer without waiting for it."""
+    import threading
+    import time
+    import booking_flow
+    import desk_alerts
+    wins = [{"key": "2026-12-07T09:00-11:00", "label": "Mon 07 Dec, 9–11"}]
+    monkeypatch.setattr(booking_flow, "windows", lambda *a, **k: wins)
+    monkeypatch.setattr(booking_flow, "hold_for_checkout",
+                        lambda jdb, s, code, key, **k: {"hold_id": "H1", "service_code": code})
+    monkeypatch.setattr(booking_flow, "label_of", lambda key: key)
+    monkeypatch.setattr(vq, "_jobs_db", lambda: "jobs.db")
+    server(quoting, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
+    quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
+                                                                      "answers": {"windows": 10, "screens": False}}},
+                             {"say": "", "action": "offer_times", "args": {"service": "WIN"}},
+                             {"say": "", "action": "pick_time", "args": {"choice": "first"}},
+                             {"say": "", "action": "agree", "args": {}}]
+    sent = threading.Event()
+
+    def slow_sms(to, text):
+        time.sleep(3)
+        sent.set()
+        return True
+    monkeypatch.setattr(dv, "_sms", slow_sms)
+    monkeypatch.setattr(dv, "_opted_out", lambda phone: False)
+    call(quoting, edition=r.BUSINESS)
+    for words in ("price for windows", "when can you come", "the first one"):
+        say(quoting, words, edition=r.BUSINESS)
+    monkeypatch.setitem(desk_alerts._cfg, "background", True)
+    t0 = time.monotonic()
+    say(quoting, "yes", edition=r.BUSINESS)
+    assert time.monotonic() - t0 < 2                                    # answered without waiting on the text
+    assert "anything else" in vs_text(quoting, "CA1").lower()
+    assert desk_db.list_tickets(quoting["db"])[0]["title"].startswith("Phone quote")
+    assert sent.wait(10)                                                # the text still goes out
+
+
+@pytest.mark.parametrize("after", ["No.", "No, that's all.", "No thank you, that's it.", "That's it, thanks.",
+                                   "Nope.", "Yes, one more thing", ""])
+def test_after_a_phone_booking_the_next_turn_never_errors(quoting, monkeypatch, after):
+    """2026-12-02 (David: booking for next Monday went fine, then "application error" and it hung up - right after
+    "Is there anything else?"). An employee booking like a customer, over natural voice (ConversationRelay)."""
+    import booking_flow
+    import desk_voice_relay as relay
+    wins = [{"key": "2026-12-07T09:00-11:00", "date": "2026-12-07", "start": "09:00", "label": "Mon 07 Dec, 9–11"}]
+    monkeypatch.setattr(booking_flow, "windows", lambda *a, **k: wins)
+    monkeypatch.setattr(booking_flow, "hold_for_checkout",
+                        lambda jdb, s, code, key, **k: {"hold_id": "H1", "service_code": code})
+    monkeypatch.setattr(booking_flow, "label_of", lambda key: key)
+    monkeypatch.setattr(vq, "_jobs_db", lambda: "jobs.db")
+    server(quoting, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24],
+           voice_staff_as_customer=True, voice_same_for_all=True, voice_relay=True)
+    quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
+                                                                      "answers": {"windows": 10, "screens": False}}},
+                             {"say": "", "action": "offer_times", "args": {"service": "WIN", "date": "2026-12-07",
+                                                                           "part": "morning"}},
+                             {"say": "", "action": "pick_time", "args": {"choice": "first"}},
+                             {"say": "", "action": "agree", "args": {}},
+                             {"say": "What else can I help with?", "action": "none", "args": {}},
+                             {"say": "Goodbye.", "action": "end", "args": {}}]
+    call(quoting, "CArl", edition=r.BUSINESS, frm="+13865550002")              # Bill, an employee
+    sess = relay.Session(quoting["db"], edition=r.BUSINESS, base_url=BASE, business="VFS")
+    sess.on_message({"type": "setup", "callSid": "CArl", "from": "+13865550002"})
+    for words in ("No.", "I'd like to schedule a service", "next Monday morning", "the first one", "yes"):
+        sess.on_message({"type": "prompt", "voicePrompt": words, "last": True})
+    assert "anything else" in vs_text(quoting, "CArl").lower()
+    out = sess.on_message({"type": "prompt", "voicePrompt": after, "last": True})     # must not raise
+    assert isinstance(out, list)
+
+
+def vs_text(env, sid):
+    return " ".join(t["text"] for t in dv.store.turns(env["db"], sid))
+
+
+def test_phone_request_goes_to_the_topic_the_ai_picked_else_the_default(env):
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
+    env["ai"].replies = [{"say": "", "action": "propose_ticket",
+                          "args": {"title": "Invoice question", "details": "charged twice", "topic": "Billing and payments"}},
+                         {"say": "", "action": "propose_ticket", "args": {"details": "something odd", "topic": "Weather"}}]
+    for sid, words in (("CAb1", "I was charged twice"), ("CAb2", "something odd")):
+        call(env, sid, edition=r.BUSINESS)
+        say(env, words, sid=sid, edition=r.BUSINESS)
+        say(env, "Jane Smith", sid=sid, edition=r.BUSINESS)
+        say(env, "yes", sid=sid, edition=r.BUSINESS)
+        say(env, "yes", sid=sid, edition=r.BUSINESS)
+    by_title = {t["title"]: t for t in desk_db.list_tickets(env["db"])}
+    assert by_title["Invoice question"]["assignee"] == "bill"                     # the Billing topic's employee
+    assert by_title["something odd"]["assignee"] == "sched"                        # no such topic: the Default
+    assert "topic is exactly one of" in env["ai"].calls[0][0] and "Billing and payments" in env["ai"].calls[0][0]
+
+
 # ── ConversationRelay (Phase 4) ────────────────────────────────────────────────
 
 def test_relay_session_text_and_transfer_handoff(env):
@@ -634,6 +801,17 @@ def test_relay_connect_twiml_and_fallback(env):
     assert "<ConversationRelay" in out and 'url="wss://desk.example/voice-relay"' in out
     out = dv.incoming(env["db"], {"CallSid": "CA9", "From": "+13865550199"}, edition=r.SOLO, base_url="")
     assert "<Gather" in out                                       # no public address: Gather
+
+
+def test_employees_get_natural_voice_too(env):
+    """2026-12-02 (David: Natural voice was ticked but his own call used Gather - employees always got Gather)."""
+    on = dict(voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
+    server(env, voice_relay=True, **on)
+    out = call(env, "CAe1", edition=r.BUSINESS, frm="+13865550002")              # Bill, an employee
+    assert "<ConversationRelay" in out and "internal" in out.lower()
+    assert dv.store.get(env["db"], "CAe1")["state"]["step"] == "staff_offer"
+    server(env, voice_relay=False, **on)
+    assert "<Gather" in call(env, "CAe2", edition=r.BUSINESS, frm="+13865550002")
 
 
 # ── seeing calls: app routes, MCP tools (Phase 2) ──────────────────────────────
@@ -702,6 +880,8 @@ def test_mcp_voice_calls_and_transcript(env):
     env["ai"].replies = [{"say": "", "action": "propose_ticket", "args": {"details": "wash the driveway"}}]
     call(env)
     say(env, "my driveway needs washing")
+    say(env, "Jane Smith")
+    say(env, "yes")
     say(env, "yes")
     out = dtools.voice_calls(env["db"], None, r.SOLO)
     assert "CA1" in out and "Ticket filed" in out and "T-0001" in out
@@ -769,10 +949,25 @@ def test_phone_tab_save_refusals(env):
     topics = [dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS]
     topics[0]["employee"] = "nophone"
     ok, msg = gp.save(env["db"], {"voice_topics": topics}, r.BUSINESS, team=TEAM)
-    assert not ok and "no mobile number" in msg
+    assert ok, msg                                   # 2026-12-02: a topic person needn't have a mobile
+    ok, msg = gp.save(env["db"], {"voice_urgent_to": "nophone"}, r.BUSINESS, team=TEAM)
+    assert not ok and "no mobile number" in msg      # the urgent copy is a text
     ok, msg = gp.save(env["db"], {"voice_mode": "messages", "voice_voicemail": True}, r.SOLO)   # personal: fine
     assert ok, msg
     assert desk_db.get_settings(env["db"])["voice_mode"] == "messages"
+
+
+def test_stale_tab_does_not_undo_the_other_tabs_change(env):
+    """Phone and Web forms tabs show the same routing (2026-12-02): saving a tab opened earlier writes only
+    what was changed in that tab, so it doesn't put back an older Default set in the other tab."""
+    phone_view = gp.load(env["db"], r.BUSINESS)
+    ok, msg = gp.save(env["db"], {"voice_unrouted_to": "bill"}, r.BUSINESS, team=TEAM)        # Web forms tab
+    assert ok, msg
+    form = {"voice_unrouted_to": phone_view["voice_unrouted_to"], "voice_retries": "4"}     # Phone tab, stale
+    ok, msg = gp.save(env["db"], form, r.BUSINESS, team=TEAM, baseline=phone_view)
+    assert ok, msg
+    s = desk_db.get_settings(env["db"])
+    assert s["voice_unrouted_to"] == "bill" and s["voice_retries"] == 4
 
 
 def test_setup_check_lists_what_is_missing(env):
@@ -988,15 +1183,40 @@ def test_employee_internal_ticket_end_to_end(env):
     out = say(env, "yes", sid="CAs", edition=r.BUSINESS)
     assert "your message is for Sam" in out and vm.BEEP_STEPS in out and "<Record" in out
     assert "filed the ticket" in vm.done_for(env["db"], {"CallSid": "CAs"})
+    desk_db.set_settings(env["db"], {"sms_fallback_default": True}, edition=r.BUSINESS)   # ⚙ General: texts on
     env["ai"].replies = [{"summary": "ladder left at the Lopez job", "topic": "Damage or safety", "urgent": False}]
     res = vm.process(env["db"], "CAs", "https://api.twilio.com/x/Recordings/RE9", "RE9", edition=r.BUSINESS,
                      base_url=BASE)
     t = desk_db.get_ticket(env["db"], res["ticket_id"])
     assert t["assignee"] == "sched" and t["kind"] == r.INTERNAL and not t.get("contact_id")
     assert t["title"].startswith("Internal from Bill: ladder left")
-    assert res["texted"] == ["sched"]
+    assert res["texted"] == ["sched", "bill"]                          # the assigned employee AND the caller
     assert any(to == "+13865550003" and "Internal ticket" in text and "from Bill" in text for to, text in env["sms"])
+    assert any(to == BILL_PHONE and "for Sam is filed" in text and "watching it" in text for to, text in env["sms"])
+    assert "bill@x.test" in [w["email"] for w in desk_db.list_watchers(env["db"], res["ticket_id"])]
     assert desk_db.find_contact(env["db"], phone=BILL_PHONE, contact_type="customer") is None
+
+
+def test_employee_internal_ticket_texts_follow_the_service_desk_sms_setting(env):
+    """2026-11-29 (David): the texts follow ⚙ General → "New tickets also alert by text (SMS)".
+    Off: nobody is texted, but the caller is still a watcher."""
+    staff_call(env)
+    for said in ("yes", "Sam please", "yes"):
+        say(env, said, sid="CAs", edition=r.BUSINESS)
+    assert desk_db.get_settings(env["db"])["sms_fallback_default"] is False
+    env["ai"].replies = [{"summary": "ladder", "topic": "", "urgent": False}]
+    env["sms"].clear()
+    res = vm.process(env["db"], "CAs", "https://api.twilio.com/x/Recordings/RE9", "RE9", edition=r.BUSINESS)
+    assert res["texted"] == [] and env["sms"] == []
+    assert "bill@x.test" in [w["email"] for w in desk_db.list_watchers(env["db"], res["ticket_id"])]
+
+
+def test_try_it_employee_says_watcher_and_texts():
+    st = {"step": "voicemail", "staff": "bill", "internal_to": "sched"}
+    out = dv.rehearse_staff(dict(st), "message", TEAM, sms=True)
+    assert "Bill added as a watcher" in out["would"] and "text Sam and Bill" in out["would"]
+    out = dv.rehearse_staff(dict(st), "message", TEAM, sms=False)
+    assert "no texts (New tickets also alert by text is off)" in out["would"]
 
 
 def test_employee_says_no_goes_on_as_a_normal_call(env):
@@ -1064,12 +1284,12 @@ def test_try_it_employee_walks_the_real_steps(env):
     out = dv.rehearse_staff(st, "yes", TEAM)
     assert out["say"] == "Who is the ticket for? Say their name."
     out = dv.rehearse_staff(st, "Sam", TEAM)
-    assert "A ticket for Sam. Is that right?" == out["say"]
+    assert out["say"] == "A ticket for Sam. Is that right? Say yes or no."
     out = dv.rehearse_staff(st, "yes", TEAM)
     assert "your message is for Sam" in out["say"] and "type it next" in out["would"]
     out = dv.rehearse_staff(st, "The ladder is at the Lopez job", TEAM)
     assert "filed the ticket" in out["say"] and "INTERNAL ticket" in out["would"]
-    assert "assigned to Sam" in out["would"] and "text them" in out["would"] and st["step"] == "done"
+    assert "assigned to Sam" in out["would"] and "text Sam and Bill" in out["would"] and st["step"] == "done"
     assert store.list_calls(env["db"]) == [] and desk_db.list_tickets(env["db"]) == [] and env["sms"] == []
     assert env["ai"].calls == []                                   # no AI credit spent
 
@@ -1344,6 +1564,404 @@ def test_saving_the_untouched_phone_tab_changes_nothing(env):
     after = desk_db.get_settings(env["db"])
     assert ok and after["voice_house_rules"] == "Never book Sundays."
     assert after["voice_topics"] == before["voice_topics"]
+
+
+# ── names heard wrong on the phone (2026-11-29: "Vicky varo" never reached Vicki Vavro) ──
+
+VAVROS = [
+    {"id": "david-vavro", "name": "David Vavro", "phone": "+14807470358"},
+    {"id": "vicki-vavro", "name": "Vicki Vavro", "phone": "+14805437595"},
+    {"id": "samantha-vavro", "name": "Samantha Vavro", "phone": ""},
+    {"id": "christina-vavro", "name": "Christina Vavro", "phone": ""},
+    {"id": "jamie-vavro", "name": "Jamie Vavro", "phone": ""},
+]
+
+
+def _ids(found):
+    return [u["id"] for u in found]
+
+
+def test_sound_alike_names_find_the_right_person():
+    for said in ("Vicky varo", "Vicky vavro", "Vicky", "vicky vabra", "Vicki"):
+        assert _ids(dv.match_people(said, VAVROS)) == ["vicki-vavro"], said
+
+
+def test_last_name_alone_is_still_ambiguous_and_ordinary_words_match_nobody():
+    assert len(dv.match_people("Vavro", VAVROS)) == 5
+    assert dv.match_people("did you get the same time", VAVROS) == []
+
+
+def test_naming_someone_in_the_first_answer_skips_who_is_it_for():
+    st = {"step": "staff_offer", "staff": "david-vavro", "misses": 0}
+    d = dv.staff_decide(st, "Can you file a ticket on Vicky vabra? She spent too much time on fantasy football.",
+                        "", VAVROS, "assistant")
+    assert d["say"].startswith("A ticket for Vicki Vavro. Is that right?")
+    assert st["step"] == "staff_confirm" and st["internal_to"] == "vicki-vavro"
+
+
+def test_the_caller_is_left_out_of_a_first_answer_match():
+    st = {"step": "staff_offer", "staff": "david-vavro", "misses": 0}
+    dv.staff_decide(st, "this is David, one for Vicky", "", VAVROS, "assistant")
+    assert st["internal_to"] == "vicki-vavro"
+
+
+def test_yes_and_no_still_work_at_the_offer():
+    st = {"step": "staff_offer", "staff": "david-vavro", "misses": 0}
+    assert dv.staff_decide(st, "yes", "", VAVROS, "assistant")["say"] == "Who is the ticket for? Say their name."
+    st = {"step": "staff_offer", "staff": "david-vavro", "misses": 0}
+    assert dv.staff_decide(st, "no", "", VAVROS, "assistant")["do"] == "listen"
+
+
+def test_employee_call_tells_twilio_the_team_names(env, monkeypatch):
+    monkeypatch.setattr(vs, "team_fn", lambda: VAVROS)
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24],
+           voice_unrouted_to="", voice_voicemail=False, voice_topics=[dict(t, employee="", backup="")
+                                                                      for t in vs.DEFAULT_TOPICS])
+    out = call(env, "CAh", edition=r.BUSINESS, frm="+14807470358")
+    assert 'hints="David Vavro, David, Vicki Vavro, Vicki,' in out
+
+
+def test_whisper_gets_the_names_as_its_prompt(monkeypatch, tmp_path):
+    import sys as _sys
+    import types
+    monkeypatch.setattr(desk_transcribe, "engine", None)
+    monkeypatch.setattr(desk_transcribe, "_models", {})
+    monkeypatch.setattr(desk_transcribe, "model_path", lambda name: "MODEL-DIR")
+    seen = {}
+
+    class FakeModel:
+        def __init__(self, path, device, compute_type):
+            pass
+
+        def transcribe(self, path, **kw):
+            seen.update(kw)
+            return iter([]), None
+
+    monkeypatch.setitem(_sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    desk_transcribe.transcribe(str(tmp_path / "x.wav"), "base.en", hint="Names: Vicki Vavro.")
+    assert seen["initial_prompt"] == "Names: Vicki Vavro."
+    seen.clear()
+    desk_transcribe.transcribe(str(tmp_path / "x.wav"), "base.en")
+    assert "initial_prompt" not in seen
+
+
+# ── 📞 Calls: no call stays "In progress" for ever (2026-11-29) ──────────────────
+
+def test_status_callback_fills_a_missing_outcome(env):
+    store.start(env["db"], "CAhang", from_number=CALLER)
+    store.finish(env["db"], "CAhang")                               # ended, but nobody set an outcome
+    assert store.get(env["db"], "CAhang")["outcome"] in ("", None)
+    dv.status(env["db"], {"CallSid": "CAhang", "CallStatus": "completed"}, edition=r.BUSINESS)
+    assert store.get(env["db"], "CAhang")["outcome"] == "hung_up"
+
+
+def test_old_unfinished_calls_show_as_hung_up(env):
+    store.start(env["db"], "CAold", from_number=CALLER)
+    store.update(env["db"], "CAold", started_at="2026-11-28T15:04:00+00:00")
+    store.start(env["db"], "CAlive", from_number=CALLER)             # just started: may really be live
+    st, d = api(env, "GET", "/desk-api/calls")
+    words = {c["call_sid"]: c["outcome_words"] for c in d["calls"]}
+    assert words["CAold"] == "Hung up" and words["CAlive"] == "In progress"
+    st, d = api(env, "GET", "/desk-api/calls", q={"outcome": "hung_up"})
+    assert [c["call_sid"] for c in d["calls"]] == ["CAold"]
+
+
+def test_calls_filter_says_default_not_unrouted():
+    html = (ROOT / "desk" / "index.html").read_text(encoding="utf-8")
+    assert "['unrouted', 'Default']" in html and "['hung_up', 'Hung up']" in html and "'Unrouted'" not in html
+
+
+# ── background noise, the keypad directory, caller intake, keypad menu (2026-12-01, David) ──────────
+
+def test_speech_model_and_pause_go_on_every_gather():
+    tw = dv._doc(dv._gather(BASE, "hi"))
+    out = vs.apply_voice(tw, {"voice_speech_model": "deepgram_nova-3", "voice_speech_wait": 2})
+    assert 'speechModel="deepgram_nova-3" speechTimeout="2"' in out and 'speechTimeout="auto"' not in out
+    assert vs.apply_voice(tw, {"voice_speech_model": "default"}) .count('speechTimeout="auto"') == 1
+    assert vs.DEFAULTS["voice_retries"] == 3 and vs.DEFAULTS["voice_speech_model"] == "deepgram_nova-3"
+
+
+def test_ai_that_returns_unusable_text_is_retried_and_counts_as_a_miss(env, monkeypatch):
+    settings(env)
+    monkeypatch.setattr(vai, "ready", lambda s, e: (True, ""))
+    env["ai"].replies = [lambda s, u: {}, lambda s, u: {}]          # empty both times (first try + its retry)
+    call(env)
+    out = say(env, "blah blah traffic noise")
+    assert "Could you please say it again?" in out and "can't help with that" not in out
+    assert store.get(env["db"], "CA1")["state"]["misses"] == 1
+    env["ai"].replies = [{"say": "Sure, what's the address?", "action": "none", "args": {}}]
+    assert "what's the address" in say(env, "I need my windows cleaned")
+    assert store.get(env["db"], "CA1")["state"]["misses"] == 0      # understood: the count starts over
+
+
+def test_every_answer_ends_with_anything_else(env):
+    # 2026-12-01 (David: it doesn't say "how can I help" after every Q and A)
+    assert dv.follow_up("We sell a Mini Server for $700.") == (
+        "We sell a Mini Server for $700. Is there anything else I can help you with?")
+    assert dv.follow_up("Which one would you like?") == "Which one would you like?"
+    settings(env)
+    env["ai"].replies = [{"say": "We're open 8 to 5.", "action": "none", "args": {}}]
+    call(env)
+    assert "We're open 8 to 5. Is there anything else I can help you with?" in say(env, "when are you open")
+
+
+def test_quiet_after_an_answer_is_not_noise_and_ends_politely(env):
+    settings(env)
+    env["ai"].replies = [{"say": "We're open 8 to 5.", "action": "none", "args": {}}]
+    call(env)
+    say(env, "when are you open")
+    out = say(env, "")
+    assert "Are you still there?" in out and "didn't understand" not in out
+    say(env, "")
+    out = say(env, "")
+    assert dv.SILENT_GOODBYE in out and "<Hangup/>" in out and "<Record" not in out
+    assert desk_db.list_tickets(env["db"]) == []                 # no message, no call-back for a finished caller
+
+
+def test_the_ais_own_error_is_kept_and_shown_on_the_transcript(env, monkeypatch):
+    # 2026-12-01 (David: every call failed and the server only said "ProviderError")
+    settings(env)
+    monkeypatch.setattr(vai, "ready", lambda s, e: (True, ""))
+
+    def boom(system, user):
+        raise RuntimeError("HTTP 400: Your credit balance is too low")
+    monkeypatch.setattr(vai, "ask_fn", boom)
+    call(env)
+    out = say(env, "what products do you sell")
+    # the AI service is down: straight to a message, not "say it again" three times
+    assert "can't look that up right now" in out and "<Record" in out and "say it again" not in out
+    tx = dtools.get_call_transcript(env["db"], None, r.SOLO, call_sid="CA1")
+    assert "Why turns weren't understood:" in tx and "credit balance is too low" in tx
+
+
+def test_message_after_noise_goes_to_default_with_the_recording(env):
+    server(env)
+    store.start(env["db"], "VMn", from_number=CALLER)
+    store.update(env["db"], "VMn", state={"step": "voicemail", "heard_poorly": True})
+    env["ai"].replies = [{"summary": "invoice", "topic": "Billing and payments", "urgent": False}]
+    res = vm.process(env["db"], "VMn", "https://api.twilio.com/2010-04-01/Accounts/AC/Recordings/RE1", "RE1",
+                     edition=r.BUSINESS, base_url=BASE, business="VFS")
+    d = desk_db.get_ticket_detail(env["db"], res["ticket_id"], edition=r.BUSINESS)
+    assert desk_db.get_ticket(env["db"], res["ticket_id"])["assignee"] == "sched"   # the Default person, not Billing
+    assert d.get("attachments")                                       # they can listen to it
+    assert any("couldn't understand the caller" in m["body"] for m in d["messages"])
+
+
+def test_staff_name_repeated_back_with_yes_or_no():
+    # David: no keypad list (it can't scale past 9 people) - the name is said back and confirmed
+    st = {"step": "staff_who", "staff": "bill", "misses": 0}
+    d = dv.staff_decide(st, "mumble mumble", "", TEAM, "assistant")
+    assert d["say"] == "Sorry, I didn't catch who it's for. Please say their first and last name."
+    assert "press" not in d["say"]
+    d = dv.staff_decide(st, "Sam", "", TEAM, "assistant")
+    assert d["say"] == "A ticket for Sam. Is that right? Say yes or no." and st["internal_to"] == "sched"
+
+
+def test_staff_name_never_caught_files_to_default_with_the_recording(env):
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
+    call(env, "CAs", edition=r.BUSINESS, frm="+13865550002")              # Bill calls
+    say(env, "yes", sid="CAs", edition=r.BUSINESS)
+    say(env, "kshhh", sid="CAs", edition=r.BUSINESS)
+    say(env, "", sid="CAs", edition=r.BUSINESS)
+    out = say(env, "mmph", sid="CAs", edition=r.BUSINESS)
+    assert "couldn't make out the name" in out and "<Record" in out
+    env["ai"].replies = [{"summary": "ladder left at the Lopez job", "topic": "Billing and payments", "urgent": False}]
+    res = vm.process(env["db"], "CAs", "https://api.twilio.com/2010-04-01/Accounts/AC/Recordings/RE1", "RE1",
+                     edition=r.BUSINESS, base_url=BASE, business="VFS")
+    assert desk_db.get_ticket(env["db"], res["ticket_id"])["assignee"] == "sched"     # the Default person
+    d = desk_db.get_ticket_detail(env["db"], res["ticket_id"], edition=r.BUSINESS)
+    assert d.get("attachments")                                                       # the recording
+
+
+def test_staff_name_never_caught_takes_a_message_for_default():
+    st = {"step": "staff_who", "staff": "bill", "misses": 0}
+    for _ in range(2):
+        assert dv.staff_decide(st, "", "", TEAM, "assistant", tries=3)["do"] == "ask"
+    d = dv.staff_decide(st, "", "", TEAM, "assistant", tries=3)
+    assert d["do"] == "voicemail" and st["heard_poorly"] is True and st["internal_to"] == ""
+
+
+def test_staff_confirm_noise_asks_again_then_files_to_the_named_employee():
+    # David: the employee is identified but the rest can't be understood - file it to them anyway
+    st = {"step": "staff_confirm", "staff": "bill", "internal_to": "sched", "misses": 0}
+    d = dv.staff_decide(st, "kshhh", "", TEAM, "assistant", tries=3)
+    assert d["do"] == "ask" and d["say"] == "Sorry, I didn't catch that. Is the ticket for Sam? Say yes or no."
+    dv.staff_decide(st, "", "", TEAM, "assistant", tries=3)
+    d = dv.staff_decide(st, "", "", TEAM, "assistant", tries=3)
+    assert d["do"] == "record" and st["internal_to"] == "sched"
+    st = {"step": "staff_confirm", "staff": "bill", "internal_to": "sched", "misses": 0}
+    assert dv.staff_decide(st, "", "1", TEAM, "assistant")["do"] == "record"      # key 1 = yes
+    st = {"step": "staff_confirm", "staff": "bill", "internal_to": "sched", "misses": 0}
+    dv.staff_decide(st, "", "2", TEAM, "assistant")                                # key 2 = no
+    assert st["step"] == "staff_who"
+
+
+def test_name_and_number_helpers():
+    assert dv.clean_name("Yes, my name is jane smith.") == "Jane Smith"
+    assert dv.clean_name("") == ""
+    assert dv.heard_number("", "3865550123") == "+13865550123"
+    assert dv.heard_number("386 555 0123", "") == "+13865550123"
+    assert dv.heard_number("three eight six five five five oh one two three", "") == "+13865550123"
+    assert dv.heard_number("yes", "") == "" and dv.heard_number("", "12") == ""
+    assert dv.say_number("+13865550123") == "3 8 6, 5 5 5, 0 1 2 3"
+    assert dv.dashed_number("+13865550123") == "386-555-0123"
+
+
+def test_known_caller_name_is_not_asked_and_a_different_number_is_noted(env):
+    settings(env)
+    desk_db.upsert_contact(env["db"], name="Lopez", phone=CALLER)
+    env["ai"].replies = [{"say": "", "action": "propose_ticket", "args": {"details": "wash the driveway"}}]
+    call(env)
+    out = say(env, "driveway")
+    assert "name" not in out and "best number to call you back" in out
+    out = say(env, "", digits="3865550123")
+    assert "Lopez, call back at 3 8 6, 5 5 5, 0 1 2 3." in out
+    say(env, "yes")
+    t = desk_db.list_tickets(env["db"])[0]
+    assert "Call back at 386-555-0123." in desk_db.get_ticket(env["db"], t["ticket_id"])["description"]
+
+
+def test_no_caller_id_but_a_number_given_files_a_real_ticket(env):
+    settings(env)
+    env["ai"].replies = [{"say": "", "action": "propose_ticket", "args": {"title": "Windows", "details": "clean windows"}}]
+    call(env, frm="Anonymous")
+    say(env, "windows please")
+    out = say(env, "Jane Smith")
+    assert "What's the best number to call you back?" in out
+    assert "didn't get that" in say(env, "")
+    out = say(env, "", digits="3865550123")
+    assert "Jane Smith, call back at 3 8 6, 5 5 5, 0 1 2 3." in out
+    say(env, "yes")
+    t = desk_db.list_tickets(env["db"])[0]
+    assert t["title"] == "Windows"                                 # not a call-back ticket
+    c = desk_db.get_contact(env["db"], t["contact_id"])
+    assert c["name"] == "Jane Smith" and c["phone"] == "+13865550123"
+
+
+def test_topic_key_validation_and_menu_order(env):
+    topics = [dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS]
+    topics[2]["key"], topics[0]["key"] = "3", "2"
+    s = {"voice_menu": True, "voice_topics": topics}
+    assert [k for k, _r in vs.menu(s)] == ["2", "3"]
+    assert vs.menu(dict(s, voice_menu=False)) == []
+    bad = [dict(t) for t in topics]
+    bad[1]["key"] = "2"
+    with pytest.raises(desk_db.DeskError, match="key"):
+        server(env, voice_topics=bad)
+    bad[1]["key"] = "1"                                             # 0 and 1 are taken (person, message)
+    with pytest.raises(desk_db.DeskError, match="key"):
+        server(env, voice_topics=bad)
+
+
+def test_phone_tab_saves_the_noise_and_menu_settings():
+    out = gp.form_to_values({"voice_speech_model": "googlev2_telephony", "voice_speech_wait": "3",
+                             "voice_retries": "4", "voice_menu": True,
+                             "voice_topics": [{"name": "Billing", "listen": "", "key": "2"}]}, r.BUSINESS)
+    assert out["voice_speech_model"] == "googlev2_telephony" and out["voice_speech_wait"] == 3
+    assert out["voice_retries"] == 4 and out["voice_menu"] is True and out["voice_topics"][0]["key"] == "2"
+    src = (ROOT / "desk_gui_phone.py").read_text(encoding="utf-8")
+    assert "Noisy calls" in src and "Keypad menu" in src and '("Key",)' in src
+
+
+def _employee_call(env, on):
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24],
+           voice_staff_as_customer=on)
+    env["ai"].replies = [{"say": "", "action": "propose_ticket", "args": {"details": "clean the shop windows"}},
+                         {"say": "", "action": "quote", "args": {"service": "WIN-EXT"}}]
+    call(env, "CAe", edition=r.BUSINESS, frm="+13865550002")                  # Bill, an employee
+    say(env, "no", sid="CAe", edition=r.BUSINESS)                             # no internal ticket
+
+
+def test_employee_can_file_and_book_like_a_customer_when_switched_on(env):
+    # 2026-12-02 (David: "allow employees to buy and schedule services through the AI Assistant")
+    _employee_call(env, True)
+    out = say(env, "I need my shop windows cleaned", sid="CAe", edition=r.BUSINESS)
+    assert "May I have your name" in out and "belongs to our team" not in out
+    system = env["ai"].calls[-1][0]
+    assert "Help them exactly like a customer" in system and "not a customer" not in system
+
+
+def test_employee_is_kept_off_customer_requests_when_switched_off(env):
+    _employee_call(env, False)
+    out = say(env, "I need my shop windows cleaned", sid="CAe", edition=r.BUSINESS)
+    assert "belongs to our team" in out.split("<Record")[0] and desk_db.list_tickets(env["db"]) == []
+    assert "best number to call you back" not in out                          # not the customer prompt
+    env["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN-EXT"}}]
+    call(env, "CAe2", edition=r.BUSINESS, frm="+13865550002")
+    say(env, "no", sid="CAe2", edition=r.BUSINESS)
+    out = say(env, "how much for exterior windows", sid="CAe2", edition=r.BUSINESS)
+    assert "Booking by phone is for customers" in out
+    assert vs.DEFAULTS["voice_staff_as_customer"] is False
+    src = (ROOT / "desk_gui_phone.py").read_text(encoding="utf-8")
+    assert "Employees can get quotes, book services and file requests like a customer" in src
+
+
+def test_greet_everyone_the_same(env):
+    """2026-12-02 (David: "I meant just in the greeting message"): with 'Greet everyone the same' on, an employee
+    hears the customers' greeting (and its recording notice) by name, then the usual internal-ticket question.
+    A known customer is greeted by name too; an unknown caller gets the plain greeting."""
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24],
+           voice_greeting="Hello, my name is Lexy. This line is being recorded.", voice_same_for_all=True)
+    out = call(env, "CAs1", edition=r.BUSINESS, frm="+13865550002")                # Bill, an employee
+    assert ("Hi Bill. Hello, my name is Lexy. This line is being recorded. Would you like to file an internal "
+            "ticket for another employee? Say yes or no.") in out
+    assert dv.NOTICE not in out and "press 0" not in out                           # no second notice, no extra lines
+    assert dv.store.get(env["db"], "CAs1")["state"]["step"] == "staff_offer"        # the rest of the call as before
+    desk_db.upsert_contact(env["db"], name="Mrs. Lopez Garcia", phone="386-555-0177",
+                           actor={"id": "portal", "role": "customer"})
+    out = call(env, "CAs2", edition=r.BUSINESS, frm="+13865550177")
+    assert "Hi Mrs. Lopez. Hello, my name is Lexy." in out
+    out = call(env, "CAs3", edition=r.BUSINESS, frm="+13865550178")                # unknown
+    assert "Hi " not in out and "Hello, my name is Lexy." in out
+
+
+def test_greet_everyone_the_same_is_off_by_default(env):
+    assert vs.DEFAULTS["voice_same_for_all"] is False
+    server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
+    out = call(env, "CAs4", edition=r.BUSINESS, frm="+13865550002")
+    assert "internal ticket" in out                                                # the employee question, as before
+    assert dv.greet_name("Mrs. Lopez") == "Mrs. Lopez" and dv.greet_name("david vavro") == "david"
+    assert "voice_same_for_all" in gp.BOOL_FIELDS
+
+
+def _menu_server(env, **kw):
+    topics = [dict(t, employee="", backup="") for t in vs.DEFAULT_TOPICS]
+    topics[2].update(employee="bill", backup="backup", key="2")        # Billing and payments
+    server(env, voice_menu=True, voice_topics=topics, **kw)
+    return topics[2]["name"]
+
+
+def test_menu_in_the_greeting_and_a_key_rings_the_topic_employee(env):
+    name = _menu_server(env, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
+    out = call(env, edition=r.BUSINESS)
+    assert f"For {name}, press 2." in out
+    out = say(env, "", digits="2", edition=r.BUSINESS)
+    assert "<Dial" in out and "+13865550002" in out and "Connecting you to Bill" in out
+    st = store.get(env["db"], "CA1")["state"]
+    assert st["menu_topic"] == name and st["menu_key"] == "2"
+    out = dv.dial_done(env["db"], {"CallSid": "CA1", "DialCallStatus": "no-answer"}, edition=r.BUSINESS, base_url=BASE)
+    assert "<Record" in out                                        # nobody picked up: a message for that topic
+
+
+def test_menu_out_of_hours_takes_a_message_routed_by_the_key(env):
+    name = _menu_server(env, voice_mode="assistant", voice_transfer_number="+13865559999",
+                        voice_transfer_hours=[20, 21] if dt.datetime.now().hour < 12 else [1, 2])
+    call(env, edition=r.BUSINESS)
+    out = say(env, "", digits="2", edition=r.BUSINESS)
+    assert "<Record" in out and "<Dial" not in out
+    env["ai"].replies = [{"summary": "something", "topic": "Weather chat", "urgent": False}]   # the AI guesses wrong
+    res = vm.process(env["db"], "CA1", "https://api.twilio.com/2010-04-01/Accounts/AC/Recordings/RE1", "RE1",
+                     edition=r.BUSINESS, base_url=BASE, business="VFS")
+    assert desk_db.get_ticket(env["db"], res["ticket_id"])["assignee"] == "bill"     # the key wins
+    _ = name
+
+
+def test_messages_mode_menu_waits_for_a_key_then_records(env):
+    _menu_server(env)
+    out = call(env, edition=r.BUSINESS)
+    assert '<Gather input="dtmf"' in out and "<Record" not in out and "press 2" in out
+    out = say(env, "", digits="", edition=r.BUSINESS)              # no key: the message
+    assert "<Record" in out
 
 
 # ── installer ──────────────────────────────────────────────────────────────────

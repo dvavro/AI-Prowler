@@ -347,10 +347,15 @@ def _confirmed(box, person):
 
 def test_cp_21_calendar_file(box, person):
     who, p, token = _confirmed(box, person)
-    with p.expect_download() as d:
-        p.locator("#bkIcs").click()
-    text = Path(d.value.path()).read_text(encoding="utf-8")
-    assert "BEGIN:VCALENDAR" in text and "BEGIN:VEVENT" in text
+    # 2026-12-01: a plain link (iPhone Safari offers "Add to Calendar"), not a download; plus Google Calendar
+    href = p.locator("#bkIcs").get_attribute("href")
+    assert href.endswith("/visit.ics") and p.locator("#bkIcs").get_attribute("download") is None
+    r = p.request.get(href if href.startswith("http") else p.url.split("/support")[0] + href)
+    assert r.ok and "text/calendar" in r.headers.get("content-type", "")
+    text = r.text()
+    assert "BEGIN:VCALENDAR" in text and "BEGIN:VEVENT" in text and "METHOD:PUBLISH" in text
+    g = p.locator("#bkGcal").get_attribute("href")
+    assert g.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE")
 
 
 def test_cp_22_cancel_frees_the_slot(box, person):

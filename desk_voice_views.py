@@ -46,6 +46,11 @@ def _row(c) -> dict:
 def list_calls(db, actor, edition, *, limit=50, outcome="", number="", since="", ticket_id=""):
     if rules.is_external(actor):
         raise desk_db.NotFoundError("not found")
+    try:                                   # nothing can still be live past the call-length limit (+5 min)
+        limit_min = int(desk_db.get_settings(db).get("voice_max_call_minutes") or 10)
+        store.close_unfinished(db, limit_min + 5)
+    except Exception:  # noqa: BLE001
+        pass
     rows = store.list_calls(db, limit=max(1, min(int(limit or 50), 500)), outcome=outcome or None,
                             number=number or None, since=since or None, ticket_id=ticket_id or None)
     return [_row(c) for c in rows if _visible(db, c, actor, edition)]
@@ -73,6 +78,10 @@ def transcript_text(db, call_sid, actor, edition) -> str:
         head += f" — ticket {c['ticket_id']}"
     lines = [head] + [f"[{t['at'][11:19]}] {'Caller' if t['who'] == 'caller' else 'Assistant'}: {t['text']}"
                       for t in c["turns"]]
+    # 2026-12-01: why turns weren't understood (nothing heard, or the AI's own error) - for diagnosing calls
+    whys = ((store.get(db, call_sid) or {}).get("state") or {}).get("miss_why") or []
+    if whys:
+        lines.append("Why turns weren't understood: " + " | ".join(whys))
     return "\n".join(lines)
 
 

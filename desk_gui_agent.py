@@ -729,6 +729,22 @@ def _value_for(pairs, label):
     return {lab: v for v, lab in pairs}.get(label, label)
 
 
+def tip_position(wx: int, wy: int, wh: int, tw: int, th: int, sw: int, sh: int, margin: int = 8) -> tuple:
+    """Where a hover box goes: below the widget if it fits, else above it, else moved up just enough to fit
+    on the screen - and never off the right or left edge (2026-12-02, David: the Natural voice help ran off the screen)."""
+    x = min(wx + 12, sw - tw - margin)
+    x = max(margin, x)
+    below = wy + wh + 4
+    above = wy - th - 4
+    if below + th <= sh - margin:
+        y = below
+    elif above >= margin:
+        y = above
+    else:
+        y = max(margin, sh - th - margin)
+    return x, y
+
+
 def _tooltip(widget, text: str, wrap: int = 360):
     """Hover help for a Tk widget (shows after a short pause, hides on leave)."""
     import tkinter as tk
@@ -737,12 +753,17 @@ def _tooltip(widget, text: str, wrap: int = 360):
     def show():
         if state["tip"] or not text:
             return
-        x, y = widget.winfo_rootx() + 12, widget.winfo_rooty() + widget.winfo_height() + 4
         tip = tk.Toplevel(widget)
         tip.wm_overrideredirect(True)
-        tip.wm_geometry(f"+{x}+{y}")
+        tip.withdraw()                                  # measure first, then place on screen
         tk.Label(tip, text=text, justify="left", wraplength=wrap, background="#fffbe6",
                  relief="solid", borderwidth=1, font=("Arial", 9), padx=6, pady=4).pack()
+        tip.update_idletasks()
+        x, y = tip_position(widget.winfo_rootx(), widget.winfo_rooty(), widget.winfo_height(),
+                            tip.winfo_reqwidth(), tip.winfo_reqheight(),
+                            widget.winfo_screenwidth(), widget.winfo_screenheight())
+        tip.wm_geometry(f"+{x}+{y}")
+        tip.deiconify()
         state["tip"] = tip
 
     def enter(_e):

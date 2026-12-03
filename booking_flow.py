@@ -162,14 +162,17 @@ def ensure_hold(jobs_db: str, settings: dict, service_code: str, hold_id: str, w
 def create_pending(jobs_db: str, settings: dict, hold: dict, *, backups=(), customer_id: str,
                    customer_name: str, service_name: str, notes: str = "", street: str = "", city: str = "",
                    state: str = "", zip_code: str = "", edition: str, now=None, made_by: str = "",
-                   check_backups: bool = True) -> dict:
+                   check_backups: bool = True, price: float | None = None) -> dict:
     """The job (Pending Approval, no date) + its booking_requests record; the checkout hold
-    becomes the booking's pending hold. Returns {"job_id", "label", "backups"}.
-    made_by: the staff member booking for the customer (Phase 3); '' = the website."""
+    becomes the booking's pending hold. Returns {"job_id", "label", "backups", "summary"}.
+    made_by: the staff member booking for the customer (Phase 3), or "phone assistant"; '' = the website.
+    price: the agreed price (a phone quote); None = the service's list price (2026-12-01, David: the booking
+    had no price on the job or the ticket)."""
     from db_write_ops import generate_next_id
     now = _now(now)
     first = key_of(hold)
     svc = bdb.service(jobs_db, hold["service_code"])
+    info = service_summary(jobs_db, svc.code, minutes=svc.minutes, price=price)
     allowed = int(settings.get("booking_backups", 2))
     picked = []
     if backups:
@@ -182,27 +185,51 @@ def create_pending(jobs_db: str, settings: dict, hold: dict, *, backups=(), cust
     choices = {"first": first, "first_label": label_of(first),
                "backups": [{"key": k, "label": label_of(k)} for k in picked]}
     by = (made_by or "").strip()[:80]
-    details = "\n".join(x for x in (notes.strip(), f"Wants: {label_of(first)}",
+    # whether it waits for approval is decided after this (decide()) - the note says only how it was booked
+    details = "\n".join(x for x in (notes.strip(), info["line"], f"Wants: {label_of(first)}",
                                     ("Or: " + "; ".join(label_of(k) for k in picked)) if picked else "",
-                                    f"Booked by {by} for the customer." if by else
-                                    "Booked on the website — waiting for approval.") if x)
+                                    booked_via(by)) if x)
     with transaction(jobs_db) as conn:
         jid = generate_next_id(conn, "jobs", "job_id", "JOB", 4)
         stamp = utcnow_iso()
         conn.execute("INSERT INTO jobs (job_id, customer_id, customer_name, customer_type, street_address, city, "
                      "state, zip, service_type, service_details, est_duration, est_duration_unit, job_status, "
-                     "schedule_type, created_by, last_edited_by, last_edited_at) "
-                     "VALUES (?, ?, ?, 'Residential', ?, ?, ?, ?, ?, ?, ?, 'min', 'Pending Approval', 'Soft', ?, ?, ?)",
+                     "schedule_type, quote_amount, created_by, last_edited_by, last_edited_at) "
+                     "VALUES (?, ?, ?, 'Residential', ?, ?, ?, ?, ?, ?, ?, 'min', 'Pending Approval', 'Soft', ?, ?, ?, ?)",
                      (jid, customer_id, customer_name or None, street or None, city or None, state or None,
-                      zip_code or None, service_name or svc.code, details, svc.minutes, by or bdb.WEB_BOOKING,
-                      by or bdb.WEB_BOOKING, stamp))
+                      zip_code or None, service_name or svc.code, details, svc.minutes, info["price"],
+                      by or bdb.WEB_BOOKING, by or bdb.WEB_BOOKING, stamp))
         conn.execute("INSERT INTO booking_requests (job_id, path, service_code, choices_json, status, created_at) "
                      "VALUES (?, 'book', ?, ?, 'pending', ?)", (jid, svc.code, json.dumps(choices), stamp))
         conn.execute("UPDATE booking_holds SET kind = 'pending', job_id = ?, contact_hash = NULL, expires_at = ? "
                      "WHERE hold_id = ?",
                      (jid, (now + dt.timedelta(hours=int(settings.get("booking_release_hours", 72))))
                       .isoformat(timespec="seconds"), hold["hold_id"]))
-    return {"job_id": jid, "label": choices["first_label"], "backups": [b["label"] for b in choices["backups"]]}
+    return {"job_id": jid, "label": choices["first_label"], "backups": [b["label"] for b in choices["backups"]],
+            "summary": info["line"], "price": info["price"], "via": booked_via(by)}
+
+
+def service_summary(jobs_db: str, code: str, *, minutes: int | None = None, price: float | None = None) -> dict:
+    """{"line": "Service: Storefront window cleaning (WIN-STORE) — $75, about 60 min", "price": 75.0 or None}
+    for the ticket and the job (2026-12-01). The price is the agreed one when given, else the list price."""
+    row = next((r for r in bdb.list_services(jobs_db) if r["code"] == code), None) or {}
+    amount = price if price is not None else (row.get("unit_price") or None)
+    mins = minutes if minutes is not None else row.get("minutes")
+    bits = [f"${amount:,.2f}".replace(".00", "") if amount else "", f"about {mins} min" if mins else ""]
+    tail = ", ".join(b for b in bits if b)
+    return {"line": f"Service: {row.get('name') or code} ({code})" + (f" — {tail}" if tail else ""),
+            "price": round(float(amount), 2) if amount else None}
+
+
+def booked_via(made_by: str = "") -> str:
+    """How a booking was made, in plain words, for the job and the ticket (2026-12-01, David: "where the scheduling
+    was done (Web, Phone)")."""
+    by = (made_by or "").strip()
+    if not by:
+        return "Booked by: the customer, on the website booking page."
+    if by.lower() == "phone assistant":
+        return "Booked by: the phone assistant, on a call."
+    return f"Booked by: {by}, for the customer (staff booking)."
 
 
 def link_ticket(jobs_db: str, job_id: str, ticket_id: str) -> None:
@@ -696,7 +723,23 @@ def view(jobs_db: str, job_id: str, settings: dict, *, now=None) -> dict | None:
            "can_cancel": can_change and st in ("pending", "suggested", "scheduled", "reschedule"),
            "change_note": "" if can_change else why,
            "ics": st in ("scheduled", "reschedule") and bool(b["scheduled_key"])}
+    out["google_cal"] = google_cal_url(b) if out["ics"] else ""
     return out
+
+
+def google_cal_url(b: dict, business: str = "") -> str:
+    """A Google Calendar "add event" link for a confirmed visit (2026-12-01, David: "Add to Calendar does not
+    really work well on my iPhone") - next to the .ics, which iPhones and Outlook open."""
+    from urllib.parse import urlencode
+    if not b.get("scheduled_key"):
+        return ""
+    d, s, e = _parse_key(b["scheduled_key"])
+    f = lambda t: f"{d:%Y%m%d}T{t.replace(':', '')}00"   # noqa: E731 — local time, as in ics()
+    what = b["job"].get("service_type") or "Service visit"
+    where = ", ".join(x for x in (b["job"].get("street_address"), b["job"].get("city")) if x)
+    q = {"action": "TEMPLATE", "text": (business + ": " if business else "") + what,
+         "dates": f"{f(s)}/{f(e)}", "details": "Arrival window " + label_of(b["scheduled_key"]), "location": where}
+    return "https://calendar.google.com/calendar/render?" + urlencode(q)
 
 
 def to_approve(jobs_db: str) -> list:
@@ -768,7 +811,8 @@ def ics(jobs_db: str, job_id: str, *, business: str = "", uid_host: str = "ai-pr
     clean = lambda t: str(t or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", " ")  # noqa: E731
     where = ", ".join(x for x in (b["job"].get("street_address"), b["job"].get("city")) if x)
     return "\r\n".join([
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AI-Prowler//Service booking//EN", "BEGIN:VEVENT",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AI-Prowler//Service booking//EN", "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH", "BEGIN:VEVENT",
         f"UID:{job_id}@{uid_host}", f"DTSTAMP:{dt.datetime.now(dt.timezone.utc):%Y%m%dT%H%M%SZ}",
         f"DTSTART:{f(s)}", f"DTEND:{f(e)}",
         f"SUMMARY:{clean((business + ': ' if business else '') + (b['job'].get('service_type') or 'Service visit'))}",

@@ -66,10 +66,14 @@ def archive(conn, ctx: RequestContext, estimate_id: int, confirm: bool = False) 
     title = fam[-1]["title"]
     if not live:
         return {"ok": True, "archived": 0, "message": f"'{title}' is already archived."}
+    # 2026-12-02 (David: "when I try to archive the first one for 6K it archives both projects"): say it when the
+    # project has more than one version - they're archived (and restored) together.
+    both = (f" This archives all {len(fam)} versions of the project together ("
+            + ", ".join(f"v{e['revision']}" for e in fam) + ")." if len(fam) > 1 else "")
     if not confirm:
         raise ConfirmationRequired(
-            f"Archive '{title}'? It's hidden from Projects and the Dashboard; nothing is deleted and you can restore "
-            "it from Projects (status: Archived). Call again with confirm=true.",
+            f"Archive '{title}'?{both} It's hidden from Projects and the Dashboard; nothing is deleted and you can "
+            "restore it from Projects (status: Archived). Call again with confirm=true.",
             estimate_ids=_ids(fam), changes=[f"v{e['revision']}: {e['status']} -> archived" for e in live])
     ids = [e["id"] for e in live]
     with service.transaction(conn):
@@ -81,7 +85,8 @@ def archive(conn, ctx: RequestContext, estimate_id: int, confirm: bool = False) 
                      f" AND estimate_id IN ({_in(_ids(fam))}) AND state NOT IN ('done', 'cancelled')",
                      (ctx.company_id, *_ids(fam)))
     return {"ok": True, "archived": len(ids), "estimate_ids": ids,
-            "message": f"'{title}' archived. Find it on Projects with the Archived status to restore it."}
+            "message": f"'{title}' archived" + (f" (all {len(fam)} versions)" if len(fam) > 1 else "")
+                       + ". Find it on Projects with the Archived status to restore it."}
 
 
 def restore(conn, ctx: RequestContext, estimate_id: int, confirm: bool = False) -> dict:

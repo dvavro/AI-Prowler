@@ -123,7 +123,11 @@ def bid_html(bid: dict, company: dict, customer: dict) -> str:
             rows.append(f'<tr class="sec"><td colspan="2">{_e(sec["title"])}</td>'
                         f'<td class="m">{format_cents(_subtotal(sec))}</td></tr>')
         for ln in sec["lines"]:
-            rows.append(f'<tr><td>{_e(ln["description"])}</td><td class="q">{_e(ln["quantity"])} {_e(ln["unit"])}</td>'
+            # 2026-11-30 (David): an example picture beside a window, door or shutter line (a data: URL kept in the
+            # snapshot, so the quote never needs the app to show it)
+            uri = (snap.get("pictures") or {}).get(ln.get("picture") or "")
+            pic = (f'<img class="pic" src="{_e(uri)}" alt="">' if uri and uri.startswith("data:image/") else "")
+            rows.append(f'<tr><td>{pic}{_e(ln["description"])}</td><td class="q">{_e(ln["quantity"])} {_e(ln["unit"])}</td>'
                         f'<td class="m">{format_cents(ln["price_cents"])}</td></tr>')
     adj = snap["totals"].get("adjustment_cents", 0)
     if adj:
@@ -148,6 +152,7 @@ def bid_html(bid: dict, company: dict, customer: dict) -> str:
  tr.sec td{{font-weight:600;background:#f3f6fa}} tr.total td{{font-weight:700;font-size:17px;border-top:2px solid #1d2433;border-bottom:none}}
  .meta td{{border:none;padding:2px 0;font-size:13px;white-space:nowrap}} .sign{{margin-top:36px;display:flex;gap:32px}}
  ul.scope{{margin:4px 0 0;padding-left:18px;color:#5b6475;font-size:13px}}
+ img.pic{{width:56px;height:56px;object-fit:contain;float:left;margin:0 10px 0 0;border:1px solid #e3e7ee;border-radius:4px;background:#fff}}
  .notice{{margin:20px 0 0;padding:12px 14px;border:1px solid #f0c36d;background:#fff8e6;border-radius:6px;font-size:14px}}
  .notice ul{{margin:6px 0 0;padding-left:18px}}
  .sign div{{flex:1;border-top:1px solid #1d2433;padding-top:6px;font-size:12px;color:#5b6475}}

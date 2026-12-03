@@ -77,7 +77,7 @@ def route(m: str, sub: str, req, ctx, conn):
             from estimator.takeoff import wiring_svg
             return Response(200, "image/svg+xml", wiring_svg.get(path).encode("utf-8"),
                             {"Cache-Control": "no-store", **SECURITY_HEADERS})
-        name = f"{draw_plans.SHEETS[key]} - AI design (estimate {est['id']}).dxf"
+        name = f"{draw_plans.sheet_title(key, st.get('design'))} - AI design (estimate {est['id']}).dxf"
         return Response(200, "application/dxf", path.read_bytes(),
                         {"Cache-Control": "no-store", **SECURITY_HEADERS,
                          "Content-Disposition": f'attachment; filename="{name}"'})

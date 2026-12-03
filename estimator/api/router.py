@@ -105,6 +105,8 @@ Sprint 17 (Coder 2): Reports and the plan revision overlay - see estimator/api/r
   POST /auto-run, GET /auto-run/<id>, POST /auto-run/<id>/rerun, POST /measurements/<id>/retarget|mark-agent
   AI Log - see estimator/api/ai_log_api.py: GET /ai-log?limit=&offset=&auto_run_id=&task_id=&role=&estimate_id=,
   GET /ai-log/<id>, GET /ai-log/<id>/image/<n> (the Agents screen's AI Log page, #/agents/ai-log)
+Pictures (2026-11-30) - see estimator/api/pictures_api.py: GET /pictures?ref=, GET /pictures/choices?module_id=,
+  POST /pictures {ref, image}, POST /pictures/remove {ref} (price book material items and trade choices)
 Sprint 8 (Coder 2): Estimates screen - see estimator/api/estimate_api.py: GET /estimates/<id>/detail|validate|history,
   POST /estimates/<id>/options[/choose], /lines, /calculate, /revision, /use-measurements; links in estimator/api/links.py
 Static: /estimator and /estimator/<file> from estimator/ui/web/.
@@ -592,7 +594,11 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     mm = _QUESTIONS.match(sub)
     if mm and m == "GET":
         from estimator.estimating import quick
-        return _json(200, quick.questions(mm.group(1)))
+        from estimator.modules import get_registry
+        from estimator.pricing import pictures
+        # 2026-11-30: each choice's picture (yours or the trade's built-in drawing) for the windows list and pop-ups
+        return _json(200, pictures.add_to_questions(conn, ctx.company_id, get_registry().get(mm.group(1)),
+                                                    quick.questions(mm.group(1))))
 
     if sub == "/quick" and m == "POST":
         return _quick(req, ctx, conn, see)
@@ -632,6 +638,11 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     if autorun_api.handles(sub):
         return autorun_api.route(m, sub, req, ctx, conn)
 
+    # ---------------------------------------------------------- 2026-12-02: the project's generated drawings, in one list
+    from estimator.api import drawings_api
+    if drawings_api.handles(sub):
+        return drawings_api.route(m, sub, req, ctx, conn)
+
     # ---------------------------------------------------------- 2026-11-19: the Wiring run (Measure screen)
     from estimator.api import wiring_api
     if wiring_api.handles(sub):
@@ -646,6 +657,11 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     from estimator.api import ai_log_api
     if ai_log_api.handles(sub):
         return ai_log_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-11-30: pictures of price book items and choices
+    from estimator.api import pictures_api
+    if pictures_api.handles(sub):
+        return pictures_api.route(m, sub, req, ctx, conn)
 
     # ---------------------------------------------------------- Sprint 5: Plans (plan engine, sheets, scales)
     if sub == "/plans" or sub.startswith(("/plan-sets/", "/sheets/", "/viewports/", "/schedule-rows/")):
@@ -784,6 +800,8 @@ def _price_book(m: str, sub: str, req: Request, ctx, conn) -> Response:
             out["prices"] = [p for p in out["prices"] if p.get("module_id") not in off]
             out.update(count=len(out["prices"]), samples_left=sum(1 for p in out["prices"] if p["sample"]),
                        trades_off=sorted(off))
+        from estimator.pricing import pictures
+        pictures.add_to_prices(conn, ctx.company_id, out["prices"])      # 2026-11-30: material items' pictures
         return _json(200, out)
     if sub == "/price-book" and m == "POST":
         b = _body(req)

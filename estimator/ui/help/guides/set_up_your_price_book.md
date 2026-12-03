@@ -29,6 +29,13 @@ Every construction trade has a permit and an inspection fee item (and concrete, 
 - Click **📈 History** on a price to see every dated price it has had, how many estimates used it, and what jobs really paid (from the job costs recorded after each job). When two or more jobs show your price is 10% or more off, it says so.
 - The line at the top shows what's added on top of these costs: overhead, profit, labor burden, tax and the minimum charge. The owner changes them in **Settings → Tax, markups and labor**.
 
+## Pictures of your products
+- Every **material** item has a **Picture** column. Click **🖼 Add picture** and pick a photo of the product you install (JPEG, PNG or WebP; it's made smaller before it's sent). **🖼 Change** replaces it, **Remove** takes it off. Click a picture to see it big.
+- Some trades ship simple drawings (Windows and Doors: every window style, the doors and each shutter type). A drawing shows until you add your own photo; removing your photo brings the drawing back.
+- Pick a trade in **Show** to see **🖼 Pictures for … choices**: a card for each choice in that trade's lists (window style, glass, frame, shutter type). Add your own photo to any of them the same way.
+- Where they show: next to the Style or shutter Type you pick in the Windows and Doors list (click it to see it big), beside each choice when you hover **Style** or **Type**, and on the customer's quote next to each window, door and shutter line. A photo on the price book item wins over the choice's picture on the quote.
+- A quote keeps the pictures it was made with, so changing a picture later doesn't change a quote already made.
+
 ## Good to know
 - Changing a price never changes a quote that's already been made.
 - Rows with a different unit are skipped, never converted.

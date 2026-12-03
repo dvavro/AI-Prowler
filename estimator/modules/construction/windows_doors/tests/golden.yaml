@@ -15,3 +15,54 @@
   answers: {garage_doors: 1, casing: false, permit: false}
   expected_lines: {removal: 5625, garage_doors: 130000, install: 45000}
   expected_total_cents: 180625
+- name: Typed list - impact windows, casement, impact entry door and impact slider
+  answers:
+    openings:
+      - {location: Master bedroom, width: 36, height: 60, qty: 2, style: single_hung, glass: impact, frame: vinyl}
+      - {location: Kitchen, width: 24, height: 36, style: casement, frame: aluminum}
+      - {location: Front, width: 36, height: 80, style: entry_door, glass: impact}
+      - {location: Back, width: 72, height: 80, style: patio_slider, glass: impact}
+  # row 1: 2 x 15 sq ft = 30 x $70; row 2: 6 sq ft x $30 + crank $85; row 3 impact entry $2,600; row 4: 40 sq ft x $80
+  # removal 5 x 0.75 hr; install 2x1.5x1.25 + 1.75 + 3x1.25 + 4x1.25x1.5 (over 24 sq ft) = 16.75 hr
+  # casing (96x2x2 + 60x2 + 116x2 + 152x2) / 12 = 86.6667 lf x 1.05 x $2.75; hardware for the 2 doors
+  expected_lines: {"win_vinyl_impact#1": 210000, "win_alum_std#2": 18000, "win_crank#2": 8500, "entry_impact#3": 260000,
+                   "slider_impact#4": 320000, removal: 28125, install: 125625, sealant: 4000, hardware: 9000,
+                   casing: 25025, permit: 15000}
+  expected_total_cents: 1023275
+- name: Typed list - shutters only, no permit or casing
+  answers:
+    shutters:
+      - {location: Front windows, width: 36, height: 60, qty: 3, type: bahama}
+      - {location: Lanai, width: 120, height: 96, type: roll_down}
+      - {location: Small window, width: 24, height: 24, qty: 2, type: storm_panel}
+    casing: false
+    permit: false
+  # bahama 3 x $450; roll-down 80 sq ft x $50; panels 2 x 10 sq ft minimum x $12; install 3x1.5 + 4 + 2x0.75 = 10 hr
+  expected_lines: {"shutter_bahama#1": 135000, "shutter_rolldown#2": 400000, "shutter_panel#3": 24000,
+                   shutter_install: 75000}
+  expected_total_cents: 634000
+- name: Interior shutters - plantation, bypass on a slider with hidden tilt, motorized cafe in the bath
+  answers:
+    interior_shutters:
+      - {location: Office, width: 36, height: 72}
+      - {location: Patio, width: 72, height: 80, style: bypass, louver: l4_5, material: wood, tilt: hidden}
+      - {location: Bath, width: 24, height: 24, qty: 2, style: cafe, material: vinyl, tilt: motorized}
+    permit: false
+  # office 18 sq ft composite x $26; patio 40 sq ft wood x $34 + hidden tilt 40 x $3 + track $175;
+  # bath 2 x 6 sq ft minimum vinyl x $20 + 2 motors x $450; install 1.25 + 2.5 + 2 x 1 = 5.75 hr x $75
+  expected_lines: {"ishutter_composite#1": 46800, "ishutter_wood#2": 136000, "ishutter_hidden#2": 12000,
+                   "ishutter_track#2": 17500, "ishutter_vinyl#3": 24000, "ishutter_motor#3": 90000, ishutter_install: 43125}
+  expected_total_cents: 369425
+- name: Full-frame replacement in block with a wood buck (CBS) - 8 single hung windows
+  answers:
+    install: full_frame
+    wall: masonry_buck
+    openings:
+      - {location: Bedrooms, width: 36, height: 60, qty: 8}
+    casing: false
+    permit: false
+  # 8 x 15 sq ft x $35; removal 8 x 0.75 x 1.5 (full frame) = 9 hr; install 8 x 1.5 x 1.25 (buck) x 1.25 (full frame)
+  # = 18.75 hr; flashing 8 x $25; anchors 8 x $18; buck 8 x (36 + 60) x 2 / 12 = 128 lf x 1.10 x $4.50; stucco 8 x $125
+  expected_lines: {"win_vinyl_std#1": 420000, removal: 67500, install: 140625, flashing: 20000, masonry_anchors: 14400,
+                   masonry_buck: 63360, stucco_patch: 100000}
+  expected_total_cents: 825885

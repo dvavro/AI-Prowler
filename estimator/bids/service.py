@@ -123,7 +123,7 @@ def _shown(ln: dict) -> tuple:
     return ln["quantity"], ln["unit"]
 
 
-def _snapshot(est: dict, registry=None) -> dict:
+def _snapshot(est: dict, registry=None, picture_for=None) -> dict:
     from estimator.modules import get_registry
     reg = registry or get_registry()
     sections, line_sum, tax = [], 0, 0
@@ -141,6 +141,10 @@ def _snapshot(est: dict, registry=None) -> dict:
                           # 2026-11-22: which module line made it and its own tax, so Make it a job can tell a
                           # month's repeating work from one-time work (decision B)
                           "rule": (ln.get("calc") or {}).get("rule"), "tax_cents": ln_tax})
+            # 2026-11-30 (David): the example picture the customer sees beside this line (window style, shutter type)
+            ref = picture_for(mod, sec, ln) if picture_for else None
+            if ref:
+                lines[-1]["picture"] = ref
             line_sum += ln_total - ln_tax
             tax += ln_tax
         if lines:
@@ -255,7 +259,18 @@ def generate(conn, ctx: RequestContext, estimate_id: int, *, customer: dict | No
     detail = price_detail or tpl.get("price_detail") or "lines"
     if detail not in PRICE_DETAILS:
         raise InvalidInput(f"price_detail must be one of {PRICE_DETAILS}", field="price_detail")
-    snap = _snapshot(est, registry)
+    # 2026-11-30 (David): window, door and shutter lines show their example picture; the pictures go in the snapshot
+    # (once each) so the quote keeps what the customer saw even if the picture is changed later
+    from estimator.pricing import pictures
+    uploads = pictures.uploaded_refs(conn, ctx.company_id)
+    snap = _snapshot(est, registry, lambda mod, sec, ln: pictures.line_ref(conn, ctx.company_id, mod, ln,
+                                                                         sec.get("answers"), uploads))
+    refs = {ln["picture"] for s in snap["sections"] for ln in s["lines"] if ln.get("picture")}
+    snap["pictures"] = {r: uri for r in sorted(refs) if (uri := pictures.data_uri(conn, ctx.company_id, r, registry))}
+    for s in snap["sections"]:
+        for ln in s["lines"]:
+            if ln.get("picture") and ln["picture"] not in snap["pictures"]:
+                ln.pop("picture")
     snap["price_detail"] = detail
     from estimator.estimating import scenarios
     titles = {s["module_id"]: s["title"] for s in snap["sections"]}

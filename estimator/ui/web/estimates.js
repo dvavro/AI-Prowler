@@ -103,6 +103,15 @@ async function renderEstimate(main, id) {
     const row = main.querySelector('[data-line="' + focusLine + '"]');
     if (row) { row.classList.add("focus"); row.scrollIntoView({ block: "center" }); const b = row.querySelector(".link-chip"); if (b) b.click(); }
   }
+  // 2026-12-01 (David: reopened for changes, the Director should lead back to typing the changes): ?edit=<trade> opens
+  // that trade's answers (the windows list, the counts ...) ready to change, scrolled into view.
+  const editTrade = q.get("edit");
+  if (editTrade) {
+    // used once: after "Price it again" the page reloads without the form popping open again
+    history.replaceState(null, "", "#/estimates/" + id);
+    const b = main.querySelector("#edit-answers-" + CSS.escape(editTrade));
+    if (b) { b.click(); b.scrollIntoView({ block: "start" }); }
+  }
 }
 
 function estimateActions(d, msg) {
@@ -483,7 +492,7 @@ function inspectionReviewCard(d, sec, msg) {
   const zip = (review && review.zip_code) || zipFromAddress;
   if (review) {
     const j = review.jurisdiction || {};
-    const place = j.city ? j.city + ", " + j.state_abbr : "Zip " + review.zip_code;
+    const place = (j.city ? j.city + ", " + j.state_abbr : "Zip " + review.zip_code) + (j.county ? " (" + j.county + ")" : "");
     const edition = (j.edition || {}).code || "Code edition not in the local table";
     box.append(el("p", { class: "muted", id: "inspection-jurisdiction-" + sec.module_id },
       place + " — " + edition + (j.verified === false ? " (unverified — the zip lookup was unreachable)" : ""),
@@ -501,6 +510,10 @@ function inspectionReviewCard(d, sec, msg) {
   const run = el("button", { class: "button", type: "button", id: "inspection-run-" + sec.module_id },
     review ? "Run the review again" : "Run inspection review");
   runRow.append(run);
+  // 2026-12-01 (David: "I hit run inspection review and nothing happened"): it had run - the AI takes about a minute -
+  // but the button only grayed out, and an error would have shown at the top of the page, out of sight. Now it says
+  // it's working (with the seconds), and the result or the error shows right here.
+  const runStatus = el("div", { class: "muted small", id: "inspection-status-" + sec.module_id, "aria-live": "polite" });
   let whyDisabled = "";
   if (!d.can_edit) whyDisabled = "Only owners and estimators can run a review.";
   else if (!insp.enabled) whyDisabled = "Turn on the Inspector agent in 🤖 AI agents to run a code review.";
@@ -511,13 +524,29 @@ function inspectionReviewCard(d, sec, msg) {
     const z = zipInput ? zipInput.value.trim() : zipFromAddress;
     if (!z) { if (zipInput) zipInput.focus(); return; }
     run.disabled = true;
+    const label = run.textContent, started = Date.now();
+    run.textContent = "⏳ Reviewing…";
+    const tick = () => {
+      const s = Math.round((Date.now() - started) / 1000);
+      runStatus.replaceChildren("The Inspector is checking the code, the jurisdiction and permitting for zip " + z +
+        " — this usually takes about a minute (" + s + " s so far).");
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
     try {
       await api("POST", "/estimates/" + est.id + "/inspection-review", { zip_code: z, module_id: sec.module_id });
+      clearInterval(timer);
+      runStatus.replaceChildren("✓ Review done — loading it…");
       toast("Inspection review done");
       route();
-    } catch (e) { if (e.status !== 401) msg.replaceChildren(errorBox(e)); run.disabled = false; }
+    } catch (e) {
+      clearInterval(timer);
+      run.textContent = label;
+      run.disabled = false;
+      if (e.status !== 401) runStatus.replaceChildren(errorBox(e));
+    }
   });
-  box.append(runRow);
+  box.append(runRow, runStatus);
   if (review) {
     const icon = { pass: "✓", flag: "⚠", missing: "✗" };
     // 2026-11-23 (David: "when I review the inspection and click add to the estimate, nothing happens"): the AI had
@@ -582,7 +611,30 @@ function inspectionReviewCard(d, sec, msg) {
       return tr;
     };
     const rows = [];
-    (review.checklist || []).forEach(item => {
+    // 2026-12-01 (David): the review works for any US zip code - first what it settled about the place (codes in force,
+    // climate zone, design loads), then the code items, then the permitting items, each part under its own heading
+    const groupOf = item => item.group ||
+      (String(item.id || "").startsWith("permit_") ? "permit" : String(item.id || "").startsWith("jurisdiction_") ? "jurisdiction" : "code");
+    const all = review.checklist || [];
+    const ordered = ["jurisdiction", "code", "permit"].flatMap(g => all.filter(i => groupOf(i) === g));
+    const j = review.jurisdiction || {};
+    const where = "zip " + (review.zip_code || "") + (j.city ? " — " + j.city + ", " + (j.state_abbr || j.state || "") : "") +
+      (j.county ? " (" + j.county + ")" : "");
+    const headings = {
+      jurisdiction: ["inspection-jurisdiction-heading", "data-inspection-jurisdiction", "📍 Jurisdiction for " + where],
+      code: ["inspection-code-heading", "data-inspection-code", "🔍 Code check"],
+      permit: ["inspection-permit-heading", "data-inspection-permits", "📋 Permitting for " + where],
+    };
+    const hasJurisdiction = all.some(i => groupOf(i) === "jurisdiction");
+    let lastGroup = null;
+    ordered.forEach(item => {
+      const g = groupOf(item);
+      // the code heading only shows when a jurisdiction part comes before it (older reviews have none)
+      if (g !== lastGroup && (g !== "code" || hasJurisdiction)) {
+        const [cls, data, text] = headings[g];
+        rows.push(el("tr", { class: cls, [data]: "1" }, el("td", { colspan: "5" }, el("strong", {}, text))));
+      }
+      lastGroup = g;
       const action = item.suggested_action;
       let cell = null, picker = null;
       if (action && d.can_edit) {
@@ -802,31 +854,90 @@ async function editAnswers(d, sec, tr, form) {
   // formula uses, so yes/no and choice answers (vapor barrier, rebar size, pump...) came back blank (2026-11-17, David).
   const current = new Map((tr.questions || []).map(x => [x.id, x.answer]));
   for (const [k, v] of Object.entries(sec.answers || {})) current.set(k, v);
+  // 2026-12-01 (David: "I just added 10 new windows, and it did not save any of them - I was expecting it to save in
+  // real time"): what was typed and not saved yet (the page was left, the save failed) is kept in this browser and
+  // comes back here, then saved.
+  const draftKey = "estimator-draft-" + est.id + "-" + sec.module_id;
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(draftKey) || "null"); } catch (e) { draft = null; }
+  if (draft && draft.answers) for (const [k, v] of Object.entries(draft.answers)) current.set(k, v);
   for (const qq of q.questions) {
     if (current.has(qq.id) && current.get(qq.id) !== null && current.get(qq.id) !== undefined) qq.default = current.get(qq.id);
   }
   const btn = el("button", { class: "primary", type: "submit", id: "edit-answers-price-" + sec.module_id }, "Price it again");
-  const cancel = el("button", { class: "button", type: "button" }, "Cancel");
+  const cancel = el("button", { class: "button", type: "button", id: "edit-answers-close-" + sec.module_id }, "Close");
+  const status = el("span", { class: "muted small", id: "autosave-" + sec.module_id, "aria-live": "polite" },
+    "Changes save automatically a moment after you type.");
   const out = el("div", {});
   const f = el("form", { class: "card section", id: "edit-answers-form-" + sec.module_id },
-    el("strong", {}, q.module.name + " \u2014 answers"), el("div", { class: "qgrid" }, q.questions.map(questionInput)),
-    el("div", { class: "row" }, btn, cancel), out);
-  cancel.addEventListener("click", () => form.replaceChildren());
+    el("strong", {}, q.module.name + " — answers"),
+    ...q.questions.filter(x => x.type === "list").map(questionInput),       // tables (windows list) full width
+    el("div", { class: "qgrid" }, q.questions.filter(x => x.type !== "list").map(questionInput)),
+    el("div", { class: "row" }, btn, cancel, status), out);
+  // Auto-save: a moment after the last change the answers are saved and the trade priced again (the same save as
+  // Price it again, without reloading the page, so typing isn't interrupted). A row still being typed (a width with no
+  // height yet) waits: the save says what's missing and tries again on the next change.
+  let timer = null, saving = false, again = false;
+  const keepDraft = answers => {
+    try { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers })); } catch (e) { /* private mode */ }
+  };
+  const save = async () => {
+    if (saving) { again = true; return; }
+    saving = true; again = false;
+    const answers = collectAnswers(f);                  // app.js: plain questions plus list tables
+    keepDraft(answers);
+    status.replaceChildren("Saving…");
+    try {
+      const r = await api("POST", "/quick", { module_id: q.module.id, answers, estimate_id: est.id, rev: est.rev });
+      if (r && r.rev) est.rev = r.rev;
+      try { localStorage.removeItem(draftKey); } catch (e) { /* private mode */ }
+      f.dataset.unsaved = "";
+      status.replaceChildren("✓ Saved " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) +
+        (r && r.totals ? " — estimate total " + money(r.totals.total_cents) : "") +
+        ". Price it again (or Close) to see the lines.");
+    } catch (e) {
+      if (e.status !== 401) status.replaceChildren(el("span", { class: "error" }, "Not saved yet: " + (e.message || "the save failed") +
+        ". It's kept in this browser and saves when that's fixed."));
+    } finally {
+      saving = false;
+      if (again) save();
+    }
+  };
+  const changed = () => {
+    f.dataset.unsaved = "1";
+    status.replaceChildren("Unsaved changes…");
+    clearTimeout(timer);
+    timer = setTimeout(save, 1500);
+  };
+  f.addEventListener("input", changed);
+  f.addEventListener("change", changed);
+  f.addEventListener("rows-changed", changed);          // a row removed, or rows copied from the windows list
+  cancel.addEventListener("click", async () => {
+    clearTimeout(timer);
+    if (f.dataset.unsaved === "1") await save();
+    if (f.dataset.unsaved === "1") return;              // the save failed: stay, the message says why
+    form.replaceChildren(); route();
+  });
   f.onsubmit = async ev => {
     ev.preventDefault();
-    const answers = {};
-    for (const i of f.querySelectorAll("[data-q]")) {
-      if (i.type === "checkbox") answers[i.dataset.q] = i.checked;
-      else if (i.value !== "") answers[i.dataset.q] = i.tagName === "SELECT" ? i.value : Number(i.value);
-    }
+    clearTimeout(timer);
     btn.disabled = true;
-    try {
-      await api("POST", "/quick", { module_id: q.module.id, answers, estimate_id: est.id, rev: est.rev });
-      toast(q.module.name + " priced again"); route();
-    } catch (e) { if (e.status !== 401) out.replaceChildren(errorBox(e)); } finally { btn.disabled = false; }
+    await save();
+    btn.disabled = false;
+    if (f.dataset.unsaved !== "1") { toast(q.module.name + " priced again"); route(); }
   };
   form.replaceChildren(f);
+  if (draft && draft.answers) {
+    status.replaceChildren("Restored what you typed " + new Date(draft.at).toLocaleString() + " that wasn't saved — saving it now…");
+    f.dataset.unsaved = "1";
+    save();
+  }
 }
+
+// Leaving or reloading the page with a change still being saved asks first (2026-12-01).
+window.addEventListener("beforeunload", ev => {
+  if (document.querySelector("form[data-unsaved='1']")) { ev.preventDefault(); ev.returnValue = ""; }
+});
 
 function validateCard(r) {
   const icon = { error: "⛔", warning: "⚠", info: "ℹ" };

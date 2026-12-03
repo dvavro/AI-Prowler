@@ -797,7 +797,7 @@ function agentLine(b) {
 
 // ── 📞 Calls: the phone assistant's calls and voicemails (desk_voice_views.py) ─
 // The owner and managers see every call; others only calls on a ticket they can see.
-const CALL_KINDS = [['', 'All'], ['voicemail', 'Voicemail'], ['unrouted', 'Unrouted'], ['callback', 'Call back'],
+const CALL_KINDS = [['', 'All'], ['voicemail', 'Voicemail'], ['unrouted', 'Default'], ['hung_up', 'Hung up'], ['callback', 'Call back'],
   ['ticket_filed', 'Ticket filed'], ['transferred', 'Transferred'], ['quote_agreed', 'Quote agreed']];
 function callWhen(iso) {
   if (!iso) return '';

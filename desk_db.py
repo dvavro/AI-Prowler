@@ -29,6 +29,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -442,6 +443,9 @@ SETTING_DEFAULTS = {
     # "problem" only, so the page works exactly as before until the owner turns more on.
     "booking_paths": ["problem"],
     "booking_welcome": "",            # one optional line at the top of the page
+    # 2026-12-01 (David: "the user can always exit support and go back to the home page of the user's company
+    # website"): every customer page shows "← <website>"; blank = the Jobs app's Settings → Website
+    "page_home_url": "",
     "booking_area_zips": [],          # service area ZIP codes; [] = everywhere (booking-spec.md §5)
     "booking_area_miles": 0,          # …and/or miles from the Start/End Address; 0 = no radius
     # Service booking rules (booking-spec.md §9.1; read by booking_db.rules_for)
@@ -572,6 +576,21 @@ def get_settings(db_path: str) -> dict:
     return out
 
 
+_HOME_RE = re.compile(r"^https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?"
+                      r"(/[^\s\"'<>]*)?$", re.I)
+
+
+def home_url(value) -> str | None:
+    """The company website the customer pages link back to: 'www.example.com' → 'https://www.example.com'.
+    '' stays ''. None = not a web address (only http/https - never javascript: or a file)."""
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    if not re.match(r"^https?://", v, re.I):
+        v = "https://" + v.lstrip("/")
+    return v if len(v) <= 300 and _HOME_RE.match(v) else None
+
+
 def set_setting(db_path: str, key: str, value, *, actor=None,
                 edition: str = rules.BUSINESS) -> dict:
     return set_settings(db_path, {key: value}, actor=actor, edition=edition)
@@ -587,10 +606,16 @@ def set_settings(db_path: str, values: dict, *, actor=None, edition: str = rules
     if not clean:
         return get_settings(db_path)
     if any(k.startswith("voice_") for k in clean):          # rules across the phone settings
+        current = get_settings(db_path)
         try:
-            _voice_settings.check_combo({**get_settings(db_path), **clean}, edition)
+            _voice_settings.check_combo({**current, **clean}, edition)
         except ValueError as e:
             raise DeskError(str(e)) from e
+        # 2026-12-02: the website has its own routing. Until it's been set, it's a copy of the phone's - so before
+        # the phone's routing changes, the website keeps the copy as it was (changing the phone never changes it).
+        if ({"voice_topics", "voice_unrouted_to"} & set(clean) and not current.get("web_topics")
+                and "web_topics" not in clean):
+            clean.update(_voice_settings.web_seed(current))
     now, who = utcnow_iso(), _actor_id(actor)
     conn = get_connection(db_path)
     try:
@@ -627,6 +652,11 @@ def _checked_setting(key: str, value, edition: str):
         value = value.strip()
         if len(value) > 300:
             raise DeskError("booking_welcome must be 300 characters or fewer")
+    if key == "page_home_url":
+        value = home_url(value)
+        if value is None:
+            raise DeskError("page_home_url must be your website's address, like www.example.com or "
+                            "https://www.example.com (or blank)")
     if key == "booking_area_zips":
         clean = []
         for z in value:
@@ -681,7 +711,7 @@ def _checked_setting(key: str, value, edition: str):
             raise DeskError(str(e)) from e
         if isinstance(value, str):
             value = value.strip()
-    if key.startswith("voice_"):
+    if key.startswith(("voice_", "web_")):
         try:
             _voice_settings.validate(key, value, edition)
         except ValueError as e:
@@ -997,6 +1027,7 @@ def create_ticket(db_path: str, *, title: str, kind: str = rules.EXTERNAL, actor
                   visibility: str = "normal", queue_id: str | None = None,
                   assignee: str | None = None, owner_id: str = "owner",
                   due_resolve_at: str | None = None, sms_fallback: bool | None = None,
+                  topic_route: dict | None = None,
                   options: dict | None = None) -> dict:
     """File a ticket. Solo: every ticket is assigned to the owner at once.
     Business: Assigned when an assignee is given, otherwise Open."""
@@ -1028,11 +1059,19 @@ def create_ticket(db_path: str, *, title: str, kind: str = rules.EXTERNAL, actor
                                            "contact_id": contact_id},
                          edition=edition, assignee=assignee))
     route_why = None
-    if edition == rules.BUSINESS and not assignee:
+    tr = topic_route or {}
+    if edition == rules.BUSINESS and not assignee and tr.get("via") in ("employee", "backup") and tr.get("assignee"):
+        # Website tickets (2026-12-02): the topic's person, chosen by the server (not by the customer -
+        # so no "assign" permission check, the same as the routing rules below).
+        assignee, route_why = tr["assignee"], f"rule:topic {tr.get('topic') or ''}".strip()
+    elif edition == rules.BUSINESS and not assignee:
         import desk_routing
         assignee, queue_id, route_why = desk_routing.choose(db_path, {
             "title": title, "description": description, "kind": kind, "type": type,
             "customer_id": customer_id, "job_id": job_id, "queue_id": queue_id})
+        if not assignee and not queue_id and (tr.get("assignee") or tr.get("queue_id")):
+            # No routing rule took it either: the Default person / queue (Phone tab and Web forms tab).
+            assignee, queue_id, route_why = tr.get("assignee"), tr.get("queue_id"), "rule:topic default"
     if sms_fallback is None:
         sms_fallback = bool(settings.get("sms_fallback_default")) or priority == "P1"
     state = rules.ASSIGNED if assignee else rules.OPEN

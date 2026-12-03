@@ -293,7 +293,7 @@ async function renderDashboard(main, screen) {
         el("ul", { class: "checklist" }, todo.map(s => el("li", {}, (s.label || s.step) + " — " + words(s.status))))));
     }
   }
-  parts.push(el("h3", {}, "Recent"), estimateTable((d.recent || []).filter(e => e.status !== "archived")));
+  parts.push(el("h3", {}, "Recent"), estimateTable((d.recent || []).filter(e => e.status !== "archived" && !e.newer_id)));
   main.replaceChildren(...parts);
 }
 
@@ -344,30 +344,64 @@ async function renderProjects(main, screen) {
   pick.addEventListener("change", () => { location.hash = "#/projects" + (pick.value ? "?status=" + pick.value : ""); });
   const find = el("input", { id: "filter-text", type: "search", placeholder: "Filter by name or #", "aria-label": "Filter" });
   // Archived projects stay out of "All statuses"; pick Archived to see them (2026-11-12).
-  const rows = status ? list.estimates : list.estimates.filter(e => e.status !== "archived");
+  let rows = status ? list.estimates : list.estimates.filter(e => e.status !== "archived");
   const hidden = list.estimates.length - rows.length;
-  const table = estimateTable(rows);
+  // 2026-12-02 (David: "I have two projects with the same name, when I try to archive the first one it archives both"):
+  // they were two versions of one project. A project is listed once, as its newest version ("v2 · 1 older version");
+  // "Show older versions" brings the history back, each older row saying which version replaced it.
+  const byId = Object.fromEntries(list.estimates.map(e => [e.id, e]));
+  const older = {};
+  for (const e of list.estimates) {
+    if (!e.newer_id) continue;
+    let top = e, guard = 0;
+    while (top.newer_id && byId[top.newer_id] && guard++ < 50) top = byId[top.newer_id];
+    older[top.id] = (older[top.id] || 0) + 1;
+  }
+  const showOld = new URLSearchParams((location.hash.split("?")[1] || "")).get("versions") === "all";
+  const oldCount = rows.filter(e => e.newer_id).length;
+  if (!showOld) rows = rows.filter(e => !e.newer_id);
+  const table = estimateTable(rows, { older, byId });
+  const oldBox = el("input", { type: "checkbox", id: "filter-old-versions", checked: showOld });
+  oldBox.addEventListener("change", () => {
+    const q = new URLSearchParams((location.hash.split("?")[1] || ""));
+    if (oldBox.checked) q.set("versions", "all"); else q.delete("versions");
+    location.hash = "#/projects" + (q.toString() ? "?" + q : "");
+  });
   find.addEventListener("input", () => {
     const t = find.value.trim().toLowerCase();
     for (const tr of table.querySelectorAll("tbody tr")) {
       tr.hidden = !!t && !tr.textContent.toLowerCase().includes(t);
     }
   });
-  parts.push(el("div", { class: "row filters" }, el("label", {}, "Status", pick), el("label", {}, "Find", find)), table);
+  parts.push(el("div", { class: "row filters" }, el("label", {}, "Status", pick), el("label", {}, "Find", find),
+    oldCount || showOld ? el("label", { class: "inline", title: "Older versions of a project are kept as its history; " +
+      "the list shows each project once, as its newest version" }, oldBox, " Show older versions") : null), table);
   if (hidden) parts.push(el("p", { class: "muted small", id: "archived-hidden" },
     el("a", { href: "#/projects?status=archived" }, hidden + " archived project(s)"), " not shown."));
   main.replaceChildren(...parts);
 }
 
-function estimateTable(rows) {
+function estimateTable(rows, versions) {
   if (!rows || !rows.length) return el("div", { class: "card empty" }, "No projects yet — create one to start.");
   const see = can("see_margins");
+  // 2026-12-02: which version a row is - "v2 · 1 older version" on the newest, "v1 · replaced by v2" on an older one
+  const vNote = r => {
+    if (!versions) return null;
+    const n = (versions.older || {})[r.id];
+    if (r.newer_id) {
+      const nw = (versions.byId || {})[r.newer_id];
+      return el("span", { class: "muted small version-note" }, " v" + (r.revision || 1) + " · replaced by v" +
+        (nw ? nw.revision : (r.revision || 1) + 1));
+    }
+    return n ? el("span", { class: "muted small version-note" }, " v" + (r.revision || 1) + " · " + n + " older version" +
+      (n > 1 ? "s" : "")) : null;
+  };
   return el("table", { class: "list clickable" },
     el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Project"), el("th", {}, "Status"),
       el("th", {}, "Total"), el("th", {}, "Updated"))),
     el("tbody", {}, rows.map((r, i) => el("tr", { "data-id": r.id, onclick: () => go("#/projects/" + r.id) },
       el("td", {}, i + 1),   // # is the row position in the displayed list, not the estimate id (2026-11-19)
-      el("td", {}, el("a", { href: "#/projects/" + r.id }, r.title || "(untitled)"), r.practice ? " 🎓" : ""),
+      el("td", {}, el("a", { href: "#/projects/" + r.id }, r.title || "(untitled)"), r.practice ? " 🎓" : "", vNote(r)),
       el("td", {}, el("span", { class: "status" }, words(r.status))),
       el("td", { class: "money" }, r.total_cents === undefined && !see ? "—" : money(r.total_cents)),
       el("td", {}, when(r.updated_at))))));
@@ -428,6 +462,7 @@ async function renderProject(main, id) {
   // Plans: list + upload (Documents)
   const planMsg = el("div", { id: "plan-remove-message", role: "status" });
   parts.push(el("h3", { id: "project-plans" }, "Plans and documents"), planTable(p.plan_sets, planMsg, p.can_edit), planMsg);
+  if (canOpen("takeoffs")) parts.push(madeDrawings(est.id));
   if (p.can_upload) parts.push(uploadBox(est.id, p.plan_sets));
   if (canOpen("takeoffs")) parts.push(aiPlansCard(est.id, p.plan_sets.length > 0));
 
@@ -740,6 +775,71 @@ function aiPlansView(i) {
     other: n > 1 ? { label: "▶ Next sheet", title: "Show the next sheet", go: () => aiPlansView((i + 1) % n) } : null });
 }
 
+// 2026-12-02 (David: "I have to go all the way back to measure and click on the electrical drawing then click on wiring to
+// see it ... all the drawing should be there easy to find ... for all trades"): the drawings the app made for this project
+// (wiring drawing and schematic, AI designs not approved yet) listed under Plans and documents, each one click to view or
+// download. Uploaded plans and approved AI designs are plan sets, so they're in the table above already.
+function madeDrawings(eid) {
+  const box = el("div", { id: "project-drawings" });
+  (async () => {
+    let d;
+    try { d = await api("GET", "/drawings/" + eid); } catch (e) { if (e.status !== 401) box.replaceChildren(errorBox(e)); return; }
+    const rows = d.drawings || [];
+    if (!rows.length) return;                                   // nothing made yet: no empty table
+    box.replaceChildren(
+      el("p", { class: "muted small" }, "Drawings made from this project (wiring runs and AI designs):"),
+      el("table", { class: "list", id: "project-drawings-table" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Drawing"), el("th", {}, "Trade"), el("th", {}, "Made"), el("th", {}, ""))),
+        el("tbody", {}, rows.map(r => {
+          const view = el("button", { class: "button", type: "button", "data-drawing": r.key }, "👁 View");
+          view.addEventListener("click", () => openDrawingViewer({
+            title: r.title, url: r.svg, download: b => downloadDrawing(b, r.dxf) }));
+          const dl = el("button", { class: "button", type: "button", title: "Save it as a DXF for any CAD program" }, "⬇ DXF");
+          dl.addEventListener("click", () => downloadDrawing(dl, r.dxf));
+          // 2026-12-02 (David): the same drawing as a PDF too - to print, email or open on any phone
+          const pdf = el("button", { type: "button", class: "button", "data-drawing-pdf": r.key,
+                                     title: "Save it as a PDF - to print, email, or open on any phone or PC" }, "⬇ PDF");
+          pdf.addEventListener("click", () => downloadDrawing(pdf, "/drawings/" + eid + "/" + r.key + "/pdf", "drawing.pdf"));
+          return el("tr", {},
+            el("td", {}, el("strong", {}, r.title), el("div", { class: "muted small" }, r.note || "")),
+            el("td", {}, idWords(r.trade)),
+            el("td", {}, r.made_at ? new Date(r.made_at).toLocaleString() : ""),
+            el("td", {}, view, " ", dl, " ", pdf));
+        }))),
+      // 2026-12-02 (David): every drawing is also saved as a DXF in the project's folder, next to its plans and quotes
+      d.folder ? el("p", { class: "muted small", id: "project-drawings-folder" },
+        "A copy of each drawing is saved automatically in " + d.folder + " (the DXF right away; the PDF the first time " +
+        "you download it)") : null);
+  })();
+  return box;
+}
+
+async function downloadDrawing(btn, path, fallbackName) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  if (path.endsWith("/pdf")) btn.textContent = "⏳ Making PDF…";       // the first time takes a few seconds
+  try {
+    const opts = { credentials: "same-origin", headers: {} };
+    if (APP_TOKEN) opts.headers["Authorization"] = "Bearer " + APP_TOKEN;
+    const r = await fetch(API + path, opts);
+    if (!r.ok) {
+      let data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      throw new ApiError(r.status, data);
+    }
+    const name = ((r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1]
+      || fallbackName || "drawing.dxf";
+    const url = URL.createObjectURL(await r.blob());
+    const a = el("a", { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) {
+    if (e.status !== 401) toast("The download didn't work — " + (e.message || "unknown error"));
+  } finally { btn.disabled = false; btn.textContent = label; }
+}
+
 async function aiPlansDownload(btn, key) {
   btn.disabled = true;
   try {
@@ -1016,8 +1116,11 @@ function projectEditForm(est) {
     el("strong", {}, "Edit this project"),
     el("div", { class: "row" }, el("label", {}, "Name", title), el("label", {}, "Address", addr),
       el("label", {}, "Due date", due)),
-    el("p", { class: "muted small" }, "Only the name, address and due date change. " +
-      "The priced lines, totals and status stay exactly as they are."),
+    el("p", { class: "muted small", id: "project-edit-note" }, "Only the name, address and due date change. " +
+      "The priced lines, totals and status stay exactly as they are. " +
+      // 2026-12-01 (David): adding items to a quote that went out wasn't findable from here
+      "To add, remove or change items (more windows, blinds...): a quote that went out - click ✏️ Customer wants changes… " +
+      "on the Director card below; a draft - use the Change links or Open the estimate."),
     msg, el("div", { class: "row" }, save, cancel));
   cancel.addEventListener("click", () => { form.hidden = true; msg.replaceChildren(); });
   form.addEventListener("submit", async ev => {
@@ -1392,6 +1495,8 @@ async function renderQuick(main, estimateId) {
   main.replaceChildren(...parts);
 
   pick.addEventListener("change", async () => {
+    if (form._stopAutosave) form._stopAutosave();      // the emptied form must not be auto-saved as the old trade
+    form.dataset.unsaved = "";
     form.replaceChildren(); result.replaceChildren();
     next.textContent = pick.value ? "Next: answer the questions below, then press Price it." : "Next: choose a service above.";
     if (!pick.value) return;
@@ -1404,8 +1509,136 @@ async function renderQuick(main, estimateId) {
   if (want && mods.modules.some(m => m.id === want)) { pick.value = want; pick.dispatchEvent(new Event("change")); }
 }
 
+// A list question (2026-11-29, David - windows and doors): a table, one row per item (location, width x height, qty,
+// style, glass, frame), with Add row / ✕. Rows left blank are skipped by the server.
+function listCell(c, value) {
+  const attrs = { "data-col": c.id, "aria-label": c.label + (c.unit ? " (" + c.unit + ")" : "") };
+  if (c.type === "choice") {
+    const v = value !== undefined && value !== null ? value : c.default;
+    const sel = el("select", attrs, (c.choices || []).map(x => el("option", { value: x.value, selected: String(v) === String(x.value) }, x.label)));
+    if (!c.pictures) return sel;
+    // 2026-11-30 (David): a small picture of the picked style / shutter type beside it; click it to see it big
+    const thumb = el("img", { class: "choice-thumb", "data-thumb": c.id, alt: "", title: "Click to see it bigger" });
+    const show = () => {
+      const pick = (c.choices || []).find(x => x.value === sel.value);
+      if (pick && pick.picture) {
+        thumb.hidden = false; thumb.alt = pick.label;
+        if (thumb.dataset.url !== pick.picture.url) { thumb.dataset.url = pick.picture.url; apiImage(thumb, pick.picture.url); }
+      } else { thumb.hidden = true; thumb.dataset.url = ""; thumb.removeAttribute("src"); }
+    };
+    sel.addEventListener("change", show);
+    thumb.addEventListener("click", () => {
+      const pick = (c.choices || []).find(x => x.value === sel.value);
+      if (pick && pick.picture) showPicture(pick.picture.url, pick.label + (pick.help ? " - " + pick.help : ""));
+    });
+    show();
+    return el("span", { class: "cell-pic" }, sel, thumb);
+  }
+  if (c.type === "text") return el("input", { ...attrs, maxlength: 80, value: value || null, placeholder: c.label });
+  const v = value !== undefined && value !== null ? value : (c.type === "integer" ? c.default : null);
+  return el("input", { ...attrs, "data-num": "1", type: "number", inputmode: "decimal", step: c.type === "integer" ? "1" : "any",
+                       min: c.min, max: c.max, value: v === undefined ? null : v, placeholder: c.unit || "" });
+}
+
+function listInput(q, rows) {
+  const body = el("tbody", {});
+  const addRow = (r) => {
+    const tr = el("tr", { "data-row": "1" }, (q.columns || []).map(c => el("td", {}, listCell(c, r ? r[c.id] : undefined))),
+      el("td", {}, el("button", { type: "button", class: "button small", title: "Remove this row", "aria-label": "Remove this row" }, "✕")));
+    tr.querySelector("button").addEventListener("click", () => {
+      const form = tr.closest("form");
+      tr.remove();
+      if (!body.children.length) addRow();
+      if (form) form.dispatchEvent(new Event("rows-changed"));    // auto-save (2026-12-01)
+    });
+    body.append(tr);
+  };
+  (rows && rows.length ? rows : [null]).forEach(addRow);
+  const add = el("button", { type: "button", class: "button", "data-list-add": q.id }, "＋ Add row");
+  add.addEventListener("click", () => addRow());
+  // 2026-12-01 (David: "a button next to hurricane shutters and interior shutters that populates the list from the
+  // window list, so the user doesn't retype each window; adding more windows later copies only the new ones, and
+  // typing rows by hand still works"): any other list with a location, width and height copies those (and the qty)
+  // from the windows list. A window already in this list (same location and size) isn't copied twice; rows typed by
+  // hand stay; the other columns start at their defaults.
+  const ids = (q.columns || []).map(c => c.id);
+  let copy = null;
+  if (q.id !== "openings" && ["location", "width", "height"].every(c => ids.includes(c))) {
+    copy = el("button", { type: "button", class: "button", "data-list-copy": q.id,
+                          title: "Add a row here for each window in the windows list that isn't here yet" }, "⧉ Copy from the windows list");
+    const msg = el("span", { class: "muted small", "data-list-copy-msg": q.id });
+    copy.addEventListener("click", () => {
+      const form = copy.closest("form") || document;
+      const src = form.querySelector('[data-list="openings"]');
+      if (!src) { msg.textContent = "There's no windows list on this form."; return; }
+      const val = (tr, col) => { const i = tr.querySelector('[data-col="' + col + '"]'); return i ? i.value.trim() : ""; };
+      const key = (loc, w, h) => [loc.toLowerCase(), Number(w), Number(h)].join("|");
+      const have = new Set([...body.querySelectorAll("tr[data-row]")]
+        .filter(tr => val(tr, "width") && val(tr, "height")).map(tr => key(val(tr, "location"), val(tr, "width"), val(tr, "height"))));
+      // the empty starting row is replaced, not kept under the copied ones
+      for (const tr of [...body.querySelectorAll("tr[data-row]")]) {
+        if (!val(tr, "location") && !val(tr, "width") && !val(tr, "height")) tr.remove();
+      }
+      let n = 0, skipped = 0;
+      for (const tr of src.querySelectorAll("tr[data-row]")) {
+        const loc = val(tr, "location"), w = val(tr, "width"), h = val(tr, "height");
+        if (!w || !h) continue;                                     // a windows row not filled in yet
+        if (have.has(key(loc, w, h))) { skipped++; continue; }
+        addRow({ location: loc || null, width: Number(w), height: Number(h), qty: Number(val(tr, "qty")) || 1 });
+        have.add(key(loc, w, h)); n++;
+      }
+      if (!body.children.length) addRow();
+      msg.textContent = n ? "Copied " + n + " window" + (n === 1 ? "" : "s") + (skipped ? " (" + skipped + " already here)" : "") +
+        " - set each one's type, and remove any that don't need one."
+        : (skipped ? "Every window is already here." : "The windows list has no sizes yet.");
+      if (n && form.dispatchEvent) form.dispatchEvent(new Event("rows-changed"));
+    });
+    copy = el("span", { class: "row" }, copy, msg);
+  }
+  // a column with an explanation (Style, Glass, Frame, shutter Type) shows it on hover, like the other questions
+  // 2026-11-30: a column with pictures shows each choice's picture beside its line in the pop-up
+  const head = el("thead", {}, el("tr", {}, (q.columns || []).map(c => el("th", {},
+    hoverLabel(c, c.label + (c.unit ? " (" + c.unit + ")" : ""), c.pictures ? () => choiceTip(c) : null))), el("th", {}, "")));
+  // 2026-12-01 (David): wide lists scroll sideways (app.css); the hint shows only while there are columns out of view
+  const wrap = el("div", { class: "table-wrap", "data-list-wrap": q.id }, el("table", { class: "list-table" }, head, body));
+  const hint = el("p", { class: "scroll-hint", "data-scroll-hint": q.id, hidden: true },
+    "↔ More columns to the right - scroll sideways (Shift + mouse wheel, or drag the bar below the list).");
+  const fit = () => { hint.hidden = wrap.scrollWidth <= wrap.clientWidth + 2 || wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2; };
+  wrap.addEventListener("scroll", fit, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
+  else setTimeout(fit, 0);
+  return el("div", { class: "qlist", "data-list": q.id, id: "q-" + q.id },
+    el("strong", {}, hoverLabel(q, q.label)), wrap, hint,
+    el("div", { class: "row" }, add, copy));
+}
+
+// The answers on a question form: plain questions by data-q, list questions as arrays of row objects.
+function collectAnswers(form) {
+  const answers = {};
+  for (const i of form.querySelectorAll("[data-q]")) {
+    if (i.type === "checkbox") answers[i.dataset.q] = i.checked;
+    else if (i.value !== "") answers[i.dataset.q] = i.tagName === "SELECT" ? i.value : Number(i.value);
+  }
+  for (const box of form.querySelectorAll("[data-list]")) {
+    const rows = [];
+    for (const tr of box.querySelectorAll("tr[data-row]")) {
+      const row = {};
+      let filled = false;
+      for (const i of tr.querySelectorAll("[data-col]")) {
+        if (i.value === "") continue;
+        row[i.dataset.col] = i.dataset.num ? Number(i.value) : i.value;
+        if (i.tagName !== "SELECT" && !(i.dataset.col === "qty")) filled = true;     // defaults alone don't make a row
+      }
+      if (filled) rows.push(row);
+    }
+    answers[box.dataset.list] = rows;
+  }
+  return answers;
+}
+
 function questionInput(q) {
   const id = "q-" + q.id;
+  if (q.type === "list") return listInput(q, Array.isArray(q.default) ? q.default : []);   // saved rows on Edit answers
   if (q.type === "boolean") {
     return el("label", { class: "check" }, el("input", { type: "checkbox", id, "data-q": q.id, checked: q.default === true }),
       " ", hoverLabel(q, q.label));
@@ -1425,7 +1658,7 @@ function questionInput(q) {
 
 // The question's own text shows its explanation when you hover over it (2026-11-18, Jamie): no note under the box.
 // Questions with an explanation get a light dotted underline so you know you can hover them.
-function hoverLabel(q, text) {
+function hoverLabel(q, text, build) {
   if (!q.help) return text;
   const s = el("span", { class: "help-hover", tabindex: "0", "aria-label": text + ". " + q.help }, text);
   let tip = null;
@@ -1436,7 +1669,8 @@ function hoverLabel(q, text) {
   };
   const show = () => {
     if (tip) return;
-    tip = el("div", { role: "tooltip", class: "help-hover-tip" }, q.help);   // look: app.css (inline styles are blocked)
+    // look: app.css (inline styles are blocked); build() gives a richer body (choices with pictures, 2026-11-30)
+    tip = el("div", { role: "tooltip", class: "help-hover-tip" + (build ? " with-pics" : "") }, build ? build() : q.help);
     document.body.append(tip);
     const r = s.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
     const left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
@@ -1452,27 +1686,119 @@ function hoverLabel(q, text) {
   return s;
 }
 
+// The hover pop-up of a choice column with pictures (2026-11-30, David): each choice's picture beside its line.
+function choiceTip(c) {
+  return (c.choices || []).map(x => el("div", { class: "tip-choice" },
+    x.picture ? apiImage(el("img", { alt: "" }), x.picture.url) : el("span", { class: "tip-nopic" }),
+    el("span", {}, el("b", {}, x.label), x.help ? ": " + x.help : "")));
+}
+
+// A picture big on the screen (a price book item's or a choice's), with Close.
+function showPicture(url, caption) {
+  const old = $("picture-viewer");
+  if (old) old.remove();
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = ev => { if (ev.key === "Escape") close(); };
+  const box = el("div", { class: "drawing-viewer", id: "picture-viewer", role: "dialog", "aria-modal": "true", "aria-label": caption || "Picture" },
+    apiImage(el("img", { alt: caption || "" }), url),
+    el("div", { class: "bar" }, el("span", {}, caption || ""),
+      el("button", { type: "button", class: "primary", id: "picture-viewer-close", onclick: close }, "Close")));
+  box.addEventListener("click", ev => { if (ev.target === box) close(); });
+  document.addEventListener("keydown", onKey);
+  document.body.append(box);
+}
+
 function buildQuickForm(form, result, q, est, next) {
+  // 2026-12-01 (David: "Make sure all trades autosave data the same way"): what's typed is kept in this browser as you
+  // type and comes back if the page is left. Adding a trade to a project saves it a moment after you type (the same
+  // save as Edit answers, same draft key, so Edit answers picks up anything left over). A brand-new project isn't
+  // made until Price it is pressed (no stray projects), so its answers are only kept in the browser until then.
+  const draftKey = "estimator-draft-" + (est ? est.id : "new") + "-" + q.module.id;
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(draftKey) || "null"); } catch (e) { draft = null; }
+  if (draft && draft.answers) {
+    for (const qq of q.questions) {
+      const v = draft.answers[qq.id];
+      if (v !== undefined && v !== null) qq.default = v;
+    }
+  }
   const fields = q.questions.map(questionInput);
   const extras = [];
   let title = null, addr = null;
   if (!est) {
     title = el("input", { id: "quick-title", maxlength: 200, placeholder: q.module.name + " – customer or address" });
     addr = el("input", { id: "quick-address", maxlength: 500, placeholder: "Job address" });
+    if (draft) { title.value = draft.title || ""; addr.value = draft.address || ""; }
     extras.push(el("div", { class: "row" }, el("label", {}, "Project name (optional)", title), el("label", {}, "Address", addr)));
   }
   const btn = el("button", { class: "primary", type: "submit", id: "quick-price" }, "Price it");
+  const status = el("span", { class: "muted small", id: "autosave-quick-" + q.module.id, "aria-live": "polite" },
+    est ? "Changes save automatically a moment after you type." : "What you type is kept in this browser until you press Price it.");
   // 2026-11-27 (Jamie): services only - upload a drawing or photo and the AI fills in the questions below
   const upload = q.module.category === "service" ? drawingBox(form, q, est, next) : null;
-  form.replaceChildren(el("strong", {}, q.module.name), q.module.description ? el("p", { class: "muted" }, q.module.description) : null,
-    upload, el("div", { class: "qgrid" }, fields), ...extras, btn);
+  // list questions (tables) go full width above the rest
+  const lists = fields.filter((f, n) => q.questions[n].type === "list");
+  const plain = fields.filter((f, n) => q.questions[n].type !== "list");
+  // replaceChildren writes a null as the word "null" (a trade has no drawing box), so leave the empty parts out
+  form.replaceChildren(...[el("strong", {}, q.module.name), q.module.description ? el("p", { class: "muted" }, q.module.description) : null,
+    upload, ...lists, el("div", { class: "qgrid" }, plain), ...extras, el("div", { class: "row" }, btn, status)].filter(Boolean));
+  const keepDraft = () => {
+    const d = { at: Date.now(), answers: collectAnswers(form) };
+    if (!est) { d.title = title.value; d.address = addr.value; }
+    try { localStorage.setItem(draftKey, JSON.stringify(d)); } catch (e) { /* private mode */ }
+  };
+  const dropDraft = () => { try { localStorage.removeItem(draftKey); } catch (e) { /* private mode */ } };
+  const stamp = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  let timer = null, saving = false, again = false, gone = false;
+  // Picking another trade rebuilds this form: the old trade's waiting save is dropped (its answers are already kept in
+  // the browser and come back when that trade is picked again), so it can't send the new trade's answers.
+  if (form._stopAutosave) form._stopAutosave();
+  form._stopAutosave = () => { gone = true; clearTimeout(timer); };
+  const autoSave = async () => {                        // only when adding to a project that already exists
+    if (gone) return;
+    if (saving) { again = true; return; }
+    saving = true; again = false;
+    keepDraft();
+    status.replaceChildren("Saving…");
+    try {
+      const r = await api("POST", "/quick", { module_id: q.module.id, answers: collectAnswers(form), estimate_id: est.id, rev: est.rev });
+      if (r && r.rev) est.rev = r.rev;
+      dropDraft();
+      form.dataset.unsaved = "";
+      status.replaceChildren("✓ Saved " + stamp() + (r && r.totals ? " — estimate total " + money(r.totals.total_cents) : "") +
+        ". Press Price it to see the lines.");
+    } catch (e) {
+      if (e.status === 401) return;
+      // a question not answered yet isn't an error while typing: say what's still needed and try again on the next change
+      const missing = e.body && e.body.missing && e.body.missing.length;
+      status.replaceChildren(missing
+        ? el("span", { class: "muted" }, "Not saved yet — still needed: " + e.body.missing.join(", ") + ". Kept in this browser meanwhile.")
+        : el("span", { class: "error" }, "Not saved yet: " + (e.message || "the save failed") + ". It's kept in this browser and saves when that's fixed."));
+    } finally {
+      saving = false;
+      if (again) autoSave();
+    }
+  };
+  const changed = () => {
+    keepDraft();
+    if (!est) { status.replaceChildren("Kept in this browser " + stamp() + " — press Price it to save the project."); return; }
+    form.dataset.unsaved = "1";
+    status.replaceChildren("Unsaved changes…");
+    clearTimeout(timer);
+    timer = setTimeout(autoSave, 1500);
+  };
+  form.oninput = changed;
+  form.onchange = changed;
+  // a row removed, or rows copied from the windows list. Picking another trade rebuilds this same form, so the old
+  // listener comes off first (it would save the other trade's answers).
+  if (form._rowsChanged) form.removeEventListener("rows-changed", form._rowsChanged);
+  form._rowsChanged = changed;
+  form.addEventListener("rows-changed", changed);
+  form.dataset.unsaved = "";
   form.onsubmit = async ev => {
     ev.preventDefault();
-    const answers = {};
-    for (const i of form.querySelectorAll("[data-q]")) {
-      if (i.type === "checkbox") answers[i.dataset.q] = i.checked;
-      else if (i.value !== "") answers[i.dataset.q] = i.tagName === "SELECT" ? i.value : Number(i.value);
-    }
+    clearTimeout(timer);
+    const answers = collectAnswers(form);
     const body = { module_id: q.module.id, answers };
     if (est) { body.estimate_id = est.id; body.rev = est.rev; }
     else { body.title = title.value; body.address = addr.value; }
@@ -1481,6 +1807,9 @@ function buildQuickForm(form, result, q, est, next) {
     try {
       const r = await api("POST", "/quick", body);
       if (est) est.rev = r.rev;                        // a second "Price it" uses the new rev
+      dropDraft();
+      form.dataset.unsaved = "";
+      status.replaceChildren("✓ Saved " + stamp());
       showQuickResult(result, r, q.module);
       if (next) next.textContent = r.job ? "Priced. Next: approve and send the quote." : "Priced. Next: open the project to carry on.";
     } catch (e) {
@@ -1489,13 +1818,18 @@ function buildQuickForm(form, result, q, est, next) {
       result.replaceChildren(el("p", { class: "error", role: "alert" }, e.message + extra));
     } finally { btn.disabled = false; }
   };
+  if (draft && draft.answers) {
+    status.replaceChildren("Restored what you typed " + new Date(draft.at).toLocaleString() + " that wasn't saved" +
+      (est ? " — saving it now…" : " — press Price it to save the project."));
+    if (est) { form.dataset.unsaved = "1"; autoSave(); }
+  }
 }
 
 // "Upload your drawing - let's get an estimate" (2026-11-27, Jamie). Services only. The company's AI reads the drawing,
 // sketch or photo and answers this service's questions; each answer it filled is marked "AI filled - check it" (hover
 // for what it saw) until a person changes it. Nothing is priced until the person presses Price it.
 const DRAWING_MAX = 3;
-function shrinkDrawing(file) {                    // phone photos are big: send at most 1600 px on the long side
+function shrinkDrawing(file, maxPx = 1600) {      // phone photos are big: send at most 1600 px on the long side
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onerror = () => reject(new Error(file.name + " couldn't be read"));
@@ -1503,7 +1837,7 @@ function shrinkDrawing(file) {                    // phone photos are big: send 
       const img = new Image();
       img.onerror = () => reject(new Error(file.name + " isn't a picture (PNG, JPG or WebP)"));
       img.onload = () => {
-        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        const k = Math.min(1, maxPx / Math.max(img.naturalWidth, img.naturalHeight));
         const c = document.createElement("canvas");
         c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
         const g = c.getContext("2d");
@@ -1515,6 +1849,35 @@ function shrinkDrawing(file) {                    // phone photos are big: send 
     };
     r.readAsDataURL(file);
   });
+}
+
+// 2026-12-02 (David: "if I have the Estimator App open in my phone, can I use the phone to take the picture like in the jobs
+// app ... a user friendly Camera button but still keep the Take Photo, Photo Library and Choose File"): 📷 Camera opens the
+// phone's back camera straight away (capture="environment", like the Jobs app); the picture it takes is added to the
+// existing file box `target` (appended when it takes several, else replacing) and its change event fires, so everything
+// that box already does works the same. The box's own chooser (Take Photo / Photo Library / Choose File) stays. On a PC,
+// which has no back camera, the browser just opens its file chooser.
+function cameraButton(target, id, title, cls) {
+  const cam = el("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, id: id + "-input",
+                            "aria-label": "Take a picture with the camera" });
+  const btn = el("button", { type: "button", class: (cls || "button") + " camera-btn", id,
+                             title: title || "Take a picture with the phone's camera" }, "📷 Camera");
+  btn.addEventListener("click", () => cam.click());
+  cam.addEventListener("change", () => {
+    const shot = Array.from(cam.files || []);
+    if (!shot.length) return;
+    try {
+      const dt = new DataTransfer();
+      if (target.multiple) for (const f of Array.from(target.files || [])) dt.items.add(f);
+      for (const f of shot) dt.items.add(f);
+      target.files = dt.files;
+    } catch (e) {
+      target.files = cam.files;                       // an older browser without DataTransfer: the new picture alone
+    }
+    cam.value = "";
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  return el("span", { class: "camera-wrap" }, btn, cam);
 }
 
 function drawingBox(form, q, est, next) {
@@ -1552,7 +1915,9 @@ function drawingBox(form, q, est, next) {
   const wrap = el("div", { class: "card section drawing-box", id: "quick-drawing-box" },
     el("strong", {}, "📷 Upload your drawing — let's get an estimate"),
     el("p", { class: "muted" }, "Upload a drawing, sketch or photo of the job. The AI fills in the questions below — check them, then press Price it."),
-    el("div", { class: "row" }, el("label", {}, "Drawing or photo (up to " + DRAWING_MAX + ")", files), el("label", {}, "Note for the AI", note)),
+    el("div", { class: "row" }, el("label", {}, "Drawing or photo (up to " + DRAWING_MAX + ")", files),
+      cameraButton(files, "quick-drawing-camera", "Take a photo of the job with the phone's camera - each photo is added"),
+      el("label", {}, "Note for the AI", note)),
     el("div", { class: "row drawing-buttons" }, go, view, pinBtn), status);
   let urls = [], pinned = null;
   const unpin = () => { if (pinned) { pinned.remove(); pinned = null; } };
@@ -1704,6 +2069,8 @@ async function renderPriceBook(main, screen) {
         el("td", { class: "money" }, "$", input),
         el("td", {}, el("span", { class: "status" + (p.sample ? " sample" : "") }, p.sample ? "sample" : "yours"),
           p.effective_date ? el("div", { class: "muted small" }, "from " + p.effective_date) : null),
+        // 2026-11-30 (David): material items can show an example picture (windows list, its pop-ups, the quote)
+        el("td", { class: "pb-pic-cell" }, p.picture_ref ? pictureControls(p.picture_ref, p.picture, p.description, "pb-pic") : ""),
         el("td", {}, edit, " ", remove, " ", hist));
       edit.addEventListener("click", () => priceEdit(row, p, mods.modules));
       remove.addEventListener("click", () => priceRemove(row, p, remove));
@@ -1712,7 +2079,9 @@ async function renderPriceBook(main, screen) {
     }));
     const table = el("table", { class: "list", id: "prices" },
       el("thead", {}, el("tr", {}, el("th", {}, "Item"), el("th", {}, "Kind"), el("th", {}, "Unit"),
-        el("th", {}, "Trade"), el("th", {}, "Cost per unit"), el("th", {}, "Source"), el("th", {}, ""))), tbody);
+        el("th", {}, "Trade"), el("th", {}, "Cost per unit"), el("th", {}, "Source"),
+        el("th", {}, hoverLabel({ help: "Material items can show an example picture: in the windows and doors list, its pop-ups and on the customer's quote. Add a photo of your own product; a trade's built-in drawing shows until you do." }, "Picture")),
+        el("th", {}, ""))), tbody);
     const narrow = () => {
       const t = find.value.trim().toLowerCase(), k = pickKind.value;
       for (const tr of tbody.querySelectorAll("tr[data-key]")) {
@@ -1726,8 +2095,64 @@ async function renderPriceBook(main, screen) {
     parts.push(table, el("p", { class: "muted small", id: "pb-edit-hint" },
       "To change a price, click ✏️ Edit on its row. Every change asks before it's saved."));
   }
+  if (moduleId) {                               // 2026-11-30: the trade's choices that show a picture (window style...)
+    try {
+      const pics = await api("GET", "/pictures/choices?module_id=" + encodeURIComponent(moduleId));
+      if (pics.groups && pics.groups.length) parts.push(choicePicturesPanel(pics));
+    } catch (e) { if (e.status === 401) return; }
+  }
   parts.push(addPriceForm(mods.modules, moduleId), importBox(mods.modules, moduleId));
-  main.replaceChildren(...parts);
+  main.replaceChildren(...parts.filter(Boolean));
+}
+
+// 2026-11-30 (David): "show an example picture of each price book material" - the picture (click it to see it big),
+// ＋ Add picture / Change, and Remove for one of yours. Photos are shrunk to 800 px in the browser before sending.
+function pictureControls(ref, pic, label, imgClass) {
+  const box = el("span", { class: "pic-controls", "data-picture": ref });
+  const file = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true, "data-picture-file": ref,
+                             "aria-label": "Picture for " + label });
+  const add = el("button", { type: "button", class: "link-btn", "data-picture-add": ref,
+                             title: pic ? "Replace it with a photo of your own" : "Add a photo of this item" },
+    pic && pic.source === "yours" ? "🖼 Change" : "🖼 Add picture");
+  const img = pic ? apiImage(el("img", { class: imgClass, alt: label, title: (pic.source === "yours" ? "Your picture" : "Built-in drawing") + " - click to see it bigger" }), pic.url) : null;
+  if (img) img.addEventListener("click", () => showPicture(pic.url, label));
+  const rm = pic && pic.source === "yours"
+    ? el("button", { type: "button", class: "link-btn", "data-picture-remove": ref, title: "Take your picture off" }, "Remove") : null;
+  add.addEventListener("click", () => file.click());
+  file.addEventListener("change", async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    add.disabled = true;
+    try {
+      const image = await shrinkDrawing(f, 800);
+      const r = await api("POST", "/pictures", { ref, image });
+      toast(r.message || "Picture saved");
+      route();
+    } catch (e) { if (e.status !== 401) toast(e.message || String(e)); } finally { add.disabled = false; }
+  });
+  if (rm) rm.addEventListener("click", async () => {
+    rm.disabled = true;
+    try { const r = await api("POST", "/pictures/remove", { ref }); toast(r.message || "Picture removed"); route(); }
+    catch (e) { if (e.status !== 401) toast(e.message || String(e)); rm.disabled = false; }
+  });
+  // 2026-12-02 (David): 📷 Camera beside 🖼 Add picture - a photo straight from the phone's camera
+  const cam = cameraButton(file, "pic-camera-" + String(ref).replace(/[^A-Za-z0-9_-]/g, "_"),
+                           "Take a photo of this item with the phone's camera", "link-btn");
+  box.append(...[img, img ? " " : null, add, " ", cam, rm ? " " : null, rm, file].filter(Boolean));
+  return box;
+}
+
+function choicePicturesPanel(pics) {
+  return el("div", { class: "card section", id: "pb-choice-pictures" },
+    el("strong", {}, "🖼 Pictures for " + pics.name + " choices"),
+    el("p", { class: "muted" }, "These show beside each row in the list, in the hover pop-ups and on the customer's quote. " +
+      "A built-in drawing shows until you add a photo of your own."),
+    pics.groups.map(g => el("div", { "data-choice-group": g.column },
+      el("h3", {}, g.label),
+      el("div", { class: "pb-pics-grid" }, g.choices.map(c => el("div", { class: "pb-pic-card", "data-choice": c.ref },
+        el("b", {}, c.label),
+        el("span", { class: "muted" }, c.picture ? (c.picture.source === "yours" ? "your picture" : "built-in drawing") : "no picture yet"),
+        pictureControls(c.ref, c.picture, c.label, "pb-card-pic")))))));
 }
 
 async function askThenSave(msg, btn, path, body, doneText) {
@@ -1781,7 +2206,7 @@ async function priceHistory(row, p) {
   const next = row.nextElementSibling;
   if (next && next.classList.contains("pb-history")) { next.remove(); return; }
   if (next && next.classList.contains("pb-edit")) next.remove();
-  const cell = el("td", { colspan: 7 }, el("p", { class: "muted" }, "Loading…"));
+  const cell = el("td", { colspan: 8 }, el("p", { class: "muted" }, "Loading…"));
   row.after(el("tr", { class: "pb-history", "data-history-for": p.price_key }, cell));
   try {
     const h = await api("GET", "/price-book/history/" + encodeURIComponent(p.price_key));
@@ -1833,7 +2258,7 @@ function priceEdit(row, p, modules) {
     " will use the new name and cost. For a different item, use Save as a new item… instead.");
   desc.addEventListener("input", () => { renameNote.hidden = desc.value.trim() === p.description; });
   const newBox = el("div", {});
-  const cell = el("td", { colspan: 7 },
+  const cell = el("td", { colspan: 8 },
     el("div", { class: "row filters" },
       el("label", {}, "Item ", el("span", { class: "muted" }, p.price_key)),
       el("label", {}, "Description", desc),
@@ -1901,7 +2326,7 @@ function priceRemove(row, p, btn) {
   if (next && next.classList.contains("pb-edit")) { next.remove(); return; }
   if (next && next.classList.contains("pb-history")) next.remove();
   const msg = el("div", { id: "pb-remove-message", role: "status" });
-  row.after(el("tr", { class: "pb-edit", "data-remove-for": p.price_key }, el("td", { colspan: 7 }, msg)));
+  row.after(el("tr", { class: "pb-edit", "data-remove-for": p.price_key }, el("td", { colspan: 8 }, msg)));
   askThenSave(msg, btn, "/price-book/" + encodeURIComponent(p.price_key) + "/remove", {},
     () => "Price removed.");
 }
@@ -2844,6 +3269,10 @@ function nextStepBox(box, j, ns, notes) {
     if (ns.error) kids.push(el("p", { class: "error" }, "The last step didn't work (" + idWords(ns.error) + ")."));
   const msg = el("div", { id: "job-message", role: "status" });
   if (!done) kids.push(...nextControls(j, ns, msg));
+  else {                                    // finished (lost, expired, or won and made a job): still changeable (2026-12-01)
+    const ch = changeButton(j, msg);
+    if (ch) kids.push(el("div", { class: "row", id: "job-after" }, ch));
+  }
   kids.push(msg);
   box.replaceChildren(...kids);
 }
@@ -2855,15 +3284,14 @@ function nextControls(j, ns, msg) {
   const questions = asks.filter(a => a && typeof a === "object" && a.type);
   const choices = asks.filter(a => typeof a === "string" || (a && typeof a === "object" && !a.type && a.id));
   if (questions.length) {
-    const form = el("form", { id: "job-answers" }, el("div", { class: "qgrid" }, questions.concat(ns.optional || []).map(questionInput)),
+    const all = questions.concat(ns.optional || []);
+    const form = el("form", { id: "job-answers" }, ...all.filter(q => q.type === "list").map(questionInput),
+      el("div", { class: "qgrid" }, all.filter(q => q.type !== "list").map(questionInput)),
       el("button", { class: "primary", type: "submit", id: "job-answer" }, "Send answers"));
     form.addEventListener("submit", ev => {
       ev.preventDefault();
-      const answers = {};
-      for (const i of form.querySelectorAll("[data-q]")) {
-        if (i.type === "checkbox") answers[i.dataset.q] = i.checked;
-        else if (i.value !== "") answers[i.dataset.q] = i.tagName === "SELECT" ? i.value : Number(i.value);
-      }
+      const answers = collectAnswers(form);
+      for (const [k, v] of Object.entries(answers)) if (Array.isArray(v) && !v.length) delete answers[k];   // empty table: not answered
       step(j, { answers }, msg);
     });
     out.push(form);
@@ -2909,12 +3337,14 @@ function nextControls(j, ns, msg) {
       if (!to.value.trim()) { msg.replaceChildren(el("p", { class: "error" }, "Enter the customer's email address.")); to.focus(); return; }
       step(j, { send: true, send_to: to.value.trim() }, msg);
     });
-    out.push(el("div", { class: "row" }, el("label", {}, "Send to", to), send));
+    // approved, not sent yet: something to change first (2026-12-01)
+    out.push(el("div", { class: "row" }, el("label", {}, "Send to", to), send, changeButton(j, msg)));
   }
   const followUp = ns.follow_up_on !== undefined || ns.stage === "follow_up";
   if (followUp && j.bid && j.bid.status !== "won") {
     out.push(el("div", { class: "row", id: "job-outcome" },
       el("button", { class: "primary", type: "button", id: "job-won", onclick: () => step(j, { outcome: "won" }, msg) }, "👍 Customer said yes"),
+      changeButton(j, msg),
       el("button", { class: "button", type: "button", id: "job-lost", onclick: () => step(j, { outcome: "lost" }, msg) }, "Customer said no")));
   }
   if (j.bid && j.bid.status === "won" && !j.bid.job_id) {
@@ -2923,10 +3353,66 @@ function nextControls(j, ns, msg) {
     const conv = el("button", { class: "primary", type: "button", id: "job-convert" }, "Make it a job in AI-Prowler…");
     conv.addEventListener("click", () => customerPicker(Object.assign({}, j.job.customer || {}, j.bid.customer || {}),
       customer => step(j, { convert: true, service_date: date.value || null, customer }, msg)));
-    out.push(el("div", { class: "row" }, el("label", {}, "Service date (optional)", date), conv));
+    out.push(el("div", { class: "row" }, el("label", {}, "Service date (optional)", date), conv, changeButton(j, msg)));
   }
   return out;
 }
+
+// 2026-12-01 (David: "I sent the quote but then the customer asked for windows and blinds added ... the director has not
+// shown me how I can add more items" - then "check other trades for the same issue"): wherever the quote is, the Director
+// card has the way to change it - every trade, every lane:
+//   approved, not sent    -> reopen it (back to draft, change, approve again)
+//   sent / viewed         -> "Customer wants changes": reopen it; the sent quote is kept as replaced
+//   lost / expired        -> "Requote with changes": reopen it (the job finished, so this shows on the finished card)
+//   won (job made or not) -> "Customer wants more work": a change order, priced and quoted on its own
+// After a reopen the Director shows a Change link for each trade, which opens that trade's answers.
+function changeButton(j, msg) {
+  const b = j && j.bid;
+  if (!b) return null;
+  const eid = (j.job && j.job.estimate_id) || b.estimate_id;
+  if (!eid) return null;
+  const kind = b.status === "won" ? "order" : ["draft", "sent", "viewed", "lost", "expired"].includes(b.status) ? "reopen" : null;
+  if (!kind) return null;
+  const label = kind === "order" ? "➕ Customer wants more work…"
+    : b.status === "draft" ? "✏️ Change it before sending…"
+    : b.status === "lost" || b.status === "expired" ? "✏️ Requote with changes…" : "✏️ Customer wants changes…";
+  const btn = el("button", { class: "button", type: "button", id: "job-changes", "data-change": kind }, label);
+  btn.addEventListener("click", () => {
+    const why = el("input", { id: "job-changes-why", maxlength: 500, "aria-label": "What's changing",
+                              placeholder: kind === "order" ? "What does the customer want added? e.g. blinds on the new windows"
+                                                            : "What does the customer want? e.g. add blinds on the windows" });
+    const go = el("button", { class: "primary", type: "button", id: "job-changes-go" },
+      kind === "order" ? "Make the change order…" : "Reopen the quote for changes…");
+    const ask = el("div", {});
+    const explain = kind === "order"
+      ? "The customer accepted this quote, so more or different work is a change order: a new estimate for just the " +
+        "change, priced and quoted on its own and tied to this job."
+      : "The quote goes back to draft so you can add, remove or change items: each trade gets a Change link here that " +
+        "opens its answers (e.g. Windows and Doors has the windows, shutters and blinds lists)." +
+        (b.status === "draft" ? "" : " The quote the customer was sent is kept on record as replaced, and the updated " +
+          "quote tells them what changed.");
+    msg.replaceChildren(el("div", { class: "card section", id: "job-changes-box" },
+      el("p", { class: "muted small" }, explain),
+      el("div", { class: "row" }, el("label", {}, kind === "order" ? "What's added or changed" : "What's changing (optional)", why), go),
+      ask));
+    why.focus();
+    go.addEventListener("click", async () => {
+      try {
+        if (kind === "order") {
+          if (!why.value.trim()) { why.focus(); return; }
+          askThen(ask, go, "/estimates/" + eid + "/change-order", { change_summary: why.value.trim() },
+            r => { setTimeout(() => go_("#/estimates/" + r.id), 0); return "Change order made - add the new work to it"; }, "job-changes");
+        } else {
+          const est = (await api("GET", "/estimates/" + eid + "/detail")).estimate;
+          askThen(ask, go, "/estimates/" + eid + "/reopen", { rev: est.rev, reason: why.value.trim() },
+            () => "Reopened for changes - use the Change links to add or change items", "job-changes");
+        }
+      } catch (e) { if (e.status !== 401) ask.replaceChildren(errorBox(e)); }
+    });
+  });
+  return btn;
+}
+function go_(hash) { location.hash = hash; }
 
 // "Make it a job in AI-Prowler…" (2026-11-14): who is the customer? Pick one already in AI-Prowler, or fill in a new
 // one like the Jobs app's Add customer form. onPicked gets {customer_id, ...} for an existing customer, or the new
@@ -3186,23 +3672,32 @@ async function loadDirectorPanel(card, eid, notes, last) {
   }
   if (ns.say && !pc) kids.push(el("p", { id: "director-say" }, el("strong", {}, ns.say)));
   else if (ns.say) kids.push(el("p", { class: "muted small" }, "After that: " + ns.say));
+  // 2026-12-02 (David): an older version points to the one that replaced it
+  if (ns.newer_estimate_id) kids.push(el("p", {}, el("a", { href: "#/projects/" + ns.newer_estimate_id,
+    id: "director-newer-link" }, "Open the newer version (project #" + ns.newer_estimate_id + ") →")));
   if (ns.why) kids.push(el("p", { class: "muted small", id: "director-why" }, "Why: " + ns.why + "."));
     if (ns.error) kids.push(el("p", { class: "error" }, "The last step didn't work (" + idWords(ns.error) + ")."));
+  // A step that's done on this page (?go=...) jumps there even when the link is the page's own address already.
+  const goLink = (link, text, attrs) => {
+    const a = el("a", { href: link, ...(attrs || {}) }, text);
+    a.addEventListener("click", ev => {
+      const go = new URLSearchParams(link.split("?")[1] || "").get("go");
+      if (go && link.split("?")[0] === location.hash.split("?")[0] && projectGo(go)) {
+        ev.preventDefault();
+        if (location.hash !== link) history.replaceState(null, "", link);
+      }
+    });
+    return a;
+  };
+  // 2026-11-29 (David): a step with more than one way to do it (no plans yet: upload them, ✨ AI design, or type the
+  // measurements trade by trade) shows one button per way, each going straight to its page.
+  const choiceRow = (list, id) => el("div", { class: "row director-choices", ...(id ? { id } : {}) },
+    ...list.map(c => goLink(c.link, c.label, { class: "button" })));
+  if (Array.isArray(ns.choices) && ns.choices.length && !pc) kids.push(choiceRow(ns.choices, "director-choices"));
   if (Array.isArray(ns.todo) && ns.todo.length) {
-    // A step that's done on this page (?go=...) jumps there even when the link is the page's own address already.
-    const stepLink = t => {
-      const a = el("a", { href: t.link }, t.text);
-      a.addEventListener("click", ev => {
-        const go = new URLSearchParams(t.link.split("?")[1] || "").get("go");
-        if (go && t.link.split("?")[0] === location.hash.split("?")[0] && projectGo(go)) {
-          ev.preventDefault();
-          if (location.hash !== t.link) history.replaceState(null, "", t.link);
-        }
-      });
-      return a;
-    };
     kids.push(el("ul", { class: "checklist", id: "director-todo" }, ns.todo.map(t => el("li", { "data-key": t.key, class: t.done ? "done" : "" },
-      (t.done ? "✅ " : "⬜ ") , t.link && !t.done ? stepLink(t) : t.text))));
+      (t.done ? "✅ " : "⬜ ") , t.link && !t.done ? goLink(t.link, t.text) : t.text,
+      !t.done && Array.isArray(t.choices) && t.choices.length && !(ns.choices && ns.choices.length) ? choiceRow(t.choices) : null))));
   }
   const msg = el("div", { id: "director-message", role: "status" });
   if (!done && ns.stage === "build") {
@@ -3260,6 +3755,9 @@ async function loadDirectorPanel(card, eid, notes, last) {
     kids.push(row);
   } else if (!done) {
     kids.push(...nextControls(j, ns, msg));
+  } else {                                  // finished (lost, expired, or won and made a job): still changeable (2026-12-01)
+    const ch = changeButton(j, msg);
+    if (ch) kids.push(el("div", { class: "row", id: "director-after" }, ch));
   }
   if (d.bid && d.can_open_bids) kids.push(el("p", {}, el("a", { href: "#/bids/" + d.bid.id, id: "director-open-bid" },
     "Quote " + d.bid.number + " · " + words(d.bid.status) + " · " + money(d.bid.total_cents))));
@@ -3499,6 +3997,7 @@ function onChange(ev) {
     if (state.busy) return;                             // an upload is waiting for "Attach"
     const a = document.activeElement;                   // never wipe a form someone is typing in
     if (a && $("main").contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
+    if (document.querySelector("form[data-unsaved='1']")) return;   // answers still being saved (2026-12-01)
     route();
   }, 400);
 }

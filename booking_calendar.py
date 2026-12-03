@@ -340,6 +340,12 @@ def status_line(st: dict) -> str:
     return f"📅 {st['calendar'] or 'Business calendar'}: " + "; ".join(bits) + "."
 
 
+def calendar_names(settings: dict) -> list:
+    """The Google calendars to read busy times from, in order (comma-separated in calendar_name); bookings are
+    written to the first."""
+    return [c.strip() for c in str(settings.get("calendar_name") or "").split(",") if c.strip()]
+
+
 def days_ahead(settings: dict) -> int:
     return int(settings.get("calendar_days") or 0) or int(settings.get("booking_horizon_days", 21))
 
@@ -375,14 +381,24 @@ def create_scheduled_sync(settings: dict, *, edition: str, start: str = "07:00",
 def sync_prompt(settings: dict) -> str:
     """The short prompt any AI with a Google Calendar connector can follow (Copy sync prompt,
     the scheduled task)."""
-    cal = settings.get("calendar_name") or "my business calendar"
+    cals = calendar_names(settings) or ["my business calendar"]
+    cal = cals[0]
     n = days_ahead(settings)
-    return (f"Sync my AI-Prowler bookings with the Google Calendar \"{cal}\" (only that calendar). "
-            f"1) Read its events from today for the next {n} days. Call calendar_sync_busy with from = today, "
+    if len(cals) == 1:
+        read = (f"Sync my AI-Prowler bookings with the Google Calendar \"{cal}\" (only that calendar). "
+                f"1) Read its events from today for the next {n} days. ")
+    else:
+        # 2026-12-02 (David: "consider both the jobs calendar and google calendar … configurable"): busy times from
+        # several calendars; bookings are written to the first one only.
+        listed = ", ".join(f"\"{c}\"" for c in cals)
+        read = (f"Sync my AI-Prowler bookings with my Google Calendars {listed} (only these). "
+                f"1) Read the events of every one of them from today for the next {n} days, all together. ")
+    return (read +
+            f"Call calendar_sync_busy once with from = today, "
             f"to = today + {n} days, and blocks = each event's start, end (local time, YYYY-MM-DDTHH:MM), "
             f"all_day and event_id — no titles or details, except leave out events whose title starts with "
             f"\"{EVENT_PREFIX}\" (those are AI-Prowler's own). "
-            "2) Call calendar_pending_events. For each item: action new → create the event on that calendar "
+            f"2) Call calendar_pending_events. For each item: action new → create the event on the calendar \"{cal}\" "
             "with the given title, date, start, end, address (location) and description; update → change event "
             "event_id to match; cancel → delete event event_id. "
             "3) Call calendar_mark_synced with each item's job_id, action and the Google event id — or an "

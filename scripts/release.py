@@ -648,6 +648,8 @@ MANIFEST_FILES = [
     # Added 2026-10-22: 🗓️ Plan Week — ai_prowler_mcp.py imports it for the
     # week-plan tools. Also listed in AI-Prowler-Setup.iss [Files].
     "week_plan.py",
+    "gui_autosave.py",          # 2026-12-02: the Small Business tab saves as you go
+    "coding_tools.py",          # 2026-12-03 (v10.0.0): coding tools — ai_prowler_mcp imports it; also in the .iss
     # (cli_signin_relay.py / console_inject.py were removed 2026-10-22 with the
     # Jobs app's Claude CLI AI Route.)
     # Added v9.1.0: Jobs PWA — field crew job management interface served at
@@ -727,6 +729,7 @@ MANIFEST_FILES = [
     "estimator/**/*.css",
     "estimator/**/*.html",
     "estimator/**/*.png",
+    "estimator/**/*.svg",          # 2026-11-30: a trade's built-in drawings (windows_doors/pictures)
     # NOTE: rag_icon.ico and python-3.11.8-amd64.exe are intentionally excluded.
     # rag_icon.ico rarely changes and is large binary noise in the update.
     # python-3.11.8-amd64.exe is the bundled Python installer — it is never

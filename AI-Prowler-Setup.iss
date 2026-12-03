@@ -292,6 +292,10 @@ Source: "db_write_ops.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "db_route_ops.py"; DestDir: "{app}"; Flags: ignoreversion
 ; 2026-10-22: Route tab "🗓️ Plan Week" — suggests moving soft jobs so nearby jobs share a day
 Source: "week_plan.py"; DestDir: "{app}"; Flags: ignoreversion
+; 2026-12-02: the Small Business tab saves as you go (rag_gui imports it)
+Source: "gui_autosave.py"; DestDir: "{app}"; Flags: ignoreversion
+; 2026-12-03 (v10.0.0): coding tools for Claude/Muse/Grok — apply_patch, run_tests, code search, git (ai_prowler_mcp imports it)
+Source: "coding_tools.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "db_backup_ops.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "db_export_ops.py"; DestDir: "{app}"; Flags: ignoreversion
 ; 2026-10-24: mileage tracker (Jobs app Mileage tab) — also in release.py MANIFEST_FILES
@@ -437,10 +441,12 @@ Source: "estimator\agents\queue.py"; DestDir: "{app}\estimator\agents"; Flags: i
 Source: "estimator\agents\roles.py"; DestDir: "{app}\estimator\agents"; Flags: ignoreversion
 Source: "estimator\api\__init__.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\ai_log_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\pictures_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\asgi_bridge.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\auth.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\autorun_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\wiring_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\drawings_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\design_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\estimate_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\jobs_board.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
@@ -468,6 +474,7 @@ Source: "estimator\building\site.py"; DestDir: "{app}\estimator\building"; Flags
 Source: "estimator\building\trades.py"; DestDir: "{app}\estimator\building"; Flags: ignoreversion
 Source: "estimator\config.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\context.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
+Source: "estimator\project_drawings.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\core\__init__.py"; DestDir: "{app}\estimator\core"; Flags: ignoreversion
 Source: "estimator\core\dates.py"; DestDir: "{app}\estimator\core"; Flags: ignoreversion
 Source: "estimator\core\formula_engine\__init__.py"; DestDir: "{app}\estimator\core\formula_engine"; Flags: ignoreversion
@@ -576,6 +583,55 @@ Source: "estimator\modules\construction\siding\tests\golden.yaml"; DestDir: "{ap
 Source: "estimator\modules\construction\windows_doors\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\windows_doors"; Flags: ignoreversion
 Source: "estimator\modules\construction\windows_doors\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\windows_doors"; Flags: ignoreversion
 Source: "estimator\modules\construction\windows_doors\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\windows_doors\tests"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_bifold.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_bypass.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_cafe.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_plantation.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_specialty.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_tier_on_tier.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\ishutter_traditional.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\shutter_accordion.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\shutter_bahama.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\shutter_colonial.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\shutter_roll_down.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\shutter_storm_panel.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_awning.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_casement.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_double_hung.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_entry_door.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_french_door.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_patio_slider.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_picture.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_quarter_round.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_half_round.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_eyebrow.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_arch_top.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_circle.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_octagon.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_trapezoid.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_triangle.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+; 2026-12-01 (David): door order drawings - swing / handing and glass pattern
+Source: "estimator\modules\construction\windows_doors\pictures\swing_left_out.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\swing_right_out.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\swing_left_in.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\swing_right_in.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\swing_slide_left.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\swing_slide_right.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\lites_full.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\lites_10.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\lites_15.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\lites_blinds.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\lites_half.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\lites_solid.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+; 2026-12-01 (David): window blinds and shades
+Source: "estimator\modules\construction\windows_doors\pictures\blinds_mini.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\blinds_faux.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\blinds_wood.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\blinds_vertical.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\blinds_cellular.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\blinds_roller.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_single_hung.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
+Source: "estimator\modules\construction\windows_doors\pictures\style_slider.svg"; DestDir: "{app}\estimator\modules\construction\windows_doors\pictures"; Flags: ignoreversion
 Source: "estimator\modules\registry.py"; DestDir: "{app}\estimator\modules"; Flags: ignoreversion
 Source: "estimator\modules\services\car_detailing\manifest.yaml"; DestDir: "{app}\estimator\modules\services\car_detailing"; Flags: ignoreversion
 Source: "estimator\modules\services\car_detailing\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\services\car_detailing"; Flags: ignoreversion
@@ -633,6 +689,7 @@ Source: "estimator\project_sync.py"; DestDir: "{app}\estimator"; Flags: ignoreve
 Source: "estimator\pricing\__init__.py"; DestDir: "{app}\estimator\pricing"; Flags: ignoreversion
 Source: "estimator\pricing\importer.py"; DestDir: "{app}\estimator\pricing"; Flags: ignoreversion
 Source: "estimator\pricing\price_book.py"; DestDir: "{app}\estimator\pricing"; Flags: ignoreversion
+Source: "estimator\pricing\pictures.py"; DestDir: "{app}\estimator\pricing"; Flags: ignoreversion
 Source: "estimator\pricing\stack.py"; DestDir: "{app}\estimator\pricing"; Flags: ignoreversion
 Source: "estimator\runner\__init__.py"; DestDir: "{app}\estimator\runner"; Flags: ignoreversion
 Source: "estimator\runner\runner.py"; DestDir: "{app}\estimator\runner"; Flags: ignoreversion

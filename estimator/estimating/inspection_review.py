@@ -32,7 +32,8 @@ from estimator.context import RequestContext
 from estimator.errors import EstimatorError, InvalidInput, NotFound
 from estimator.estimating import service
 from estimator.estimating.inspection_refs import (
-    NO_CHECKLIST, REFERENCE_REQUIREMENTS, TRADE_CODE, has_references)
+    NO_CHECKLIST, REFERENCE_REQUIREMENTS, TRADE_CODE, code_requirements, has_references,  # noqa: F401 - TRADE_CODE
+    jurisdiction_requirements, permit_requirements, trade_code)
 from estimator.estimating.zip_lookup import code_edition, lookup_zip, parse_zip_from_address
 from estimator.pricing.price_book import get_price
 
@@ -52,17 +53,21 @@ def _trade_name(module_id: str) -> str:
         return module_id.replace("_", " ")
 
 
-def _system_prompt(module_id: str) -> str:
-    """The system prompt for one trade: its name, its code, and the STRICT JSON shape."""
+def _system_prompt(module_id: str, jurisdiction: dict | None = None) -> str:
+    """The system prompt for one trade: its name, the code it's checked against in the job's state, and the STRICT
+    JSON shape. Without a jurisdiction it's Florida's (the original prompt)."""
     name = _trade_name(module_id)
     lower = name if name.isupper() else name.lower()
     article = "an" if lower[:1] in "aeiou" or name == "HVAC" else "a"
     first = REFERENCE_REQUIREMENTS[module_id][0]
+    j = jurisdiction if jurisdiction is not None else {"state_abbr": "FL", "state": "Florida"}
     return (
         f"You are {article} {lower} inspection assistant reviewing a residential {lower} estimate against "
-        f"{TRADE_CODE.get(module_id, 'the Florida Building Code')}. "
+        f"{trade_code(module_id, j.get('state_abbr'), j.get('state'))}. "
         "Check the estimate ONLY against the reference list of requirements in "
         "the request — do not add other code sections and do not invent requirements. "
+        "The request also lists jurisdiction items (the codes in force, climate zone and design loads for this zip "
+        "code and county) and permitting items for the job's zip code; review those too, in the same checklist. "
         "For each requirement say whether the estimate passes it, flags a concern, or is missing it. "
         "Reply with ONLY one JSON object, nothing else: "
         f'{{"checklist": [{{"id": "{first["id"]}", "description": "...", "code_ref": "{first["code_ref"]}", '
@@ -207,6 +212,26 @@ def _priced(conn, company_id: str, review: dict) -> dict:
     return review
 
 
+def _permit_text(jurisdiction: dict, module_id: str) -> str:
+    """The permitting part of the request (2026-12-01): the permit items to review for THIS zip code."""
+    if jurisdiction.get("city"):
+        where = f"zip {jurisdiction['zip']} — {jurisdiction['city']}, {jurisdiction['state_abbr']}"
+    else:
+        where = f"zip {jurisdiction['zip']} (city and county unverified)"
+    refs = "\n".join(f"- [{r['id']}] {r['description']} ({r['code_ref']})"
+                     + (f" — {r['note']}" if r.get("note") else "")
+                     for r in permit_requirements(module_id, jurisdiction.get("state_abbr")))
+    if not jurisdiction.get("state_abbr"):
+        refs += ("\n(The state is unverified, so these are the general US items - say which state rules to check.)")
+    return (f"Permitting — review these for this job's zip code ({where}) and add each one to the same checklist, "
+            "with its id exactly as given (they all start \"permit_\"). Base them on the permitting office and rules "
+            "for this zip code's city or county, not general advice. status: pass when the estimate already covers "
+            "it (for example a permit line is priced), missing when it's needed and not on the estimate, flag when it "
+            "depends on the jurisdiction or must be confirmed. Never state a fee amount, a phone number or a web "
+            "address - say which office to ask instead. When a permit is needed and the estimate has no permit "
+            "line, suggest the trade's permit item from the price book.\n" + refs)
+
+
 def build_prompt(est: dict, section: dict, jurisdiction: dict, edition: dict,
                  module_id: str, prices: list[dict] | None = None) -> tuple[str, str]:
     """(system, user) for one trade's review: that trade's answers and lines, the jurisdiction
@@ -219,20 +244,30 @@ def build_prompt(est: dict, section: dict, jurisdiction: dict, edition: dict,
     else:
         place = (f"unknown — the zip lookup was unreachable, so the city and state are unverified "
                  f"(zip {jurisdiction['zip']})")
-    refs = "\n".join(f"- [{r['id']}] {r['description']} ({r['code_ref']})"
-                     + (f" — {r['note']}" if r.get("note") else "")
-                     for r in REFERENCE_REQUIREMENTS[module_id])
+    if jurisdiction.get("county"):
+        county = (f"{jurisdiction['county']} (from the zip code's center - a zip that crosses a county line may be "
+                  "in the other county; say to verify when that matters)")
+    else:
+        county = "not looked up - name the county this zip code is in and flag it to verify"
+    refs = _ref_lines(code_requirements(module_id, jurisdiction.get("state_abbr")))
     user = (
         f"Estimate: {est['title']} (#{est['id']}) — {est.get('address') or 'no address'}\n"
         f"Job zip code: {jurisdiction['zip']}\n"
         f"Jurisdiction: {place}\n"
+        f"County: {county}\n"
         f"Code edition: {_edition_text(edition, module_id)}\n"
         "(The edition that governs a job is set by the permit application date; this review uses the "
         "current date to pick the edition.)\n"
         f"\n{name} answers:\n" + _answer_lines(section.get("answers") or {}, module_id) +
         "\n\nLine items:\n" + ("\n".join(lines) or "- (no lines priced)") +
+        "\n\nJurisdiction — settle these first for this zip code and county, and add each to the checklist with its "
+        "id exactly as given (they start \"jurisdiction_\"). status: pass when you can name it with confidence, "
+        "flag when it must be confirmed (always flag codes a city or county adopts itself). Then check the "
+        "requirements below against what you named here (the climate zone's energy values, the design loads):\n"
+        + _ref_lines(jurisdiction_requirements(module_id)) +
         f"\n\nReference — residential {lower} requirements to check the estimate against "
         "(do not add other code sections):\n" + refs +
+        "\n\n" + _permit_text(jurisdiction, module_id) +
         "\n\n" + AHJ_NOTE +
         ("\n\nThe company's price book for this trade (price_key — description, unit). A suggested_action's "
          "price_key MUST be one of these, copied exactly; if none of them fits, use \"\" for price_key and say "
@@ -243,7 +278,12 @@ def build_prompt(est: dict, section: dict, jurisdiction: dict, edition: dict,
         "\"status\": \"pass|flag|missing\", \"note\", \"suggested_action\"}]}. "
         "A suggested_action is {\"price_key\", \"quantity\", \"unit\", \"description\"}; include one only "
         "when adding an item fixes a missing or flagged item.")
-    return _system_prompt(module_id), user
+    return _system_prompt(module_id, jurisdiction), user
+
+
+def _ref_lines(items) -> str:
+    return "\n".join(f"- [{r['id']}] {r['description']} ({r['code_ref']})"
+                     + (f" — {r['note']}" if r.get("note") else "") for r in items)
 
 
 # ------------------------------------------------------------------ the answer
@@ -277,6 +317,9 @@ def parse_review_response(text: str) -> list[dict]:
         clean = {"id": item["id"].strip()[:80], "description": item["description"].strip()[:500],
                  "code_ref": item["code_ref"].strip()[:80], "status": item["status"],
                  "note": str(item.get("note") or "").strip()[:500]}
+        # the zip code's permitting items show in their own part of the checklist (2026-12-01)
+        clean["group"] = ("permit" if clean["id"].startswith("permit_") else
+                          "jurisdiction" if clean["id"].startswith("jurisdiction_") else "code")
         action = item.get("suggested_action")
         if action is not None:
             # a price_key from the price book, or "" with a description when nothing in it fits (2026-11-23)

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 
 from estimator.api import nav
 
@@ -121,6 +121,21 @@ def _download(name: str):
 
 # ---------------------------------------------------------------- win / loss
 
+def _local_month(stamp: str | None) -> str:
+    """'YYYY-MM' of a stored time in this PC's time zone. Times are stored in UTC and the months are picked from
+    the local date, so a bid closed on the evening of the last day of a month (after 7 pm in Florida) used to land
+    in next month and drop off the chart (2026-11-30, David)."""
+    if not stamp:
+        return ""
+    try:
+        t = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return stamp[:7]
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t.astimezone().strftime("%Y-%m")
+
+
 def summary(conn, ctx, months: int = 12) -> dict:
     """Estimates by status, win rate (won / (won + lost)), value won and lost, by month and by trade. Practice
     estimates are left out."""
@@ -149,7 +164,7 @@ def summary(conn, ctx, months: int = 12) -> dict:
         total = int((json.loads(r["totals_json"]) if r["totals_json"] else {}).get("total_cents", 0) or 0)
         if r["status"] in CLOSED:
             value[f"{r['status']}_cents"] += total
-            mk = (r["updated_at"] or "")[:7]
+            mk = _local_month(r["updated_at"])
             if mk in by_month:
                 by_month[mk][r["status"]] += 1
                 by_month[mk][f"{r['status']}_cents"] += total

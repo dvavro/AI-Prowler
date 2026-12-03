@@ -380,3 +380,7 @@ def test_customer_view_never_shows_crews_and_ics_needs_a_confirmed_visit(env):
     assert "DTSTART:20270302T070000" in cal and "DTEND:20270302T090000" in cal
     assert "SUMMARY:Blue Wave: Exterior windows" in cal and "LOCATION:12 Ocean Ave\\, New Smyrna Beach" in cal
     assert cal.startswith("BEGIN:VCALENDAR\r\n") and bf.view(jobs, jid, s)["ics"] is True
+    assert "METHOD:PUBLISH" in cal                                   # iPhone: "Add to Calendar"
+    g = bf.view(jobs, jid, s)["google_cal"]                          # 2026-12-01: Google Calendar too
+    assert g.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE")
+    assert "dates=20270302T070000%2F20270302T090000" in g and "Exterior+windows" in g

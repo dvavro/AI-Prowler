@@ -1,5 +1,5 @@
 # AI-Prowler — Complete User Guide
-## Version 9.7.1 — updated October 22, 2026
+## Version 9.7.1 — updated December 3, 2026
 
 ---
 
@@ -64,10 +64,16 @@ Beyond core document search, AI-Prowler includes:
 - **Job Board** — a live admin kanban/grid of the day's jobs, updating on a 1-minute poll as crew clock in, upload photos, and complete work, with safe concurrent editing all day long. See **Section 10 → Job Board**.
 - **Data Portability** — export to Excel/CSV/QuickBooks-ready CSV for accountants and bookkeeping, plus lossless backup/restore for safekeeping or moving to a new PC. See **Section 10 → Data Portability**.
 - **Two-way SMS & WhatsApp messaging** — field crew can send and receive SMS and WhatsApp messages to customers directly from Claude, Muse, or Grok, with real-time inbound capture via webhook (no polling lag). Provider abstraction supports Twilio, SignalWire, Vonage, and WhatsApp Business API. See **Section 11**.
-- **File editing & code tools** — Claude, Muse, or Grok can create, edit, and manage files directly (exact-match replace, line-number replace, directory tools, backups), plus run and debug scripts. See **Section 6**.
+- **File editing & code tools** — Claude, Muse, or Grok can create, edit, and manage files directly (exact-match replace, line-number replace, directory tools, backups), plus run and debug scripts. On Personal installs, the **Coding Tools** add safe patch edits, targeted test runs, code search (definitions, references, call graphs), git history, checkpoints, log tails and browser checks of your PWAs. See **Section 6**.
 - **Remote Access & mobile apps** — reach AI-Prowler from Claude.ai on any phone or browser, plus two dedicated PWAs: the **Jobs App** for field crew (Section 25) and the **Remote PWA** for managing AI-Prowler itself remotely (Section 26).
 - **Agentic analysis task queue** — schedule recurring or one-off AI analysis tasks (e.g. "check overdue invoices every Monday") that run autonomously and record their findings as learnings. See **Section 10** and **Section 26**.
 - **Proactive email alerts** — background jobs (morning briefing, overdue invoices, weather watch, etc.) with independent per-job scheduling. See **Section 17**.
+
+### What's New — December 3, 2026 (v10.0.0)
+
+**🧑‍💻 Coding Tools (Personal installs)** — new tools so Claude, Muse, or Grok can work on code more safely: `apply_patch` (diff-based edits that check context, keep encoding and line endings, fix indentation slips and refuse a Python edit that wouldn't parse), `run_tests` and `tests_for_file` (targeted test runs with a short summary — never the full suite unless you ask; GUI tests in human mode), `find_definition` / `find_references` / `call_graph`, read-only git (`git_status`, `git_diff`, `git_log`, `git_blame`), `checkpoint_files` / `rollback_checkpoint`, `tail_log`, `http_probe`, `pwa_check` and `project_overview`. Every Personal connection now carries a short coding workflow, and a project can pin its own rules in `AI_PROWLER_CODING_NOTES.md`. Not available on a server. See **Section 6.4 → Coding Tools**.
+
+**Edits re-index automatically** — files changed through AI-Prowler's write tools are re-indexed in the background a few seconds later, so searches see the new code without a manual `reindex_file`. See **Section 6.4 → Code Tools — Write-Side**.
 
 ### What's New — October 27–28, 2026
 
@@ -379,6 +385,7 @@ The following tools are never registered when AI-Prowler runs in server mode (th
 | Category | Suppressed tools |
 |---|---|
 | Dev / code execution | `run_script`, `run_script_start`, `run_script_status`, `run_script_kill`, `compile_check`, `check_python_import`, `syntax_check`, `lint_check` |
+| Coding tools (v10.0.0) | `project_overview`, `apply_patch`, `run_tests`, `tests_for_file`, `find_definition`, `find_references`, `call_graph`, `git_status`, `git_diff`, `git_log`, `git_blame`, `checkpoint_files`, `list_checkpoints`, `rollback_checkpoint`, `tail_log`, `http_probe`, `pwa_check` — they run code, read and write the host freely, and probe local servers, so they are personal-install-only (see §6.4 → Coding Tools). |
 | Host filesystem writes (unscoped) | `list_directory`, `copy_to_backup`, `list_backups`, `restore_backup`, `cleanup_backups`, `cleanup_job_logs`, `reset_write_counter`, `grant_write_access`, `revoke_write_access`, `grant_access`, `revoke_access` — backup/restore/approval-management and access-only-folder tools remain operator/dev-only (access-only folders are a personal-mode feature; see §4 Access-Only Folders). `create_file`, `write_file`, `str_replace_in_file`, `line_replace_in_file`, and `create_directory` are **not** in this list — see §6.2c, they're gated per-call instead of blanket-suppressed. |
 | Raw filesystem reads | `read_file_lines`, `grep_documents` |
 | Email operator tools | `configure_email`, `send_file`, `list_outlook_accounts` — use personal SMTP credentials or the local Outlook profile, not appropriate for a shared server. `send_learnings_report` is **not** in this category — see the note below. |
@@ -480,7 +487,7 @@ This scoping applies independently of Tier B role gating (§6.3) — even an own
 
 | Tool | What It Does | Mode |
 |---|---|---|
-| `reindex_file` | Purges and rebuilds the ChromaDB index for a single file. Call after finishing edits to a file. | Personal + Server |
+| `reindex_file` | Purges and rebuilds the ChromaDB index for a single file right away. Edits made through AI-Prowler's write tools now re-index on their own (see *Automatic re-indexing after edits* in §6.4 → Code Tools), so call this only for a file changed outside AI-Prowler, after `restore_backup`, or when you need the index updated immediately. | Personal + Server |
 | `reindex_directory` | Fully purges and rebuilds the index for one tracked directory. More thorough than `reindex_file`. | Personal + Server |
 | `reindex_all` | Nuclear option — wipes and rebuilds the entire ChromaDB index from scratch across all tracked directories. | Personal |
 | `cancel_indexing` | Stops a running index job cleanly — finishes the current file, then halts. | Personal + Server |
@@ -642,7 +649,9 @@ All write operations are protected by four independent layers: read allowlist, w
 | `reset_write_counter` | Resets the per-session 20-write circuit breaker so large editing sessions can continue without restarting the server. | Personal |
 | `list_writable_directories` | Personal mode / server-mode owner+manager: full write-zone and read-zone allowlist. Server-mode staff/field_crew: only their own personal directory's read/write status — not the company-wide list. | Personal + Server |
 
-**File Edit Escalation Order:** Use `str_replace_in_file` first (exact match). If it fails due to whitespace, Unicode characters, or complex indentation making an exact match impractical, use `line_replace_in_file` with `read_file_lines` to confirm line numbers first.
+**File Edit Escalation Order:** For code on a Personal install, use `apply_patch` first (see *Coding Tools* below) — it checks the surrounding lines, keeps the file's encoding and line endings, and corrects a uniform indentation slip, so it avoids most of the problems below. Otherwise use `str_replace_in_file` (exact match). If it fails due to whitespace, Unicode characters, or complex indentation making an exact match impractical, use `line_replace_in_file` with `read_file_lines` to confirm line numbers first.
+
+**Automatic re-indexing after edits (v10.0.0).** `create_file`, `write_file`, `str_replace_in_file`, `line_replace_in_file`, `apply_patch` and `rollback_checkpoint` now queue the edited file for re-indexing. A background thread re-indexes it about 3 seconds after the last edit to that file (a burst of edits re-indexes once), using the database's single writer thread, so the HTTP server is never blocked — the v7.0.0 deadlock that removed auto-indexing can't come back. Each tool's reply ends with an **Index:** line: *queued — re-indexes automatically in ~3s*, or *not in an indexed folder — nothing to re-index* for access-only and untracked folders. `grep_documents` and `search_documents` therefore see your edits within seconds. `restore_backup` and changes made outside AI-Prowler still need `reindex_file`.
 
 ---
 
@@ -669,7 +678,59 @@ Tools for code verification, comparison, and script execution. Suppressed in ser
 | `run_script_status` | Checks the status of a background job and returns a tail of its log output. Status values: `running`, `completed`, `failed`, `timeout`, `killed`. Call repeatedly to poll progress. | Personal |
 | `run_script_kill` | Terminates a running background job and all its child processes. Updates the manifest to `killed` and returns the final log tail. | Personal |
 
-> **Tip:** Use `run_script` for quick one-off executions. Use `run_script_start` + `run_script_status` for anything that takes more than a minute — including the full test suite. Pass pytest filters via the `args` parameter: `tests/test_sms.py -v --tb=short`.
+> **Tip:** Use `run_script` for quick one-off executions. Use `run_script_start` + `run_script_status` for anything that takes more than a minute — including the full test suite. Pass pytest filters via the `args` parameter: `tests/test_sms.py -v --tb=short`. For ordinary targeted test runs, `run_tests` (below) is simpler.
+
+---
+
+#### Coding Tools (Personal Installs Only — v10.0.0)
+
+Tools that let Claude, Muse, or Grok work on a code project the way a careful developer does: get oriented, understand the code before changing it, protect the files, make the edit safely, and prove it works. They are in the always-on 🔒 **File & Code Tools** group and are never registered on a server (§6.2). The code lives in `coding_tools.py`.
+
+**Get oriented**
+
+| Tool | What It Does | Why it helps |
+|---|---|---|
+| `project_overview` | One call that shows the project's version, git branch and changed-file count, folders, top-level modules (size, entry points, one-line purpose), scripts, test groups — and the project's rules file (`AI_PROWLER_CODING_NOTES.md`, or `CLAUDE.md`). The folder you give it is remembered for the code-search tools. | Claude, Muse, or Grok starts every session knowing nothing about the project. This gets it up to speed in one step and puts your rules in front of it every time. |
+
+**Understand the code before changing it** (these read the files on disk, so they never see stale index data)
+
+| Tool | What It Does | Why it helps |
+|---|---|---|
+| `find_definition` | Where a Python or JavaScript function, class or variable is defined, with its signature and first docstring line. Accepts `Class.method`. | Finds the real code instead of guessing from search results. |
+| `find_references` | Every place a name is used: Python (names, attributes, imports, keyword arguments — comments and strings skipped) plus whole-word matches in `.js`, `.html`, `.bat`, `.iss`, `.json`, `.md` and `.css`. | Changing a function without seeing every caller is the most common way an AI breaks code. Run this before changing a signature or behaviour. |
+| `call_graph` | The project functions a Python function calls, and who calls it — up to three levels. | Shows how far a change will spread before it's made. |
+| `git_log` / `git_blame` | Recent commits (or one file's history), and who changed a range of lines, when, and in which commit, with the commit messages. Read-only. | Explains *why* code looks the way it does, so a deliberate workaround isn't "fixed". |
+| `git_status` / `git_diff` | Branch, last commit and changed files; and the actual changes (one file or the whole repo, staged, or against a commit). Read-only. | Lets the AI summarize exactly what it changed instead of working from memory. |
+
+**Protect the files**
+
+| Tool | What It Does | Why it helps |
+|---|---|---|
+| `checkpoint_files` | Saves a snapshot of up to 50 files (with a name and note) under `~/.ai-prowler/checkpoints/`. Works with or without git. | `.bakN` backups cover one file at a time; a multi-file change needs one undo. |
+| `list_checkpoints` | Lists saved checkpoints, newest first. | |
+| `rollback_checkpoint` | Restores a checkpoint's files (all, or the ones you name). Each current file is backed up to `.bakN` first and the normal write allowlist applies. `dry_run=True` shows what would change. | |
+
+**Make the edit**
+
+| Tool | What It Does | Why it helps |
+|---|---|---|
+| `apply_patch` | Edits a file with a standard unified diff (lines out, lines in, with 2–3 lines of context). The context is checked against the file, so a stale view fails cleanly instead of editing the wrong place. Keeps encoding, BOM and CRLF/LF exactly. If every line of a change is off by the same number of spaces (the tool-call indentation bug), it detects and corrects it and says so. Refuses a `.py` edit that would stop the file parsing (`allow_syntax_errors=True` overrides it). All changes apply, or none. Backup first; `dry_run=True` previews the diff. | Replaces most `str_replace_in_file` / `line_replace_in_file` retries and protects against leaving a file broken. |
+
+**Prove it works**
+
+| Tool | What It Does | Why it helps |
+|---|---|---|
+| `tests_for_file` | Ranks the test files most likely to cover a source file (by name, imports and mentions), optionally narrowed to one function, and suggests the `run_tests` call. | Picks the right tests instead of guessing. |
+| `run_tests` | Runs only the pytest files or tests you name and returns a short summary: pass/fail counts, failing test names, the first failure's traceback, and the time taken. Runs from the project root with a throwaway test database (`AIPROWLER_TEST_STATE_DIR`), like `run_tests.bat`. **Refuses a full-suite run** unless `full=True` — use that only when you ask for the full regression. GUI end-to-end tests (`tests\gui_*e2e*`) run in **human mode** (`--human`: visible browser, slowed clicks, key-by-key typing) unless `human=False`. | Fast, readable feedback after every change, without the 45-minute full run. |
+| `tail_log` | The end of one of AI-Prowler's own logs — `mcp` (mcp_server.log), `startup`, `audit`, `stdio`, `hang`, `install` — with an optional filter (e.g. `error|traceback`) and "last N minutes". | Passing tests don't prove the live server works; the log shows what really happened. |
+| `http_probe` | Calls an endpoint on this PC (`localhost` / `127.0.0.1` only) and reports the status, time, content type and the start of the body. `auth="local"` adds this install's own token without showing it. | After a change to an HTTP handler (`/jobs/`, `/remote/`, `/pwa-api`, `/health`), confirms it answers. |
+| `pwa_check` | Opens a localhost page in a hidden Chromium browser (Playwright) and reports uncaught JavaScript errors, console errors and warnings, failed requests and 4xx/5xx responses, plus a screenshot saved under `~/.ai-prowler/pwa_checks/`. Can click one element first. | Catches PWA bugs that only show in a browser — like the backslash-in-`onclick` bug — before you open your phone. |
+
+**The coding workflow.** On a Personal install, Claude, Muse, or Grok is told at every connection to work in this order: `project_overview` → `find_references` / `call_graph` → `checkpoint_files` for risky changes → `apply_patch` → `syntax_check` → `tests_for_file` → `run_tests` (targeted only) → `http_probe` / `pwa_check` / `tail_log` where they apply → `git_diff` to report. Your learnings and the project's rules file override this list. The same guide is in `how_to_use_ai_prowler()` under **CODING TOOLS**.
+
+**The project rules file.** Put an `AI_PROWLER_CODING_NOTES.md` (or `CLAUDE.md`) in the project's top folder with the rules every session should follow — for example "never run RAG_RUN.bat", "run only targeted tests", "add new files to the installer". `project_overview` shows it at the start of every session.
+
+> **Requirements:** git on PATH for the git tools; pytest for `run_tests`; Playwright with Chromium (`pip install playwright` then `playwright install chromium`) for `pwa_check`. Each tool says clearly if what it needs is missing.
 
 ---
 
@@ -1323,6 +1384,8 @@ The Small Business tab provides configuration and quick-reference for the field 
 ### Free Tools
 
 Five tools require no setup and work immediately: `get_weather` (Open-Meteo + Nominatim), `geocode_address` (Nominatim / OpenStreetMap), `optimize_route` (OSRM public routing server), `build_maps_url` (Google Maps / Apple Maps URL scheme), and `build_daily_route` (Nominatim + OSRM, same as `optimize_route` — see below). None need an API key.
+
+> **Saves as you go (2026-12).** The Small Business tab saves each change the moment you make it; where a Save button used to be you'll see **✓ Saves as you go**. Save buttons remain only for keys, tokens and payment settings, so a half-typed key is never saved. A setting AI-Prowler refuses still shows its warning.
 
 > These tools are documented, along with every other Small Business tool, an end-to-end daily workflow, and example prompts, in the **🔧 View All Service Tools & Example Prompts** popup opened from the Small Business tab — they no longer have a dedicated always-visible panel there.
 
@@ -3191,15 +3254,19 @@ Your Twilio number can answer calls as well as texts. Set it up in AI-Prowler �
 
 **Who gets a voicemail.**
 - *Personal install:* every message goes to you — the ticket is yours and the text goes to **My mobile for text alerts** (⚙ General). There are no topics to set up.
-- *Server:* fill in the **Topics** table (at least 10 — ten common ones are filled in for you). Each topic has an **Employee** and a **Backup** from your team. Untick **On** to switch a topic off — the AI stops using it and those messages go to the Default. The message goes to the topic's employee; if they're marked away, the backup; if the topic is off, has no one ("— nobody: use the Default —"), or the AI can't tell what the message is about, it goes to the **Default — no topic matched, goes to** person (or queue) — never the owner unless you pick yourself. Call-back requests from the AI assistant go to the Default too. Choose an **Urgent copy** person too: urgent messages (a leak, damage, safety) are texted to them as well and they're added as a watcher. People without a mobile number can't be picked — add it in the team list first.
+- *Server:* fill in the **Topics** table (at least 10 — ten common ones are filled in for you). Each topic has an **Employee** and a **Backup** from your team. Untick **On** to switch a topic off — the AI stops using it and those messages go to the Default. The message goes to the topic's employee; if they're marked away, the backup; if the topic is off, has no one ("— nobody: use the Default —"), or the AI can't tell what the message is about, it goes to the **Default — no topic matched, goes to** person (or queue) — never the owner unless you pick yourself. Call-back requests from the AI assistant go to the Default too. Choose an **Urgent copy** person too: urgent messages (a leak, damage, safety) are texted to them as well and they're added as a watcher. A topic's Employee, Backup and the Default don't need a mobile number (without one they just get the ticket, no text); the **Urgent copy** person does — add it in the team list first.
 - **Text the person a message or call-back goes to** (both installs) — on by default; it sends one text per ticket. Untick it if you'd rather just see the ticket in the Service Desk with no text. A mobile number shared by two team records gets only one text.
 - **Checking the AI's routing.** Each phone ticket gets an internal note, "🧭 AI routing: …". On a server, the text also ends with the same tag in brackets. **TOPIC MATCH: Billing and payments** means the AI matched a topic. **DEFAULT: …** means the ticket went to the Default person, and says why: no topic fit, the AI picked a name that isn't one of your topics that's switched on, nobody was free for the topic, the AI couldn't read the message, there was no transcript, or it was a call-back request. Lots of DEFAULTs for one kind of message usually means you should add that topic or improve its "Listen for" words. The Calls list shows these calls as "Voicemail (Default — no topic)".
 
-**Prices on the phone.** Pick how firm to be: *Firm* (list price only), *Offer plan discounts* (one-time vs. recurring plan prices; any other offer is passed to you), or *Counteroffers* (it can come down a few steps, never below your floor price). The prices are always worked out by AI-Prowler from your services, never made up by the AI. A booking made on the phone is created as **Pending Approval** for you to confirm.
+**Prices on the phone.** Pick how firm to be: *Firm* (list price only), *Offer plan discounts* (one-time vs. recurring plan prices; any other offer is passed to you), or *Counteroffers* (it can come down a few steps, never below your floor price). The prices are always worked out by AI-Prowler from your services, never made up by the AI. A booking made on the phone is created as **Pending Approval** for you to confirm. The texts that go with it (the status link, a code, your terms) are sent in the background, so a slow text can never hold up the call — Twilio ends a call with "an application error has occurred" if AI-Prowler takes more than 15 seconds to answer.
+
+**Dates.** The phone and online assistants know today's date and understand named days — "next Monday", "the 14th", "a week from Friday" — across your whole booking horizon (21 days unless you changed **How far ahead**).
 
 **Assistant's voice.** Pick how the assistant sounds: Joanna (warm woman, the default), Salli (soft woman), Kendra, Ruth, Matthew or Joey (Amazon Polly Neural voices, played by Twilio — no Amazon account needed; Twilio bills them on your Twilio balance by the characters spoken, about 1 cent for a greeting and roughly 3–5 cents for a typical call, plus Twilio's usual per-minute call charge), or Twilio's cheaper but robotic basic man or woman. To hear one, click **📞 Call me to hear it** (one short call), or play the voices free on the Text-to-Speech page in the Twilio Console. The same voice is used for natural-voice calls.
 
-**When an employee calls (server).** If the caller's number is a team member's mobile (from the team list), the assistant greets them by name — after the recording notice — and asks whether they want to file an internal ticket for another employee. On "yes" it asks who it's for, confirms the name, and records their message. The message becomes an **internal ticket assigned to that employee**, who gets a text with the summary and a link. On "no" the call carries on as usual (they can still say "person" or press 0 at any time).
+**When an employee calls (server).** If the caller's number is a team member's mobile (from the team list), the assistant greets them by name — after the recording notice — and asks whether they want to file an internal ticket for another employee. On "yes" it asks who it's for, confirms the name, and records their message. The message becomes an **internal ticket assigned to that employee**, and the employee who called is added as a **watcher**, so they get an email at every change of state (they need an email address on their team record). When Service Desk ⚙ General → **New tickets also alert by text (SMS)** is on, **both** get a text: the assigned employee gets the summary and a link, and the caller gets "your ticket for … is filed". When it's off, nobody is texted and they see it in the app. On "no" the call carries on as usual (they can still say "person" or press 0 at any time).
+
+**Greet everyone the same** (checkbox under the greeting). Ticked, every caller hears your one greeting with its recording notice, and a caller AI-Prowler knows — a customer, or on a server an employee — hears it with their name in front ("Hi David. …"). Only the greeting changes: employees are still asked about an internal ticket, and customers still get the assistant as usual. Unticked, employees get their own shorter greeting.
 
 **House rules.** Plain-English rules the assistant must follow — "Don't book anything over two stories; make a call-back ticket instead."
 
@@ -3207,7 +3274,11 @@ Your Twilio number can answer calls as well as texts. Set it up in AI-Prowler �
 
 **Test my phone setup** lists what's ready and what's missing (Twilio account, the public address, the transfer number, the AI, Whisper, who gets messages) and shows the address to paste into Twilio: your number → Voice → *A call comes in* → Webhook, HTTP POST, `https://<your address>/voice-webhook`. It places no call.
 
-**Natural voice** (optional) lets callers talk over the assistant and makes replies faster (Twilio ConversationRelay). It needs Twilio's *AI/ML Features Addendum* accepted in the Twilio console; if it can't connect, calls fall back to the regular voice.
+**Natural voice** (optional — hover the **ⓘ** next to the checkbox for the full help). It uses Twilio ConversationRelay: callers can talk over the assistant to interrupt it, replies start sooner, and speech is understood better, so the call feels like talking to a person. With it off, the assistant uses Twilio's standard voice — it listens, then speaks, and callers have to wait for it to finish. It's used for **customers and employees** alike.
+
+- **When to use it:** if your callers are mostly customers booking or asking questions, it's worth it. If most calls are short messages, the standard voice does the job for less.
+- **Turn it on in Twilio first.** Twilio Console → **Voice** → **Settings** → **Privacy & Security** → tick *"I understand use of these features is subject to the Predictive and Generative AI/ML Features Addendum"* → **Save**. Until you do, Twilio refuses it (error **95250** in the Twilio debugger) and AI-Prowler falls back to the standard voice, so callers are never cut off. The Phone tab's status line reminds you of this while Natural voice is ticked.
+- **What it costs (Twilio prices, Dec 2026 — check Twilio for today's):** natural voice is about **$0.07 a minute**; the standard voice is about **$0.02 for each 15 seconds** the assistant listens; both add the inbound call (about $0.0085/min for a local number). A typical 4-minute call is roughly 20–28¢ standard vs about 31¢ natural — **4–12¢ more per call**, or about $4–12 a month at 100 calls. Your AI (Agent API Key) cost is the same either way.
 
 **Seeing calls.** In the Service Desk app, **📞 Calls** lists every call and voicemail — what happened, the ticket, the topic, a one-line summary — and opens the word-for-word transcript. The owner and managers see every call; other staff see calls on tickets they can see. The transcript is also on the ticket as an internal note. Ask Claude "who called today?" or "read me the transcript of that voicemail" (tools voice_calls and get_call_transcript). Transcripts are kept for the days you set (365 by default). A caller who says they don't want to be recorded is handled without keeping their words.
 
@@ -3226,7 +3297,9 @@ The customer page (**/book**, also **/support/new**) can offer up to four choice
 
 **Services and products are kept apart.** Book a service and Get a quote list your **services**; your **products** are in the Shop. If the Shop is switched off, products can still be asked for in Get a quote (listed under Products). Only the Shop takes money, through your own Stripe or Square account.
 
-**Where Book a service gets its open times:** they're worked out fresh every time the page loads, so a cancelled or moved job frees its time at once. On a **server** they come only from the Jobs app (its jobs, Working Days and hours). On a **personal install** your business Google Calendar's busy times also block times, as of its last sync.
+**Where Book a service gets its open times:** they're worked out fresh every time the page loads, so a cancelled or moved job frees its time at once. On a **server** they come only from the Jobs app (its jobs, Working Days and hours). On a **personal install** you choose under Web forms → Calendar & openings → **Open times come from:** — the Jobs app calendar (always), plus your Google Calendar busy times if you tick it (as of its last sync). The same open times are used by the booking page, the phone assistant and the chat.
+
+**Who gets web requests (server, 2026-12).** Web forms has its own **routing** table, separate from the phone's topics: a **Default** person (or queue) plus one line for each choice — Book a visit, New service request, Report a problem and Buy a product — each pointing at an employee. It's filled in once from your phone settings (Scheduling, New service or quote, Complaint or redo, Billing and payments) and after that the two are independent, so changing the phone doesn't change the web, or the other way round. Each web ticket gets an internal **"🧭 Routing: …"** note saying who it went to and why.
 
 - **Shop products (2026-11-02):** each product is a card with its main photo (tap the small photos to switch), the price, **shipping & handling** (or "free shipping"), a short description and a **Specs** list the customer can open. **🛒 Add to cart** puts it in the customer's cart; at check-out they see how many of each, the total and the **shipping address**, then a code to confirm.
   - **Photos and specs:** Web forms → Services offered online → **Details…** on the product's row. Add up to **4 photos** (any phone photo works — it's resized, and location data is removed), remove one, or pick the main one. Write specs one per line, like `Storage: 0.5 TB SSD` — the part before the colon shows in bold.
@@ -3256,9 +3329,9 @@ The customer page (**/book**, also **/support/new**) can offer up to four choice
 
 ### Your business Google Calendar (personal installs)
 
-AI-Prowler never connects to Google itself. Instead, Claude, Muse or Grok — with its own Google Calendar connector — keeps **one** business calendar in step: its busy times block bookings, and confirmed bookings are written to it as "Job: <service> — <first name>". Pending bookings are never written.
+AI-Prowler never connects to Google itself. Instead, Claude, Muse or Grok — with its own Google Calendar connector — keeps your business calendar in step: its busy times block bookings, and confirmed bookings are written to it as "Job: <service> — <first name>". Pending bookings are never written. (Outlook calendars aren't supported yet.)
 
-1. Web forms → **Calendar & openings** → tick **Sync one business Google Calendar**, type the calendar's name, Save.
+1. Web forms → **Calendar & openings** → **Open times come from:** tick **Google Calendar** as well as the Jobs app calendar, and type the calendar's name. To use several Google calendars (say, yours and a crew calendar), separate the names with commas — busy times on any of them block a slot; bookings are written to the first one.
 2. Sync now with **📋 Copy sync prompt** (paste it into Claude, Muse or Grok), or say "sync my calendar". **⏱ Create scheduled sync** adds an hourly 7:00–19:00 task to the Autonomous AI Task Queue (its AI needs the Google Calendar connector).
 3. Safety: if the calendar hasn't synced for 4 hours (you can change it), every booking waits for your approval until it does — the morning digest says so. A calendar event that lands on a booked visit opens a **Calendar clash** ticket; nothing is moved for you. Events that couldn't be written are tried again next sync.
 
@@ -3492,6 +3565,32 @@ Ask "how do I use the Estimator?" and your AI will read the Estimator's own inst
 
 Give the Estimator a plan set — PDF pages, a DXF drawing, or a DWG (with the converter below) — and set the scale once. It then measures lengths, areas and counts sheet by sheet. Symbols (doors, windows, fixtures, devices) can be counted with AI help: the AI proposes, you confirm, and crops are only sent if you have that turned on. **Measure from plans (takeoff)** checks the finished measurements before they are priced. When revised plans arrive, the Estimator re-measures the changed sheets instead of starting over. Quantities from the measurements flow straight into the estimate, so the bid and the drawings always agree.
 
+**Seeing what a measurement covers (2026-12).** On the Measure page, click a measurement card from an **AI Auto Measure** run — Slab, Footer, Forms, a footer section — and the plan lights up the outline it measured. Areas you drew yourself light up too: **added** areas in green and **taken-away** areas (a rat ledge, a cut-out) in red, drawn on top so you can check them. When the AI read the size from written dimensions and there's no drawn edge to outline (common on plans with dotted or dashed edges), the card says so instead — use **▭ Area** to draw the outline if you want to see it. Closing the review clears the highlight.
+
+### Drawings made from a project
+
+Open a project → **Plans and documents**. Under your uploaded plans, **Drawings made from this project** lists every drawing AI-Prowler made for it — for example the electrical **wiring drawing** and its **schematic**, and the **AI design** sheets — so you don't have to dig back through Measure to find them. Each row has:
+
+- **👁 View** — opens the drawing in the browser.
+- **⬇ DXF** — the CAD file, for AutoCAD or any DXF viewer.
+- **⬇ PDF** — a 17×11 PDF of the same drawing, ready to print or email. It's made the first time you ask (the button shows **⏳ Making PDF…**) and kept after that. Making it needs Microsoft Edge or Google Chrome on the PC; without one the DXF still downloads.
+
+On a personal install a copy of each drawing is also saved automatically in the project's folder, next to its uploaded plans and pictures: `…\Estimator\projects\estimate_0012\drawings\` (the page shows the exact folder). The DXF is saved as soon as the drawing is made; the PDF the first time you download it.
+
+**AI design sheet names.** An AI design for grinding and preparing an existing slab (for new flooring, coatings and the like) is titled **D-101 CONCRETE GRINDING & PREP PLAN**, and its notes say the only removal is the grinding dust (vacuumed and disposed of). The **DEMOLITION PLAN** title is kept for real tear-out work. The Flooring trade reads either sheet.
+
+### Taking photos with your phone
+
+Wherever the web app asks for a picture — the **Quick estimate** photo, price-book pictures, and screenshots for an **AI design** — there's a **📷 Camera** button. On a phone it opens the camera straight away (the back camera), and the photo is added as soon as you tap **Use photo**. The usual picker is still there, so you can still choose **Take Photo, Photo Library or Choose File**.
+
+### Versions of a project
+
+When a quote needs changing after it was sent, the Estimator makes a **new version** (v2, v3…) instead of editing the one the customer has. Versions belong together:
+
+- **Projects** shows only the newest version, labelled for example **"v2 · 1 older version"**. Tick **Show older versions** to see them all; an older one is labelled **"v1 · replaced by v2"**.
+- **Archive** and **Restore** act on all versions of the project at once — the confirmation says so ("This archives all 2 versions of the project together").
+- An older version no longer shows on the Dashboard or under **Needs attention**, even if it still says "sent". Its Director card says it was replaced and has an **Open the newer version (project #N) →** link.
+
 ### The Runner
 
 For a guided pass over a plan set, start a **Runner**: it walks the set sheet by sheet, you confirm each measurement as it goes, and nothing is priced until the measurements are reviewed. Reviews are a separate step from measuring — the person who approves can be different from the person who measured, and a **second check** by another person can sign off an approved version. The approver can't second-check their own approval.
@@ -3552,6 +3651,11 @@ Everything lives in one database file, `estimator.db`, in the Estimator data fol
 - **The web app won't load** — is the Estimator switched on? On a phone, are you connected through Remote Access? The address is `http://localhost:8770/estimator/` on the PC itself.
 - **A teammate can't approve** — approving needs the owner account, an estimator (the Estimating scope), or a reviewer. Field crew can't approve. See *Who can do what*.
 - **Setup feels unfinished** — the tab's checklist shows exactly which steps are left; any step can be re-run.
+- **Two projects with the same name, and archiving one archives both** — they're two versions of one project, and they're archived together. Turn off **Show older versions** to see just the current one.
+- **The Director says a project is done but it's still on the Dashboard** — it's probably an older version; open the newer version from its Director card.
+- **Clicking a measurement doesn't highlight anything** — the AI read the size from written dimensions and found no drawn edge to outline (dotted plan lines). The measurement is still used; draw it with ▭ Area if you want to see it.
+- **⬇ PDF says it needs Edge or Chrome** — install either browser, or use ⬇ DXF.
+- **Can't find a wiring drawing or schematic** — Projects → the project → Plans and documents → *Drawings made from this project*.
 
 ---
 

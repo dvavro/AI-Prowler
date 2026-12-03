@@ -101,7 +101,8 @@ def test_panel_group_list_includes_estimator_with_111_tools():
 def test_panel_totals_include_estimator_tools():
     # Personal: 200 catalogued + 111 estimator = 311. Server: 188 + 111 = 299.
     # (+2 in both: voice_calls and get_call_transcript, the phone assistant, 2026-11-28.)
+    # (+17 personal only: coding_tools.py, v10.0.0 2026-12-03 — 311 -> 328, catalog 333 -> 350.)
     # (The panel header reads "N of M tools enabled in <mode> mode".)
-    assert len(tc.tools_available_in_mode("personal")) == 311
+    assert len(tc.tools_available_in_mode("personal")) == 328
     assert len(tc.tools_available_in_mode("server")) == 299
-    assert len(tc.TOOL_CATALOG) == 333
+    assert len(tc.TOOL_CATALOG) == 350

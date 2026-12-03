@@ -14,3 +14,58 @@ wd_hardware_ea,Door hardware (sample),material,ea,45.00
 wd_casing_lf,Casing supplied and installed per linear ft (sample),material,lf,2.75
 wd_permit_ea,Building permit (sample),other,ea,150.00
 wd_inspect_ea,Building inspection fee (sample),other,ea,100.00
+wd_win_vinyl_std_sqft,Vinyl window standard glass per sq ft (sample),material,sqft,35.00
+wd_win_vinyl_impact_sqft,Vinyl impact (hurricane) window per sq ft (sample),material,sqft,70.00
+wd_win_alum_std_sqft,Aluminum window standard glass per sq ft (sample),material,sqft,30.00
+wd_win_alum_impact_sqft,Aluminum impact (hurricane) window per sq ft (sample),material,sqft,65.00
+wd_win_wood_std_sqft,Wood window standard glass per sq ft (sample),material,sqft,45.00
+wd_win_wood_impact_sqft,Wood impact (hurricane) window per sq ft (sample),material,sqft,85.00
+wd_entry_wood_ea,Wood entry door with hardware prep (sample),material,ea,1800.00
+wd_entry_wood_impact_ea,Wood impact (hurricane) entry door (sample),material,ea,3500.00
+wd_french_wood_ea,Wood French doors pair (sample),material,ea,3500.00
+wd_french_wood_impact_ea,Wood impact (hurricane) French doors pair (sample),material,ea,6500.00
+wd_int_french_ea,Interior French doors pair prehung (sample),material,ea,725.00
+wd_blind_mini_sqft,Aluminum mini blinds 1 in per sq ft (sample),material,sqft,3.00
+wd_blind_faux_sqft,Faux wood blinds 2 in per sq ft (sample),material,sqft,6.00
+wd_blind_wood_sqft,Real wood blinds 2 in per sq ft (sample),material,sqft,10.00
+wd_blind_vertical_sqft,Vertical blinds per sq ft (sample),material,sqft,5.00
+wd_blind_cellular_sqft,Cellular (honeycomb) shades per sq ft (sample),material,sqft,9.00
+wd_blind_roller_sqft,Roller shades per sq ft (sample),material,sqft,8.00
+wd_blind_cordless_ea,Cordless lift upgrade per blind (sample),material,ea,15.00
+wd_blind_motor_ea,Blind or shade motor per blind (sample),material,ea,150.00
+wd_slider_wood_sqft,Wood sliding patio door per sq ft (sample),material,sqft,60.00
+wd_slider_wood_impact_sqft,Wood impact (hurricane) sliding patio door per sq ft (sample),material,sqft,110.00
+wd_shape_quarter_round_sqft,Quarter round window shape premium per sq ft (sample),material,sqft,25.00
+wd_shape_half_round_sqft,Half round (sunburst) window shape premium per sq ft (sample),material,sqft,25.00
+wd_shape_eyebrow_sqft,Eyebrow window shape premium per sq ft (sample),material,sqft,30.00
+wd_shape_arch_top_sqft,Arch top window shape premium per sq ft (sample),material,sqft,20.00
+wd_shape_circle_sqft,Circle or oval window shape premium per sq ft (sample),material,sqft,35.00
+wd_shape_octagon_sqft,Octagon window shape premium per sq ft (sample),material,sqft,25.00
+wd_shape_trapezoid_sqft,Trapezoid window shape premium per sq ft (sample),material,sqft,15.00
+wd_shape_triangle_sqft,Triangle (gable) window shape premium per sq ft (sample),material,sqft,15.00
+wd_win_impact_lowe_sqft,Impact insulated Low-E window (vinyl or aluminum) per sq ft (sample),material,sqft,45.00
+wd_win_fg_std_sqft,Fiberglass window standard glass per sq ft (sample),material,sqft,55.00
+wd_win_fg_impact_sqft,Fiberglass impact (hurricane) window per sq ft (sample),material,sqft,95.00
+wd_crank_ea,Casement or awning crank hardware per window (sample),material,ea,85.00
+wd_entry_std_ea,Entry door standard (sample),material,ea,900.00
+wd_entry_impact_ea,Impact (hurricane) entry door (sample),material,ea,2600.00
+wd_french_std_ea,French door pair standard glass (sample),material,ea,2200.00
+wd_french_impact_ea,Impact (hurricane) French door pair (sample),material,ea,4800.00
+wd_slider_std_sqft,Sliding patio door standard glass per sq ft (sample),material,sqft,32.00
+wd_slider_impact_sqft,Impact (hurricane) sliding patio door per sq ft (sample),material,sqft,80.00
+wd_shutter_bahama_ea,Bahama shutter per window (sample),material,ea,450.00
+wd_shutter_colonial_ea,Colonial shutter pair per window (sample),material,ea,550.00
+wd_shutter_accordion_sqft,Accordion hurricane shutter per sq ft (sample),material,sqft,32.00
+wd_shutter_rolldown_sqft,Roll-down hurricane shutter per sq ft (sample),material,sqft,50.00
+wd_shutter_panel_sqft,Storm panels with track per sq ft (sample),material,sqft,12.00
+wd_ishutter_vinyl_sqft,Interior shutters vinyl/poly per sq ft (sample),material,sqft,20.00
+wd_ishutter_composite_sqft,Interior shutters composite per sq ft (sample),material,sqft,26.00
+wd_ishutter_wood_sqft,Interior shutters wood (basswood) per sq ft (sample),material,sqft,34.00
+wd_ishutter_hidden_sqft,Interior shutters hidden tilt upgrade per sq ft (sample),material,sqft,3.00
+wd_ishutter_motor_ea,Interior shutters motorized tilt per shutter (sample),material,ea,450.00
+wd_ishutter_track_ea,Interior shutters bi-fold or bypass track kit (sample),material,ea,175.00
+wd_ishutter_tier_ea,Interior shutters tier-on-tier rail and hinges (sample),material,ea,45.00
+wd_ishutter_specialty_ea,Interior shutters specialty shape top (sample),material,ea,275.00
+wd_anchors_ea,Concrete screws and anchors per opening (sample),material,ea,18.00
+wd_buck_lf,Pressure-treated wood buck supplied and installed per linear ft (sample),material,lf,4.50
+wd_stucco_patch_ea,Stucco patch around one opening (sample),labor,ea,125.00

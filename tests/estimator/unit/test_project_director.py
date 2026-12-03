@@ -56,7 +56,10 @@ def test_every_open_step_links_to_where_it_is_done(db):  # PD-02b
             assert t["link"], key
             assert t["link"] != f"#/projects/{eid}", key                 # the same page: clicking it went nowhere
     assert todo["plans"]["link"] == f"#/projects/{eid}?go=plans"
-    assert "no plans?" in todo["plans"]["text"] and "typed measurements" in todo["plans"]["text"]
+    # 2026-11-29 (David): no plans yet → one button per way in (upload, ✨ AI design, type the measurements)
+    assert todo["plans"]["text"].startswith("Add the plans") and "type the measurements" in todo["plans"]["text"]
+    links = [c["link"] for c in todo["plans"]["choices"]]
+    assert links == [f"#/projects/{eid}?go=plans", f"#/projects/{eid}?go=design", f"#/quick/{eid}"]
     assert todo["customer"]["link"] == f"#/projects/{eid}?go=customer"
     assert todo["trades"]["link"] == f"#/projects/{eid}?go=trades"
     # no plans: the AI draws them from a description (the ✨ AI design card on the project page)
@@ -92,6 +95,32 @@ def test_asking_again_reuses_the_job_and_writes_nothing(db):  # PD-03
     assert again["job"]["rev"] == r["job"]["rev"]          # an unchanged step doesn't bump the job
     n = db.execute("SELECT COUNT(*) FROM director_jobs WHERE estimate_id = ?", (est["id"],)).fetchone()[0]
     assert n == 1
+
+
+def test_a_reopened_estimate_links_back_to_each_trades_answers(db):
+    """2026-12-01 (David: "I reopened the estimate to make changes but the director did not show me links to get back
+    to type in changes"): reopened, the Director lists a Change link per priced trade (opening its answers on the
+    estimate) and one for the hand lines; they never become the next step or hold the estimate back."""
+    from estimator.estimating import reopen
+    est, r = _project(db)
+    eid, jid = est["id"], r["job"]["id"]
+    _price(db, eid)
+    # every trade, not just one (David: "all trades should support reopen for change instructions")
+    quick.answer(db, CTX, eid, "roofing", {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"},
+                 service.get_estimate(db, CTX, eid)["rev"], REG)
+    ns = engine.adopt(db, CTX, eid, registry=REG)["next_step"]
+    assert not any(t["key"].startswith("change_") for t in ns["todo"])          # nothing to change before approval
+    e = service.get_estimate(db, CTX, eid)
+    service.set_status(db, CTX, eid, e["rev"], "approved")
+    reopen.reopen(db, CTX, eid, service.get_estimate(db, CTX, eid)["rev"], confirm=True)
+    ns = engine.next_step(db, CTX, jid, registry=REG)["next_step"]
+    todo = {t["key"]: t for t in ns["todo"]}
+    assert todo["change_concrete"]["link"] == f"#/estimates/{eid}?edit=concrete" and not todo["change_concrete"]["done"]
+    assert todo["change_concrete"]["text"].startswith("Change Concrete: open its answers")
+    assert todo["change_roofing"]["link"] == f"#/estimates/{eid}?edit=roofing"
+    assert todo["change_lines"]["link"] == f"#/estimates/{eid}"
+    assert ns["say"].startswith("Reopened for changes.") and "use the Change links below" in ns["say"]
+    assert "tell me it's ready" in ns["say"] and ns["ready_ok"] is True        # still ready whenever you are
 
 
 def test_priced_project_goes_through_ready_review_approve_and_quote(db):  # PD-04
@@ -137,6 +166,26 @@ def test_a_revision_keeps_the_same_director_job(db):  # PD-07
     r2 = engine.adopt(db, CTX, new["id"], registry=REG)
     assert r2["job"]["id"] == r["job"]["id"] and r2["job"]["estimate_id"] == new["id"]
     assert r2["job"]["stage"] == "build"
+
+
+def test_an_older_version_leaves_my_work_and_points_to_the_newer_one(db):  # PD-07b
+    """2026-12-02 (David: the old fence version stayed in Needs attention as "sent" while its Director said
+    finished - its revision had already been marked lost)."""
+    from estimator import team
+    est, r = _project(db)
+    _price(db, est["id"])
+    cur = service.get_estimate(db, CTX, est["id"])
+    service.set_status(db, CTX, est["id"], cur["rev"], "approved", roles=service.APPROVE_ROLES)
+    db.execute("UPDATE estimates SET status = 'sent', assigned_to = ? WHERE id = ?", (CTX.user_id, est["id"]))
+    assert est["id"] in [e["id"] for e in team.my_work(db, CTX)["estimates"]]
+    new = service.create_revision(db, CTX, est["id"], "customer wants 5 in")
+    db.execute("UPDATE estimates SET status = 'lost' WHERE id = ?", (new["id"],))
+    ids = [e["id"] for e in team.my_work(db, CTX)["estimates"]]
+    assert est["id"] not in ids                                              # history, not open work
+    db.execute("UPDATE director_jobs SET state = 'done', estimate_id = ? WHERE id = ?", (est["id"], r["job"]["id"]))
+    ns = engine.status(db, CTX, r["job"]["id"], registry=REG)["next_step"]
+    assert ns["newer_estimate_id"] == new["id"]
+    assert "older version" in ns["say"] and "now lost" in ns["say"] and f"#{new['id']}" in ns["say"]
 
 
 def test_practice_and_finished_projects_get_no_new_job(db):  # PD-08
@@ -208,6 +257,26 @@ def test_picked_trades_each_get_a_price_to_do(db):  # PD-16
     # Take framing off the list: now it's ready.
     r = engine.set_project_trades(db, CTX, est["id"], ["concrete"], registry=REG)
     assert r["next_step"]["ready_ok"] is True
+
+
+def test_no_plans_offers_a_button_per_way_in_for_every_trade(db):  # PD-16b (2026-11-29, David)
+    """"I don't know where to go to just enter by measurements ... make buttons ... for all 3 options (Add plans, Use AI
+    Design, Price trade from typed measurements). This should be for all trades.\""""
+    est, _ = _project(db)
+    eid = est["id"]
+    ns = engine.set_project_trades(db, CTX, eid, ["concrete", "framing"], registry=REG)["next_step"]
+    assert ns["say"].startswith("Add the plans") and "pick one below" in ns["say"]
+    labels = [c["label"] for c in ns["choices"]]
+    links = [c["link"] for c in ns["choices"]]
+    assert labels[0].startswith("📄 Upload plans") and labels[1].startswith("✨ AI design")
+    assert labels[2:] == ["⚡ Type the Concrete measurements", "⚡ Type the Framing measurements"]
+    assert links == [f"#/projects/{eid}?go=plans", f"#/projects/{eid}?go=design",
+                     f"#/quick/{eid}?module=concrete", f"#/quick/{eid}?module=framing"]
+    # once a trade is priced from typed measurements, the plans step is done: no more choice buttons
+    _price(db, eid)
+    ns = engine.adopt(db, CTX, eid, registry=REG)["next_step"]
+    assert "choices" not in ns
+    assert "choices" not in next(t for t in ns["todo"] if t["key"] == "plans")
 
 
 def test_service_only_project_skips_the_plans_step(db):  # PD-18 (2026-11-15, Jamie)

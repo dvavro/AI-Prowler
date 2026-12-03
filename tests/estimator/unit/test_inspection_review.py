@@ -66,11 +66,17 @@ def fake():
     providers.set_provider(None)
 
 
+def _cache_nsb(db):
+    """32168 in the zip cache with its county (2026-12-01), so nothing goes to the network."""
+    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, latitude, longitude, county, county_fips,"
+               " looked_up_at) VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', '29.0258', '-80.9270',"
+               " 'Volusia County', '12127', ?)", (NOW,))
+
+
 @pytest.fixture
 def elec(db):
     """An electrical estimate in New Smyrna Beach, with the zip cached (no network)."""
-    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
-               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', ?)", (NOW,))
+    _cache_nsb(db)
     e = service.create_estimate(db, CTX, "Electrical test", address=ADDR)
     return quick.answer(db, CTX, e["id"], "electrical", ELEC, e["rev"])
 
@@ -78,8 +84,7 @@ def elec(db):
 @pytest.fixture
 def multi(db):
     """An electrical + roofing estimate in New Smyrna Beach, zip cached."""
-    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
-               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', ?)", (NOW,))
+    _cache_nsb(db)
     e = service.create_estimate(db, CTX, "Two trades", address=ADDR)
     e = quick.answer(db, CTX, e["id"], "electrical", ELEC, e["rev"])
     return quick.answer(db, CTX, e["id"], "roofing", ROOF, e["rev"])
@@ -174,6 +179,126 @@ def test_prompt_is_per_trade(db, multi):
         assert ref in user, ref
     assert "210.8" not in user                                        # no electrical references leak in
     assert "roofing inspection assistant" in system and "Florida Building Code" in system
+
+
+def test_prompt_reviews_permitting_for_the_zip_code(db, multi):
+    """2026-12-01 (David): the review also checks permitting - who issues the permit for this zip, whether the work
+    needs one, the fee, the license, the Notice of Commencement, and (roofing, windows) the product approvals."""
+    est = service.get_estimate(db, CTX, multi["id"])
+    jur = {"zip": "32168", "city": "New Smyrna Beach", "state": "Florida", "state_abbr": "FL", "verified": True}
+    system, user = ir.build_prompt(est, _section(est, "roofing"), jur, code_edition("FL", "roofing", ON_DATE),
+                                   "roofing")
+    assert "Permitting — review these for this job's zip code (zip 32168 — New Smyrna Beach, FL)" in user
+    for pid in ("permit_authority", "permit_required", "permit_exemption", "permit_fee", "permit_contractor",
+                "permit_noc", "permit_product_approval"):
+        assert f"[{pid}]" in user, pid
+    assert "Never state a fee amount, a phone number or a web address" in user
+    assert "permitting items for the job's zip code" in system
+    _, euser = ir.build_prompt(est, _section(est, "electrical"), jur, code_edition("FL", "electrical", ON_DATE),
+                               "electrical")
+    assert "[permit_required]" in euser and "[permit_product_approval]" not in euser   # no approvals for wiring
+    _, unknown = ir.build_prompt(est, _section(est, "roofing"),
+                                 {"zip": "32168", "city": None, "state": None, "state_abbr": None},
+                                 code_edition(None, "roofing", ON_DATE), "roofing")
+    assert "zip 32168 (city and county unverified)" in unknown
+
+
+STATES = {   # 2026-12-01 (David: "the whole inspection must be zip code based ... across all 50 states")
+    "FL": {"zip": "32168", "city": "New Smyrna Beach", "state": "Florida", "state_abbr": "FL",
+           "county": "Volusia County", "verified": True},
+    "CA": {"zip": "92314", "city": "Big Bear City", "state": "California", "state_abbr": "CA",
+           "county": "San Bernardino County", "verified": True},
+    "MN": {"zip": "55802", "city": "Duluth", "state": "Minnesota", "state_abbr": "MN",
+           "county": "Saint Louis County", "verified": True},
+    "TX": {"zip": "77550", "city": "Galveston", "state": "Texas", "state_abbr": "TX",
+           "county": "Galveston County", "verified": True},
+    "AZ": {"zip": "85001", "city": "Phoenix", "state": "Arizona", "state_abbr": "AZ",
+           "county": "Maricopa County", "verified": True},
+}
+
+
+@pytest.mark.parametrize("st", sorted(STATES))
+def test_the_review_works_for_any_states_zip_code(db, multi, st):
+    est = service.get_estimate(db, CTX, multi["id"])
+    jur = STATES[st]
+    system, user = ir.build_prompt(est, _section(est, "roofing"), jur, code_edition(st, "roofing", ON_DATE), "roofing")
+    assert f"Jurisdiction: {jur['city']}, {jur['state']} ({st})" in user
+    assert f"County: {jur['county']} (from the zip code's center" in user
+    for jid in ("jurisdiction_codes", "jurisdiction_climate_zone", "jurisdiction_design_loads"):
+        assert f"[{jid}]" in user, jid
+    assert "R905.2.6.1" in user and "R905.1.2" in user                 # the IRC section numbers stand everywhere
+    if st == "FL":
+        assert "Florida Building Code" in system and "8th Edition" in user
+    else:
+        assert "Florida" not in system and f"as adopted in {jur['state']}" in system
+        assert "International Residential Code (IRC)" in system
+        assert "not in the local table — name the edition this state" in user
+        assert "Rule 61G20-3" not in user and "F.S. 713.13" not in user
+    assert ("[ca_wui_roof]" in user) == (st == "CA")                   # California's wildfire rules
+    assert ("[permit_windstorm]" in user) == (st == "TX")              # the Texas coast windstorm program
+
+
+def test_energy_items_go_by_the_climate_zone_not_florida():
+    for m in ("insulation", "windows_doors"):
+        text = json.dumps(inspection_refs.code_requirements(m, "MN"))
+        assert "for the job's climate zone" in text and "(Climate Zone 2)" not in text
+    assert "FBC" not in json.dumps(inspection_refs.REFERENCE_REQUIREMENTS)          # model-code numbers only
+    assert [r["id"] for r in inspection_refs.jurisdiction_requirements("electrical")] == ["jurisdiction_codes"]
+    assert {r["id"] for r in inspection_refs.jurisdiction_requirements("windows_doors")} == {
+        "jurisdiction_codes", "jurisdiction_climate_zone", "jurisdiction_design_loads"}
+
+
+def test_a_missing_county_is_left_to_the_ai_to_name(db, multi):
+    est = service.get_estimate(db, CTX, multi["id"])
+    jur = {**STATES["MN"], "county": None}
+    _, user = ir.build_prompt(est, _section(est, "roofing"), jur, code_edition("MN", "roofing", ON_DATE), "roofing")
+    assert "County: not looked up - name the county this zip code is in and flag it to verify" in user
+
+
+def test_jurisdiction_items_are_their_own_group():
+    item = {"id": "jurisdiction_climate_zone", "description": "Climate zone", "code_ref": "IECC Table R301.1",
+            "status": "pass", "note": "Volusia County is climate zone 2A"}
+    out = ir.parse_review_response(_reply(item, ROOF_ITEM))
+    assert [i["group"] for i in out] == ["jurisdiction", "code"]
+
+
+def test_permit_items_follow_the_state():
+    """2026-12-01 (David: sold nationwide): FL# / NOA and the Florida statutes only in Florida; the IRC-based list
+    everywhere else; Texas adds the TDI windstorm item on the coast trades."""
+    def ids(m, s):
+        return {r["id"]: r for r in inspection_refs.permit_requirements(m, s)}
+    fl, ga, tx = ids("windows_doors", "FL"), ids("windows_doors", "GA"), ids("windows_doors", "tx")
+    assert "permit_product_approval" in fl and fl["permit_noc"]["code_ref"] == "F.S. 713.13"
+    for other in (ga, tx, ids("windows_doors", None)):
+        text = json.dumps(other)
+        assert "permit_product_approval" not in other and "Miami-Dade" not in text and "F.S." not in text
+        assert other["permit_product_label"]["code_ref"].startswith("IRC R609") and "permit_lien_notice" in other
+    assert "permit_windstorm" in tx and "permit_windstorm" not in ga
+    assert "permit_windstorm" not in ids("electrical", "TX")              # wiring isn't in the windstorm program
+
+
+def test_prompt_uses_the_zips_state_for_permits(db, multi):
+    est = service.get_estimate(db, CTX, multi["id"])
+    jur = {"zip": "77550", "city": "Galveston", "state": "Texas", "state_abbr": "TX", "verified": True}
+    _, user = ir.build_prompt(est, _section(est, "roofing"), jur, code_edition("TX", "roofing", ON_DATE), "roofing")
+    assert "(zip 77550 — Galveston, TX)" in user and "[permit_windstorm]" in user
+    assert "Rule 61G20-3" not in user and "F.S. 713.13" not in user
+    _, unknown = ir.build_prompt(est, _section(est, "roofing"),
+                                 {"zip": "32168", "city": None, "state": None, "state_abbr": None},
+                                 code_edition(None, "roofing", ON_DATE), "roofing")
+    assert "the general US items" in unknown and "[permit_product_label]" in unknown
+
+
+def test_permit_items_are_their_own_group():
+    permit = {"id": "permit_required", "description": "A building permit is required", "code_ref": "FBC-B 105.1",
+              "status": "missing", "note": "window replacement needs a permit in New Smyrna Beach",
+              "suggested_action": {"price_key": "rf_permit_ea", "quantity": 1, "unit": "ea", "description": "Permit"}}
+    out = ir.parse_review_response(_reply(ROOF_ITEM, permit))
+    assert [(i["id"], i["group"]) for i in out] == [("underlayment", "code"), ("permit_required", "permit")]
+    assert all(r["id"].startswith("permit_") and r["code_ref"]
+               for m in ("windows_doors", "roofing", "electrical") for r in inspection_refs.permit_requirements(m))
+    assert {r["id"] for r in inspection_refs.permit_requirements("windows_doors")} >= {
+        "permit_product_approval", "permit_drawings"}
 
 
 def test_reference_requirements_cover_the_residential_list():

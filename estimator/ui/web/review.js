@@ -3180,12 +3180,15 @@ function designShotBox(key) {
     title: "Add a screenshot or photo with your marks on it (an arrow, a circle, 'here') — up to " + DESIGN_MAX_SHOTS },
     "📎 Add screenshot");
   add.addEventListener("click", () => input.click());
+  // 2026-12-02 (David): 📷 Camera beside 📎 Add screenshot - a photo of the job straight from the phone's camera
+  const cam = cameraButton(input, "bp-design-camera-" + key, "Take a photo with the phone's camera");
+  if (list.length >= DESIGN_MAX_SHOTS) cam.querySelector("button").disabled = true;
   const thumbs = list.map((s, i) => {
     const x = el("button", { class: "link-btn", type: "button", title: "Remove", "aria-label": "Remove screenshot " + (i + 1) }, "✕");
     x.addEventListener("click", () => { list.splice(i, 1); $("bp-design-shots-" + key).replaceWith(designShotBox(key)); });
     return el("span", { class: "bp-shot" }, el("img", { src: s.url, alt: s.name }), x);
   });
-  return el("div", { class: "bp-shots", id: "bp-design-shots-" + key }, input, add, ...thumbs,
+  return el("div", { class: "bp-shots", id: "bp-design-shots-" + key }, input, add, cam, ...thumbs,
     el("span", { class: "muted small" }, list.length ? list.length + " of " + DESIGN_MAX_SHOTS
       : "or paste one into the box (Ctrl+V) — mark it up to show what goes where"));
 }
@@ -4452,8 +4455,59 @@ async function goToHomeSheet(m, msg) {
   }
 }
 
+// Which of an AI Auto Measure run's shapes a measurement is: the slab for its area, the outline for the forms, the
+// footer strip for the footer.
+const RUN_SHAPE_FOR = { area_sqft: "slab", perimeter_lf: "forms", footing_lf: "footer", footing_section_sqft: "footer" };
+// 2026-12-02 (David: "it does not highlight my add subtracted areas for the footer"): a card lights up everything its
+// formula rows on To measure light up - the slab with the areas added to / taken from it, the footer with its section
+// on the detail and the areas added to / taken from the footer - using the run's own lists (concrete.steps[].shapes).
+const RUN_STEPS_FOR = { area_sqft: ["Slab area"], perimeter_lf: ["Slab perimeter"],
+                        footing_lf: ["Footer length (middle line)", "Footer cross-section"],
+                        footing_section_sqft: ["Footer cross-section"] };
+async function highlightRunShape(m, msg) {
+  const key = RUN_SHAPE_FOR[m.feeds];
+  const runId = m.calc && m.calc.auto_run_id;
+  if (!key || !runId) return false;
+  let results = AUTO.runId === runId ? AUTO.results : null;
+  if (!results) {
+    try { const r = await api("GET", "/auto-run/" + runId); results = r.run && r.run.results; } catch (e) { results = null; }
+  }
+  const c = results && results.concrete;
+  const all = (c && c.shapes) || {};
+  const keys = [];
+  for (const s of (c && c.steps) || []) {
+    if ((RUN_STEPS_FOR[m.feeds] || []).includes(s.what)) for (const k of s.shapes || []) if (!keys.includes(k)) keys.push(k);
+  }
+  if (!keys.length) keys.push(key);
+  const shapes = keys.map(k => all[k]).filter(s => s && (s.points || []).length);
+  // the user's own drawn areas first: the view goes to them (they're small; the slab outline may not exist)
+  shapes.sort((a, b) => (b.sign ? 1 : 0) - (a.sign ? 1 : 0));
+  const shape = shapes[0];
+  if (!shape) {
+    const why = c && c.slab_fit && c.slab_fit.reason;
+    if (msg) msg.replaceChildren(el("p", { class: "muted small", id: "bp-no-shape" },
+      "This number was read from the plan's dimensions, so it has no outline on the drawing" +
+      (why ? " (the slab couldn't be placed: " + why + ")" : "") + ". Draw it with ▭ Area to check it."));
+    toast("No outline to show: this " + (m.label || "number") + " was read from the plan's written dimensions" +
+          (why ? " and the slab's edges couldn't be found on the drawing" : "") + ". Use ▭ Area to draw it and check.");
+    return false;
+  }
+  if (shape.sheet_id && shape.sheet_id !== RV.sheetId && RV.data.sheets.some(s => s.id === shape.sheet_id)) {
+    if ($("review-sheet")) $("review-sheet").value = String(shape.sheet_id);
+    await openSheet(shape.sheet_id, msg);
+  }
+  RV.highlight = { step: "measurement " + m.id, shapes: shapes.filter(s => !s.sheet_id || s.sheet_id === (shape.sheet_id || RV.sheetId)) };
+  markStepRows();
+  drawHighlight(true);                                   // outlines them (added green, taken away red) and zooms to them
+  const drawn = (c.drawn_areas || []).filter(d => keys.includes(d.key));
+  if (drawn.length) toast("Showing " + drawn.map(d => (d.sign > 0 ? "+" : "−") + d.amount + " (" + (d.label || "drawn area") + ")")
+    .join(", ") + " — the areas you drew.");
+  return true;
+}
+
 async function openReview(m, msg) {
   if (RV.review && RV.review.mid === m.id) { closeReview(); return; }
+  if (RV.highlight && String(RV.highlight.step).startsWith("measurement ")) { RV.highlight = null; drawHighlight(false); }
   await goToHomeSheet(m, msg);
   // 2026-11-21 (David: "selecting each wiring estimate, I expected the wiring color code to popup and highlight the
   // wire routing"): a wiring run's cable has no symbols - its circuits light up on the floor plan with the colour key,
@@ -4496,6 +4550,10 @@ async function openReview(m, msg) {
   RV.measurementId = m.id;
   drawMeasurements();
   if (!objs.length && m.geometry && m.sheet_id === RV.sheetId) RV.viewer.zoomToSelection();
+  // 2026-12-02 (David: "when I selected the slab measurement item it should have highlighted the slab"): a number the
+  // AI read from the plan's dimensions (45'-7" x 46'-7") has no shape of its own - light up the outline its AI Auto
+  // Measure run fitted to the drawing (the same one the To measure formulas show), or say why there isn't one.
+  if (!objs.length && !m.geometry) await highlightRunShape(m, msg);
   showTab("list");
   refreshList(msg);
   const row = document.querySelector('#bp-rows li[data-mid="' + m.id + '"]');
@@ -4504,6 +4562,8 @@ async function openReview(m, msg) {
 
 function closeReview(quiet) {
   RV.review = null;
+  // the run outline a measurement card lit up goes with the card
+  if (RV.highlight && String(RV.highlight.step).startsWith("measurement ")) { RV.highlight = null; drawHighlight(false); markStepRows(); }
   if (RV.wiringSize || RV.wiringLit) { wiringClearFocus(); renderWiring(); drawWiringRoutes(); }   // every circuit again
   RV.symbolType = null; RV.symbolList = []; RV.symbolPos = -1;
   RV.selected = new Set();

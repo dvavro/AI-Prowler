@@ -57,18 +57,23 @@ def fake():
     providers.set_provider(None)
 
 
+def _cache_nsb(db):
+    """32168 cached with its county (2026-12-01), so nothing goes to the network."""
+    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, latitude, longitude, county, county_fips,"
+               " looked_up_at) VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', '29.0258', '-80.9270',"
+               " 'Volusia County', '12127', '2026-11-18T10:00:00+00:00')")
+
+
 @pytest.fixture
 def elec(db):
-    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
-               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', '2026-11-18T10:00:00+00:00')")
+    _cache_nsb(db)
     e = service.create_estimate(db, CTX, "Electrical test", address=ADDR)
     return quick.answer(db, CTX, e["id"], "electrical", ELEC, e["rev"])
 
 
 @pytest.fixture
 def multi(db):
-    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
-               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', '2026-11-18T10:00:00+00:00')")
+    _cache_nsb(db)
     e = service.create_estimate(db, CTX, "Two trades", address=ADDR)
     e = quick.answer(db, CTX, e["id"], "electrical", ELEC, e["rev"])
     return quick.answer(db, CTX, e["id"], "roofing", ROOF, e["rev"])

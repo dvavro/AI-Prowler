@@ -24,6 +24,24 @@ def _status(db, eid):
     return db.execute("SELECT status FROM estimates WHERE id = ?", (eid,)).fetchone()[0]
 
 
+def test_two_versions_are_one_project_in_the_list_and_archive_says_so(db):  # PA-01b
+    """2026-12-02 (David: "I have two projects with the same name, when I try to archive the first one for 6K it
+    archives both projects") - they were v1 and v2 of one project."""
+    est = _project(db, "Fence")
+    db.execute("UPDATE estimates SET status = 'sent' WHERE id = ?", (est["id"],))
+    v2 = service.create_revision(db, CTX, est["id"], "smaller yard")
+    rows = {e["id"]: e for e in service.list_estimates(db, CTX)["estimates"]}
+    assert rows[est["id"]]["newer_id"] == v2["id"] and rows[est["id"]]["revision"] == 1
+    assert "newer_id" not in rows[v2["id"]] and rows[v2["id"]]["revision"] == 2
+    with pytest.raises(ConfirmationRequired) as q:
+        project_admin.archive(db, CTX, v2["id"])
+    assert "all 2 versions of the project together (v1, v2)" in str(q.value)
+    r = project_admin.archive(db, CTX, v2["id"], confirm=True)
+    assert "(all 2 versions)" in r["message"] and _status(db, est["id"]) == _status(db, v2["id"]) == "archived"
+    project_admin.restore(db, CTX, v2["id"], confirm=True)
+    assert _status(db, est["id"]) == "sent"                                          # each back to what it was
+
+
 def test_archive_asks_hides_and_restore_brings_it_back(db):  # PA-01
     est = _project(db)
     db.execute("UPDATE estimates SET status = 'approved' WHERE id = ?", (est["id"],))

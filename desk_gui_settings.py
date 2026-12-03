@@ -931,6 +931,64 @@ OUTDOOR_HELP = ("Outdoor work (windows, pressure washing, roofs…) — tick it 
                 "for the whole business.")
 
 
+BOOKING_RULE_FIELDS = (   # (setting, words before, words after, low, high, step) - one row in Web forms
+    ("booking_lead_hours", "book at least", "hours ahead", 0, 336, 1),
+    ("booking_horizon_days", "and up to", "days ahead", 1, 180, 1),
+    ("booking_window_minutes", "· arrival windows", "min", 30, 480, 30),
+    ("booking_max_per_day", "· at most", "online a day (0 = no limit)", 0, 200, 1),
+    ("booking_full_pct", "· a day", "% full shows no times", 10, 100, 5),
+)
+BOOKING_RULE_HELP = {
+    "booking_lead_hours": "Nothing can be booked sooner than this many hours from now. 24 = from tomorrow at this time; "
+                          "0-2 lets customers book later today or tomorrow morning.",
+    "booking_horizon_days": "Nothing can be booked more than this many days ahead.",
+    "booking_window_minutes": "How long the arrival windows customers pick are, e.g. 120 = 8–10, 10–12.",
+    "booking_max_per_day": "The most bookings made online in one day (0 = no limit). Bookings you make yourself don't count.",
+    "booking_full_pct": "When this much of a crew's workday is already booked, the page offers no more times that day.",
+}
+
+
+def save_booking_rules(db: str, values: dict, edition: str) -> tuple[bool, str]:
+    """The booking rules row (2026-12-01): whole numbers, each checked by desk_db's ranges."""
+    clean = {}
+    for key, before, after, _lo, _hi, _st in BOOKING_RULE_FIELDS:
+        try:
+            clean[key] = int(str(values.get(key, "")).strip())
+        except (TypeError, ValueError):
+            return False, f"Booking rules: \"{(before + ' … ' + after).strip(' ·')}\" must be a whole number."
+    for key, v in clean.items():
+        ok, msg = set_one(db, key, v, edition)
+        if not ok:
+            return False, msg
+    return True, "Saved."
+
+
+HOME_HELP = ("Your company's own website, e.g. www.bluewave.com. Every customer page — booking, the shop, the "
+             "confirmation and the request's own page — shows \"← Back to bluewave.com\" at the top, so customers "
+             "can always get back to your site (it opens in the whole window, even when the page is embedded in "
+             "your site). Blank = the Website in the Jobs app's Settings; no website anywhere = no link.")
+
+MINUTES_HELP = ("How long one visit takes, in minutes (15-600). Open times are worked out from it: a 180-minute "
+                "service is only offered where three hours (plus travel, and lunch if it runs across it) are free. "
+                "The phone assistant and the web page both use it.")
+
+
+def set_minutes(jobs_db: str, code: str, value) -> tuple[bool, str]:
+    """A service's visit length (2026-12-01): whole minutes, 15-600. Never for a product."""
+    import booking_db
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return False, "Minutes must be a whole number, like 120."
+    if not 15 <= n <= 600:
+        return False, "Minutes must be between 15 and 600."
+    row = next((r for r in booking_db.list_services(jobs_db) if r["code"] == code), None)
+    if row and service_type(row) == "product":
+        return False, "A product has no visit, so it has no length — set its Type to Service first."
+    ok, msg = set_service(jobs_db, code, minutes=n)
+    return ok, (f"Saved — a visit takes {n} minutes." if ok else msg)
+
+
 def set_outdoor(jobs_db: str, code: str, on: bool) -> tuple[bool, str]:
     """Outdoor on/off for one service (2026-11-02, configurable per business). Never for a product."""
     import booking_db
@@ -1021,17 +1079,54 @@ def _build_webforms(app, f, db, edition):
     for x in (w2, me, w3):
         _tooltip(x, MILES_HELP)
 
+    # 2026-12-01 (David): every customer page links back to the company's own website
+    r = ttk.Frame(paths); r.pack(fill="x", pady=(4, 0))
+    w4 = ttk.Label(r, text="Your website (\"← Back to\" link)", font=small)
+    w4.pack(side="left")
+    home = tk.StringVar(value=s.get("page_home_url") or "")
+    he = ttk.Entry(r, textvariable=home, width=40)
+    he.pack(side="left", padx=(6, 0))
+    ttk.Label(r, text="  blank = the Jobs app's Settings → Website", font=small, foreground="gray").pack(side="left")
+    for x in (w4, he):
+        _tooltip(x, HOME_HELP)
+
+    # 2026-12-01 (David's booking test): the booking rules had no screen - a 24-hour lead time couldn't be changed
+    r = ttk.Frame(paths); r.pack(fill="x", pady=(4, 0))
+    ttk.Label(r, text="Booking rules:", font=small).pack(side="left")
+    rule_vars = {}
+    for key, before, after, lo, hi, step in BOOKING_RULE_FIELDS:
+        if before:
+            ttk.Label(r, text=before, font=small).pack(side="left", padx=(8, 2))
+        rule_vars[key] = tk.StringVar(value=str(s.get(key, desk_db.SETTING_DEFAULTS[key])))
+        sp = ttk.Spinbox(r, from_=lo, to=hi, increment=step, textvariable=rule_vars[key], width=4)
+        sp.pack(side="left")
+        _tooltip(sp, BOOKING_RULE_HELP[key])
+        if after:
+            ttk.Label(r, text=after, font=small).pack(side="left", padx=(2, 0))
+
     def save_page():
         ok, msg = save_paths(db, [p for p in desk_db.BOOKING_PATHS if pv[p].get()], edition)
         if ok:
             ok, msg = set_one(db, "booking_welcome", welcome.get(), edition)
         if ok:
+            ok, msg = set_one(db, "page_home_url", home.get(), edition)
+            if ok:
+                home.set(desk_db.home_url(home.get()) or "")
+        if ok:
             ok, msg = set_one(db, "booking_area_zips", parse_zips(zips.get()), edition)
         if ok:
             ok, msg = set_one(db, "booking_area_miles", parse_miles(miles.get()), edition)
+        if ok:
+            ok, msg = save_booking_rules(db, {k: v.get() for k, v in rule_vars.items()}, edition)
         _say(app, ok, "Web form saved." if ok else msg)
 
     ttk.Button(paths, text="Save page choices", command=save_page).pack(anchor="w", pady=(4, 0))
+    # 2026-12-02 (David): website requests go to the topic's person, like the phone - server only.
+    try:
+        import desk_gui_phone
+        desk_gui_phone.build_web_routing(f, db, edition)
+    except Exception as e:  # noqa: BLE001
+        ttk.Label(f, text=f"Messages and routing couldn't load: {e}", font=small, foreground="#b45309").pack(anchor="w")
     _build_look(app, f, db, edition)
 
     # services offered online (from the Jobs app's Services & Pricing)
@@ -1061,7 +1156,9 @@ def _build_webforms(app, f, db, edition):
         # Outdoor came back the same day, per service (David: "make that configurable so different services
         # companies can turn it on or off"): tick it for weather-dependent services; products have none.
         # 2026-11-02: "Buy a product" — shipping & handling per item, products only.
-        for c, h in enumerate(("Online", "Service / product", "Type", "Price shown", "Outdoor",
+        # 2026-12-01 (David's booking test): the visit length - every service booked as 60 minutes before,
+        # with no way to change it on screen. Products have no visit.
+        for c, h in enumerate(("Online", "Service / product", "Type", "Price shown", "Outdoor", "Minutes",
                                "Ship & handling $", "Shop card")):
             ttk.Label(grid, text=h, font=("Arial", 8, "bold")).grid(row=0, column=c, sticky="w", padx=(0, 10))
         for i, x in enumerate(rows, start=1):
@@ -1095,9 +1192,28 @@ def _build_webforms(app, f, db, edition):
             if service_type(x) == "product":
                 oc.state(["disabled"])
             _tooltip(oc, OUTDOOR_HELP)
+            mv = tk.StringVar(value=str(x.get("minutes") or 60))
+            msaved = {"v": mv.get()}
+
+            def _min_save(_e=None, code=x["code"], mv=mv, msaved=msaved):
+                if mv.get().strip() == msaved["v"]:
+                    return
+                ok, msg = set_minutes(jobs_db, code, mv.get())
+                if ok:
+                    msaved["v"] = mv.get().strip()
+                else:
+                    mv.set(msaved["v"])
+                _say(app, ok, msg)
+            ms = ttk.Spinbox(grid, textvariable=mv, from_=15, to=600, increment=15, width=5, command=_min_save)
+            ms.grid(row=i, column=5, sticky="w")
+            ms.bind("<Return>", _min_save, add="+")
+            ms.bind("<FocusOut>", _min_save, add="+")
+            if service_type(x) == "product":
+                ms.state(["disabled"])
+            _tooltip(ms, MINUTES_HELP)
             sh = tk.StringVar(value=f"{x.get('shipping') or 0:.2f}")
             se = ttk.Entry(grid, textvariable=sh, width=8)
-            se.grid(row=i, column=5, sticky="w")
+            se.grid(row=i, column=6, sticky="w")
             if service_type(x) != "product":
                 se.state(["disabled"])
             _tooltip(se, SHIPPING_HELP)
@@ -1119,20 +1235,22 @@ def _build_webforms(app, f, db, edition):
             # 2026-11-02: the product's card in the Shop — photos, short description, specs
             db_ = ttk.Button(grid, text="Details…", width=9, command=lambda code=x["code"], nm=x["name"]:
                              _details_window(app, grid, jobs_db, db, code, nm))
-            db_.grid(row=i, column=6, sticky="w")
+            db_.grid(row=i, column=7, sticky="w")
             if service_type(x) != "product":
                 db_.state(["disabled"])
             _tooltip(db_, DETAILS_HELP)
 
-            def _type_pick(_e=None, code=x["code"], tv=tv, ov=ov, oc=oc, se=se, db_=db_):
+            def _type_pick(_e=None, code=x["code"], tv=tv, ov=ov, oc=oc, se=se, db_=db_, ms=ms):
                 ok, msg = set_type(jobs_db, code, tv.get())
                 if ok and tv.get() == TYPE_LABEL["product"]:
                     ov.set(False)                   # a product has no visit, so no weather
                     oc.state(["disabled"])
+                    ms.state(["disabled"])          # …and no visit length
                     se.state(["!disabled"])         # …but it can be shipped
                     db_.state(["!disabled"])        # …and has a Shop card
                 elif ok:
                     oc.state(["!disabled"])
+                    ms.state(["!disabled"])
                     se.state(["disabled"])
                     db_.state(["disabled"])
                 _say(app, ok, msg)
@@ -1483,10 +1601,16 @@ def _build_staff(app, f, db, edition):
 # ── Calendar & openings (§6.2, §9.3; Phase 5) ────────────────────────────────
 
 CAL_HELP = {
-    "calendar_sync": ("Personal installs: Claude, Muse or Grok (with its Google Calendar connector) keeps ONE business "
-                      "calendar in step — its busy times block bookings, and confirmed bookings are written to it "
-                      "(\"Job: <service> — <first name>\"). AI-Prowler itself never connects to Google."),
-    "calendar_name": "The Google Calendar's name exactly as it shows in Google, e.g. Blue Wave Jobs.",
+    "calendar_sync": ("Personal installs: Claude, Muse or Grok (with its Google Calendar connector) copies the busy times "
+                      "of your Google calendars into AI-Prowler, and they block open times on the booking page, for the "
+                      "phone assistant and in the online assistant's answers. Confirmed bookings are written to the first "
+                      "calendar (\"Job: <service> — <first name>\"). Untick it and Google busy times stop counting at "
+                      "once. AI-Prowler itself never connects to Google."),
+    "jobs_calendar": ("Jobs, bookings and holds in the Jobs app always block their times, with your Working Days, "
+                      "Workday hours, openings and closed days. On a server this is the only calendar used."),
+    "calendar_name": ("The Google calendars to check, exactly as they show in Google, separated by commas — e.g. "
+                      "Blue Wave Jobs, David personal. All of their busy times block bookings; bookings are written "
+                      "to the first one."),
     "calendar_days": "How many days ahead to sync. 0 = as far ahead as customers can book.",
     "calendar_fresh_hours": ("If the calendar hasn't synced for this many hours, every booking waits for your approval "
                              "(whatever the approval setting) until it does."),
@@ -1509,7 +1633,8 @@ def save_calendar(db: str, form: dict, edition: str) -> tuple[bool, str]:
         except ValueError:
             return False, f"{k.replace('_', ' ')} must be a whole number"
     if vals["calendar_sync"] == "ai" and not vals["calendar_name"]:
-        return False, "Type the business calendar's name first."
+        return False, "Type the Google calendar's name first (more than one: separate them with commas)."
+    vals["calendar_name"] = ", ".join(c.strip() for c in vals["calendar_name"].split(",") if c.strip())
     for k, val in vals.items():
         ok, msg = set_one(db, k, val, edition)
         if not ok:
@@ -1587,11 +1712,19 @@ def _build_calendar(app, f, db, edition):
              "calendar_name": tk.StringVar(value=s.get("calendar_name") or ""),
              "calendar_days": tk.StringVar(value=str(s.get("calendar_days") or 0)),
              "calendar_fresh_hours": tk.StringVar(value=str(s.get("calendar_fresh_hours") or 4))}
-        w = ttk.Checkbutton(cal, text="Sync one business Google Calendar through Claude, Muse or Grok",
+        # 2026-12-02 (David: "consider both the jobs calendar and google calendar for open time slots if configured
+        # … enable selections"): which calendars the open times come from - the booking page, the phone and the chat.
+        r = ttk.Frame(cal); r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Open times come from:", font=small).pack(side="left")
+        jobs_on = tk.BooleanVar(value=True)
+        w = ttk.Checkbutton(r, text="Jobs app calendar (always)", variable=jobs_on, state="disabled")
+        w.pack(side="left", padx=(8, 0)); _tooltip(w, CAL_HELP["jobs_calendar"])
+        w = ttk.Checkbutton(r, text="Google Calendar busy times — synced through Claude, Muse or Grok",
                             variable=v["calendar_sync"])
-        w.pack(anchor="w", pady=(4, 0)); _tooltip(w, CAL_HELP["calendar_sync"])
+        w.pack(side="left", padx=(12, 0)); _tooltip(w, CAL_HELP["calendar_sync"])
         r = ttk.Frame(cal); r.pack(fill="x", pady=(2, 0))
-        for key, lab, width in (("calendar_name", "Calendar name", 26), ("calendar_days", "Days ahead (0 = booking horizon)", 4),
+        for key, lab, width in (("calendar_name", "Google calendars (comma-separated)", 34),
+                                ("calendar_days", "Days ahead (0 = booking horizon)", 4),
                                 ("calendar_fresh_hours", "Approve all if not synced for (hours)", 4)):
             w = ttk.Label(r, text=lab, font=small); w.pack(side="left", padx=(0, 4)); _tooltip(w, CAL_HELP[key])
             e = ttk.Entry(r, textvariable=v[key], width=width); e.pack(side="left", padx=(0, 10)); _tooltip(e, CAL_HELP[key])

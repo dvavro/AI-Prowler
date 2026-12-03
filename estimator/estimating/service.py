@@ -433,7 +433,12 @@ def list_estimates(conn, ctx: RequestContext, status: str | None = None, limit: 
     if status is not None and status not in STATUSES:
         raise InvalidInput(f"status must be one of {STATUSES}", field="status")
     limit = max(1, min(int(limit), 500))
-    sql = ("SELECT id, title, status, rev, customer_id, totals_json, updated_at, is_practice, assigned_to FROM estimates"
+    # 2026-12-02 (David: "I have two projects with the same name, when I try to archive the first one it archives both"):
+    # each row says which version it is and, for an older version, the revision that replaced it, so the Projects list
+    # can show a project once - its newest version - instead of what looked like two projects.
+    sql = ("SELECT id, title, status, rev, customer_id, totals_json, updated_at, is_practice, assigned_to, revision,"
+           " (SELECT n.id FROM estimates n WHERE n.parent_estimate_id = estimates.id AND n.company_id = estimates.company_id"
+           "  ORDER BY n.id LIMIT 1) AS newer_id FROM estimates"
            " WHERE company_id = ?")
     args: list = [ctx.company_id]
     if status:
@@ -447,6 +452,8 @@ def list_estimates(conn, ctx: RequestContext, status: str | None = None, limit: 
         items.append({"id": r["id"], "title": r["title"], "status": r["status"], "rev": r["rev"],
                       "customer_id": r["customer_id"], "total_cents": totals.get("total_cents", 0),
                       "updated_at": r["updated_at"], "assigned_to": r["assigned_to"],
+                      "revision": r["revision"] or 1,
+                      **({"newer_id": r["newer_id"]} if r["newer_id"] else {}),
                       **({"practice": True} if r["is_practice"] else {})})
     return {"ok": True, "count": len(items), "estimates": items}
 

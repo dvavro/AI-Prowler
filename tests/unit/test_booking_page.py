@@ -104,6 +104,28 @@ def test_default_page_is_report_a_problem_only_as_before(env):
     assert st == 400 and "isn't available" in d["message"]
 
 
+def test_every_page_links_back_to_the_company_website(env):
+    # 2026-12-01 (David: "the user can always exit support and go back to the home page of the company website")
+    tickets, jobs, _sent = env
+    st, d = api(tickets, "GET", "/info")
+    assert d["home"] == {"url": "", "label": ""}                                   # no website anywhere: no link
+    conn = get_connection(jobs)
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('Website', 'www.bluewave.com')")
+    conn.close()
+    st, d = api(tickets, "GET", "/info")
+    assert d["home"] == {"url": "https://www.bluewave.com", "label": "bluewave.com"}  # the Jobs app's Website
+    s = desk_db.set_setting(tickets, "page_home_url", " shop.bluewave.com/home ", edition=r.SOLO)
+    assert s["page_home_url"] == "https://shop.bluewave.com/home"                 # the Web forms setting wins
+    st, d = api(tickets, "GET", "/info")
+    assert d["home"] == {"url": "https://shop.bluewave.com/home", "label": "shop.bluewave.com"}
+    for bad in ("javascript:alert(1)", "not a site", "ftp://x.com", "https://x.com/\"><script>"):
+        with pytest.raises(desk_db.DeskError, match="page_home_url"):
+            desk_db.set_setting(tickets, "page_home_url", bad, edition=r.SOLO)
+    assert desk_db.set_setting(tickets, "page_home_url", "", edition=r.SOLO)["page_home_url"] == ""
+    page = (ROOT / "desk" / "support.html").read_text(encoding="utf-8")
+    assert 'id="home"' in page and 'target="_top"' in page and "showHome(i.home)" in page
+
+
 def test_paths_setting_is_checked_and_book_is_offered(env):
     tickets, _jobs, _sent = env
     for bad in ([], ["new", "new"], ["fly"]):

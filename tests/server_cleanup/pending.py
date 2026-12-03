@@ -22,6 +22,7 @@ PENDING_FILE = Path(os.environ.get("AIPROWLER_E2E_PENDING_FILE", "")
                     or Path.home() / ".ai-prowler" / "e2e_server_cleanup_pending.json")
 SCRIPT = r"tests\server_cleanup\run_ztest_server_cleanup.bat"
 DONE = r"tests\server_cleanup\server_cleanup_done.bat"
+HR_FIX = r"run_tests_gui_jobs_e2e.bat --server --human -k test_HR_00_remove_leftover_test_employees"
 
 
 def read() -> list:
@@ -41,6 +42,25 @@ def add(what: str, test: str = "") -> None:
         PENDING_FILE.write_text(json.dumps(items[-200:], indent=1), encoding="utf-8")
     except OSError:
         pass
+
+
+def remove(test: str) -> int:
+    """Drop the notes a test added (its data was removed after all). Returns how many were dropped.
+
+    2026-12-01 (David: bounce emails from HR test employees an interrupted run left on the server): an HR server test
+    notes each test employee when it creates one and calls this when it deletes it, so only a run cut short leaves
+    the note - and the reminder."""
+    items = read()
+    keep = [i for i in items if i.get("test") != test]
+    if len(keep) != len(items):
+        try:
+            if keep:
+                PENDING_FILE.write_text(json.dumps(keep, indent=1), encoding="utf-8")
+            else:
+                PENDING_FILE.unlink()
+        except OSError:
+            pass
+    return len(items) - len(keep)
 
 
 def clear() -> int:
@@ -74,5 +94,9 @@ def reminder_lines() -> list:
         "        (dry run first, then it asks; backs up the job database before removing anything)",
         "        or:  python tests\\server_cleanup\\ztest_server_cleanup.py --apply",
         f"        Then on this PC run  {DONE}  to clear this reminder.",
+        "   HR test employees (ZTEST, +hrtest@example.com) left by an interrupted run: on THIS PC run",
+        f"        {HR_FIX}",
+        "        (the HR app's own test cleanup removes only +hrtest@ employees; the HR tests also do it",
+        "        before they start). Until then the HR app would remind them every night.",
     ]
     return lines

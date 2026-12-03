@@ -15,8 +15,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = (ROOT / "ai_prowler_mcp.py").read_text(encoding="utf-8")
-LOCAL = {p.stem for p in ROOT.glob("*.py")}
+# 2026-12-02: + rag_gui.py - gui_autosave.py was imported only by the GUI, missed by update_install.bat, and the
+# Small Business tab quietly kept its Save buttons.
+SRC = "\n".join((ROOT / f).read_text(encoding="utf-8") for f in ("ai_prowler_mcp.py", "rag_gui.py"))
+# Retired on purpose - still imported inside try/except ImportError, so a missing file is harmless, and they must NOT
+# be shipped. migrate_spreadsheet: the old Job Tracker spreadsheet (2026-10-02, the Jobs app is SQLite now; David
+# 2026-12-02: "not needed anymore").
+RETIRED = {"migrate_spreadsheet"}
+LOCAL = {p.stem for p in ROOT.glob("*.py")} - RETIRED
 
 
 def _imported_local_modules():

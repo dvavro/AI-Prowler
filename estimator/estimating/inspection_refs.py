@@ -6,6 +6,12 @@ for that trade — it does not invent code sections (inspection_review.py sends 
 list in the prompt and demands STRICT JSON). Every code_ref below is a real
 section, verified against the Florida Building Code 8th Edition (2023), the
 Florida Plumbing and Mechanical Codes, ACI 318-19, or the federal rule named.
+
+2026-12-01 (David: the software is sold nationwide - "the whole inspection must be zip code based and work across
+all 50 states"): the Florida codes number their sections like the I-codes they're based on (FBC-R = IRC, FBC-EC =
+IECC, FPC = IPC, FMC = IMC), so the section numbers stand for every state; the code NAME comes from the job's state
+(trade_code), climate-zone values are worded "for the job's climate zone" (the prompt carries the county and the AI
+names the zone), and a few states add items (STATE_EXTRA: California's wildfire rules).
 Where a requirement depends on a local amendment or ordinance, the item carries
 a "note" saying so, and the AI flags it as 'verify with the AHJ' rather than
 asserting it.
@@ -73,8 +79,9 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
                                                    " (2,500 psi minimum; 3,000–3,500 psi for garage floors"
                                                    " and exterior concrete)",
          "code_ref": "Table R402.2"},
-        {"id": "footing_depth", "description": "Footings bear on undisturbed soil at least 12 in below grade",
-         "code_ref": "R403.1.4"},
+        {"id": "footing_depth", "description": "Footings bear on undisturbed soil at least 12 in below grade,"
+                                               " and below the local frost depth",
+         "code_ref": "R403.1.4", "note": "the frost depth is set by the jurisdiction (IRC Table R301.2)"},
         {"id": "footing_size", "description": "Footing width per Table R403.1, at least 6 in thick",
          "code_ref": "R403.1.1"},
         {"id": "slab_reinforcement", "description": "Slab reinforcement at least 0.0018 of the gross concrete area",
@@ -86,11 +93,11 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
     ),
     "demolition": (
         {"id": "permit", "description": "Demolition permit from the building department",
-         "code_ref": "FBC R105.1"},
+         "code_ref": "R105.1"},
         {"id": "asbestos_survey", "description": "Asbestos survey before demolition starts",
          "code_ref": "40 CFR 61.145",
          "note": "the federal NESHAP rule covers facilities; single-family homes are federally exempt,"
-                 " but many Florida jurisdictions still require a survey or affidavit with the"
+                 " but many states and cities still require a survey or affidavit with the"
                  " demolition permit — verify with the AHJ"},
         {"id": "engineering_survey", "description": "Engineering survey of the structure before work starts"
                                                     " (framing, floors, walls, collapse risk)",
@@ -157,30 +164,37 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
     ),
     "hvac": (
         {"id": "sizing", "description": "Equipment sized from a Manual J load calculation (Manual S selection)",
-         "code_ref": "FBC-R M1401.3"},
+         "code_ref": "M1401.3"},
         {"id": "condensate_disposal", "description": "Condensate drains to an approved point, 3/4 in minimum,"
                                                      " sloped to drain",
-         "code_ref": "FMC 307.2.1, 307.2.2"},
+         "code_ref": "IMC 307.2.1, 307.2.2"},
         {"id": "condensate_overflow", "description": "Secondary drain or overflow shutoff switch on the condensate pan",
-         "code_ref": "FMC 307.2.3"},
-        {"id": "duct_insulation", "description": "Supply ducts in unconditioned attics insulated to R-8,"
-                                                 " R-6 elsewhere outside the envelope",
-         "code_ref": "FBC-EC R403.3"},
+         "code_ref": "IMC 307.2.3"},
+        {"id": "duct_insulation", "description": "Ducts outside the conditioned space insulated per the energy code"
+                                                 " (R-8 for supply ducts in attics in most editions, R-6 elsewhere)",
+         "code_ref": "IECC R403.3"},
         {"id": "duct_leakage", "description": "Duct leakage tested: 4 cfm per 100 sq ft or less"
                                               " with the air handler installed",
-         "code_ref": "FBC-EC R403.3.3"},
+         "code_ref": "IECC R403.3"},
         {"id": "ventilation", "description": "Whole-house mechanical ventilation provided",
-         "code_ref": "FBC-EC R403.6"},
+         "code_ref": "IECC R403.6"},
     ),
     "insulation": (
-        {"id": "ceiling_r_value", "description": "Ceiling insulation R-38 (Climate Zone 2)",
-         "code_ref": "Table R402.1.2"},
-        {"id": "wall_r_value", "description": "Wood-frame wall insulation R-13 (Climate Zone 2)",
-         "code_ref": "Table R402.1.2"},
-        {"id": "floor_r_value", "description": "Floor insulation R-13 over unconditioned space (Climate Zone 2)",
-         "code_ref": "Table R402.1.2"},
-        {"id": "air_leakage", "description": "Envelope air-sealed and blower-door tested to 7 ACH50 or less",
-         "code_ref": "R402.4.1.2"},
+        {"id": "ceiling_r_value", "description": "Ceiling insulation R-value for the job's climate zone"
+                                                 " (e.g. R-38 in zone 2 under the Florida code)",
+         "code_ref": "IECC Table R402.1.2 / R402.1.3",
+         "note": "the value depends on the climate zone and the adopted IECC edition"},
+        {"id": "wall_r_value", "description": "Wood-frame wall insulation R-value for the job's climate zone"
+                                              " (e.g. R-13 in zone 2)",
+         "code_ref": "IECC Table R402.1.2 / R402.1.3",
+         "note": "the value depends on the climate zone and the adopted IECC edition"},
+        {"id": "floor_r_value", "description": "Floor insulation over unconditioned space for the job's climate"
+                                               " zone (e.g. R-13 in zone 2)",
+         "code_ref": "IECC Table R402.1.2 / R402.1.3",
+         "note": "the value depends on the climate zone and the adopted IECC edition"},
+        {"id": "air_leakage", "description": "Envelope air-sealed and blower-door tested to the adopted code's limit"
+                                            " (Florida 7 ACH50; IECC editions 3 to 5 ACH50 by climate zone)",
+         "code_ref": "IECC R402.4.1.2"},
         {"id": "eave_baffle", "description": "Baffles keep attic insulation clear of soffit vents",
          "code_ref": "R402.2.3"},
     ),
@@ -188,7 +202,7 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
         {"id": "drainage", "description": "Grade falls at least 6 in within the first 10 ft away from the foundation",
          "code_ref": "R401.3"},
         {"id": "irrigation_backflow", "description": "Irrigation connected through an approved backflow preventer",
-         "code_ref": "FPC 608.17"},
+         "code_ref": "IPC 608.17", "note": "in a UPC state, the matching UPC backflow section"},
         {"id": "tree_protection", "description": "Protected trees kept or removed only with the local permit",
          "code_ref": "Local ordinance",
          "note": "tree protection rules vary by city and county — verify with the AHJ"},
@@ -215,9 +229,10 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
          "code_ref": "708"},
     ),
     "roofing": (
-        {"id": "underlayment", "description": "Underlayment per R905.1.1"
-                                              " (self-adhering underlayment for asphalt shingles in Florida)",
-         "code_ref": "R905.1.1"},
+        {"id": "underlayment", "description": "Underlayment per R905.1.1 (sealed or self-adhering in high-wind"
+                                              " areas such as Florida), with an ice barrier at the eaves where"
+                                              " the jurisdiction requires one",
+         "code_ref": "R905.1.1, R905.1.2"},
         {"id": "shingle_slope", "description": "Asphalt shingles only on slopes of 2:12 or greater",
          "code_ref": "R905.2.2"},
         {"id": "sheathing", "description": "Shingles fastened to solidly sheathed decks",
@@ -258,8 +273,11 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
          "code_ref": "R609.11"},
         {"id": "flashing", "description": "Windows and doors flashed per R703.4",
          "code_ref": "R703.4"},
-        {"id": "energy", "description": "Fenestration U-factor 0.40 or less and SHGC 0.25 or less (Climate Zone 2)",
-         "code_ref": "FBC-EC Table R402.1.2"},
+        {"id": "energy", "description": "Fenestration U-factor and SHGC meet the energy code for the job's climate"
+                                        " zone (e.g. zone 2: U-0.40 or less, SHGC 0.25 or less)",
+         "code_ref": "IECC Table R402.1.2 / R402.1.3",
+         "note": "the limits depend on the climate zone and the adopted IECC edition; northern zones have no"
+                 " SHGC limit"},
     ),
     # 2026-11-27 (Jamie): garage doors - wind rating for the door, entrapment protection for the opener
     "garage_doors": (
@@ -302,6 +320,227 @@ TRADE_CODE = {
     "windows_doors": "the Florida Building Code and the Florida Energy Code",
     "garage_doors": "the International Residential Code (IRC), UL 325 and the federal opener safety rule (16 CFR 1211)",
 }
+
+
+# ------------------------------------------------------------------ permitting (2026-12-01, David)
+# "when running the inspection review, have it perform a permitting requirements review for the listed zip code".
+# The same call reviews these for the job's zip / city / county: who issues the permit, whether this work needs one,
+# what goes with the application. Every id starts "permit_" - that's how the checklist tells them apart (group
+# "permit"). Like the code items, the AI matches these, it doesn't add others; anything local is "verify with the AHJ".
+
+# Florida (the state the zip lookup says the job is in)
+PERMIT_REQUIREMENTS: tuple[dict, ...] = (
+    {"id": "permit_authority", "description": "Permitting office for this zip code: the city's building department"
+                                              " when the address is inside city limits, otherwise the county's",
+     "code_ref": "FBC-B 105", "note": "name the likely office for this zip and say to confirm the address is in"
+                                      " or out of city limits"},
+    {"id": "permit_required", "description": "A building permit is required for this work before it starts",
+     "code_ref": "FBC-B 105.1"},
+    {"id": "permit_exemption", "description": "Whether this work is exempt from a permit here (the state's exempt"
+                                              " list and any local exemption the jurisdiction has adopted)",
+     "code_ref": "FBC-B 105.2", "note": "local exemptions vary - flag, don't assert"},
+    {"id": "permit_fee", "description": "A permit fee is on the estimate when a permit is needed",
+     "code_ref": "local fee schedule", "note": "flag a sample price - the fee comes from the jurisdiction"},
+    {"id": "permit_contractor", "description": "The permit is pulled by a contractor licensed for this work, or by"
+                                               " the owner as an owner-builder",
+     "code_ref": "F.S. 489.103"},
+    {"id": "permit_noc", "description": "A Notice of Commencement recorded and posted on site when the contract is"
+                                        " over the statutory amount",
+     "code_ref": "F.S. 713.13"},
+)
+
+# extra permit items for the trades whose products need a Florida product approval (windows, doors, roofs ...)
+PERMIT_TRADE_EXTRA: dict[str, tuple[dict, ...]] = {
+    "windows_doors": (
+        {"id": "permit_product_approval", "description": "Florida Product Approval (FL#) or Miami-Dade NOA for"
+                                                         " each window and door, with its install instructions,"
+                                                         " submitted with the permit and kept on site",
+         "code_ref": "Rule 61G20-3, F.A.C."},
+        {"id": "permit_drawings", "description": "Same-size replacement in the same opening needs no sealed"
+                                                 " drawings; a new or resized opening is structural work and does",
+         "code_ref": "FBC-B 107.1.1"},
+    ),
+    "roofing": (
+        {"id": "permit_product_approval", "description": "Florida Product Approval for the roof covering and"
+                                                         " underlayment, submitted with the permit",
+         "code_ref": "Rule 61G20-3, F.A.C."},
+    ),
+    "siding": (
+        {"id": "permit_product_approval", "description": "Florida Product Approval for the siding and soffit,"
+                                                         " submitted with the permit",
+         "code_ref": "Rule 61G20-3, F.A.C."},
+    ),
+    "garage_doors": (
+        {"id": "permit_product_approval", "description": "Florida Product Approval (FL#) or Miami-Dade NOA for the"
+                                                         " garage door, submitted with the permit and kept on site",
+         "code_ref": "Rule 61G20-3, F.A.C."},
+    ),
+}
+
+
+# 2026-12-01 (David: "this SW will be sold nationwide"): the lists above are FLORIDA's (FL#, F.S. 489 / 713,
+# FBC). Every other state gets the IRC-based list below - the IRC as the state or city adopted it, with licensing and
+# lien notices "as the state requires" - and Texas adds the TDI windstorm program for its coastal counties.
+
+PERMIT_REQUIREMENTS_US: tuple[dict, ...] = (
+    {"id": "permit_authority", "description": "Permitting office for this zip code: the city's building department"
+                                              " when the address is inside city limits, otherwise the county's (some"
+                                              " states also permit at the state level)",
+     "code_ref": "IRC R105 (as adopted)", "note": "name the likely office for this zip and say to confirm the address"
+                                                  " is in or out of city limits"},
+    {"id": "permit_required", "description": "A building permit is required for this work before it starts",
+     "code_ref": "IRC R105.1 (as adopted)"},
+    {"id": "permit_exemption", "description": "Whether this work is exempt from a permit here (the adopted code's"
+                                              " exempt list and any local exemption)",
+     "code_ref": "IRC R105.2 (as adopted)", "note": "local exemptions vary - flag, don't assert"},
+    {"id": "permit_fee", "description": "A permit fee is on the estimate when a permit is needed",
+     "code_ref": "local fee schedule", "note": "flag a sample price - the fee comes from the jurisdiction"},
+    {"id": "permit_contractor", "description": "The permit is pulled by a contractor licensed or registered for this"
+                                               " work where the state or city requires it, or by the owner",
+     "code_ref": "state contractor licensing", "note": "licensing varies by state and city - flag, don't assert"},
+    {"id": "permit_lien_notice", "description": "Any lien or job-start notice the state requires (a notice of"
+                                                " commencement, preliminary notice or homeowner lien disclosure)",
+     "code_ref": "state lien law", "note": "varies by state - flag when it may apply"},
+)
+
+PERMIT_TRADE_EXTRA_US: dict[str, tuple[dict, ...]] = {
+    "windows_doors": (
+        {"id": "permit_product_label", "description": "Windows and doors labeled for the design wind pressure, and"
+                                                      " NFRC-labeled U-factor and SHGC for the energy code; in"
+                                                      " wind-borne debris regions, impact rated or protected",
+         "code_ref": "IRC R609, N1102.3 (IECC)"},
+        {"id": "permit_drawings", "description": "Same-size replacement in the same opening usually needs no"
+                                                 " drawings; a new or resized opening is structural work and does",
+         "code_ref": "IRC R106.1 (as adopted)"},
+    ),
+    "roofing": (
+        {"id": "permit_product_label", "description": "Roof covering labeled and installed for the design wind speed,"
+                                                      " per the manufacturer's instructions",
+         "code_ref": "IRC R905"},
+    ),
+    "siding": (
+        {"id": "permit_product_label", "description": "Siding labeled and fastened for the design wind pressure, per"
+                                                      " the manufacturer's instructions",
+         "code_ref": "IRC R703"},
+    ),
+    "garage_doors": (
+        {"id": "permit_product_label", "description": "Garage door labeled for the design wind pressure (and impact"
+                                                      " rated in wind-borne debris regions)",
+         "code_ref": "IRC R609.4"},
+    ),
+}
+
+# Texas: the TDI windstorm program covers the first-tier coastal counties (and part of Harris County)
+TX_WINDSTORM_TRADES = ("windows_doors", "roofing", "siding", "garage_doors")
+TX_WINDSTORM = {"id": "permit_windstorm", "description": "In the Texas coastal counties covered by the TDI windstorm"
+                                                       " program: TDI-evaluated products, a windstorm inspection and"
+                                                       " the certificate of compliance (WPI-8)",
+                "code_ref": "Tex. Ins. Code ch. 2210", "note": "only in the covered coastal areas - say whether this"
+                                                               " zip is in one, or to verify"}
+
+
+def permit_requirements(module_id: str, state_abbr: str | None = "FL") -> tuple[dict, ...]:
+    """The permitting items the Inspector reviews for a trade in a state: Florida's own list (FL#, F.S. 489 / 713),
+    or the IRC-based list everywhere else (an unknown state too), plus Texas's windstorm item on the coast trades."""
+    state = (state_abbr or "").strip().upper()
+    if state == "FL":
+        return PERMIT_REQUIREMENTS + PERMIT_TRADE_EXTRA.get(module_id, ())
+    out = PERMIT_REQUIREMENTS_US + PERMIT_TRADE_EXTRA_US.get(module_id, ())
+    if state == "TX" and module_id in TX_WINDSTORM_TRADES:
+        out += (TX_WINDSTORM,)
+    return out
+
+
+# ------------------------------------------------------------------ any state (2026-12-01)
+# The model code each trade is checked against outside Florida, "as adopted" in the job's state - the Inspector names
+# the edition the state (or, where there's no statewide code, the city or county) has adopted, and flags it to verify.
+TRADE_CODE_US = {
+    "concrete": "the International Residential Code (IRC) and ACI 318",
+    "demolition": "the International Residential Code (IRC) and the federal asbestos NESHAP",
+    "drywall": "the International Residential Code (IRC)",
+    "electrical": "the National Electrical Code (NEC)",
+    "fencing": "the International Residential Code (IRC) and local ordinances",
+    "flooring": "the International Residential Code (IRC)",
+    "framing": "the International Residential Code (IRC)",
+    "hvac": "the International Residential Code (IRC) mechanical chapters, the International Mechanical Code (IMC)"
+            " and the International Energy Conservation Code (IECC)",
+    "insulation": "the International Energy Conservation Code (IECC)",
+    "landscaping": "the International Residential Code (IRC) and the plumbing code",
+    "plumbing": "the plumbing code (the International Plumbing Code, IPC, or in some states the Uniform Plumbing"
+                " Code, UPC - the section numbers here are the IPC's; in a UPC state cite the matching UPC section)",
+    "roofing": "the International Residential Code (IRC)",
+    "siding": "the International Residential Code (IRC)",
+    "windows_doors": "the International Residential Code (IRC) and the International Energy Conservation Code (IECC)",
+    "garage_doors": "the International Residential Code (IRC), UL 325 and the federal opener safety rule (16 CFR 1211)",
+}
+
+
+def trade_code(module_id: str, state_abbr: str | None = "FL", state_name: str | None = None) -> str:
+    """The code a trade is checked against in a state: Florida's own codes, or the model code as adopted there."""
+    state = (state_abbr or "").strip().upper()
+    if state == "FL":
+        return TRADE_CODE.get(module_id, "the Florida Building Code")
+    base = TRADE_CODE_US.get(module_id, "the International Residential Code (IRC)")
+    if state:
+        return f"{base}, as adopted in {state_name or state} (with its state and local amendments)"
+    return f"{base}, as adopted in the job's state (the state is unverified)"
+
+
+# Items a state adds to a trade's list. California: the wildfire (wildland-urban interface) rules for roofs, siding
+# and windows in a Fire Hazard Severity Zone (California Residential Code R337).
+STATE_EXTRA: dict[str, dict[str, tuple[dict, ...]]] = {
+    "CA": {
+        "roofing": ({"id": "ca_wui_roof", "description": "In a Fire Hazard Severity Zone: a Class A roof and"
+                                                         " ember-resistant vents",
+                     "code_ref": "CRC R337.5, R337.6",
+                     "note": "only where the address is in a mapped Fire Hazard Severity Zone - verify"},),
+        "siding": ({"id": "ca_wui_siding", "description": "In a Fire Hazard Severity Zone: noncombustible or"
+                                                          " ignition-resistant exterior wall covering",
+                    "code_ref": "CRC R337.7",
+                    "note": "only where the address is in a mapped Fire Hazard Severity Zone - verify"},),
+        "windows_doors": ({"id": "ca_wui_glazing", "description": "In a Fire Hazard Severity Zone: multipane glazing"
+                                                                  " with at least one tempered pane (or a fire-rated"
+                                                                  " assembly), and compliant exterior doors",
+                           "code_ref": "CRC R337.8",
+                           "note": "only where the address is in a mapped Fire Hazard Severity Zone - verify"},),
+    },
+}
+
+
+# What the review settles about the place first (ids "jurisdiction_", shown at the top of the checklist): which code
+# editions are in force at this address, the county's climate zone (energy trades) and the location's design loads
+# (structural and envelope trades). The app has no table of these for every state - the AI names them for this zip
+# and county, and they're always worded to verify.
+ENERGY_TRADES = ("insulation", "hvac", "windows_doors", "roofing")
+LOAD_TRADES = ("concrete", "framing", "roofing", "siding", "windows_doors", "garage_doors")
+
+
+def jurisdiction_requirements(module_id: str) -> tuple[dict, ...]:
+    """The jurisdiction items for a trade: the codes in force, plus climate zone and design loads where they matter."""
+    out = ({"id": "jurisdiction_codes", "description": "The code editions in force for this trade at this address"
+                                                       " (the state's adoption, or the city's or county's own where"
+                                                       " the state has no statewide code), with any local amendments"
+                                                       " that matter here",
+            "code_ref": "state / local adoption",
+            "note": "name the editions and say they must be confirmed with the building department"},)
+    if module_id in ENERGY_TRADES:
+        out += ({"id": "jurisdiction_climate_zone", "description": "The energy code climate zone for this county",
+                 "code_ref": "IECC Table R301.1",
+                 "note": "name the zone (e.g. 2A) the county is in; the energy items use it"},)
+    if module_id in LOAD_TRADES:
+        out += ({"id": "jurisdiction_design_loads", "description": "The location's design criteria: wind speed and"
+                                                                   " whether it's a wind-borne debris (hurricane)"
+                                                                   " region, ground snow load, frost depth and"
+                                                                   " seismic design category",
+                 "code_ref": "IRC Table R301.2",
+                 "note": "set by the jurisdiction - give the known values for the area and say to verify"},)
+    return out
+
+
+def code_requirements(module_id: str, state_abbr: str | None = "FL") -> tuple[dict, ...]:
+    """A trade's code items for a state: the trade's list plus any the state adds."""
+    state = (state_abbr or "").strip().upper()
+    return REFERENCE_REQUIREMENTS[module_id] + STATE_EXTRA.get(state, {}).get(module_id, ())
 
 
 def reviewable_trades() -> list[str]:

@@ -109,18 +109,73 @@ def hr(srv):
             "admin_login": admin_login, "api": api}
 
 
+def pending():
+    """tests/server_cleanup/pending.py - the "server cleanup is due" note every test run prints (2026-12-01)."""
+    import importlib.util as _ilu
+    from pathlib import Path as _P
+    spec = _ilu.spec_from_file_location("_e2e_server_cleanup_pending",
+                                        _P(__file__).resolve().parents[1] / "server_cleanup" / "pending.py")
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def note_test_employee(emp_id: str, name: str) -> None:
+    """Note a ZTEST employee on the server until it's deleted: a run cut short leaves the note, so the next test run
+    says so (the HR app would otherwise email it every night - and it bounces)."""
+    pending().add(f"HR test employee {emp_id} ({name}) on the server", test=f"hr:{emp_id}")
+
+
+def unnote_test_employee(emp_id: str) -> None:
+    pending().remove(f"hr:{emp_id}")
+
+
+def remove_leftover_ztest_employees(api) -> list:
+    """Delete ZTEST employees an earlier, interrupted run left on the server (2026-12-01, David: the HR app's
+    overnight reminders to them bounced back as "Address not found"). Only first name "ZTEST..." with a
+    +hrtest@example.com address - never a real employee. Returns the ids removed."""
+    st, r = api("GET", "/employees")
+    assert st == 200, f"list employees: {st} {r}"
+    gone = []
+    for e in r.get("employees", []):
+        email = (e.get("personal_email") or (e.get("personal") or {}).get("personal_email") or "").lower()
+        first = e.get("first_name") or (e.get("personal") or {}).get("first_name") or ""
+        if first.upper().startswith("ZTEST") and "+hrtest@example.com" in email:
+            st, _ = api("DELETE", f"/employees/{e['id']}")
+            assert st in (200, 404), f"couldn't remove leftover {e['id']}: {st}"
+            unnote_test_employee(e["id"])
+            gone.append(e["id"])
+    return gone
+
+
 @pytest.fixture
 def zt_employee(hr):
-    """One ZTEST employee, always deleted afterwards."""
+    """One ZTEST employee, always deleted afterwards - and any left by an interrupted run removed first."""
+    remove_leftover_ztest_employees(hr["api"])
     st, r = hr["api"]("POST", "/employees", {
         "personal": {"first_name": "ZTEST E2E", "last_name": "Portal", "personal_email": ZT_EMAIL},
         "employment": {"title": "ZTEST E2E", "department": "ZTEST"},
         "compensation": {"pay_type": "hourly", "pay_rate": 0}})
     assert st == 200 and r.get("id"), f"couldn't create the ZTEST employee: {st} {r}"
     emp_id = r["id"]
+    note_test_employee(emp_id, "ZTEST E2E Portal")
     yield emp_id
     st, r = hr["api"]("DELETE", f"/employees/{emp_id}")
     assert st in (200, 404), f"ZTEST employee {emp_id} not deleted: {st} {r}"
+    unnote_test_employee(emp_id)
+
+
+def test_HR_00_remove_leftover_test_employees(hr):
+    """Remove ZTEST employees (+hrtest@example.com) an interrupted run left on the server, and clear their notes
+    (2026-12-01, David: the HR app's nightly reminders to them bounced back as "Address not found"). Only first
+    name "ZTEST..." with a +hrtest@example.com address is touched - never a real employee."""
+    gone = remove_leftover_ztest_employees(hr["api"])
+    print(f"Removed leftover ZTEST HR employees: {gone or 'none'}")
+    st, r = hr["api"]("GET", "/employees")
+    left = [e["id"] for e in r.get("employees", [])
+            if "+hrtest@example.com" in (e.get("personal_email") or "").lower()
+            and (e.get("first_name") or "").upper().startswith("ZTEST")]
+    assert not left, f"ZTEST employees still on the server: {left}"
 
 
 def _crew_user_id(hr):

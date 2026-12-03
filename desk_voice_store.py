@@ -154,6 +154,21 @@ def list_calls(db: str, *, limit: int = 50, outcome: str = "", number: str = "",
     return rows
 
 
+def close_unfinished(db: str, minutes: int, *, now: dt.datetime | None = None) -> int:
+    """Calls still with no outcome `minutes` after they started can't be live any more (the call-length
+    limit is shorter) — the caller hung up and Twilio's status callback didn't arrive or came first.
+    Mark them hung_up so 📞 Calls doesn't show "In progress" for ever (2026-11-29). Returns how many."""
+    cutoff = ((now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(minutes=int(minutes))).isoformat(timespec="seconds")
+    conn = desk_db.get_connection(db)
+    try:
+        cur = conn.execute("UPDATE voice_calls SET outcome = 'hung_up' "
+                           "WHERE (outcome IS NULL OR outcome = '') AND started_at < ?", (cutoff,))
+        conn.commit()
+        return cur.rowcount or 0
+    finally:
+        conn.close()
+
+
 def purge_old(db: str, days: int, *, now: dt.datetime | None = None) -> int:
     """Delete transcripts (turns) of calls older than `days`; 0 = keep. Returns calls purged."""
     if not days:

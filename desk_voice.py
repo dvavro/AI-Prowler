@@ -26,10 +26,12 @@ Rules the code keeps (spec: Safety, privacy and confirmations):
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import hashlib
 import logging
 import random
 import re
+import threading
 import xml.sax.saxutils as _sx
 
 import desk_db
@@ -71,10 +73,15 @@ def _doc(*parts: str) -> str:
     return "<?xml version='1.0' encoding='UTF-8'?><Response>" + "".join(parts) + "</Response>"
 
 
-def _gather(base: str, prompt: str, *, digits: int = 1, timeout: int = 5) -> str:
-    return (f"<Gather input=\"speech dtmf\" numDigits=\"{digits}\" action=\"{base}/voice-gather\" "
+def _gather(base: str, prompt: str, *, digits: int = 1, timeout: int = 5, hints: str = "") -> str:
+    """hints: words Twilio's speech recognition should expect (team names on an employee's call,
+    2026-11-29 — "Vicki Vavro" was heard as "Vicky varo")."""
+    h = f" hints={_sx.quoteattr(hints)}" if hints else ""
+    # digits=0: a phone number keyed in, ended with # (2026-12-01, the call-back number)
+    n = f"numDigits=\"{digits}\"" if digits else "finishOnKey=\"#\""
+    return (f"<Gather input=\"speech dtmf\" {n} action=\"{base}/voice-gather\" "
             f"method=\"POST\" speechTimeout=\"auto\" timeout=\"{timeout}\" actionOnEmptyResult=\"true\" "
-            f"language=\"en-US\">{_say(prompt)}</Gather>")
+            f"language=\"en-US\"{h}>{_say(prompt)}</Gather>")
 
 
 def _base(base_url: str) -> str:
@@ -84,22 +91,69 @@ def _base(base_url: str) -> str:
 NOTICE = "This call is recorded and transcribed to keep a record of your request and to improve our service."
 
 
-def greeting(settings: dict, business: str = "") -> str:
-    """The greeting, always with the recording notice and the way to a person."""
+_TITLES = {"mr", "mrs", "ms", "miss", "dr", "mr.", "mrs.", "ms.", "dr."}
+
+
+def greet_name(name: str) -> str:
+    """What to call a recognised caller: their first name, or "Mrs. Lopez" when the name starts with a title."""
+    parts = (name or "").split()
+    if not parts:
+        return ""
+    if parts[0].lower() in _TITLES and len(parts) > 1:
+        return f"{parts[0]} {parts[1]}"
+    return parts[0]
+
+
+def same_for_all(settings: dict | None) -> bool:
+    """2026-12-02 (David: "I meant just in the greeting message"): Phone tab switch - employees and customers hear
+    the same greeting (with its recording notice), a recognised number greeted by name. Everything after the
+    greeting is unchanged (an employee is still asked about an internal ticket)."""
+    return bool((settings or {}).get("voice_same_for_all"))
+
+
+def greeting(settings: dict, business: str = "", name: str = "") -> str:
+    """The greeting, always with the recording notice and the way to a person. name: a recognised caller
+    (Greet everyone the same) - "Hi David." goes first."""
     import desk_agent_settings as das
     custom = (settings.get("voice_greeting") or "").strip()
-    name = (settings.get("agent_name") or "").strip() or "our virtual assistant"
-    who = f"{name}, our virtual assistant" if name != "our virtual assistant" else name
+    agent = (settings.get("agent_name") or "").strip() or "our virtual assistant"
+    who = f"{agent}, our virtual assistant" if agent != "our virtual assistant" else agent
     biz = business or "us"
     text = custom or f"Thanks for calling {biz}. You've reached {who}."
+    if (name or "").strip():
+        text = f"Hi {name.strip()}. {text}"
     if "record" not in text.lower():
         text += " " + NOTICE
     if "person" not in text.lower():
         text += " To talk to a person instead, say person or press 0."
     if settings.get("voice_voicemail") and "message" not in text.lower():
         text += " To leave a message for a call back, say message or press 1."
+    text += menu_text(settings)
     _ = das  # persona label kept in agent settings; the greeting always says "virtual assistant"
     return text
+
+
+def menu_text(settings: dict) -> str:
+    """2026-12-01 (David: "a way for the AI Assistant to direct the user to press a number to redirect to an
+    employee/topic"): the keypad menu - each switched-on topic given a key in the Phone tab."""
+    items = vs.menu(settings)
+    if not items:
+        return ""
+    return " " + " ".join(f"For {r['name'].strip().rstrip('.')}, press {k}." for k, r in items)
+
+
+# 2026-12-01 (David: background noise ended calls with "call you back"): what's said when a turn isn't understood -
+# the caller gets voice_retries tries in a row, then the call becomes a recorded message for the Default person.
+REPEAT_SAY = ("Sorry, I didn't understand that. Could you please say it again?",
+              "Sorry, I still didn't get that. Please say it again a little closer to the phone, or press 0 for a person.",
+              "Sorry, one more time, please.")
+MESSAGE_PROMPT = ("Please leave your name, the best number to call you back, and what it's about.")
+# Silence (nothing heard at all) is the caller thinking, not noise: it's met with "anything else?", and after the
+# tries a caller who already had an answer is let go politely instead of being sent to a message.
+SILENCE_SAY = ("Are you still there? Is there anything else I can help you with?",
+               "I'm still here. What else can I help you with? You can also press 0 for a person.",
+               "Is there anything else?")
+SILENT_GOODBYE = "I haven't heard anything, so I'll let you go. Thanks for calling. Goodbye."
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -151,6 +205,23 @@ def _caller_contact(db: str, call: dict, *, create: bool = False, name: str = ""
 def _sms(to: str, text: str) -> bool:
     import desk_alerts
     return desk_alerts.send_direct("sms", to, "", text)
+
+
+def _sms_later(to: str, text: str) -> None:
+    """Send a text without holding up the call (2026-12-02, David: a booking ended in "application error" -
+    Twilio gives each turn 15 s and the text alone may wait up to 15 s). Tests send at once."""
+    import desk_alerts
+    if not desk_alerts._cfg.get("background"):
+        _sms(to, text)
+        return
+
+    def work():
+        try:
+            if not _sms(to, text):
+                log.warning("phone: text to %s not sent", to[-4:])
+        except Exception as e:  # noqa: BLE001
+            log.warning("phone: text not sent: %s", e)
+    threading.Thread(target=work, name="voice-sms", daemon=True).start()
 
 
 def _opted_out(phone: str) -> bool:
@@ -214,6 +285,28 @@ def callback_ticket(db: str, settings: dict, call: dict, *, edition: str, reason
     except Exception as e:  # noqa: BLE001
         log.warning("phone: call-back text not sent: %s", e)
     return t
+
+
+def route_ticket(db: str, settings: dict, edition: str, topic: str) -> dict:
+    """Who a ticket the phone assistant files goes to - the Phone tab's topics, like a voicemail: the topic's
+    employee, else the backup, else the Default (personal: the owner). 2026-12-02 (David: a phone booking went to
+    David AND Vicki - it was filed unassigned, and an unassigned ticket alerts the owner and every manager).
+    Returns vm.route()'s {"assignee", "queue_id", "why", "via", "topic"}."""
+    import desk_voicemail as vm
+    return vm.route(settings, topic or "", edition)
+
+
+def route_note(db: str, settings: dict, edition: str, ticket_id: str, r: dict) -> None:
+    """The routing check on the ticket (internal), the same line voicemails get - on a server (a personal install
+    sends everything to the owner, so there's nothing to check)."""
+    import desk_voicemail as vm
+    if edition != rules.BUSINESS:
+        return
+    try:
+        desk_db.add_message(db, ticket_id, f"🧭 AI routing: {vm.route_label(r)}\n(detail: {r['why']})",
+                            actor=_agent_actor(settings), edition=edition, visibility="internal", channel="voice")
+    except Exception as e:  # noqa: BLE001
+        log.warning("phone: routing note not added: %s", e)
 
 
 # ── the AI's turn ─────────────────────────────────────────────────────────────
@@ -332,7 +425,13 @@ def _context_text(db: str, settings: dict, edition: str, caller: dict, business:
         parts.append(line)
     elif not caller.get("staff"):
         parts.append("CALLER: a new caller")
-    if caller.get("staff"):
+    if caller.get("staff_as_customer"):
+        me = caller["staff"]
+        parts.append(f"CALLER: {me.get('name', 'an employee')}, an employee of this business. Help them exactly like a "
+                     "customer: answer questions, quote and book services, and file requests (propose_ticket) — for "
+                     "themselves or for a customer they're helping. If it's for a customer, use that customer's name "
+                     "and address in the request.")
+    elif caller.get("staff"):
         me = caller["staff"]
         roster = "; ".join(f"{u.get('name', '')} ({str(u.get('role') or 'staff').replace('_', ' ')})"
                            for u in vs._team() if u.get("name"))
@@ -347,9 +446,19 @@ def _context_text(db: str, settings: dict, edition: str, caller: dict, business:
         cat = vq.catalog_text(db, settings)
         if cat:
             parts.append("SERVICES YOU CAN QUOTE (use the quote action; never say a price yourself):\n" + cat)
+            parts.append(vq.date_line(settings))        # 2026-12-02: today's date, so "next Monday" can be booked
     except Exception as e:  # noqa: BLE001
         log.debug("phone: no quote catalog: %s", e)
     return "\n\n".join(parts)
+
+
+def topics_line(settings: dict) -> str:
+    """The Phone tab's topics for propose_ticket's topic (2026-12-02: phone-filed requests are routed by topic)."""
+    names = [r["name"].strip() for r in vs.topics(settings)]
+    if not names:
+        return ""
+    return ("For propose_ticket, topic is exactly one of: " + "; ".join(names)
+            + " — the one that fits best, or \"\" if none does.\n")
 
 
 def house_rules_text(settings: dict) -> str:
@@ -373,13 +482,18 @@ def system_prompt(db: str, settings: dict, edition: str, caller: dict, business:
         "You are not a person; say so if asked. Speak in at most two short, plain sentences — this is read aloud. "
         "Never make up a price, a time, a date, a policy or a fact. Never promise money, refunds or discounts. "
         f"If you can't answer from what you're given, use the \"{unsure}\" action. "
+        "Callers are often somewhere noisy, and noise turns into stray words in what you're given. If what the "
+        "caller said doesn't make sense, don't guess and don't give up: say \"Sorry, I didn't catch that - could "
+        "you say it again?\" with action none. Never use callback or voicemail just because a turn was unclear. "
         "Before a request is filed you MUST use propose_ticket so it's read back; never claim it was filed. "
         "Reply ONLY with JSON: {\"say\": \"what to say\", \"action\": \"<one of: "
         + ", ".join(ACTIONS) + ">\", \"args\": {}}.\n"
-        "Actions: none (keep talking) · propose_ticket {title, details} · add_note {text} (adds to their open "
+        "Actions: none (keep talking) · propose_ticket {title, details, topic} · add_note {text} (adds to their open "
         "request) · status (their open request's status; a code is texted first) · transfer · voicemail · "
-        "callback {reason} · end · quote {service, answers{}, plan} · offer_times {service} · pick_time {choice} · "
-        "counter {amount} · agree.\n\n"
+        "callback {reason} · end · quote {service, answers{}, plan} · offer_times {service, date, part} · "
+        "pick_time {choice} · "
+        "counter {amount} · agree.\n"
+        + topics_line(settings) + "\n"
         + house_rules_text(settings)
         + _context_text(db, settings, edition, caller, business))
 
@@ -388,11 +502,16 @@ def ai_turn(db: str, settings: dict, edition: str, history: list, caller: dict, 
     """{"say","action","args","why"} — validated. history: [(who, text)]."""
     import desk_voice_ai as vai
     convo = "\n".join(f"{'Caller' if w == 'caller' else 'You'}: {t}" for w, t in history[-24:])
-    reply, why = vai.ask_json(db, settings, edition, system_prompt(db, settings, edition, caller, business),
-                              "Conversation so far:\n" + convo + "\n\nYour JSON reply:", what="phone")
+    system = system_prompt(db, settings, edition, caller, business)
+    user = "Conversation so far:\n" + convo + "\n\nYour JSON reply:"
+    reply, why = vai.ask_json(db, settings, edition, system, user, what="phone")
+    if not reply and "budget" not in (why or "") and "not set" not in (why or ""):
+        reply, why = vai.ask_json(db, settings, edition, system, user, what="phone")   # one retry (2026-12-01)
     if not reply:
-        fallback = "voicemail" if settings.get("voice_voicemail") else settings.get("voice_when_unsure", "callback")
-        return {"say": "I'm sorry, I can't help with that right now.", "action": fallback, "args": {}, "why": why}
+        # 2026-12-01 (David: "What products do we sell?" got "I'm sorry, I can't help with that right now"): an AI
+        # that didn't answer isn't the caller's fault - the turn counts as not understood (ask again, then a
+        # recorded message), and the reason is logged with the call.
+        return {"say": "", "action": "none", "args": {}, "why": why or "the AI's answer was empty", "failed": True}
     action = str(reply.get("action") or "none").strip()
     if action not in ACTIONS:
         action = "none"
@@ -403,16 +522,28 @@ def ai_turn(db: str, settings: dict, edition: str, history: list, caller: dict, 
     return {"say": say, "action": action, "args": args, "why": ""}
 
 
-def caller_info(db: str, call: dict, team_phones=()) -> dict:
+def staff_as_customer(settings: dict | None) -> bool:
+    """2026-12-02 (David: "allow employees to buy and schedule services through the AI Assistant like the online
+    one"): Phone tab switch - an employee who says no to the internal ticket can then get quotes, book visits and
+    file requests like a customer (for themselves, or for a customer they're helping)."""
+    return bool((settings or {}).get("voice_staff_as_customer"))
+
+
+def caller_info(db: str, call: dict, team_phones=(), settings: dict | None = None) -> dict:
     phone = desk_db._norm_phone(call.get("from_number"))
     team = bool(phone) and phone in {desk_db._norm_phone(p) for p in team_phones if p}
+    sid_staff = (call.get("state") or {}).get("staff")
+    as_customer = bool(sid_staff) and staff_as_customer(settings)
+    if as_customer:
+        team = False
     c = desk_db.find_contact(db, phone=phone, contact_type="customer") if phone and not team else None
     out = {"known": bool(c), "name": (c or {}).get("name", ""), "team": team,
            "open_ticket": _open_ticket(db, (c or {}).get("contact_id")), "usual": ""}
-    sid_staff = (call.get("state") or {}).get("staff")
-    if sid_staff:                                   # an employee who said "no" to the internal ticket
+    if sid_staff and not as_customer:               # an employee who said "no" to the internal ticket
         out.update(staff=vs.person(sid_staff) or {"id": sid_staff}, team=True, known=False, open_ticket=None)
         return out
+    if as_customer:
+        out.update(staff=vs.person(sid_staff) or {"id": sid_staff}, staff_as_customer=True)
     if c:
         try:
             import desk_voice_quote as vq
@@ -449,16 +580,36 @@ def incoming(db: str, params: dict, *, edition: str, base_url: str = "", busines
     store.start(db, sid, from_number=frm, to_number=params.get("To", ""), now=_iso(now))
     store.update(db, sid, state={"step": "listen", "misses": 0, "nos": 0, "team_phones": list(team_phones or [])})
     staff = _staff_for(frm, edition)
+    who = ""
     if staff:                                   # an employee: greet by name, offer an internal ticket
         store.update(db, sid, state={"step": "staff_offer", "misses": 0, "nos": 0, "staff": staff["id"],
                                      "team_phones": list(team_phones or [])})
-        hello = staff_greeting(staff)
+        hello = staff_greeting(staff, s if same_for_all(s) else None, business)
         store.add_turn(db, sid, "assistant", hello)
-        return _doc(_gather(base, hello))
-    hello = greeting(s, business)
+        if mode != "messages" and s.get("voice_relay"):
+            # 2026-12-02 (David: Natural voice was on but his call used Gather) - employees get it too
+            try:
+                import desk_voice_relay as relay
+                return relay.connect_twiml(s, base, hello)
+            except Exception as e:  # noqa: BLE001 — fall back to Gather
+                log.warning("phone: ConversationRelay not used (%s); using Gather", e)
+        return _doc(_gather(base, hello, hints=name_hints(vs._team())))
+    if same_for_all(s) and frm:
+        try:
+            c = desk_db.find_contact(db, phone=desk_db._norm_phone(frm), contact_type="customer")
+            who = greet_name((c or {}).get("name", ""))
+        except Exception:  # noqa: BLE001 — an unknown caller just gets the plain greeting
+            who = ""
+    hello = greeting(s, business, name=who)
     if mode == "messages":
         import desk_voicemail as vm
         store.add_turn(db, sid, "assistant", hello)
+        if vs.menu(s):
+            # the keypad menu: a key press while the greeting plays, else (no key) the message is recorded
+            store.update(db, sid, state={"step": "menu", "misses": 0, "nos": 0,
+                                         "team_phones": list(team_phones or [])})
+            return _doc(f"<Gather input=\"dtmf\" numDigits=\"1\" action=\"{base}/voice-gather\" method=\"POST\" "
+                        f"timeout=\"3\" actionOnEmptyResult=\"true\">{_say(hello)}</Gather>")
         record = vm.record_twiml(s, base).split("<Response>", 1)[1]        # its verbs and </Response>
         return "<?xml version='1.0' encoding='UTF-8'?><Response>" + _say(hello) + record
     store.add_turn(db, sid, "assistant", hello)
@@ -490,24 +641,88 @@ def _first(name: str) -> str:
     return (name or "").split()[0] if (name or "").strip() else "there"
 
 
+def name_hints(team: list) -> str:
+    """Team names for the speech recogniser: each full name and first name, comma-separated."""
+    out: list[str] = []
+    for u in team:
+        n = (u.get("name") or "").strip()
+        for h in (n, n.split()[0] if n else ""):
+            if h and h not in out:
+                out.append(h)
+    return ", ".join(out)
+
+
+# Sound-alike matching (2026-11-29: "Vicky varo", "Vicky vabra" for Vicki Vavro all failed).
+_SOUND_RULES = (("ph", "f"), ("ck", "k"), ("c", "k"), ("y", "i"), ("b", "v"), ("z", "s"))
+_NOT_NAMES = frozenset(
+    "the and for you can could file ticket tickets please yes yeah okay that this with about her him his "
+    "she they them their our your for from on is it was have has had want would like need same some time "
+    "today tomorrow there here what who just make send give put new one two".split())
+_NAME_CLOSE = 0.79                       # vicki ~ vicky 0.80, vavro ~ varo 0.89; did ~ david 0.75 stays out
+
+
+def _sound(w: str) -> str:
+    for a, b in _SOUND_RULES:
+        w = w.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", w)   # doubled letters: vikki -> viki
+
+
+def _name_score(words: list, text: str, part: str) -> float:
+    if f" {part} " in text:
+        return 1.0
+    if len(part) < 3 or not part.isalpha():          # short names and "Crew2"-style names: exact only
+        return 0.0
+    best = 0.0
+    for w in words:
+        best = max(best, difflib.SequenceMatcher(None, w, part).ratio(),
+                   difflib.SequenceMatcher(None, _sound(w), _sound(part)).ratio())
+    return best if best >= _NAME_CLOSE else 0.0
+
+
 def match_people(speech: str, team: list, caller_id: str = "") -> list:
-    """Team members named in what was said: the full name, else the first or last name as a word.
-    "me" / "myself" means the caller."""
+    """Team members named in what was said: the full name, else the closest match on first and last
+    name together, allowing for how a name sounds ("Vicky varo" is Vicki Vavro). Several people
+    come back only when they match equally well. "me" / "myself" means the caller."""
     text = " " + re.sub(r"[^a-z ]", " ", (speech or "").lower()) + " "
     if caller_id and re.search(r"\b(me|myself)\b", text):
         return [u for u in team if u.get("id") == caller_id]
     full = [u for u in team if u.get("name") and f" {u['name'].lower()} " in text]
     if full:
         return full
-    return [u for u in team if any(f" {w} " in text for w in (u.get("name") or "").lower().split() if len(w) > 1)]
+    words = [w for w in text.split() if len(w) >= 3 and w not in _NOT_NAMES]
+    scored = []
+    for u in team:
+        parts = [p for p in re.sub(r"[^a-z0-9 ]", " ", (u.get("name") or "").lower()).split() if len(p) > 1]
+        score = sum(_name_score(words, text, p) for p in parts)
+        if score:
+            scored.append((score, u))
+    if not scored:
+        return []
+    top = max(s for s, _ in scored)
+    return [u for s, u in scored if s >= top - 0.05]
 
 
-def staff_greeting(staff: dict) -> str:
-    return (f"Hi {_first(staff.get('name', ''))}. {NOTICE} Would you like to file an internal ticket for "
-            "another employee? Say yes or no.")
+STAFF_QUESTION = "Would you like to file an internal ticket for another employee? Say yes or no."
 
 
-def staff_decide(st: dict, speech: str, digits: str, team: list, mode: str) -> dict:
+def staff_greeting(staff: dict, settings: dict | None = None, business: str = "") -> str:
+    """An employee's first words. settings given (Greet everyone the same, 2026-12-02): the customers' greeting
+    with their name in front and its recording notice - but not the person / message / keypad lines, since the
+    next answer is yes or no - then the internal-ticket question."""
+    if settings is None:
+        return f"Hi {_first(staff.get('name', ''))}. {NOTICE} {STAFF_QUESTION}"
+    agent = (settings.get("agent_name") or "").strip() or "our virtual assistant"
+    who = f"{agent}, our virtual assistant" if agent != "our virtual assistant" else agent
+    text = (settings.get("voice_greeting") or "").strip() or f"Thanks for calling {business or 'us'}. You've reached {who}."
+    name = greet_name(staff.get("name", ""))
+    if name:
+        text = f"Hi {name}. {text}"
+    if "record" not in text.lower():
+        text += " " + NOTICE
+    return f"{text} {STAFF_QUESTION}"
+
+
+def staff_decide(st: dict, speech: str, digits: str, team: list, mode: str, tries: int = 3) -> dict:
     """One turn of an employee's call — pure: no database, no texts (real calls in _staff_step,
     rehearsals in 📞 Phone → 🧪 Try it — employee use the same decisions).
     Changes `st` (step, misses, internal_to). Returns {"say", "do"}: do is ask (keep listening),
@@ -520,8 +735,14 @@ def staff_decide(st: dict, speech: str, digits: str, team: list, mode: str) -> d
     if step == "staff_offer":
         yes = digits == "1" or (speech and YES_WORDS.search(speech) and not NO_WORDS.search(speech))
         no = digits == "2" or (speech and NO_WORDS.search(speech))
+        # Named someone straight away ("file a ticket on Vicki Vavro…", 2026-11-29): skip "who is it for?"
+        others = [u for u in team if u.get("id") != me_id]          # "this is David, one for Vicki"
+        named = match_people(speech, others) if (speech and not no) else []
+        if len(named) == 1:
+            st["internal_to"], st["misses"], st["step"] = named[0]["id"], 0, "staff_confirm"
+            return {"say": f"A ticket for {named[0]['name']}. Is that right? Say yes or no.", "do": "ask"}
         if yes:
-            st["step"] = "staff_who"
+            st["step"], st["misses"] = "staff_who", 0
             return {"say": "Who is the ticket for? Say their name.", "do": "ask"}
         if no or int(st.get("misses", 0)) >= 1:
             st["misses"] = 0
@@ -531,24 +752,38 @@ def staff_decide(st: dict, speech: str, digits: str, team: list, mode: str) -> d
             st["step"] = "listen"
             return {"say": "Okay. How can I help you today?", "do": "listen"}
         st["misses"] = int(st.get("misses", 0)) + 1
-        return {"say": "Would you like to file an internal ticket for another employee? Say yes or no.", "do": "ask"}
+        return {"say": "Sorry, I didn't catch that. Would you like to file an internal ticket for another employee? "
+                       "Say yes or no.", "do": "ask"}
     if step == "staff_who":
         found = match_people(speech, team, me_id)
         if len(found) == 1:
             st["internal_to"], st["misses"], st["step"] = found[0]["id"], 0, "staff_confirm"
-            return {"say": f"A ticket for {found[0]['name']}. Is that right?", "do": "ask"}
+            return {"say": f"A ticket for {found[0]['name']}. Is that right? Say yes or no.", "do": "ask"}
         st["misses"] = int(st.get("misses", 0)) + 1
+        if st["misses"] >= tries:
+            # 2026-12-01 (David): still not caught after the tries - the message is recorded and filed to the Default
+            # person, with the recording on the ticket
+            st["internal_to"], st["step"], st["heard_poorly"] = "", "voicemail", True
+            return {"say": "Sorry, I couldn't make out the name. Please leave your message and I'll pass it on.",
+                    "do": "voicemail"}
         if len(found) > 1:
             names = ", ".join(u["name"] for u in found[:4])
             return {"say": f"I found more than one: {names}. Please say the full name.", "do": "ask"}
-        if st["misses"] >= 3:
-            st["internal_to"], st["step"] = "", "voicemail"
-            return {"say": "I couldn't find that person, so I'll pass your message on.", "do": "voicemail"}
         return {"say": "Sorry, I didn't catch who it's for. Please say their first and last name.", "do": "ask"}
     # staff_confirm
     who = next((u for u in team if u.get("id") == st.get("internal_to")), {})
-    if digits == "1" or (speech and YES_WORDS.search(speech) and not NO_WORDS.search(speech)):
-        st["step"] = "voicemail"
+    yes = digits == "1" or (speech and YES_WORDS.search(speech) and not NO_WORDS.search(speech))
+    no = digits == "2" or (speech and NO_WORDS.search(speech))
+    if not yes and not no:
+        # 2026-12-01: noise, not a "no" - ask again; after the tries, the name was already matched, so file it
+        # to them anyway (they can listen to the recording)
+        st["misses"] = int(st.get("misses", 0)) + 1
+        if st["misses"] < tries:
+            return {"say": f"Sorry, I didn't catch that. Is the ticket for {who.get('name', 'them')}? Say yes or no.",
+                    "do": "ask"}
+        yes = True
+    if yes:
+        st["step"], st["misses"] = "voicemail", 0
         extra = "" if (who.get("phone") or "").strip() else (
             f" {_first(who.get('name', ''))} has no mobile number on file, so they'll see it in the app.")
         import desk_voicemail as vm
@@ -561,22 +796,24 @@ def staff_decide(st: dict, speech: str, digits: str, team: list, mode: str) -> d
 
 def _staff_step(db: str, s: dict, call: dict, speech: str, digits: str, base: str, now, edition: str) -> str:
     sid, st = call["call_sid"], call.get("state") or {}
-    d = staff_decide(st, speech, digits, vs._team(), s.get("voice_mode", "assistant"))
+    d = staff_decide(st, speech, digits, vs._team(), s.get("voice_mode", "assistant"), tries=_tries(s))
     if d["do"] == "transfer":
         return _transfer(db, s, call, base, now, edition)
     store.update(db, sid, state=st)
     store.add_turn(db, sid, "assistant", d["say"])
     if d["do"] == "voicemail":
+        import desk_voicemail as vm
         call["state"] = st
-        return _voicemail(db, s, call, base)
+        # an employee hears what was just said, not the customer prompt ("your name, the best number…")
+        return _voicemail(db, s, call, base, prompt=f"{d['say']} {vm.BEEP_STEPS}")
     if d["do"] == "record":
         import desk_voicemail as vm
         store.update(db, sid, kind="call")
         return vm.record_twiml(s, base, prompt=d["say"])
-    return _doc(_gather(base, d["say"]))
+    return _doc(_gather(base, d["say"], hints=name_hints(vs._team())))
 
 
-def rehearse_staff(st: dict, text: str, team: list, mode: str = "assistant") -> dict:
+def rehearse_staff(st: dict, text: str, team: list, mode: str = "assistant", sms: bool | None = None) -> dict:
     """One turn of 🧪 Try it — employee. Writes nothing and spends no AI credit (the employee
     flow is fixed steps). st: the screen's state — {"step", "staff", ...}; start with step
     "staff_offer". Returns {"say", "would", "do"}; on do == "listen" the screen carries on as
@@ -586,9 +823,19 @@ def rehearse_staff(st: dict, text: str, team: list, mode: str = "assistant") -> 
         me = next((u for u in team if u.get("id") == st.get("staff")), {})
         st["step"] = "done"
         if to:
-            texted = "and text them" if (to.get("phone") or "").strip() else "(no mobile — they'd see it in the app)"
+            # 2026-11-29: the caller watches the ticket; both are texted when the Service Desk's "New tickets
+            # also alert by text (SMS)" is on (sms: that setting; None = not known here)
+            watch = (f"{me.get('name', 'you')} added as a watcher" if (me.get("email") or "").strip()
+                     else f"{me.get('name', 'you')} not added as a watcher (no email on file)")
+            if sms is False:
+                texted = "no texts (New tickets also alert by text is off)"
+            else:
+                who = [n for n, u in ((to["name"], to), (me.get("name", "you"), me)) if (u.get("phone") or "").strip()]
+                texted = ("text " + " and ".join(who) if who else "no texts (no mobiles on file)")
+                if sms is None:
+                    texted += " if New tickets also alert by text is on"
             would = (f"file an INTERNAL ticket \"Internal from {me.get('name', 'you')}: …\" with this message, "
-                     f"assigned to {to['name']}, {texted}")
+                     f"assigned to {to['name']}; {watch}; {texted}")
             return {"say": "Got it. I've filed the ticket and sent it to them. Goodbye.", "would": would, "do": "end"}
         return {"say": "Thank you. We got your message and someone will call you back. Goodbye.",
                 "would": "file the message as a voicemail, routed by topic like any other", "do": "end"}
@@ -622,16 +869,85 @@ def _transfer(db: str, s: dict, call: dict, base: str, now: dt.datetime, edition
     return _doc(_say(msg + " Goodbye."), "<Hangup/>")
 
 
+def _menu_pick(db: str, s: dict, call: dict, key: str, row: dict, base: str, now: dt.datetime, edition: str) -> str:
+    """A keypad menu key: in transfer hours, ring the topic's employee (or the backup when they're away); otherwise,
+    or when nobody picks up, a recorded message routed to that topic (desk_voicemail.process, state menu_topic)."""
+    import desk_voicemail as vm
+    sid, st = call["call_sid"], call.get("state") or {}
+    topic = row["name"].strip().rstrip(".")
+    st.update(menu_topic=row["name"], menu_key=key, misses=0)
+    call["state"] = st
+    r = vm.route(s, row["name"], edition)
+    p = vs.person(r["assignee"]) if r.get("via") in ("employee", "backup") and r.get("assignee") else None
+    phone = ((p or {}).get("phone") or "").strip()
+    if phone and _in_transfer_hours(s, now):
+        st["step"] = "transferring"
+        store.update(db, sid, state=st)
+        msg = f"{topic}. Connecting you to {_first(p.get('name', ''))} now."
+        store.add_turn(db, sid, "assistant", msg)
+        return _doc(_say(msg), f"<Dial timeout=\"20\" action=\"{base}/voice-dial-done\">{_sx.escape(phone)}</Dial>")
+    msg = f"{topic}. Nobody can pick up right now, so please leave a message. {MESSAGE_PROMPT} {vm.BEEP_STEPS}"
+    store.add_turn(db, sid, "assistant", msg)
+    return _voicemail(db, s, call, base, prompt=msg)
+
+
 def _spell(ticket_id: str) -> str:
     return " ".join(ticket_id.replace("T-", "T "))
 
 
-def _voicemail(db: str, s: dict, call: dict, base: str) -> str:
+def _voicemail(db: str, s: dict, call: dict, base: str, prompt: str = "") -> str:
     import desk_voicemail as vm
     st = call.get("state") or {}
     st["step"] = "voicemail"
     store.update(db, call["call_sid"], state=st, kind="call")
-    return vm.record_twiml(s, base)
+    return vm.record_twiml(s, base, prompt=prompt)
+
+
+def _can_take_message(s: dict, edition: str) -> bool:
+    """A recorded message has somewhere to go: personal - the owner; server - the Default person or queue."""
+    return edition != rules.BUSINESS or bool(str(s.get("voice_unrouted_to") or "").strip())
+
+
+def _tries(s: dict) -> int:
+    """How many times in a row a turn may go un-understood before the call becomes a message (Phone tab)."""
+    try:
+        return max(1, min(5, int(s.get("voice_retries", vs.DEFAULTS["voice_retries"]))))
+    except (TypeError, ValueError):
+        return vs.DEFAULTS["voice_retries"]
+
+
+def _miss(db: str, s: dict, call: dict, base: str, now, edition: str, why: str = "") -> str:
+    """A turn that wasn't understood (nothing heard over the noise, or the AI couldn't answer). 2026-12-01 (David):
+    ask again - voice_retries tries in a row - then take a recorded message for the Default person (the recording
+    goes on the ticket) instead of a call-back ticket for the owner."""
+    import desk_voicemail as vm
+    sid, st = call["call_sid"], call.get("state") or {}
+    st["misses"] = int(st.get("misses", 0)) + 1
+    if why:
+        st["miss_why"] = (st.get("miss_why") or [])[-4:] + [why[:160]]
+        log.warning("phone: a turn wasn't understood on %s: %s", sid, why)
+    silent = why == "nothing was heard"
+    if st["misses"] >= _tries(s) and silent and st.get("answered"):
+        # they had their answer and have gone quiet: let them go politely, no message, no call-back
+        store.update(db, sid, state=st)
+        return _goodbye(db, call, SILENT_GOODBYE, call.get("outcome") or "", now)
+    if st["misses"] >= _tries(s):
+        st["heard_poorly"] = True
+        store.update(db, sid, state=st)
+        call["state"] = st
+        if _can_take_message(s, edition):
+            msg = ("I'm sorry, I'm having trouble understanding you, so let's take a message instead. "
+                   + (MESSAGE_PROMPT if not st.get("staff") else "Please say what you need.") + " " + vm.BEEP_STEPS)
+            store.add_turn(db, sid, "assistant", msg)
+            return _voicemail(db, s, call, base, prompt=msg)
+        t = callback_ticket(db, s, call, edition=edition, reason="We couldn't hear or understand the caller.")
+        return _goodbye(db, call, f"I'm having trouble hearing you, so I've asked someone to call you back. "
+                                  f"Your request number is {_spell(t['ticket_id'])}. Goodbye.", "callback", now)
+    store.update(db, sid, state=st)
+    lines = SILENCE_SAY if silent else REPEAT_SAY
+    msg = lines[min(st["misses"], len(lines)) - 1]
+    store.add_turn(db, sid, "assistant", msg)
+    return _doc(_gather(base, msg, hints=name_hints(vs._team()) if st.get("staff") else ""))
 
 
 def _goodbye(db: str, call: dict, text: str, outcome: str, now) -> str:
@@ -692,9 +1008,20 @@ def gathered(db: str, params: dict, *, edition: str, base_url: str = "", busines
     step = st.get("step", "listen")
     if step in ("staff_offer", "staff_who", "staff_confirm"):
         return _staff_step(db, s, call, speech, digits, base, now, edition)
+    # the keypad menu (2026-12-01): a topic's key during the greeting or any listening turn
+    keys = dict(vs.menu(s))
+    if step in ("listen", "menu") and digits in keys:
+        return _menu_pick(db, s, call, digits, keys[digits], base, now, edition)
+    if step == "menu":                          # messages only, no key (or another key): the message
+        if digits == "0":
+            return _transfer(db, s, call, base, now, edition)
+        return _voicemail(db, s, call, base)
     # the always-available ways out
-    if step in ("listen", "readback", "offer_link") and (digits == "0" or (speech and PERSON_WORDS.search(speech))):
+    if step in ("listen", "readback", "offer_link", "intake_name", "intake_number") and (
+            digits == "0" or (speech and PERSON_WORDS.search(speech))):
         return _transfer(db, s, call, base, now, edition)
+    if step in ("intake_name", "intake_number"):
+        return _intake_step(db, s, call, speech, digits, base)
     if step in ("listen", "readback") and s.get("voice_voicemail") and (
             digits == "1" or (speech and MESSAGE_WORDS.search(speech) and not YES_WORDS.fullmatch(speech or ""))):
         return _voicemail(db, s, call, base)
@@ -714,20 +1041,38 @@ def gathered(db: str, params: dict, *, edition: str, base_url: str = "", busines
         import desk_voice_quote as vq
         return vq.handle_step(db, s, call, speech, digits, base, now, edition)
 
-    # nothing heard
+    # nothing heard (noise, or the caller was quiet): ask again - voice_retries times in a row - then a message
     if not speech and not digits:
-        st["misses"] = int(st.get("misses", 0)) + 1
-        store.update(db, sid, state=st)
-        if st["misses"] >= 2:
-            t = callback_ticket(db, s, call, edition=edition, reason="We couldn't hear the caller.")
-            return _goodbye(db, call, f"I'm having trouble hearing you, so I've asked someone to call you back. "
-                                      f"Your request number is {_spell(t['ticket_id'])}. Goodbye.", "callback", now)
-        return _doc(_gather(base, "Sorry, I didn't catch that. How can I help you?"))
+        return _miss(db, s, call, base, now, edition, "nothing was heard")
 
     # the AI's turn
-    caller = caller_info(db, call, _team_phones(call))
+    caller = caller_info(db, call, _team_phones(call), s)
     history = [(t["who"], t["text"]) for t in store.turns(db, sid)]
     r = ai_turn(db, s, edition, history, caller, business)
+    if r.get("failed"):
+        import desk_voice_ai as vai
+        ok, _why = vai.ready(s, edition)
+        if not ok or "budget" in r["why"] or "didn't answer" in r["why"]:
+            # the AI can't be used at all (not set up, the month's budget is spent, or the AI service refused or
+            # couldn't be reached even on the retry): no point asking the caller again - it isn't their fault
+            st.setdefault("miss_why", []).append(r["why"][:160])
+            log.warning("phone: the AI couldn't answer on %s: %s", sid, r["why"])
+            if _can_take_message(s, edition):
+                import desk_voicemail as vm
+                st["heard_poorly"] = False
+                store.update(db, sid, state=st)
+                call["state"] = st
+                msg = "I can't look that up right now, so let's take a message. " + MESSAGE_PROMPT + " " + vm.BEEP_STEPS
+                store.add_turn(db, sid, "assistant", msg)
+                return _voicemail(db, s, call, base, prompt=msg)
+            t = callback_ticket(db, s, call, edition=edition, reason=f"The assistant couldn't answer ({r['why']}).")
+            return _goodbye(db, call, f"I've asked someone to call you back. Your request number is "
+                                      f"{_spell(t['ticket_id'])}. Goodbye.", "callback", now)
+        return _miss(db, s, call, base, now, edition, r["why"])
+    if st.get("misses"):                          # understood: the "say it again" count starts over
+        st["misses"] = 0
+        store.update(db, sid, state=st)
+        call["state"] = st
     return apply_action(db, s, call, r, caller, base=base, now=now, edition=edition, business=business)
 
 
@@ -755,18 +1100,26 @@ def apply_action(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: s
         if caller.get("team"):
             msg = "This number belongs to our team, so I can't open a customer request from it."
             if s.get("voice_voicemail"):
+                import desk_voicemail as vm
                 store.add_turn(db, sid, "assistant", msg)
-                return _voicemail(db, s, call, base)
+                # say why, then the message (2026-12-02: the reason was only written down, never said)
+                return _voicemail(db, s, call, base, prompt=f"{msg} Please leave your message instead. {vm.BEEP_STEPS}")
             return _goodbye(db, call, msg + " Goodbye.", "", now)
         details = re.sub(r"\s+", " ", str(args.get("details") or args.get("title") or "")).strip()[:600]
         title = re.sub(r"\s+", " ", str(args.get("title") or details[:80])).strip()[:120]
         if not details:
             return _speak_and_listen(db, call, say or "Could you tell me a little more about what you need?", base)
-        st.update(step="readback", pending={"title": title, "details": details}, nos=st.get("nos", 0))
-        store.update(db, sid, state=st)
-        text = f"Here's what I have: {details}. Shall I send that in? Please say yes or no."
-        store.add_turn(db, sid, "assistant", text)
-        return _doc(_gather(base, text))
+        before = {k: v for k, v in (st.get("pending") or {}).items() if k in ("name", "callback")}  # a re-do keeps them
+        topic = str(args.get("topic") or "").strip()[:40]                   # the Phone tab topic the AI picked
+        st.update(pending={"title": title, "details": details, "topic": topic, **before}, nos=st.get("nos", 0))
+        # 2026-12-01 (David: "ask the customer to leave his/her name and call back number and issue"): the name
+        # (when we don't know it) and the best number to call back, then the read-back
+        c = _caller_contact(db, call)
+        known = ((c or {}).get("name") or "").strip()
+        if known:
+            st["pending"]["name"] = known
+        call["state"] = st
+        return _intake_next(db, call, base)
     if action == "add_note":
         ot = caller.get("open_ticket")
         text = re.sub(r"\s+", " ", str(args.get("text") or "")).strip()[:2000]
@@ -785,9 +1138,26 @@ def apply_action(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: s
     if action == "status":
         return _start_verify(db, s, call, caller, base, now)
     if action in ("quote", "offer_times", "pick_time", "counter", "agree"):
+        if caller.get("team"):
+            # a team number books like a customer only with the Phone tab's employee switch on (2026-12-02)
+            return _speak_and_listen(db, call, "Booking by phone is for customers. Ask the owner to turn on employee "
+                                                "booking in the Phone tab, or I can take a message.", base)
         import desk_voice_quote as vq
         return vq.apply(db, s, call, r, caller, base=base, now=now, edition=edition, business=business)
-    return _speak_and_listen(db, call, say or "How can I help?", base)
+    if say:
+        st["answered"] = True                     # silence after this is the caller thinking, not noise
+        store.update(db, sid, state=st)
+    return _speak_and_listen(db, call, follow_up(say) if say else "How can I help?", base)
+
+
+FOLLOW_UP = "Is there anything else I can help you with?"
+
+
+def follow_up(say: str) -> str:
+    """2026-12-01 (David: "it does not say how can I help you after every Q and A in case the user is not
+    finished"): an answer that doesn't already end with a question gets one, so the caller knows to go on."""
+    s = (say or "").strip()
+    return s if s.endswith("?") else f"{s} {FOLLOW_UP}".strip()
 
 
 def _speak_and_listen(db: str, call: dict, text: str, base: str) -> str:
@@ -795,20 +1165,150 @@ def _speak_and_listen(db: str, call: dict, text: str, base: str) -> str:
     return _doc(_gather(base, text))
 
 
+NAME_LEAD = re.compile(r"^\s*(?:(?:yes|yeah|sure|okay|ok|hi|hello)[,.!\s]+)*(?:my name is|my name's|the name is|"
+                       r"this is|it's|it is|i am|i'm|name's|call me)\s+", re.I)
+
+
+def clean_name(speech: str) -> str:
+    """'My name is Jane Smith.' → 'Jane Smith' (the caller's name, said for a ticket)."""
+    t = NAME_LEAD.sub("", (speech or "").strip())
+    t = re.sub(r"[^A-Za-z'\-\s]", " ", t)
+    words = [w for w in t.split() if w.lower() not in ("and", "uh", "um", "the")][:4]
+    return " ".join(w[:1].upper() + w[1:] for w in words)
+
+
+_NUMBER_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+                 "seven": "7", "eight": "8", "nine": "9"}
+
+
+def dashed_number(phone: str) -> str:
+    """'+13865550100' → '386-555-0100'."""
+    d = "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
+    return f"{d[:3]}-{d[3:6]}-{d[6:]}" if len(d) == 10 else (phone or "")
+
+
+def heard_number(speech: str, digits: str) -> str:
+    """A US phone number keyed in or said ('386 555 0100', 'three eight six…') → '+13865550100', else ''."""
+    raw = digits or ""
+    if not raw and speech:
+        raw = "".join(_NUMBER_WORDS.get(w, w) for w in re.findall(r"[a-z]+|\d", speech.lower())
+                      if w.isdigit() or w in _NUMBER_WORDS)
+    raw = "".join(ch for ch in raw if ch.isdigit())
+    if len(raw) == 11 and raw.startswith("1"):
+        raw = raw[1:]
+    return "+1" + raw if len(raw) == 10 else ""
+
+
+def say_number(phone: str) -> str:
+    """'+13865550100' → '3 8 6, 5 5 5, 0 1 0 0' (read a digit at a time)."""
+    d = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if len(d) == 11 and d.startswith("1"):
+        d = d[1:]
+    if len(d) != 10:
+        return " ".join(d)
+    return ", ".join(" ".join(part) for part in (d[:3], d[3:6], d[6:]))
+
+
+def _intake_next(db: str, call: dict, base: str) -> str:
+    """The next question before a caller's request is read back: their name, then the number to call back."""
+    sid, st = call["call_sid"], call.get("state") or {}
+    pending = st.get("pending") or {}
+    if "name" not in pending:
+        st["step"] = "intake_name"
+        text = "I can send that in for you. May I have your name, please?"
+    elif "callback" not in pending:
+        st["step"] = "intake_number"
+        mine = desk_db._norm_phone(call.get("from_number"))
+        if mine and len(mine) == 12:
+            text = (f"Is {say_number(mine)} the best number to call you back? Say yes, or key in a different "
+                    "number and press pound.")
+        else:
+            text = "What's the best number to call you back? Please key it in and press pound, or say it."
+    else:
+        return _readback_prompt(db, call, base)
+    st["intake_misses"] = st.get("intake_misses", 0)
+    store.update(db, sid, state=st)
+    store.add_turn(db, sid, "assistant", text)
+    return _doc(_gather(base, text, digits=0 if st["step"] == "intake_number" else 1))
+
+
+def _readback_prompt(db: str, call: dict, base: str) -> str:
+    sid, st = call["call_sid"], call.get("state") or {}
+    p = st.get("pending") or {}
+    st["step"] = "readback"
+    store.update(db, sid, state=st)
+    who = f"{p['name']}, " if p.get("name") else ""
+    back = f"call back at {say_number(p['callback'])}. " if p.get("callback") else ""
+    text = f"Here's what I have: {who}{back}{p.get('details', '')}. Shall I send that in? Please say yes or no."
+    store.add_turn(db, sid, "assistant", text)
+    return _doc(_gather(base, text))
+
+
+def _intake_step(db, s, call, speech, digits, base) -> str:
+    """The caller's answer to the name or call-back-number question. Noise: ask again, then go on without it -
+    the recording and transcript stay on the ticket."""
+    sid, st = call["call_sid"], call.get("state") or {}
+    p = st.setdefault("pending", {})
+    if st.get("step") == "intake_name":
+        name = clean_name(speech)
+        if name or st.get("intake_misses", 0) + 1 >= _tries(s):
+            p["name"], st["intake_misses"] = name, 0
+            return _intake_next(db, call, base)
+        st["intake_misses"] = st.get("intake_misses", 0) + 1
+        store.update(db, sid, state=st)
+        text = "Sorry, I didn't catch that. What's your first and last name?"
+    else:
+        mine = desk_db._norm_phone(call.get("from_number"))
+        mine = mine if mine and len(mine) == 12 else ""
+        typed = heard_number(speech, digits)
+        if typed:
+            p["callback"] = typed
+        elif mine and speech and YES_WORDS.search(speech) and not NO_WORDS.search(speech):
+            p["callback"] = mine
+        elif st.get("intake_misses", 0) + 1 >= _tries(s):
+            p["callback"] = mine
+        if "callback" in p:
+            st["intake_misses"] = 0
+            return _intake_next(db, call, base)
+        st["intake_misses"] = st.get("intake_misses", 0) + 1
+        store.update(db, sid, state=st)
+        text = ("Sorry, I didn't get that. Please key in the number to call you back, then press pound."
+                if not mine or (speech and NO_WORDS.search(speech)) else
+                f"Sorry, I didn't catch that. Should we call you back at {say_number(mine)}? Say yes, or key in a "
+                "different number and press pound.")
+    store.add_turn(db, sid, "assistant", text)
+    return _doc(_gather(base, text, digits=0 if st["step"] == "intake_number" else 1))
+
+
 def _readback_step(db, s, call, speech, digits, base, now, edition) -> str:
     sid, st = call["call_sid"], call.get("state") or {}
     pending = st.get("pending") or {}
     if speech and YES_WORDS.search(speech) and not NO_WORDS.search(speech):
-        c = _caller_contact(db, call, create=True)
+        name = (pending.get("name") or "").strip()
+        callback = pending.get("callback") or ""
+        c = _caller_contact(db, call, create=True, name=name)
+        if c and name and not (c.get("name") or "").strip():
+            c = desk_db.upsert_contact(db, name=name, phone=c.get("phone"), contact_type=c.get("contact_type", "customer"),
+                                       actor={"id": "phone", "role": "customer"})
+        if not c and callback:
+            # no caller ID, but they gave a number: the contact is made from that (2026-12-01)
+            c = desk_db.upsert_contact(db, name=name, phone=callback, contact_type="customer",
+                                       actor={"id": "phone", "role": "customer"})
+            store.update(db, sid, contact_id=c["contact_id"])
+        if c and callback and desk_db._norm_phone(c.get("phone")) != callback:
+            pending["details"] = (pending.get("details", "") + f" Call back at {dashed_number(callback)}.")
         if not c:
             t = callback_ticket(db, s, call, edition=edition, reason="No caller ID, so no customer record.")
             return _goodbye(db, call, f"I've asked someone to call you back. Your request number is "
                                       f"{_spell(t['ticket_id'])}. Goodbye.", "callback", now)
         tx = store.transcript_text(db, sid)
+        r = route_ticket(db, s, edition, pending.get("topic") or "")
         t = desk_db.create_ticket(db, title=pending.get("title") or "Phone request", kind=rules.EXTERNAL,
                                   actor=_agent_actor(s), edition=edition,
                                   description=(pending.get("details", "") + ("\n\nFrom a phone call." if tx else ""))[:5000],
-                                  source="phone", contact_id=c["contact_id"], customer_id=c.get("linked_customer_id"))
+                                  source="phone", contact_id=c["contact_id"], customer_id=c.get("linked_customer_id"),
+                                  assignee=r["assignee"], queue_id=r["queue_id"])
+        route_note(db, s, edition, t["ticket_id"], r)
         store.update(db, sid, ticket_id=t["ticket_id"], outcome="ticket_filed")
         call = store.get(db, sid)
         _note_transcript(db, s, call, t["ticket_id"], edition)
@@ -845,7 +1345,7 @@ def _offer_link_step(db, s, call, speech, base, now) -> str:
             import desk_alerts
             url = desk_portal.link_url((desk_alerts._call("base_url", default="") or base),
                                        desk_portal.issue_link(db, tid, c["contact_id"]))
-            _sms(c["phone"], f"Your request {tid}: track it or add photos here: {url}")
+            _sms_later(c["phone"], f"Your request {tid}: track it or add photos here: {url}")
             msg = "I've sent the link. Is there anything else?"
         except Exception as e:  # noqa: BLE001
             log.warning("phone: status link not sent: %s", e)
@@ -870,7 +1370,7 @@ def _start_verify(db, s, call, caller, base, now) -> str:
     st.update(step="verify", code=_code_hash(code, sid), code_until=_iso(now + dt.timedelta(minutes=CODE_MINUTES)),
               tries=0)
     store.update(db, sid, state=st)
-    _sms(c["phone"], f"Your code to hear your request status is {code}. It works for {CODE_MINUTES} minutes.")
+    _sms_later(c["phone"], f"Your code to hear your request status is {code}. It works for {CODE_MINUTES} minutes.")
     msg = "I've texted you a 6-digit code. Please say it or enter it on your keypad."
     store.add_turn(db, sid, "assistant", msg)
     return _doc(_gather(base, msg, digits=6, timeout=10))
@@ -884,7 +1384,7 @@ def _verify_step(db, s, call, speech, digits, base, now, edition) -> str:
     if typed and not expired and _code_hash(typed, sid) == st.get("code"):
         st.update(step="listen", verified=True, code=None)
         store.update(db, sid, state=st)
-        ot = caller_info(db, store.get(db, sid), _team_phones(call)).get("open_ticket")
+        ot = caller_info(db, store.get(db, sid), _team_phones(call), s).get("open_ticket")
         return _read_status(db, store.get(db, sid), ot, base)
     if expired or st["tries"] >= CODE_TRIES:
         st.update(step="listen", code=None)
@@ -919,7 +1419,7 @@ def dial_done(db: str, params: dict, *, edition: str, base_url: str = "", now: d
     if (params.get("DialCallStatus") or "") == "completed":
         store.finish(db, call["call_sid"], "transferred", now=_iso(now))
         return _doc("<Hangup/>")
-    if s.get("voice_voicemail"):
+    if s.get("voice_voicemail") or (call.get("state") or {}).get("menu_topic"):    # a keypad pick always can
         store.add_turn(db, call["call_sid"], "assistant", "Nobody could pick up. Please leave a message.")
         return _voicemail(db, s, call, _base(base_url))
     t = callback_ticket(db, s, call, edition=edition, reason="The transfer wasn't answered.")
@@ -938,6 +1438,10 @@ def status(db: str, params: dict, *, edition: str, now: dt.datetime | None = Non
         _note_transcript(db, s, call, call["ticket_id"], edition)
     if not call.get("ended_at"):
         store.finish(db, call["call_sid"], "hung_up", now=_iso(now))
+    elif not call.get("outcome"):
+        # 2026-11-29: ended but never given an outcome (the caller hung up mid-step) — it showed
+        # "In progress" for ever in 📞 Calls
+        store.update(db, call["call_sid"], outcome="hung_up")
 
 
 # ── Try it (the rehearsal) ────────────────────────────────────────────────────

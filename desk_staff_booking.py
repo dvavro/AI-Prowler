@@ -266,8 +266,9 @@ def book(tickets_db: str, *, actor, edition: str, path: str = "book", name: str 
             raise StaffBookingError(f"couldn't make the booking: {e}") from None
         job_id = made["job_id"]
         title = f"{service} — {label}"
-        body = "\n".join(x for x in ((description or "").strip(), f"Wants: {label} (arrival window)",
-                                     f"Address: {addr_text}", f"Phone: {phone}", f"Booked by {who}.") if x)
+        body = "\n".join(x for x in (made.get("summary", ""), (description or "").strip(),
+                                     f"Wants: {label} (arrival window)", f"Address: {addr_text}", f"Phone: {phone}",
+                                     made.get("via") or f"Booked by {who}.") if x)
     else:
         job_id = booking_db.create_request_job(jdb, customer_id=customer_id, customer_name=name,
                                                service=service or service_code, service_code=service_code,

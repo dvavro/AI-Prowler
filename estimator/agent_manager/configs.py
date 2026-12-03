@@ -24,7 +24,8 @@ DEFAULT_SHEET_RULES = {
     "concrete": {"prefixes": ["S", "A"], "titles": ["foundation", "slab", "site"]},
     "framing": {"prefixes": ["S", "A"], "titles": ["framing", "floor plan", "roof framing"]},
     "roofing": {"prefixes": ["A"], "titles": ["roof plan", "elevations"]},
-    "flooring": {"prefixes": ["A", "I"], "titles": ["floor plan", "finish"]},
+    # 2026-12-02: "D-101 CONCRETE GRINDING & PREP PLAN" (AI design's prep sheet for a floor coating) is read too
+    "flooring": {"prefixes": ["A", "I"], "titles": ["floor plan", "finish", "grinding", "prep plan"]},
     "drywall": {"prefixes": ["A"], "titles": ["floor plan", "wall types", "ceiling"]},
     "painting": {"prefixes": ["A", "I"], "titles": ["finish", "elevations"]},
     "plumbing": {"prefixes": ["P"], "titles": ["plumbing", "fixture"]},
@@ -35,7 +36,7 @@ DEFAULT_SHEET_RULES = {
     "insulation": {"prefixes": ["A"], "titles": ["wall sections", "insulation", "energy"]},
     "fencing": {"prefixes": ["C", "L", "A"], "titles": ["site plan", "fence"]},
     "landscaping": {"prefixes": ["L", "C"], "titles": ["landscape", "irrigation", "planting"]},
-    "demolition": {"prefixes": ["D", "A"], "titles": ["demolition", "demo plan", "existing"]},
+    "demolition": {"prefixes": ["D", "A"], "titles": ["demolition", "demo plan", "existing", "grinding", "prep plan"]},
 }
 DEFAULTS = {"enabled": True, "confidence_threshold": 85, "auto_advance": False}
 SETTING_KEYS = ("enabled", "confidence_threshold", "auto_advance", "sheet_rules", "defaults")

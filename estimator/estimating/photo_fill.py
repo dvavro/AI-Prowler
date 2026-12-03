@@ -83,7 +83,12 @@ def _photos(images) -> list[dict]:
 
 
 def _question_text(q) -> str:
-    kind = {"boolean": "yes/no", "integer": "whole number", "number": "number", "choice": "choice"}[q.type]
+    kind = {"boolean": "yes/no", "integer": "whole number", "number": "number", "choice": "choice",
+            "list": "list of rows"}.get(q.type, q.type)
+    if q.type == "list":
+        return (f'- "{q.id}": {q.label} (a list of rows, each with ' + ", ".join(
+            f'"{c.id}"' + (" = " + " | ".join(f'"{x["value"]}"' for x in c.choices) if c.choices else "")
+            for c in q.columns) + ")")
     parts = [f'- "{q.id}": {q.label} ({kind}']
     if q.unit:
         parts.append(f", in {q.unit}")

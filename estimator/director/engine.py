@@ -642,6 +642,8 @@ def _check_trades(conn, ctx, job, reg, stage) -> bool:
 def _nonzero(value) -> bool:
     if value is None or value is False:
         return False
+    if isinstance(value, (list, tuple)):          # a list question (windows table): answered when it has a row
+        return len(value) > 0
     if str(value).strip().lower() in ("", "none", "no", "false"):   # a "none" choice counts as not answered
         return False
     try:
@@ -1049,9 +1051,13 @@ def _follow_up(conn, ctx, job, reg, stage, notes, inputs, **_):
         "stage": stage.id, "agent": stage.agent,
         "say": f"Quote {bid['number']} was sent to {bid['sent_to']} on {sent_on}. "
                + (f"Follow up on {follow} if there's no answer. " if follow else "")
-               + "When the customer answers, tell me: outcome=won (convert=true, confirm=true to make it a job) or outcome=lost.",
+               # 2026-12-01 (David): the customer's third answer - "change it / add more" - was missing, and the
+               # outcome=won wording was for the AI, not the person reading the card
+               + "When the customer answers: Customer said yes (then make it a job), Customer wants changes (add, remove "
+                 "or change items - the quote reopens and each trade gets a Change link), or Customer said no.",
         "follow_up_on": follow or None, "bid_id": bid["id"],
-        "tools": ["est_director_next(job_id, outcome='won', convert=true, confirm=true)", "est_director_next(job_id, outcome='lost')"]})
+        "tools": ["est_director_next(job_id, outcome='won', convert=true, confirm=true)", "est_director_next(job_id, outcome='lost')",
+                  "est_director_next(job_id, revise=true, change_summary='what the customer wants changed')"]})
     return False
 
 
@@ -1316,8 +1322,9 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
     trades = [s["module_id"] for s in st["priced"]]
     todo = []
 
-    def item(key, done, text, why, link=None):
-        todo.append({"key": key, "done": bool(done), "text": text, "why": why, "link": link})
+    def item(key, done, text, why, link=None, choices=None):
+        todo.append({"key": key, "done": bool(done), "text": text, "why": why, "link": link,
+                     **({"choices": choices} if choices else {})})
 
     # Which trades the project quotes comes first (2026-11-14, David): one project can quote several trades.
     want = project_trades(job)
@@ -1334,12 +1341,22 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
     # page"): every step links to the place it's done - "?go=" jumps to that part of the project page.
     design_job = _ai_plans_job(eid)                       # a "plans from a description" AI design, if there is one
     if not (services_only and not have_plans):
+        # 2026-11-29 (David: "I don't know where to go to just enter by measurements ... make buttons ... for all 3
+        # options (Add plans, Use AI Design, Price trade from typed measurements). This should be for all trades"):
+        # with no plans yet the step offers one button per way in, each going straight to its page.
+        choices = None
+        if not have_plans and not trades:
+            unpriced = [t for t in want if t not in trades]
+            choices = [{"label": "📄 Upload plans (PDF, DWG or photos)", "link": f"#/projects/{eid}?go=plans"},
+                       {"label": "✨ AI design: describe the job, AI draws the plans", "link": f"#/projects/{eid}?go=design"}]
+            choices += ([{"label": f"⚡ Type the {name(t)} measurements", "link": f"#/quick/{eid}?module={t}"}
+                         for t in unpriced] or
+                        [{"label": "⚡ Type the measurements (quick estimate)", "link": f"#/quick/{eid}"}])
         item("plans", have_plans or trades,
-             "Add the plans: upload them under Plans and documents (PDF, DWG or photos)" + (
-                 "" if have_plans else " — no plans? use ✨ AI design below, or skip this and price each trade from"
-                                       " typed measurements"),
+             "Add the plans: upload them under Plans and documents (PDF, DWG or photos)" if have_plans or trades else
+             "Add the plans — or, with no plans, have ✨ AI design draw them or type the measurements: pick one below",
              "the quantities come from the plans; without plans, type the measurements into each trade",
-             f"#/projects/{eid}?go=plans")
+             f"#/projects/{eid}?go=plans", choices)
         # 2026-11-24 (David: "If the user does not have plans I want the user to be able to use AI Design button so the
         # user can just describe the plans and have AI Design it for him"): the AI draws the plans from a description
         busy_or_ready = design_job.get("status") in ("working", "proposed")
@@ -1434,6 +1451,20 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
               " (or type the measurements in a ⚡ quick estimate)") if have_plans else
              f"Price {name(t)}: type the measurements (⚡ quick estimate)",
              f"{name(t)} is in this quote but has no price yet", f"#/quick/{eid}?module={t}")
+    # 2026-12-01 (David: "I reopened the estimate to make changes but the director did not show me links to get back
+    # to type in changes"): a reopened estimate lists, for each priced trade, a link straight to its answers (the
+    # windows list, the counts ...) - like the start of the project did - and one for the hand-added lines. They are
+    # things you may do, not things you must, so they never become the next step and never hold the estimate back.
+    from estimator.estimating import reopen as _reopen
+    since = _reopen.changes_since_approval(conn, ctx, eid, registry=reg)
+    if since:
+        for t in trades:
+            item("change_" + t, False,
+                 f"Change {name(t)}: open its answers to add, remove or change items, then click Price it again",
+                 f"you reopened the estimate to make changes - {name(t)}'s answers are where they're made",
+                 f"#/estimates/{eid}?edit={t}")
+        item("change_lines", False, "Change a line by hand: on the estimate, Edit… or Delete… a line, or add one",
+             "lines added by hand (and from the inspection review) are changed one by one", f"#/estimates/{eid}")
     cust = job.get("customer") or {}
     has_customer = bool(cust.get("name") or cust.get("email") or cust.get("customer_id"))
     item("customer", has_customer,
@@ -1465,9 +1496,12 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
                                                  **({"audit_skipped": audit["summary"]} if audit["count"] else {})}))
             return True
 
-    first = next((t for t in todo if not t["done"] and t["key"] != "customer"), None)
+    first = next((t for t in todo if not t["done"] and t["key"] != "customer"
+                  and not t["key"].startswith("change_")), None)
+    choices = None
     if first is not None:
         say, why = first["text"] + ".", first["why"]
+        choices = first.get("choices")                 # shown as buttons right under the next step
     else:
         say = (f"The estimate is {format_cents(total)}" + (f" across {len(trades)} trade(s)" if trades else "")
                + (f" plus {len(st['hand_lines'])} line(s) added by hand" if st["hand_lines"] else "")
@@ -1476,12 +1510,12 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         why = "I check and approve only when you say the estimate is complete, so a half-built price never goes out"
         if not has_customer:
             say += " Add the customer's name and email too: the quote is sent to them."
-        from estimator.estimating import reopen as _reopen
-        since = _reopen.changes_since_approval(conn, ctx, eid, registry=reg)
         if since:
-            say = "Reopened for changes. " + since["summary"] + ". " + say
+            say = ("Reopened for changes. " + since["summary"] + ". To change the work, use the Change links below - "
+                   "each opens a trade's answers on the estimate. " + say)
     _wait(conn, ctx, job, "waiting_on_user", "user", {
         "stage": stage.id, "agent": stage.agent, "say": say, "why": why, "todo": todo, "estimate_id": eid,
+        **({"choices": choices} if choices else {}),
         "total_cents": total, "ready_ok": total > 0 and not still, "needs_customer": not has_customer,
         "trades_wanted": want, "trades_priced": trades, "pick_trades": not (want or trades),
         # the measurement audit: what makes the price wrong, and whether it just stopped the estimate moving on
@@ -1509,14 +1543,35 @@ _HANDLERS = {
 }
 
 
+def _newer_version(conn, ctx, estimate_id: int) -> dict | None:
+    """The latest revision made from this estimate, if any (follows v2 -> v3 -> ...)."""
+    newest, eid = None, estimate_id
+    for _ in range(50):
+        row = conn.execute("SELECT id, revision, status FROM estimates WHERE parent_estimate_id = ? AND company_id = ?",
+                           (eid, ctx.company_id)).fetchone()
+        if row is None:
+            break
+        newest, eid = dict(row), row["id"]
+    return newest
+
+
 def _result(conn, ctx, job, reg) -> dict:
     est = service.get_estimate(conn, ctx, job["estimate_id"]) if job["estimate_id"] else None
+    next_step = job["next_step"]
+    newer = _newer_version(conn, ctx, est["id"]) if est else None
+    if newer and job["state"] in ("done", "cancelled"):
+        # 2026-12-02 (David: the old version said "This job is finished" while the Dashboard said it needed
+        # attention): say where the work went
+        next_step = dict(next_step or {}, stage="done", newer_estimate_id=newer["id"],
+                         say=f"This is an older version: v{newer['revision']} replaced it (project #{newer['id']}, "
+                             f"now {newer['status']}). Open that one to see where it stands; this one is kept "
+                             "for reference.")
     return {
         "ok": True,
         "job": {k: job[k] for k in ("id", "rev", "lane", "module_id", "playbook_id", "stage", "state", "waiting_on",
                                     "estimate_id", "answers", "trades", "open_questions", "assigned_to",
                                     "request_text")},
-        "next_step": job["next_step"],
+        "next_step": next_step,
         "estimate": {"id": est["id"], "rev": est["rev"], "status": est["status"],
                      "total_cents": (est["totals"] or {}).get("total_cents", 0)} if est else None,
     }

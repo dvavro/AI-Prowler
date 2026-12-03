@@ -21,6 +21,7 @@ line id) is the stable identity, not the price key, since the user changed it.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -92,6 +93,72 @@ def _coerce(q, value):
     return stored, d
 
 
+class Variables(dict):
+    """The formula variables (numbers only), plus each list question's rows in .rows:
+    {list id: [{"vars": {name: Decimal}, "show": {column: text}}, ...]}."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.rows = {}
+
+
+def _blank(v) -> bool:
+    return v is None or (isinstance(v, str) and not v.strip())
+
+
+def _coerce_list(q, value) -> tuple[list, list]:
+    """A list question's rows: (stored rows, [{"vars", "show"}, ...]). Rows left completely blank are skipped."""
+    from estimator.modules.registry import MAX_LIST_ROWS
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else []
+        except ValueError:
+            raise InvalidInput(f"'{q.label}' must be a list of rows", field=q.id) from None
+    if not isinstance(value, list):
+        raise InvalidInput(f"'{q.label}' must be a list of rows", field=q.id)
+    cols = {c.id: c for c in q.columns}
+    stored, rows = [], []
+    for n, row in enumerate(value, start=1):
+        if not isinstance(row, dict):
+            raise InvalidInput(f"'{q.label}' row {n} must be an object of column -> value", field=q.id, row=n)
+        extra = sorted(set(row) - set(cols))
+        if extra:
+            raise InvalidInput(f"'{q.label}' row {n}: unknown columns {extra}", field=q.id, row=n,
+                               valid=list(cols))
+        if all(_blank(row.get(c)) for c in cols):
+            continue
+        if len(stored) >= MAX_LIST_ROWS:
+            raise InvalidInput(f"'{q.label}' can have at most {MAX_LIST_ROWS} rows", field=q.id)
+        srow, rvars, show = {}, {}, {}
+        for c in q.columns:
+            v = row.get(c.id)
+            if _blank(v):
+                v = c.default
+            if c.type == "text":
+                text = "" if v is None else str(v).strip()[:80]
+                srow[c.id] = text
+                show[c.id] = text
+                continue
+            if _blank(v):
+                raise InvalidInput(f"'{q.label}' row {n}: please fill in {c.label}", field=q.id, row=n,
+                                   column=c.id)
+            try:
+                s, d = _coerce(c, v)
+            except InvalidInput as exc:
+                raise InvalidInput(f"'{q.label}' row {n}: {exc.message}", field=q.id, row=n, column=c.id) from None
+            srow[c.id] = s
+            rvars[c.id] = d
+            if c.type == "choice":
+                ch = next(x for x in c.choices if x["value"] == s)
+                rvars.update(ch.get("vars") or {})
+                show[c.id] = ch["label"]
+            else:
+                show[c.id] = str(s)
+        stored.append(srow)
+        rows.append({"vars": rvars, "show": show})
+    return stored, rows
+
+
 def resolve_answers(mod, answers: dict) -> tuple[dict, dict]:
     """Validate answers against the module's questions. Returns (stored answers, formula variables)."""
     if not isinstance(answers, dict):
@@ -100,8 +167,24 @@ def resolve_answers(mod, answers: dict) -> tuple[dict, dict]:
     if unknown:
         raise InvalidInput(f"unknown questions: {unknown}", unknown=unknown,
                            valid=[q.id for q in mod.questions])
-    stored, variables, missing = {}, {}, []
+    stored, variables, missing = {}, Variables(), []
     for q in mod.questions:
+        if q.type == "list":
+            stored[q.id], rows = _coerce_list(q, answers.get(q.id) or [])
+            if q.required and not rows:
+                missing.append(q.id)
+                continue
+            variables.rows[q.id] = rows
+            for name, formula in q.totals:
+                total = Decimal(0)
+                for r in rows:
+                    try:
+                        total += evaluate(formula, r["vars"])
+                    except FormulaError as exc:
+                        raise InvalidInput(f"'{q.label}' total {name} couldn't be worked out: {exc}",
+                                           field=q.id) from None
+                variables[name] = total
+            continue
         if q.id in answers and answers[q.id] is not None and answers[q.id] != "":
             value = answers[q.id]
         elif q.default is not None:
@@ -123,22 +206,97 @@ def resolve_answers(mod, answers: dict) -> tuple[dict, dict]:
 def build_lines(mod, variables: dict) -> list[dict]:
     """Evaluate the module's line rules. Lines whose `when` is false or quantity is 0 are left out."""
     out = []
+    all_rows = getattr(variables, "rows", {}) or {}
     for rule in mod.lines:
-        try:
-            if rule.when is not None and not evaluate(rule.when, variables):
+        if rule.per_row is None:
+            runs = [(None, dict(variables), rule.description, {})]
+        else:                                  # one line per row of the list, with that row's columns
+            runs = [(n, {**variables, **r["vars"]}, _fill(rule.description, r["show"]), r["show"])
+                    for n, r in enumerate(all_rows.get(rule.per_row) or [], start=1)]
+        for row, env, description, show_row in runs:
+            where = rule.id if row is None else f"{rule.id} (row {row})"
+            try:
+                if rule.when is not None and not evaluate(rule.when, env):
+                    continue
+                qty = evaluate(rule.quantity, env).quantize(QTY_PLACES, rounding=ROUND_HALF_UP)
+                waste = evaluate(rule.waste, env)
+                show = evaluate(rule.show, env) if rule.show else None
+            except FormulaError as exc:
+                raise InvalidInput(f"line '{where}' couldn't be calculated: {exc}", line=rule.id) from None
+            if qty < 0:
+                raise InvalidInput(f"line '{where}' came out negative ({qty}); check the answers", line=rule.id)
+            if qty == 0:
                 continue
-            qty = evaluate(rule.quantity, variables).quantize(QTY_PLACES, rounding=ROUND_HALF_UP)
-            waste = evaluate(rule.waste, variables)
-            show = evaluate(rule.show, variables) if rule.show else None
-        except FormulaError as exc:
-            raise InvalidInput(f"line '{rule.id}' couldn't be calculated: {exc}", line=rule.id) from None
-        if qty < 0:
-            raise InvalidInput(f"line '{rule.id}' came out negative ({qty}); check the answers", line=rule.id)
-        if qty == 0:
+            p = {"rule": rule, "quantity": qty, "waste_pct": waste, "show": show,
+                 "description": description, "key": line_key(rule.id, row)}
+            if row is not None:
+                p["row"] = row
+            if getattr(rule, "merge_into_row", False) and rule.merge_text:
+                p["merge_text"] = _fill(rule.merge_text, show_row)
+            out.append(p)
+    return _merge_into_rows(out)
+
+
+def _merge_into_rows(planned: list[dict]) -> list[dict]:
+    """2026-12-01 (David): a merge_into_row line (a window's shape premium) joins its row's main line - one line per
+    window - instead of reading like a second window. The main line is the first non-merged line of the same list
+    row priced per the same unit; with none, the line stays on its own."""
+    mains = {}
+    for p in planned:
+        r = p["rule"]
+        if p.get("row") is not None and not getattr(r, "merge_into_row", False):
+            mains.setdefault((r.per_row, p["row"], r.unit), p)
+    out = []
+    for p in planned:
+        r = p["rule"]
+        main = mains.get((r.per_row, p.get("row"), r.unit)) if getattr(r, "merge_into_row", False) else None
+        if main is None:
+            out.append(p)
             continue
-        out.append({"rule": rule, "quantity": qty,
-                    "waste_pct": waste, "show": show})
+        main.setdefault("addons", []).append(p)
+        if p.get("merge_text"):
+            main["description"] = f"{main['description']} — {p['merge_text']}"
     return out
+
+
+def addon_cents(conn, company_id: str, mod, p: dict) -> tuple[int, list[dict], list[str]]:
+    """What a planned line's folded-in lines add to its unit cost: (cents per main unit, what was folded in for the
+    line's calc, the sample price keys used). Each add-on's total (its price x its quantity) is spread over the main
+    line's quantity, so the line total is the same as the separate lines were."""
+    extra_total, parts, samples = Decimal(0), [], []
+    for a in p.get("addons") or []:
+        rule = a["rule"]
+        price = get_price(conn, company_id, rule.price_key)
+        if price is None:
+            cost, sample = mod.sample_prices[rule.price_key].cost_cents, True
+        else:
+            if price.unit != rule.unit:
+                raise InvalidInput(f"your price '{rule.price_key}' is per {price.unit} but this line is per"
+                                   f" {rule.unit}; fix the price book", price_key=rule.price_key)
+            cost, sample = price.cost_cents, price.is_sample
+        if sample:
+            samples.append(rule.price_key)
+        extra_total += Decimal(cost) * a["quantity"]
+        parts.append({"rule": rule.id, "price_key": rule.price_key, "unit_cost_cents": int(cost),
+                      "quantity": service.qty_text(a["quantity"])})
+    if not parts or not p["quantity"]:
+        return 0, parts, samples
+    per_unit = (extra_total / p["quantity"]).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return int(per_unit), parts, samples
+
+
+def line_key(rule_id: str, row=None) -> str:
+    """A planned line's identity across re-prices: the rule id, plus '#<row>' for a per-row line."""
+    return rule_id if row is None else f"{rule_id}#{row}"
+
+
+def _fill(template: str, show: dict) -> str:
+    """A per-row description with its {column} names filled in; an empty "( )" (a blank location) drops out."""
+    text = re.sub(r"\{(\w+)\}", lambda m: str(show.get(m.group(1), "")), template)
+    # 2026-12-01: a choice left at "—" (a door's swing or glass pattern not chosen) drops out with its comma
+    text = re.sub(r",\s*—(?=\s*(,|\(|$))", "", text)
+    text = re.sub(r"\(\s*\)", "", text)
+    return re.sub(r"\s{2,}", " ", text).strip(" ,-")
 
 
 def check_warnings(mod, variables: dict) -> list[str]:
@@ -166,8 +324,11 @@ def plan_items(conn, company_id: str, mod, answers: dict) -> tuple[list, bool, d
             cost, sample = sp.cost_cents, True
         else:
             cost, sample = price.cost_cents, price.is_sample
-        samples = samples or sample
-        items.append(LineInput(rule.kind, p["quantity"], rule.unit, cost, p["waste_pct"], rule.description, rule.id))
+        extra, _parts, extra_samples = addon_cents(conn, company_id, mod, p)     # a folded-in shape premium
+        cost += extra
+        samples = samples or sample or bool(extra_samples)
+        items.append(LineInput(rule.kind, p["quantity"], rule.unit, cost, p["waste_pct"],
+                               p.get("description", rule.description), p.get("key", rule.id)))
     return items, samples, stored
 
 
@@ -188,7 +349,8 @@ def _swaps_to_carry(conn, ctx, mod, sid: int, rules_now: set) -> tuple[dict, lis
         if "price_key" not in (ov.get("changed") or {}):
             continue
         rule = rules.get(calc.get("rule") or "")
-        if rule is None or rule.id not in rules_now:
+        key = line_key(rule.id, calc.get("row")) if rule is not None else None
+        if rule is None or key not in rules_now:
             continue
         price = get_price(conn, ctx.company_id, li["price_key"])
         if price is None:
@@ -199,7 +361,7 @@ def _swaps_to_carry(conn, ctx, mod, sid: int, rules_now: set) -> tuple[dict, lis
             warnings.append(f"the price book item '{li['price_key']}' is per {price.unit} now, not per {rule.unit},"
                             f" so the {rule.description} line went back to the trade's item")
             continue
-        swaps[rule.id] = {"price_key": li["price_key"], "unit_cost_cents": int(li["unit_cost_cents"]),
+        swaps[key] = {"price_key": li["price_key"], "unit_cost_cents": int(li["unit_cost_cents"]),
                           "description": li["description"], "sample": price.is_sample,
                           "reason": li["override_reason"]}
     return swaps, warnings
@@ -217,7 +379,7 @@ def _replaced_hand_changes(conn, sid: int, swaps: dict) -> int:
         calc = json.loads(li["calc_json"] or "{}")
         changed = set(((calc.get("override") or {}).get("changed") or {}))
         if changed and changed <= set(SWAP_FIELDS) and "price_key" in changed \
-                and calc.get("rule") in swaps:
+                and line_key(calc.get("rule") or "", calc.get("row")) in swaps:
             continue
         n += 1
     return n
@@ -227,7 +389,8 @@ def _carry_swap(conn, ctx, line_id: int, rule, planned_line: dict, price, swap: 
     """Put a carried price book pick onto a regenerated line, as an override of the trade's own item."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     original = {"quantity": service.qty_text(planned_line["quantity"]), "unit_cost_cents": price.cost_cents,
-                "waste_pct": str(planned_line["waste_pct"]), "description": rule.description,
+                "waste_pct": str(planned_line["waste_pct"]),
+                "description": planned_line.get("description", rule.description),
                 "price_key": rule.price_key}
     new = {"price_key": swap["price_key"], "unit_cost_cents": swap["unit_cost_cents"],
            "description": swap["description"]}
@@ -270,7 +433,7 @@ def answer(conn, ctx: RequestContext, estimate_id: int, module_id: str, answers:
         service._check_writable(conn, ctx, estimate_id, rev, service.QUICK_ROLES)
         seeded = ensure_sample_prices(conn, ctx.company_id, mod, actor=ctx.actor)
         sid = service._section_id(conn, ctx, estimate_id, module_id, mod.version)
-        rules_now = {p["rule"].id for p in planned}
+        rules_now = {p["key"] for p in planned}
         swaps, swap_warnings = _swaps_to_carry(conn, ctx, mod, sid, rules_now)
         replaced = _replaced_hand_changes(conn, sid, swaps)
         if replaced:
@@ -288,27 +451,36 @@ def answer(conn, ctx: RequestContext, estimate_id: int, module_id: str, answers:
             if price.unit != rule.unit:
                 raise InvalidInput(f"your price '{rule.price_key}' is per {price.unit} but this line is per"
                                    f" {rule.unit}; fix the price book", price_key=rule.price_key)
-            if rule.id in swaps:
-                if swaps[rule.id]["sample"]:
-                    sample_keys.append(swaps[rule.id]["price_key"])
+            key = p["key"]
+            if key in swaps:
+                if swaps[key]["sample"]:
+                    sample_keys.append(swaps[key]["price_key"])
             elif price.is_sample:
                 sample_keys.append(rule.price_key)
+            extra, parts, extra_samples = addon_cents(conn, ctx.company_id, mod, p)
+            sample_keys.extend(extra_samples)
             calc = {"rule": rule.id, "formula": rule.quantity, "quantity": service.qty_text(p["quantity"]),
-                    "sample_price": price.is_sample}
+                    "sample_price": price.is_sample or bool(extra_samples)}
+            if parts:     # 2026-12-01: what was folded into this line (a window's shape premium), for the record
+                calc["includes"] = parts
+                calc["base_unit_cost_cents"] = price.cost_cents
+            if p.get("row") is not None:          # a per-row line (list question): which row it came from
+                calc["row"] = p["row"]
+                calc["per_row"] = rule.per_row
             if p.get("show") is not None:      # what the customer's quote shows (2026-11-15)
                 calc["show_quantity"] = service.qty_text(p["show"])
                 calc["show_unit"] = rule.show_unit
             lid = service._insert_line(
-                conn, ctx, sid, kind=rule.kind, description=rule.description, quantity=p["quantity"],
-                unit=rule.unit, unit_cost_cents=price.cost_cents, waste_pct=p["waste_pct"],
+                conn, ctx, sid, kind=rule.kind, description=p.get("description", rule.description),
+                quantity=p["quantity"], unit=rule.unit, unit_cost_cents=price.cost_cents + extra, waste_pct=p["waste_pct"],
                 price_key=rule.price_key, sort_order=order, calc=calc)
-            if rule.id in swaps:
-                _carry_swap(conn, ctx, lid, rule, p, price, swaps[rule.id], calc)
+            if key in swaps:
+                _carry_swap(conn, ctx, lid, rule, p, price, swaps[key], calc)
                 carried += 1
         if carried:
             warnings.append(f"kept the price book item you picked on {carried} line(s)")
         if sample_keys:
-            warnings.append("These prices are samples, not yours yet: " + ", ".join(sample_keys)
+            warnings.append("These prices are samples, not yours yet: " + ", ".join(dict.fromkeys(sample_keys))
                             + ". Set your own in the price book before sending this bid.")
         service._log(conn, ctx, estimate_id, "quick_estimate_answered",
                      {"module_id": module_id, "answers": stored, "lines": len(planned),

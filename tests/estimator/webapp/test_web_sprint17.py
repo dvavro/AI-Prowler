@@ -151,6 +151,18 @@ def test_summary_counts_won_lost_and_approved(db, call):                        
     assert (month["won"], month["lost"], month["win_rate"]) == (1, 1, 0.5)
 
 
+def test_summary_month_uses_local_time():
+    """2026-11-30 (David): stored times are UTC; the month is the local one, so the last evening of a month
+    doesn't land in next month."""
+    from datetime import datetime
+    from estimator.api.reports_api import _local_month
+    stamp = "2026-12-01T00:43:00+00:00"
+    assert _local_month(stamp) == datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m")
+    assert _local_month("2026-12-01T00:43:00") == _local_month(stamp)   # no zone = UTC
+    assert _local_month(None) == "" and _local_month("bad") == "bad"[:7]
+    assert _local_month("2026-06-15T12:00:00+00:00") == "2026-06"
+
+
 def test_summary_months_window(call):                                           # C2S17-W03
     assert len(call("GET", f"{API}/reports/summary?months=3").json()["by_month"]) == 3
     assert len(call("GET", f"{API}/reports/summary?months=60").json()["by_month"]) == 60

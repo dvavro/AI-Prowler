@@ -46,6 +46,13 @@ def questions_text(registry, trades: list[str], permits: bool) -> str:
                 kind = "one of: " + " | ".join(str(c.get("value")) for c in q.choices)
             elif q.type in ("number", "integer"):
                 kind = q.type + (f" {q.unit}" if q.unit else "") + _range(q)
+            elif q.type == "list":
+                cols = []
+                for c in q.columns:
+                    ck = ("one of: " + " | ".join(str(x.get("value")) for x in c.choices)) if c.type == "choice" \
+                        else c.type + (f" {c.unit}" if c.unit else "")
+                    cols.append(f'"{c.id}": {ck}')
+                kind = "a list of rows, each {" + ", ".join(cols) + "}"
             rows.append(f'    "{q.id}" ({q.label}): {kind}')
         if rows:
             out.append(f'  "{mod.id}" - {mod.name}:\n' + "\n".join(rows))
@@ -92,6 +99,17 @@ def clean(mod, raw, permits: bool) -> tuple[dict, list[str]]:
             continue                                         # left as the estimate has it (not asked for)
         if v is None or v == "":
             continue
+        if q.type == "list":                                   # rows checked the way a typed list is
+            from estimator.errors import InvalidInput
+            from estimator.estimating.quick import _coerce_list
+            try:
+                rows, _ = _coerce_list(q, v)
+            except InvalidInput as exc:
+                dropped.append(f"{q.label}: {exc.message}")
+                continue
+            if rows:
+                out[q.id] = rows
+            continue
         if q.type == "choice":
             vals = {str(c.get("value")): c for c in q.choices}
             labels = {str(c.get("label") or "").strip().lower(): str(c.get("value")) for c in q.choices}
@@ -133,7 +151,8 @@ def parse(raw) -> dict:
     for t, ans in list(raw.items())[:MAX_TRADES]:
         if isinstance(ans, dict):
             out[str(t)[:40]] = {str(k)[:60]: v for k, v in list(ans.items())[:60]
-                                if isinstance(v, (str, int, float, bool)) or v is None}
+                                if isinstance(v, (str, int, float, bool)) or v is None
+                                or (isinstance(v, list) and all(isinstance(r, dict) for r in v))}   # list rows
     return out
 
 
@@ -144,7 +163,11 @@ def shown(mod, answers: dict) -> list[dict]:
         if q.id not in answers:
             continue
         v = answers[q.id]
-        if q.type == "choice":
+        if q.type == "list":
+            if not v:
+                continue
+            v = f"{len(v)} row(s)"
+        elif q.type == "choice":
             v = next((c.get("label") for c in q.choices if str(c.get("value")) == str(v)), v)
         elif q.type == "boolean":
             v = "yes" if v else "no"

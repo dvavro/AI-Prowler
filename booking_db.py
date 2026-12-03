@@ -308,9 +308,10 @@ def _job_crew(row, crew_ids) -> str | None:
 
 
 def booked_for(db_path: str, d_from: dt.date, d_to: dt.date, rules: bs.Rules, *, crews=(bs.Crew("owner"),),
-               edition: str = PERSONAL, now: dt.datetime | None = None) -> list:
+               edition: str = PERSONAL, now: dt.datetime | None = None, use_google: bool = True) -> list:
     """Every Booked item between the dates: jobs (R-058 day rules), active holds and,
-    on a personal install only, the business calendar's busy times."""
+    on a personal install only, the business calendar's busy times (use_google: the Google
+    Calendar option is on - 2026-12-02, turning it off stops the last copied busy times blocking)."""
     from db_route_ops import _jobs_worked_on
     now = now or _now()
     crew_ids = {c.crew_id for c in crews}
@@ -354,7 +355,7 @@ def booked_for(db_path: str, d_from: dt.date, d_to: dt.date, rules: bs.Rules, *,
             out.append(bs.Booked(dt.date.fromisoformat(h["hold_date"]), int(h["minutes"]),
                                  start=bs.hhmm(h["start_time"]), end=bs.hhmm(h["end_time"]),
                                  crew=h["crew"] if h["crew"] in crew_ids else None, kind="hold", online=True))
-        if edition != BUSINESS:                       # servers use the Jobs app calendar only
+        if edition != BUSINESS and use_google:        # servers use the Jobs app calendar only
             lo = d_from.isoformat()
             hi = (d_to + dt.timedelta(days=1)).isoformat()
             for b in conn.execute("SELECT * FROM calendar_busy WHERE end_at > ? AND start_at < ?", (lo, hi)):
@@ -434,6 +435,14 @@ def openings_for(db_path: str, d_from: dt.date, d_to: dt.date) -> list:
 
 # ── open windows ─────────────────────────────────────────────────────────────
 
+def uses_google(booking: dict | None) -> bool:
+    """Do Google Calendar busy times count for open times? (personal installs; the server never reads them).
+    With the settings given: only while Web forms → Calendar & openings → Google Calendar is ticked."""
+    if booking is None:
+        return True                                   # older callers without settings: as before
+    return str(booking.get("calendar_sync") or "off") == "ai"
+
+
 def windows_for(db_path: str, service_code: str, *, booking: dict | None = None, now: dt.datetime | None = None,
                 edition: str = PERSONAL, crews=(bs.Crew("owner"),), online_only: bool = True,
                 from_date: dt.date | None = None, to_date: dt.date | None = None) -> list:
@@ -447,7 +456,8 @@ def windows_for(db_path: str, service_code: str, *, booking: dict | None = None,
     if d_to < d_from:
         return []
     return bs.open_windows(svc, rules=rules, now=now, crews=crews,
-                           booked=booked_for(db_path, d_from, d_to, rules, crews=crews, edition=edition, now=now),
+                           booked=booked_for(db_path, d_from, d_to, rules, crews=crews, edition=edition, now=now,
+                                             use_google=uses_google(booking)),
                            openings=openings_for(db_path, d_from, d_to), from_date=d_from, to_date=d_to)
 
 

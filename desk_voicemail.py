@@ -107,7 +107,9 @@ def record_twiml(settings: dict, base_url: str, *, prompt: str = "", done: str =
     base = (base_url or "").rstrip("/")
     secs = int(settings.get("voice_voicemail_seconds", 120))
     return ("<?xml version='1.0' encoding='UTF-8'?><Response>"
-            + _say(prompt or "Please say your name in your message so we know who to call back. " + BEEP_STEPS)
+            # 2026-12-01 (David): a caller who isn't an employee leaves their name, call-back number and the issue
+            + _say(prompt or "Please leave your name, the best number to call you back, and what it's about. "
+                   + BEEP_STEPS)
             + f"<Record maxLength=\"{secs}\" playBeep=\"true\" finishOnKey=\"#\" timeout=\"6\" "
               f"action=\"{base}/voice-recording-done\" recordingStatusCallback=\"{base}/voice-recording\" "
               "recordingStatusCallbackEvent=\"completed\"/>"
@@ -133,9 +135,11 @@ def _available(uid: str) -> bool:
     return desk_routing._available(uid)
 
 
-def route(settings: dict, topic: str, edition: str) -> dict:
+def route(settings: dict, topic: str, edition: str, need_phone: bool = True) -> dict:
     """{"assignee": user id or None, "queue_id": id or None, "why": text, "unrouted": bool}.
-    Personal: always the owner. Server: topic employee → backup → unrouted handler."""
+    Personal: always the owner. Server: topic employee → backup → unrouted handler.
+    need_phone=False (website tickets, 2026-12-02): a website-only business may have no texting,
+    so the topic person needn't have a mobile number — the ticket lands in their queue either way."""
     if edition == rules.SOLO:
         return {"assignee": "owner", "queue_id": None, "why": "personal mode: the owner", "unrouted": False,
                 "via": "owner", "topic": topic or ""}
@@ -147,7 +151,7 @@ def route(settings: dict, topic: str, edition: str) -> dict:
             if not uid:
                 continue
             p = vs.person(uid)
-            if p and (p.get("phone") or "").strip() and _available(uid):
+            if p and (not need_phone or (p.get("phone") or "").strip()) and _available(uid):
                 return {"assignee": uid, "queue_id": None, "unrouted": False,
                         "why": f"topic {row['name']}: {field}", "via": field, "topic": row["name"]}
     target = str(settings.get("voice_unrouted_to") or "").strip()
@@ -183,6 +187,8 @@ def route_label(r: dict, info: dict = None, *, callback: bool = False) -> str:
         return f"TOPIC MATCH: {r.get('topic')} (backup — the employee is away)"
     if callback:
         why = "call-back request"
+    elif info.get("heard_poorly"):
+        why = "the assistant couldn't understand the caller (background noise?) - listen to the recording"
     elif r.get("topic"):
         why = f"{r['topic']} — nobody free"
     elif info.get("no_words"):
@@ -216,6 +222,43 @@ def text_people(settings: dict, edition: str, uids: list, text: str) -> list:
             seen.add(ph)
             out.append(uid)
     return out
+
+
+def internal_texts(settings: dict, pairs: list) -> list:
+    """An employee's internal ticket from the phone: each (user id, text) gets its own text when the
+    Service Desk's "New tickets also alert by text (SMS)" (sms_fallback_default) is on — never two to
+    one mobile. Returns the ids texted."""
+    import desk_alerts
+    if not settings.get("sms_fallback_default"):
+        return []
+    out, seen = [], set()
+    for uid, text in pairs:
+        p = vs.person(uid) if uid else None
+        ph = desk_db._norm_phone((p or {}).get("phone") or "")
+        if ph and ph not in seen and desk_alerts.send_direct("sms", p["phone"], "", text[:600]):
+            seen.add(ph)
+            out.append(uid)
+    return out
+
+
+def add_watcher(db: str, tid: str, person: dict | None) -> bool:
+    """Put a team member on the ticket's watchers (emailed on every change of state). Watchers are
+    kept by email address, so someone with no email on file can't be added."""
+    if not person or not (person.get("email") or "").strip():
+        return False
+    try:
+        conn = desk_db.get_connection(db)
+        try:
+            conn.execute("INSERT OR IGNORE INTO ticket_watchers (ticket_id, email, name, added_at, added_by) "
+                         "VALUES (?, ?, ?, datetime('now'), 'agent')", (tid, person["email"].strip(),
+                                                                       person.get("name", "")))
+            conn.commit()
+        finally:
+            conn.close()
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("voicemail: watcher not added: %s", e)
+        return False
 
 
 # ── the AI's reading of the message ───────────────────────────────────────────
@@ -313,7 +356,12 @@ def process(db: str, call_sid: str, recording_url: str, recording_sid: str, dura
     transcript, t_status, t_why = "", "not transcribed", ""
     if audio:
         try:
-            transcript = desk_transcribe.transcribe(str(path), s.get("voice_whisper_model", "base.en"))
+            try:                                             # team names, spelled right (2026-11-29)
+                names = ", ".join(u["name"] for u in vs._team() if u.get("name"))
+            except Exception:  # noqa: BLE001 — a hint is optional
+                names = ""
+            transcript = desk_transcribe.transcribe(str(path), s.get("voice_whisper_model", "base.en"),
+                                                    hint=f"Names: {names}." if names else "")
             t_status = "transcribed" if transcript else "empty"
         except Exception as e:  # noqa: BLE001 (Unavailable / Failed)
             log.warning("voicemail: transcription unavailable: %s", e)
@@ -337,6 +385,16 @@ def process(db: str, call_sid: str, recording_url: str, recording_sid: str, dura
         to = vs.person(internal_to) or {}
         r = {"assignee": internal_to, "queue_id": None, "unrouted": False, "via": "internal", "topic": "",
              "why": f"internal ticket from {staff.get('name', 'an employee')} for {to.get('name', internal_to)}"}
+    elif cst.get("menu_topic"):
+        # 2026-12-01: the caller pressed a key for a topic - their message goes to that topic's employee
+        r = route(s, cst["menu_topic"], edition)
+        r["why"] = f"keypad {cst.get('menu_key', '')}: {r['why']}"
+    elif cst.get("heard_poorly"):
+        # 2026-12-01 (David): the assistant couldn't understand the caller over the noise - the recording goes to
+        # the Default person (whatever the transcript made of it)
+        r = route(s, "", edition)
+        r["why"] = "the assistant couldn't understand the caller on the call → " + r["why"].split("→")[-1].strip()
+        info = {**info, "heard_poorly": True}
     label = route_label(r, info)
 
     # 6. ticket — assigned to whoever is texted
@@ -367,7 +425,9 @@ def process(db: str, call_sid: str, recording_url: str, recording_sid: str, dura
     # The audio goes on the ticket when "Keep the voicemail audio" is on — and always when it
     # couldn't be transcribed, so the message is never lost. (The local copy stays either way
     # for the call card; it's removed with the call when transcripts expire.)
-    if audio and (s.get("voice_save_audio") or t_status != "transcribed"):
+    # 2026-12-01 (David): and always for an employee's ticket for a co-worker and for a call the assistant couldn't
+    # understand - the person it goes to can listen to what was said, whatever the transcript made of it
+    if audio and (s.get("voice_save_audio") or t_status != "transcribed" or internal_to or cst.get("heard_poorly")):
         try:
             import desk_attachments
             desk_attachments.store_attachment(db, tid, audio, "voicemail.wav", actor=actor, edition=edition,
@@ -388,36 +448,37 @@ def process(db: str, call_sid: str, recording_url: str, recording_sid: str, dura
 
     urgent_to = str(s.get("voice_urgent_to") or "").strip() if edition == rules.BUSINESS else ""
     if info.get("urgent") and urgent_to:
-        p = vs.person(urgent_to)
-        if p and p.get("email"):
-            try:
-                conn = desk_db.get_connection(db)
-                try:
-                    conn.execute("INSERT OR IGNORE INTO ticket_watchers (ticket_id, email, name, added_at, added_by) "
-                                 "VALUES (?, ?, ?, datetime('now'), 'agent')", (tid, p["email"], p.get("name", "")))
-                    conn.commit()
-                finally:
-                    conn.close()
-            except Exception as e:  # noqa: BLE001
-                log.warning("voicemail: urgent watcher not added: %s", e)
+        add_watcher(db, tid, vs.person(urgent_to))
+    if internal_to:                                    # the employee who called watches their own ticket
+        add_watcher(db, tid, staff)
 
     # texts: the assignee (and the urgent copy)
     link = (base_url or "").rstrip("/")
     link = f" {link}/desk/#{tid}" if link else ""
     flag = "URGENT " if info.get("urgent") else ""
     if internal_to:
-        text = (f"{flag}Internal ticket {tid} from {who}: "
-                f"{info['summary'] or 'please listen to the message'}.{link}")[:600]
+        # 2026-11-29 (David): an employee's ticket for a co-worker texts BOTH of them — the assigned
+        # employee and the caller (who also watches it) — when Service Desk ⚙ General → "New tickets
+        # also alert by text (SMS)" is on. Off: no texts; they see it in the app (and email).
+        summary = info["summary"] or "please listen to the message"
+        to_name = (vs.person(internal_to) or {}).get("name") or internal_to
+        texted = internal_texts(s, [
+            (internal_to, f"{flag}Internal ticket {tid} from {who}: {summary}.{link}"),
+            (urgent_to if info.get("urgent") else "", f"{flag}Internal ticket {tid} from {who} for {to_name}: "
+                                                      f"{summary}.{link}"),
+            (staff.get("id", ""), f"Your ticket {tid} for {to_name} is filed and assigned to them: {summary}. "
+                                  f"You're watching it.{link}"),
+        ])
     else:
         text = (f"{flag}Voicemail from {who} ({from_number or 'no caller ID'}): "
                 f"{info['summary'] or 'please listen and call back'}. Call back.{link}")
         if edition == rules.BUSINESS:                   # the routing check rides along (server: topics)
             text = f"{text} [{label}]"
         text = text[:600]
-    targets = [assignee] if assignee else []
-    if info.get("urgent") and urgent_to and urgent_to not in targets:
-        targets.append(urgent_to)
-    texted = text_people(s, edition, targets, text)
+        targets = [assignee] if assignee else []
+        if info.get("urgent") and urgent_to and urgent_to not in targets:
+            targets.append(urgent_to)
+        texted = text_people(s, edition, targets, text)
 
     outcome = "unrouted" if r["unrouted"] else "voicemail"
     store.finish(db, call_sid, outcome, ticket_id=tid, summary=info["summary"], topic=info["topic"],

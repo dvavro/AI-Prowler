@@ -1,36 +1,414 @@
-# Windows and doors from unit counts by type and size (no plans needed).
-# Labor per unit by size and type; casing lf = opening perimeter; flashing per exterior opening on new construction.
+# Windows, doors and shutters. Two ways in, which can be mixed:
+#  - the lists (2026-11-29, David): one row per size - location, width x height in inches, qty, style, glass (standard
+#    or impact/hurricane) and frame; shutters the same way. Windows and sliders price per sq ft, doors and Bahama/
+#    colonial shutters per unit, accordion/roll-down/panels per sq ft of opening.
+#  - interior shutters (2026-11-30, David): plantation, traditional, cafe, tier-on-tier, bi-fold, bypass and specialty
+#    shapes, by louver size, material (vinyl/poly, composite, wood) and tilt (center rod, hidden, motorized); priced per
+#    sq ft of opening (6 sq ft minimum each) plus the style's and tilt's extras.
+#  - quick counts (small/large windows, doors) for a rough number, as before.
+# Labor per unit by type; casing lf = opening perimeter; flashing per exterior opening on new construction.
 id: windows_doors
 name: Windows and Doors
-version: 0.1.0
+version: 0.3.0
 category: construction
 path: both
-description: Replacement or new-construction windows (small and large), patio sliders, exterior and interior doors and garage doors, with removal, flashing or sealant, hardware and interior casing.
+description: Replacement or new-construction windows (single hung, double hung, slider, casement, awning, picture) in vinyl, aluminum or fiberglass with standard or impact (hurricane) glass, entry, French and sliding patio doors, interior and garage doors, hurricane shutters (Bahama, colonial, accordion, roll-down, storm panels), interior shutters (plantation, traditional, cafe, tier-on-tier, bi-fold, bypass, specialty shapes) and window blinds and shades (mini, faux wood, wood, vertical, cellular, roller), with removal, flashing or sealant, hardware and interior casing.
 minimum_charge: "300.00"
-keywords: [replace windows, replace the windows, new windows, window replacement, replacement windows, install windows, new doors, front door, entry door, patio door, sliding door, slider, garage door, interior doors, door install, replace the doors]
-required_any: [windows_small, windows_large, patio_doors, exterior_doors, interior_doors, garage_doors]
+keywords: [replace windows, replace the windows, new windows, window replacement, replacement windows, install windows, impact windows, hurricane windows, impact doors, hurricane shutters, shutters, accordion shutters, roll down shutters, storm panels, bahama shutters, plantation shutters, interior shutters, cafe shutters, wood shutters, composite shutters, new doors, front door, entry door, patio door, sliding door, slider, french door, garage door, interior doors, door install, replace the doors, blinds, window blinds, new blinds, mini blinds, faux wood blinds, wood blinds, vertical blinds, cellular shades, honeycomb shades, roller shades, window shades]
+required_any: [openings, shutters, interior_shutters, blinds, windows_small, windows_large, patio_doors, exterior_doors, interior_doors, garage_doors]
 notes:
   - "Measure every opening before ordering; replacement units are made to size and usually can't be returned."
+  - "Impact (hurricane) windows, doors and shutters need product approvals (Florida Product Approval or Miami-Dade NOA) for the permit."
+  - "Interior shutters: check the window depth for an inside mount (about 2 1/2 in for 3 1/2 in louvers) and that handles and cranks clear the louvers; otherwise mount on the trim."
+  - "Blinds and shades: an inside mount needs about 2 in of window depth for 1 in blinds and 3 in for 2 in blinds; cordless or motorized lifts are the safe choice around children and pets."
+# built-in drawings for Price Book items (2026-11-30); your own photo, added in the Price Book, replaces one
+price_pictures:
+  wd_blind_mini_sqft: blinds_mini.svg
+  wd_blind_faux_sqft: blinds_faux.svg
+  wd_blind_wood_sqft: blinds_wood.svg
+  wd_blind_vertical_sqft: blinds_vertical.svg
+  wd_blind_cellular_sqft: blinds_cellular.svg
+  wd_blind_roller_sqft: blinds_roller.svg
+  wd_ishutter_vinyl_sqft: ishutter_plantation.svg
+  wd_ishutter_composite_sqft: ishutter_plantation.svg
+  wd_ishutter_wood_sqft: ishutter_plantation.svg
+  wd_ishutter_track_ea: ishutter_bifold.svg
+  wd_ishutter_tier_ea: ishutter_tier_on_tier.svg
+  wd_ishutter_specialty_ea: ishutter_specialty.svg
+  wd_entry_std_ea: style_entry_door.svg
+  wd_entry_impact_ea: style_entry_door.svg
+  wd_french_std_ea: style_french_door.svg
+  wd_french_impact_ea: style_french_door.svg
+  wd_slider_std_sqft: style_patio_slider.svg
+  wd_slider_impact_sqft: style_patio_slider.svg
+  wd_patio_ea: style_patio_slider.svg
+  wd_ext_door_ea: style_entry_door.svg
+  wd_shutter_bahama_ea: shutter_bahama.svg
+  wd_shutter_colonial_ea: shutter_colonial.svg
+  wd_shutter_accordion_sqft: shutter_accordion.svg
+  wd_shutter_rolldown_sqft: shutter_roll_down.svg
+  wd_shutter_panel_sqft: shutter_storm_panel.svg
+  wd_entry_wood_ea: style_entry_door.svg
+  wd_entry_wood_impact_ea: style_entry_door.svg
+  wd_french_wood_ea: style_french_door.svg
+  wd_french_wood_impact_ea: style_french_door.svg
+  wd_int_french_ea: style_french_door.svg
+  wd_slider_wood_sqft: style_patio_slider.svg
+  wd_slider_wood_impact_sqft: style_patio_slider.svg
+  wd_shape_quarter_round_sqft: style_quarter_round.svg
+  wd_shape_half_round_sqft: style_half_round.svg
+  wd_shape_eyebrow_sqft: style_eyebrow.svg
+  wd_shape_arch_top_sqft: style_arch_top.svg
+  wd_shape_circle_sqft: style_circle.svg
+  wd_shape_octagon_sqft: style_octagon.svg
+  wd_shape_trapezoid_sqft: style_trapezoid.svg
+  wd_shape_triangle_sqft: style_triangle.svg
 
 questions:
+  # 2026-11-30 (David): the install types and the wall, each choice explained in the hover pop-up (one line each)
   - id: install
-    help: "Replacement fits a new window into the old frame. New construction replaces the whole frame and is more work."
     label: "Type of install"
     type: choice
     default: retrofit
-    # factor is a code: 1 retrofit (replacement in the old frame), 2 new construction (flanged, flashed)
+    # factor is a code: 1 retrofit (insert in the old frame), 2 new construction (flanged, flashed), 3 full-frame
+    # replacement (old frame out to the opening, flashed like new; 25% more install time)
     choices:
-      - {value: retrofit, label: "Replacement (retrofit)", factor: "1"}
-      - {value: new, label: "New construction", factor: "2"}
-  - {id: windows_small, label: "Windows under 15 sq ft", type: integer, default: 0, min: 0, max: 500, help: "Windows under about 15 sq ft, like most bedroom and bathroom windows."}
-  - {id: windows_large, label: "Windows 15 sq ft and over", type: integer, default: 0, min: 0, max: 500, help: "Windows 15 sq ft and bigger, like living room or picture windows."}
-  - {id: patio_doors, label: "Patio sliders or French doors", type: integer, default: 0, min: 0, max: 50, help: "Sliding glass doors or French doors to a patio."}
-  - {id: exterior_doors, label: "Exterior doors (prehung)", type: integer, default: 0, min: 0, max: 50, help: "Front, back or side entry doors that come pre-hung in a frame."}
+      - {value: retrofit, label: "Replacement (retrofit)", factor: "1",
+         help: "the new window fits inside the old frame, which stays in the wall; trim and siding or stucco aren't disturbed. Fastest; sealed with sealant and shims. The glass area gets a little smaller."}
+      - {value: full_frame, label: "Full-frame replacement", factor: "3",
+         help: "the old window comes out, frame and all, down to the opening (studs, block or buck); the new unit is set, flashed and sealed like new work. Fixes rot or leaks around the old frame; more labor (25% more install time), and stucco or trim around it may need patching."}
+      - {value: new, label: "New construction", factor: "2",
+         help: "a new wall or addition with an open rough opening: a flanged window is nailed to the framing and flashed into the house wrap (or set in a block opening before stucco)."}
+  - id: wall
+    label: "Wall type"
+    type: choice
+    default: wood_frame
+    # factor is a code: 1 wood frame, 2 masonry with a wood buck, 3 masonry direct into the block
+    choices:
+      - {value: wood_frame, label: "Wood frame", factor: "1",
+         help: "studs and sheathing - the window's nailing flange is screwed or nailed to the wall and flashed with tape into the house wrap. Measure between the studs (or inside the old frame)."}
+      - {value: masonry_buck, label: "Masonry (CBS) with wood buck", factor: "2",
+         help: "concrete block with stucco and a pressure-treated wood buck around the opening; the window screws to the buck, which is anchored to the block with concrete screws. Measure between the buck faces. 25% more install time, plus the buck and concrete screws on new or full-frame work."}
+      - {value: masonry_direct, label: "Masonry (CBS) direct to block", factor: "3",
+         help: "a block-frame (flangeless) window fastened straight into the block with concrete screws, sealed with backer rod and sealant to the stucco. Measure between the block or stucco faces. 35% more install time - every hole is drilled in concrete. Impact windows: follow the product approval's anchor schedule."}
+  - id: openings
+    label: "Windows and doors"
+    type: list
+    help: "One row per size: where it is, the width and height in inches (hover Width or Height for how to measure), how many, the style, the glass and the frame. For a door also say whether it's an exterior (patio, entry) or interior door, which way it swings and opens, and the glass pattern - what the supplier needs to order the right door."
+    columns:
+      - {id: location, label: "Location", type: text}
+      # 2026-11-30 (David): how to measure, in the Width / Height hover pop-ups - windows and doors, replacement and new
+      - {id: width, label: "Width", type: number, unit: in, min: 6, max: 240,
+         help: "How to measure the width, in inches - three times, type the smallest:\nReplacement window: inside the old frame, jamb to jamb, at the top, middle and bottom.\nNew construction or full-frame window: the rough opening (the framed hole in the studs), side to side.\nMasonry (CBS) wall: between the block faces - or the wood buck faces if there is one.\nEntry or French door: between the jambs; for a new prehung door, the rough opening.\nSliding patio door: inside the frame at the top, middle and bottom.\nSpecialty shape: the width of the rectangle it fits in - quarter round: one straight side (the radius); half round, eyebrow, arch top, trapezoid, triangle: across the bottom; circle or oval: the widest point; octagon: across the flats. For a curved opening, make a paper template for the order.\nThe supplier's order deduction (about 1/4 to 1/2 in for shims and sealant) isn't taken here."}
+      - {id: height, label: "Height", type: number, unit: in, min: 6, max: 144,
+         help: "How to measure the height, in inches - three times, type the smallest:\nReplacement window: from the head (top of the frame) to the sill, at the left, middle and right.\nNew construction or full-frame window: the rough opening, top to bottom.\nMasonry (CBS) wall: from the block (or buck) at the top to the sill; block walls step in 8 in courses, so the opening can't easily change.\nEntry, French or sliding door: from the floor or threshold to the head jamb (the rough opening for a new prehung door).\nSpecialty shape: the height of the rectangle it fits in - quarter round: the other straight side (the radius again); half round, eyebrow: the rise at the center; arch top: to the top of the arch; circle or oval: the tallest point; octagon: across the flats; trapezoid: the tall side; triangle: to the peak.\nAlso measure both diagonals: if they differ by more than 1/4 in the frame is out of square - note it, the unit is ordered a little smaller."}
+      - {id: qty, label: "Qty", type: integer, default: 1, min: 1, max: 200}
+      - id: style
+        label: "Style"
+        type: choice
+        default: single_hung
+        # each choice: help (one line of the hover pop-up) and picture (built-in drawing in pictures/; your own photo,
+        # added in the Price Book, replaces it). factor is a code: windows 1-6, doors 7-9. vars: is_door, crank
+        # (casement/awning hardware), hrs (install hours each)
+        choices:
+          - {value: single_hung, label: "Single hung", factor: "1", vars: {is_door: 0, crank: 0, hrs: 1.5},
+             help: "the bottom sash slides up, the top is fixed.", picture: style_single_hung.svg}
+          - {value: double_hung, label: "Double hung", factor: "2", vars: {is_door: 0, crank: 0, hrs: 1.5},
+             help: "both sashes slide and tilt in for cleaning.", picture: style_double_hung.svg}
+          - {value: slider, label: "Horizontal slider", factor: "3", vars: {is_door: 0, crank: 0, hrs: 1.5},
+             help: "one sash slides sideways.", picture: style_slider.svg}
+          - {value: casement, label: "Casement", factor: "4", vars: {is_door: 0, crank: 1, hrs: 1.75},
+             help: "hinged on the side, cranks out (adds crank hardware).", picture: style_casement.svg}
+          - {value: awning, label: "Awning", factor: "5", vars: {is_door: 0, crank: 1, hrs: 1.75},
+             help: "hinged at the top, cranks out at the bottom (adds crank hardware).", picture: style_awning.svg}
+          - {value: picture, label: "Picture (fixed)", factor: "6", vars: {is_door: 0, crank: 0, hrs: 1.5},
+             help: "fixed glass, doesn't open.", picture: style_picture.svg}
+          - {value: entry_door, label: "Entry door", factor: "7", vars: {is_door: 1, crank: 0, hrs: 3},
+             help: "front, back or side door, priced per door.", picture: style_entry_door.svg}
+          - {value: french_door, label: "French door (pair)", factor: "8", vars: {is_door: 1, crank: 0, hrs: 5},
+             help: "two hinged glass doors, priced per pair.", picture: style_french_door.svg}
+          - {value: patio_slider, label: "Sliding patio door", factor: "9", vars: {is_door: 1, crank: 0, hrs: 4},
+             help: "large glass slider, priced per sq ft.", picture: style_patio_slider.svg}
+          # 2026-12-01 (David: "the Dining Room upper is a quarter window with a radius of 52 inches - how can we support
+          # these strange shape windows?"): specialty shapes, codes 10-17. Width x Height is the rectangle the shape fits
+          # in (the way window makers price them); they price as a window of that size plus the shape's own premium per
+          # sq ft (its Price Book item). vars: shape (1-8, 0 = a rectangle), hrs (install), cw / ch (casing: the shape's
+          # edge length is about cw x width + ch x height)
+          - {value: quarter_round, label: "Quarter round", factor: "10",
+             vars: {is_door: 0, crank: 0, hrs: 2.5, shape: 1, cw: 1.785, ch: 1.785},
+             help: "a quarter circle - two straight sides and a curve. Width x Height = the two straight sides (both the radius, e.g. 52 x 52). Fixed glass, made to order.",
+             picture: style_quarter_round.svg}
+          - {value: half_round, label: "Half round (sunburst)", factor: "11",
+             vars: {is_door: 0, crank: 0, hrs: 2.5, shape: 2, cw: 1, ch: 3.142},
+             help: "a half circle, usually over a window or door. Width = across the bottom; Height = at the center (half the width for a true half circle). Fixed, made to order.",
+             picture: style_half_round.svg}
+          - {value: eyebrow, label: "Eyebrow", factor: "12", vars: {is_door: 0, crank: 0, hrs: 3, shape: 3, cw: 2, ch: 1.3},
+             help: "a flatter arch than a half round. Width = across the bottom; Height = the rise at the center. Fixed, made to order.",
+             picture: style_eyebrow.svg}
+          - {value: arch_top, label: "Arch top", factor: "13", vars: {is_door: 0, crank: 0, hrs: 2.5, shape: 4, cw: 1.571, ch: 2},
+             help: "a rectangle with a curved top - often a fixed or single hung unit. Width x Height = the full width and the total height to the top of the arch. Made to order.",
+             picture: style_arch_top.svg}
+          - {value: circle, label: "Circle or oval", factor: "14", vars: {is_door: 0, crank: 0, hrs: 3, shape: 5, cw: 1.571, ch: 1.571},
+             help: "a round or oval window. Width x Height = the widest and tallest points (the same for a circle). Fixed, made to order.",
+             picture: style_circle.svg}
+          - {value: octagon, label: "Octagon", factor: "15", vars: {is_door: 0, crank: 0, hrs: 2.5, shape: 6, cw: 1.657, ch: 1.657},
+             help: "an eight-sided window. Width x Height = across the flat sides. Fixed or awning-vent, made to order.",
+             picture: style_octagon.svg}
+          - {value: trapezoid, label: "Trapezoid", factor: "16", vars: {is_door: 0, crank: 0, hrs: 2, shape: 7, cw: 2.05, ch: 1.5},
+             help: "four sides with a sloped top, under a sloped ceiling or gable. Width = across the bottom; Height = the tall side. Fixed, made to order.",
+             picture: style_trapezoid.svg}
+          - {value: triangle, label: "Triangle (gable)", factor: "17", vars: {is_door: 0, crank: 0, hrs: 2, shape: 8, cw: 1.6, ch: 1.6},
+             help: "a three-sided gable window. Width = the base; Height = to the peak. Fixed, made to order.",
+             picture: style_triangle.svg}
+      - id: glass
+        label: "Glass"
+        type: choice
+        default: standard
+        # factor is a code: 1 standard dual pane low-E, 2 impact (hurricane) laminated, 3 impact insulated low-E
+        # (2026-11-30, David: laminated + an air space + low-E; anything >= 2 is impact)
+        choices:
+          - {value: standard, label: "Standard (dual pane low-E)", factor: "1",
+             help: "insulated glass that keeps heat and UV out. Not storm rated, so the opening still needs shutters in a hurricane zone."}
+          - {value: impact, label: "Impact (hurricane)", factor: "2",
+             help: "laminated glass that stays in the frame when storm debris hits it. Meets the Florida code for wind-borne debris, so that opening needs no shutters. Usually a single laminated pane, often gray tinted: it blocks UV but insulates about like single pane. Heavier to install and usually needs a permit with the product approval (FL# or Miami-Dade NOA)."}
+          - {value: impact_lowe, label: "Impact, insulated Low-E", factor: "3",
+             help: "impact laminated glass plus a second pane and a Low-E coating: storm rated like Impact, and it keeps the sun's heat out like Standard. Costs about $10 a sq ft more than plain impact and pays that back on the power bill in a few years. Same permit and product approval as Impact."}
+      - id: frame
+        label: "Frame"
+        type: choice
+        default: vinyl
+        # factor is a code: 1 vinyl, 2 aluminum, 3 fiberglass, 4 wood (2026-12-01)
+        choices:
+          - {value: vinyl, label: "Vinyl", factor: "1", help: "the most common - low maintenance, insulates well, lowest cost."}
+          - {value: aluminum, label: "Aluminum", factor: "2",
+             help: "strong and slim, common for impact windows near the coast; carries more heat than vinyl."}
+          - {value: fiberglass, label: "Fiberglass", factor: "3", help: "strongest and most stable, can be painted, highest cost."}
+          # 2026-12-01 (David: "I also want to support wood doors like French doors")
+          - {value: wood, label: "Wood", factor: "4",
+             help: "real wood - stained or painted inside, often clad in aluminum or vinyl outside. The classic look for French and entry doors; needs more upkeep and costs the most."}
+          # 2026-12-01 (David): steel doors - most stock exterior entry and French patio doors are steel or fiberglass
+          - {value: steel, label: "Steel", factor: "5",
+             help: "doors only - a steel skin over an insulated core: the lowest-cost exterior entry and French patio doors, strong and secure, but it can dent and rust near salt air. Priced like the other non-wood doors."}
+      # ---- door order details (2026-12-01, David: "there is no column for exterior door ... review the door entries for
+      # complete details to order the correct type"). Window rows leave Swing and Lites at "—".
+      - id: placement
+        label: "Ext / Int"
+        type: choice
+        default: exterior
+        # factor is a code: 1 exterior, 2 interior
+        choices:
+          - {value: exterior, label: "Exterior", factor: "1",
+             help: "an outside door or window - weather-rated (patio, entry). In Florida it needs a product approval (FL# or Miami-Dade NOA) and, in a hurricane zone, impact glass or shutters."}
+          - {value: interior, label: "Interior", factor: "2",
+             help: "a door between rooms - not weather-rated, no product approval needed; priced as an interior door (the interior French or prehung door price), about half the install time."}
+      - id: swing
+        label: "Swing / handing"
+        type: choice
+        default: none
+        # factor is a code: 0 not a door; 1-4 hinged doors; 5-6 sliding doors. For the order only - doesn't change the price.
+        # pictures (2026-12-01, David: "a thumb nail drawing to describe the swing"): a floor plan, inside at the top and
+        # outside at the bottom; sliders seen from outside (X moves, O is fixed)
+        choices:
+          - {value: none, label: "—", factor: "0", help: "a window, or not decided yet."}
+          - {value: left_out, label: "Left outswing", factor: "1", picture: swing_left_out.svg,
+             help: "opens out (away from the house); standing outside, the hinges - or a French pair's active door - are on the left. Outswing is the usual choice in Florida: the wind presses it into the frame."}
+          - {value: right_out, label: "Right outswing", factor: "2", picture: swing_right_out.svg,
+             help: "opens out; standing outside, the hinges - or a French pair's active door - are on the right."}
+          - {value: left_in, label: "Left inswing", factor: "3", picture: swing_left_in.svg,
+             help: "opens in (into the room); standing outside, the hinges - or a French pair's active door - are on the left."}
+          - {value: right_in, label: "Right inswing", factor: "4", picture: swing_right_in.svg,
+             help: "opens in; standing outside, the hinges - or a French pair's active door - are on the right."}
+          - {value: slide_left, label: "Moving panel left (XO)", factor: "5", picture: swing_slide_left.svg,
+             help: "a sliding door whose moving panel (X) is on the left, seen from outside; the fixed panel (O) is on the right. Most suppliers call it XO - check their chart."}
+          - {value: slide_right, label: "Moving panel right (OX)", factor: "6", picture: swing_slide_right.svg,
+             help: "a sliding door whose moving panel (X) is on the right, seen from outside (OX)."}
+      - id: lites
+        label: "Glass pattern"
+        type: choice
+        default: none
+        # factor is a code; for the order only - doesn't change the price. Pictures: the door seen from outside.
+        choices:
+          - {value: none, label: "—", factor: "0", help: "a window, or not decided yet."}
+          - {value: full, label: "Full lite", factor: "1", picture: lites_full.svg, help: "one big pane of glass in each door - no grids."}
+          - {value: lite10, label: "10-lite", factor: "2", picture: lites_10.svg,
+             help: "grids dividing each door's glass into 10 panes (2 across x 5 high)."}
+          - {value: lite15, label: "15-lite", factor: "3", picture: lites_15.svg,
+             help: "grids dividing each door's glass into 15 panes (3 across x 5 high) - the classic French door look."}
+          - {value: blinds, label: "Blinds between glass", factor: "4", picture: lites_blinds.svg,
+             help: "full lite with blinds sealed between the panes - no dusting, no cords."}
+          - {value: half, label: "Half lite", factor: "5", picture: lites_half.svg, help: "glass in the top half only (entry doors)."}
+          - {value: solid, label: "No glass (solid)", factor: "6", picture: lites_solid.svg, help: "a solid door - entry doors only."}
+    totals:
+      opening_count: "qty"
+      opening_doors: "qty * is_door"
+      opening_impact: "qty * (glass >= 2) * (placement == 1)"
+      # impact glass is heavier (+25%); openings over 24 sq ft take half again as long; an interior door takes half as long
+      opening_hours: "qty * hrs * (1 + (glass >= 2) * 0.25) * (1 + (width * height / 144 > 24) * 0.5) * (1 - (placement == 2) * is_door * 0.5)"
+      # door order details still to choose, and combinations that don't price as typed (2026-12-01) - see checks
+      opening_doors_unspecified: "qty * is_door * ((swing == 0) + (lites == 0) > 0)"
+      opening_steel_windows: "qty * (is_door == 0) * (frame == 5)"
+      opening_interior_sliders: "qty * (style == 9) * (placement == 2)"
+      # a specialty shape's casing follows its real edge (about cw x width + ch x height) - 2026-12-01
+      opening_casing_lf: "qty * ((width + height) * 2 * (shape == 0) + (cw * width + ch * height) * (shape > 0)) / 12"
+      opening_shapes: "qty * (shape > 0)"
+  - id: shutters
+    label: "Hurricane shutters"
+    type: list
+    help: "One row per opening to protect: where it is, the opening width and height in inches, how many and the type."
+    columns:
+      - {id: location, label: "Location", type: text}
+      # 2026-11-30 (David): how to measure, in the Width / Height hover pop-ups
+      - {id: width, label: "Width", type: number, unit: in, min: 6, max: 360,
+         help: "How to measure hurricane shutters, in inches:\nType the width of the opening the shutter protects (the window or door, outside), side to side.\nPanels and accordions need about 2 to 4 in more on each side for the tracks or overlap - the product approval (NOA / FL#) sets it; that's for the order, not here.\nBahama and colonial: the width of the window they cover."}
+      - {id: height, label: "Height", type: number, unit: in, min: 6, max: 192,
+         help: "How to measure hurricane shutters, in inches:\nType the height of the opening the shutter protects, top to bottom.\nRoll-down: check there's room above the opening for the box (often 10 to 12 in) before quoting.\nPanels: check there's wall above and below for the header and sill tracks.\nBahama: the height of the window - the panel hangs from the top."}
+      - {id: qty, label: "Qty", type: integer, default: 1, min: 1, max: 200}
+      - id: type
+        label: "Type"
+        type: choice
+        default: accordion
+        # factor is a code; vars: hrs (install hours each). help and picture as for the window style.
+        choices:
+          - {value: bahama, label: "Bahama", factor: "1", vars: {hrs: 1.5}, picture: shutter_bahama.svg,
+             help: "one panel hinged at the top; props open as a sunshade and closes down over the window for a storm. Priced per window."}
+          - {value: colonial, label: "Colonial (pair)", factor: "2", vars: {hrs: 2}, picture: shutter_colonial.svg,
+             help: "two panels hinged at the sides that swing closed over the window. Priced per pair."}
+          - {value: accordion, label: "Accordion", factor: "3", vars: {hrs: 3}, picture: shutter_accordion.svg,
+             help: "folding blades that stay mounted beside the opening and slide closed on a track. Priced per sq ft."}
+          - {value: roll_down, label: "Roll-down", factor: "4", vars: {hrs: 4}, picture: shutter_roll_down.svg,
+             help: "slats that roll down from a box above the opening, by hand or motor - the quickest to close. Priced per sq ft."}
+          - {value: storm_panel, label: "Storm panels", factor: "5", vars: {hrs: 0.75}, picture: shutter_storm_panel.svg,
+             help: "removable aluminum panels bolted into tracks before a storm - the lowest cost, but stored and put up each time. Priced per sq ft."}
+    totals:
+      shutter_count: "qty"
+      shutter_hours: "qty * hrs"
+  # 2026-11-30 (David): interior (decorative) shutters - priced per sq ft of opening by material, plus the style's and
+  # the tilt's extras as their own lines
+  - id: interior_shutters
+    label: "Interior shutters"
+    type: list
+    help: "One row per window or door: where it is, the opening width and height in inches, how many, the style, louver size, material and tilt."
+    columns:
+      - {id: location, label: "Location", type: text}
+      # 2026-11-30 (David): how to measure, in the Width / Height hover pop-ups
+      - {id: width, label: "Width", type: number, unit: in, min: 6, max: 240,
+         help: "How to measure interior shutters, in inches:\nInside mount (in the window recess): measure inside the opening at the top, middle and bottom and type the smallest - give the exact size, the factory makes the deduction.\nCheck the depth too: about 2 1/2 in for 3 1/2 in louvers; a shallow window needs smaller louvers or an outside mount.\nOutside mount (on the trim): the width to cover, including the trim or overlap you want.\nBypass / bi-fold on a slider: the full width of the door opening."}
+      - {id: height, label: "Height", type: number, unit: in, min: 6, max: 144,
+         help: "How to measure interior shutters, in inches:\nInside mount: top of the opening to the sill at the left, middle and right - type the smallest.\nOutside mount: the height to cover, including the trim.\nCafe: only the height the shutters cover (usually half the window).\nSpecialty shape: the height to the top of the arch or angle.\nWatch for handles, cranks and alarm sensors the louvers could hit."}
+      - {id: qty, label: "Qty", type: integer, default: 1, min: 1, max: 200}
+      - id: style
+        label: "Style"
+        type: choice
+        default: plantation
+        # factor is a code; vars: hrs (install hours each), track (bi-fold/bypass track kit), tier (tier-on-tier rail and
+        # hinges), special (arch or angle top). help and picture as for the window style.
+        choices:
+          - {value: plantation, label: "Plantation", factor: "1", vars: {hrs: 1.25}, picture: ishutter_plantation.svg,
+             help: "wide louvers (2 1/2 to 4 1/2 in) in hinged panels that swing open - the classic, most popular look."}
+          - {value: traditional, label: "Traditional", factor: "2", vars: {hrs: 1.25}, picture: ishutter_traditional.svg,
+             help: "narrow 1 1/4 in louvers in hinged panels - a colonial, cottage look; less view when open."}
+          - {value: cafe, label: "Cafe", factor: "3", vars: {hrs: 1}, picture: ishutter_cafe.svg,
+             help: "covers the lower part of the window only - privacy below, light above. Enter the height covered."}
+          - {value: tier_on_tier, label: "Tier-on-tier", factor: "4", vars: {hrs: 1.75, tier: 1}, picture: ishutter_tier_on_tier.svg,
+             help: "a top and a bottom set of panels that open on their own - privacy below with the top open."}
+          - {value: bifold, label: "Bi-fold (track)", factor: "5", vars: {hrs: 2, track: 1}, picture: ishutter_bifold.svg,
+             help: "panels hinged together that fold and slide on a track - wide windows and doors with little swing room."}
+          - {value: bypass, label: "Bypass / sliding", factor: "6", vars: {hrs: 2.5, track: 1}, picture: ishutter_bypass.svg,
+             help: "panels that slide past each other on a top track - the usual choice for sliding glass doors."}
+          - {value: specialty, label: "Specialty shape", factor: "7", vars: {hrs: 2.5, special: 1}, picture: ishutter_specialty.svg,
+             help: "arch, half-round, angle or circle tops made to the shape of the window (sunburst or fixed louvers)."}
+      - id: louver
+        label: "Louver"
+        type: choice
+        default: l3_5
+        # factor is the louver width in inches (for the record; the price doesn't change with it)
+        choices:
+          - {value: l1_25, label: "1 1/4 in", factor: "1.25", help: "traditional look, more slats, smallest view through."}
+          - {value: l2_5, label: "2 1/2 in", factor: "2.5", help: "good for small or shallow windows."}
+          - {value: l3_5, label: "3 1/2 in", factor: "3.5", help: "the most popular plantation size - a good view and fits most windows."}
+          - {value: l4_5, label: "4 1/2 in", factor: "4.5", help: "the widest view for big windows; needs a deeper window to swing."}
+      - id: material
+        label: "Material"
+        type: choice
+        default: composite
+        # factor is a code: 1 vinyl/poly, 2 composite, 3 wood
+        choices:
+          - {value: vinyl, label: "Vinyl / poly", factor: "1", help: "solid vinyl or poly - waterproof, best for bathrooms, kitchens and laundry rooms; white or off-white only."}
+          - {value: composite, label: "Composite", factor: "2", help: "wood core with a hard vinyl coat - won't warp in Florida humidity, painted colors."}
+          - {value: wood, label: "Wood", factor: "3", help: "real hardwood (basswood) - lightest, can be stained or painted any color; keep out of wet rooms."}
+      - id: tilt
+        label: "Tilt"
+        type: choice
+        default: center
+        # factor is a code: 1 center tilt rod, 2 hidden tilt, 3 motorized
+        choices:
+          - {value: center, label: "Center tilt rod", factor: "1", help: "the classic rod down the front of each panel moves all the louvers together."}
+          - {value: hidden, label: "Hidden tilt", factor: "2", help: "the rod is on the back edge (clearview) for an open, modern view; costs a little more."}
+          - {value: motorized, label: "Motorized", factor: "3", help: "a battery motor tilts the louvers by remote, app or voice - for high or hard-to-reach windows."}
+    totals:
+      ishutter_count: "qty"
+      ishutter_hours: "qty * hrs"
+  # 2026-12-01 (David: "the customer asked for windows and blinds added ... the user does not know how/where to add
+  # blinds"): window blinds and shades - priced per sq ft of the window by type (at least 6 sq ft each), plus a cordless
+  # or motorized lift per blind. "Copy from the windows list" fills it from the windows.
+  - id: blinds
+    label: "Window blinds and shades"
+    type: list
+    help: "One row per window: where it is, the window width and height in inches, how many, the type, inside or outside mount, and how it raises."
+    columns:
+      - {id: location, label: "Location", type: text}
+      - {id: width, label: "Width", type: number, unit: in, min: 6, max: 240,
+         help: "How to measure blinds, in inches:\nInside mount (in the window recess): measure inside the opening at the top, middle and bottom and type the smallest - the factory takes the small deduction.\nCheck the depth: about 2 in for 1 in mini blinds, 3 in for 2 in wood or faux wood; a shallow recess needs an outside mount.\nOutside mount (on the wall or trim): the width to cover - add about 1 1/2 to 3 in each side to block light."}
+      - {id: height, label: "Height", type: number, unit: in, min: 6, max: 144,
+         help: "How to measure blinds, in inches:\nInside mount: top of the opening to the sill at the left, middle and right - type the longest.\nOutside mount: from where the head rail goes (about 2 to 3 in above the opening) to the sill or below it.\nWatch for window cranks, handles and alarm sensors the blind could hit."}
+      - {id: qty, label: "Qty", type: integer, default: 1, min: 1, max: 200}
+      - id: type
+        label: "Type"
+        type: choice
+        default: faux
+        # factor is a code; vars: hrs (install hours each). help and picture as for the window style.
+        choices:
+          - {value: mini, label: "Aluminum mini blinds (1 in)", factor: "1", vars: {hrs: 0.4}, picture: blinds_mini.svg,
+             help: "thin 1 in aluminum slats - the lowest cost, many colors; good for rentals, kitchens and garages."}
+          - {value: faux, label: "Faux wood (2 in)", factor: "2", vars: {hrs: 0.5}, picture: blinds_faux.svg,
+             help: "2 in PVC or composite slats that look like painted wood - won't warp in Florida humidity or bathrooms; the most popular."}
+          - {value: wood, label: "Real wood (2 in)", factor: "3", vars: {hrs: 0.5}, picture: blinds_wood.svg,
+             help: "2 in basswood slats, stained or painted - lighter than faux wood for wide windows; keep out of wet rooms."}
+          - {value: vertical, label: "Vertical blinds", factor: "4", vars: {hrs: 0.75}, picture: blinds_vertical.svg,
+             help: "vanes that hang down and slide sideways on a track - for sliding glass doors and wide windows."}
+          - {value: cellular, label: "Cellular (honeycomb) shades", factor: "5", vars: {hrs: 0.5}, picture: blinds_cellular.svg,
+             help: "pleated fabric with air pockets that insulate - the best for energy savings; light filtering or blackout."}
+          - {value: roller, label: "Roller shades", factor: "6", vars: {hrs: 0.5}, picture: blinds_roller.svg,
+             help: "one sheet of fabric that rolls up - solar screen (keeps the heat out and the view), light filtering or blackout."}
+      - id: mount
+        label: "Mount"
+        type: choice
+        default: inside
+        # factor is a code; for the order (the price doesn't change)
+        choices:
+          - {value: inside, label: "Inside mount", factor: "1", help: "in the window recess - a clean look; needs enough depth (see Width)."}
+          - {value: outside, label: "Outside mount", factor: "2", help: "on the wall or trim above the window - blocks more light, for shallow recesses."}
+      - id: lift
+        label: "Lift"
+        type: choice
+        default: cordless
+        # factor is a code: 1 corded, 2 cordless (an add-on per blind), 3 motorized (an add-on per blind)
+        choices:
+          - {value: corded, label: "Corded / wand", factor: "1", help: "a pull cord to raise it and a wand to tilt - the lowest cost. Not for homes with small children or pets."}
+          - {value: cordless, label: "Cordless", factor: "2", help: "push up and pull down by the bottom rail - no cords, child and pet safe; a small add-on per blind."}
+          - {value: motorized, label: "Motorized", factor: "3", help: "a battery or wired motor by remote, app or voice - for high or hard-to-reach windows."}
+    totals:
+      blind_count: "qty"
+      blind_hours: "qty * hrs"
+  - {id: windows_small, label: "Quick count: windows under 15 sq ft", type: integer, default: 0, min: 0, max: 500, help: "For a rough number without sizes: windows under about 15 sq ft, like most bedroom and bathroom windows. Priced with the window type below."}
+  - {id: windows_large, label: "Quick count: windows 15 sq ft and over", type: integer, default: 0, min: 0, max: 500, help: "For a rough number without sizes: windows 15 sq ft and bigger, like living room or picture windows."}
+  - {id: patio_doors, label: "Quick count: patio sliders or French doors", type: integer, default: 0, min: 0, max: 50, help: "For a rough number without sizes: sliding glass doors or French doors to a patio."}
+  - {id: exterior_doors, label: "Quick count: exterior doors (prehung)", type: integer, default: 0, min: 0, max: 50, help: "For a rough number without sizes: front, back or side entry doors that come pre-hung in a frame."}
   - {id: interior_doors, label: "Interior doors (prehung)", type: integer, default: 0, min: 0, max: 200, help: "Inside doors that come pre-hung in a frame."}
   - {id: garage_doors, label: "Garage doors", type: integer, default: 0, min: 0, max: 10, help: "Number of garage doors to install."}
   - id: window_grade
-    help: "Vinyl is the most common and affordable. Fiberglass is stronger and costs more."
-    label: "Window type"
+    help: "For the quick counts only (the list has its own frame column). Vinyl is the most common and affordable. Fiberglass is stronger and costs more."
+    label: "Window type (quick counts)"
     type: choice
     default: vinyl
     # factor is a code: 1 vinyl, 2 fiberglass
@@ -39,17 +417,197 @@ questions:
       - {value: fiberglass, label: "Fiberglass, dual pane low-E", factor: "2"}
   - {id: casing, label: "New interior casing (trim)?", type: boolean, default: true, help: "New trim around the inside of each window or door."}
   - {id: remove_old, label: "Remove the old units?", type: boolean, default: true, help: "Take out and haul away the old windows and doors."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: true, help: "Window and door replacement often needs a permit. Adds the permit fee."}
+  - {id: permit, label: "Pull a permit?", type: boolean, default: true, help: "Window, door and shutter work often needs a permit. Adds the permit fee."}
   - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 scenarios:
   - {id: good, label: "Good: vinyl windows", answers: {window_grade: vinyl}}
   - {id: better, label: "Better: fiberglass windows", answers: {window_grade: fiberglass}}
 
+checks:
+  - when: "opening_doors_unspecified > 0"
+    say: "Before ordering a door: choose its Swing / handing (inswing or outswing, left or right) and its Glass pattern in the windows and doors list - the supplier needs both, and a door ordered the wrong way can't be changed."
+  - when: "opening_steel_windows > 0"
+    say: "Steel is for doors - a window with a Steel frame isn't priced. Choose vinyl, aluminum, fiberglass or wood for the window."
+  - when: "opening_interior_sliders > 0"
+    say: "A sliding patio door marked Interior is priced as an exterior sliding door - check the row."
+  - when: "opening_shapes > 0"
+    say: "Specialty shape windows are made to order - usually several weeks' lead time - and the opening should be measured with a paper template, not just width x height. The shape premium is a sample price until you get the supplier's quote."
+  - when: "opening_impact > 0 and permit == 0"
+    say: "Impact (hurricane) windows and doors are usually permitted work with product approvals - check whether this job needs a permit."
+  - when: "shutter_count > 0 and permit == 0"
+    say: "Hurricane shutters usually need a permit with product approvals - check whether this job needs one."
+  - when: "wall >= 2 and opening_impact > 0"
+    say: "Impact windows in block: fasten them by the product approval's masonry anchor schedule (screw type, size, spacing and embedment) - the inspector checks it."
+  - when: "wall >= 2 and install == 2 and opening_count + windows_small + windows_large > 0"
+    say: "New construction in block: order block-frame (flangeless) windows or plan to cut the flanges, and set them before the stucco goes on."
+
 lines:
+  # removal: 0.75 hr a unit; a full-frame replacement takes the whole frame out (half again as long)
   - {id: removal, description: "Remove and haul away old units", kind: labor, unit: hr,
-     quantity: "(windows_small + windows_large + patio_doors + exterior_doors + interior_doors + garage_doors) * 0.75",
+     quantity: "(windows_small + windows_large + patio_doors + exterior_doors + opening_count) * 0.75 * (1 + (install == 3) * 0.5) + (interior_doors + garage_doors) * 0.75",
      price_key: wd_labor_hr, when: "remove_old"}
+  # ---- the list: one line per row (sq ft = width x height / 144, at least 4 sq ft per window)
+  - {id: win_vinyl_std, per_row: openings, description: "{style} window, vinyl, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_vinyl_std_sqft,
+     when: "is_door == 0 and frame == 1 and glass == 1"}
+  - {id: win_vinyl_impact, per_row: openings, description: "{style} impact window, vinyl, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_vinyl_impact_sqft,
+     when: "is_door == 0 and frame == 1 and glass == 2"}
+  - {id: win_alum_std, per_row: openings, description: "{style} window, aluminum, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_alum_std_sqft,
+     when: "is_door == 0 and frame == 2 and glass == 1"}
+  - {id: win_alum_impact, per_row: openings, description: "{style} impact window, aluminum, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_alum_impact_sqft,
+     when: "is_door == 0 and frame == 2 and glass == 2"}
+  # impact insulated low-E, vinyl or aluminum (fiberglass impact is insulated already, so it keeps its own price)
+  - {id: win_impact_lowe, per_row: openings, description: "{style} impact window, insulated Low-E, {frame} frame, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_impact_lowe_sqft,
+     when: "is_door == 0 and frame <= 2 and glass == 3"}
+  - {id: win_fg_std, per_row: openings, description: "{style} window, fiberglass, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_fg_std_sqft,
+     when: "is_door == 0 and frame == 3 and glass == 1"}
+  - {id: win_fg_impact, per_row: openings, description: "{style} impact window, fiberglass, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_fg_impact_sqft,
+     when: "is_door == 0 and frame == 3 and glass >= 2"}
+  # ---- specialty shapes (2026-12-01): on top of the window at its frame/glass rate, the shape's premium per sq ft of
+  # the rectangle it fits in (made to order; each shape has its own Price Book item). merge_into_row folds the premium
+  # into the window's own line - one line per window, not a second line that reads like another window (David).
+  - {id: shape_quarter_round, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_quarter_round_sqft, when: "shape == 1",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_half_round, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_half_round_sqft, when: "shape == 2",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_eyebrow, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_eyebrow_sqft, when: "shape == 3",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_arch_top, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_arch_top_sqft, when: "shape == 4",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_circle, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_circle_sqft, when: "shape == 5",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_octagon, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_octagon_sqft, when: "shape == 6",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_trapezoid, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_trapezoid_sqft, when: "shape == 7",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: shape_triangle, per_row: openings, description: "{style} shape premium (made to order), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_shape_triangle_sqft, when: "shape == 8",
+     merge_into_row: true, merge_text: "made to order, shape premium included"}
+  - {id: win_crank, per_row: openings, description: "{style} crank hardware x {qty} ({location})", kind: material, unit: ea,
+     quantity: "qty", price_key: wd_crank_ea, when: "crank == 1"}
+  # doors: vinyl, aluminum, fiberglass and steel share the exterior door prices; wood doors have their own (2026-12-01).
+  # The description carries the order details (swing / handing, glass pattern); a "—" left in them drops out.
+  - {id: entry_std, per_row: openings, description: "Entry door, {frame} frame, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_entry_std_ea,
+     when: "style == 7 and placement == 1 and frame != 4 and glass == 1"}
+  - {id: entry_impact, per_row: openings, description: "Impact entry door, {frame} frame, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_entry_impact_ea,
+     when: "style == 7 and placement == 1 and frame != 4 and glass >= 2"}
+  - {id: french_std, per_row: openings, description: "French doors (pair), {frame} frame, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_french_std_ea,
+     when: "style == 8 and placement == 1 and frame != 4 and glass == 1"}
+  - {id: french_impact, per_row: openings, description: "Impact French doors (pair), {frame} frame, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_french_impact_ea,
+     when: "style == 8 and placement == 1 and frame != 4 and glass >= 2"}
+  - {id: slider_std, per_row: openings, description: "Sliding patio door, {frame} frame, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * width * height / 144", price_key: wd_slider_std_sqft,
+     when: "style == 9 and frame != 4 and glass == 1"}
+  - {id: slider_impact, per_row: openings, description: "Impact sliding patio door, {frame} frame, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * width * height / 144", price_key: wd_slider_impact_sqft,
+     when: "style == 9 and frame != 4 and glass >= 2"}
+  # interior doors in the list (2026-12-01, David): not weather-rated - priced per door (an interior prehung door) or per
+  # pair (an interior French door), whatever the frame and glass
+  - {id: int_entry, per_row: openings, description: "Interior door, prehung, {frame}, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_int_door_ea, when: "style == 7 and placement == 2"}
+  - {id: int_french, per_row: openings, description: "Interior French doors (pair), {frame}, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_int_french_ea, when: "style == 8 and placement == 2"}
+  # ---- wood (2026-12-01, David: "I also want to support wood doors like French doors")
+  - {id: win_wood_std, per_row: openings, description: "{style} window, wood, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_wood_std_sqft,
+     when: "is_door == 0 and frame == 4 and glass == 1"}
+  - {id: win_wood_impact, per_row: openings, description: "{style} impact window, wood, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 4)", price_key: wd_win_wood_impact_sqft,
+     when: "is_door == 0 and frame == 4 and glass >= 2"}
+  - {id: entry_wood, per_row: openings, description: "Wood entry door, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_entry_wood_ea,
+     when: "style == 7 and placement == 1 and frame == 4 and glass == 1"}
+  - {id: entry_wood_impact, per_row: openings, description: "Impact wood entry door, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_entry_wood_impact_ea,
+     when: "style == 7 and placement == 1 and frame == 4 and glass >= 2"}
+  - {id: french_wood, per_row: openings, description: "Wood French doors (pair), {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_french_wood_ea,
+     when: "style == 8 and placement == 1 and frame == 4 and glass == 1"}
+  - {id: french_wood_impact, per_row: openings, description: "Impact wood French doors (pair), {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_french_wood_impact_ea,
+     when: "style == 8 and placement == 1 and frame == 4 and glass >= 2"}
+  - {id: slider_wood, per_row: openings, description: "Wood sliding patio door, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * width * height / 144", price_key: wd_slider_wood_sqft,
+     when: "style == 9 and frame == 4 and glass == 1"}
+  - {id: slider_wood_impact, per_row: openings, description: "Impact wood sliding patio door, {swing}, {lites}, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * width * height / 144", price_key: wd_slider_wood_impact_sqft,
+     when: "style == 9 and frame == 4 and glass >= 2"}
+  # ---- shutters (accordion, roll-down and panels per sq ft of opening, at least 10 sq ft each)
+  - {id: shutter_bahama, per_row: shutters, description: "Bahama shutter, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_shutter_bahama_ea, when: "type == 1"}
+  - {id: shutter_colonial, per_row: shutters, description: "Colonial shutters (pair), {width} x {height} in x {qty} ({location})",
+     kind: material, unit: ea, quantity: "qty", price_key: wd_shutter_colonial_ea, when: "type == 2"}
+  - {id: shutter_accordion, per_row: shutters, description: "Accordion shutter, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 10)", price_key: wd_shutter_accordion_sqft,
+     when: "type == 3"}
+  - {id: shutter_rolldown, per_row: shutters, description: "Roll-down shutter, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 10)", price_key: wd_shutter_rolldown_sqft,
+     when: "type == 4"}
+  - {id: shutter_panel, per_row: shutters, description: "Storm panels with track, {width} x {height} in x {qty} ({location})",
+     kind: material, unit: sqft, quantity: "qty * max(width * height / 144, 10)", price_key: wd_shutter_panel_sqft,
+     when: "type == 5"}
+  - {id: shutter_install, description: "Install shutters", kind: labor, unit: hr, quantity: "shutter_hours",
+     price_key: wd_labor_hr, when: "shutter_count > 0"}
+  # ---- interior shutters (2026-11-30): sq ft of opening by material (at least 6 sq ft each), then the extras
+  - {id: ishutter_vinyl, per_row: interior_shutters, kind: material, unit: sqft,
+     description: "{style} interior shutters, vinyl/poly, {louver} louvers, {tilt}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_ishutter_vinyl_sqft, when: "material == 1"}
+  - {id: ishutter_composite, per_row: interior_shutters, kind: material, unit: sqft,
+     description: "{style} interior shutters, composite, {louver} louvers, {tilt}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_ishutter_composite_sqft, when: "material == 2"}
+  - {id: ishutter_wood, per_row: interior_shutters, kind: material, unit: sqft,
+     description: "{style} interior shutters, wood, {louver} louvers, {tilt}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_ishutter_wood_sqft, when: "material == 3"}
+  - {id: ishutter_hidden, per_row: interior_shutters, kind: material, unit: sqft, description: "Hidden tilt upgrade x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_ishutter_hidden_sqft, when: "tilt == 2"}
+  - {id: ishutter_motor, per_row: interior_shutters, kind: material, unit: ea, description: "Motorized tilt x {qty} ({location})",
+     quantity: "qty", price_key: wd_ishutter_motor_ea, when: "tilt == 3"}
+  - {id: ishutter_track, per_row: interior_shutters, kind: material, unit: ea, description: "{style} track kit x {qty} ({location})",
+     quantity: "qty", price_key: wd_ishutter_track_ea, when: "track == 1"}
+  - {id: ishutter_tier, per_row: interior_shutters, kind: material, unit: ea, description: "Tier-on-tier rail and hinges x {qty} ({location})",
+     quantity: "qty", price_key: wd_ishutter_tier_ea, when: "tier == 1"}
+  - {id: ishutter_special, per_row: interior_shutters, kind: material, unit: ea, description: "Specialty shape top x {qty} ({location})",
+     quantity: "qty", price_key: wd_ishutter_specialty_ea, when: "special == 1"}
+  - {id: ishutter_install, description: "Install interior shutters", kind: labor, unit: hr, quantity: "ishutter_hours",
+     price_key: wd_labor_hr, when: "ishutter_count > 0"}
+  # ---- window blinds and shades (2026-12-01): sq ft of window by type (at least 6 sq ft each), then the lift add-ons
+  - {id: blind_mini, per_row: blinds, kind: material, unit: sqft, description: "{type}, {mount}, {lift}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_blind_mini_sqft, when: "type == 1"}
+  - {id: blind_faux, per_row: blinds, kind: material, unit: sqft, description: "{type} blinds, {mount}, {lift}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_blind_faux_sqft, when: "type == 2"}
+  - {id: blind_wood, per_row: blinds, kind: material, unit: sqft, description: "{type} blinds, {mount}, {lift}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_blind_wood_sqft, when: "type == 3"}
+  - {id: blind_vertical, per_row: blinds, kind: material, unit: sqft, description: "{type}, {mount}, {lift}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_blind_vertical_sqft, when: "type == 4"}
+  - {id: blind_cellular, per_row: blinds, kind: material, unit: sqft, description: "{type}, {mount}, {lift}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_blind_cellular_sqft, when: "type == 5"}
+  - {id: blind_roller, per_row: blinds, kind: material, unit: sqft, description: "{type}, {mount}, {lift}, {width} x {height} in x {qty} ({location})",
+     quantity: "qty * max(width * height / 144, 6)", price_key: wd_blind_roller_sqft, when: "type == 6"}
+  - {id: blind_cordless, per_row: blinds, kind: material, unit: ea, description: "Cordless lift x {qty} ({location})",
+     quantity: "qty", price_key: wd_blind_cordless_ea, when: "lift == 2"}
+  - {id: blind_motor, per_row: blinds, kind: material, unit: ea, description: "Blind motor x {qty} ({location})",
+     quantity: "qty", price_key: wd_blind_motor_ea, when: "lift == 3"}
+  - {id: blind_install, description: "Install blinds and shades", kind: labor, unit: hr, quantity: "blind_hours",
+     price_key: wd_labor_hr, when: "blind_count > 0"}
+  # ---- quick counts
   - {id: vinyl_small, description: "Vinyl windows, under 15 sq ft", kind: material, unit: ea, quantity: "windows_small",
      price_key: wd_vinyl_small_ea, when: "window_grade == 1 and windows_small > 0"}
   - {id: vinyl_large, description: "Vinyl windows, 15 sq ft and over", kind: material, unit: ea, quantity: "windows_large",
@@ -66,23 +624,38 @@ lines:
      price_key: wd_int_door_ea, when: "interior_doors > 0"}
   - {id: garage_doors, description: "Garage doors with track and opener hookup", kind: material, unit: ea,
      quantity: "garage_doors", price_key: wd_garage_ea, when: "garage_doors > 0"}
-  # install hours: small window 1.5, large 2.5, patio door 4, exterior door 3, interior door 1.5, garage door 6
+  # install hours: small window 1.5, large 2.5, patio door 4, exterior door 3, interior door 1.5, garage door 6; list rows by style.
+  # 2026-11-30: the exterior openings take longer in masonry (buck +25%, direct to block +35%) and on a full-frame
+  # replacement (+25%); interior and garage doors don't change. A retrofit (install 1) sets the new window inside the
+  # old frame, so the wall type doesn't change its time.
   - {id: install, description: "Install units", kind: labor, unit: hr,
-     quantity: "windows_small * 1.5 + windows_large * 2.5 + patio_doors * 4 + exterior_doors * 3 + interior_doors * 1.5 + garage_doors * 6",
+     quantity: "(windows_small * 1.5 + windows_large * 2.5 + patio_doors * 4 + exterior_doors * 3 + opening_hours) * (1 + (install >= 2) * ((wall == 2) * 0.25 + (wall == 3) * 0.35)) * (1 + (install == 3) * 0.25) + interior_doors * 1.5 + garage_doors * 6",
      price_key: wd_labor_hr}
-  - {id: flashing, description: "Flashing tape and sill pans", kind: material, unit: ea,
-     quantity: "windows_small + windows_large + patio_doors + exterior_doors", price_key: wd_flashing_ea,
-     when: "install == 2 and windows_small + windows_large + patio_doors + exterior_doors > 0"}
+  - {id: flashing, description: "Flashing (tape, or liquid flashing on block) and sill pans", kind: material, unit: ea,
+     quantity: "windows_small + windows_large + patio_doors + exterior_doors + opening_count", price_key: wd_flashing_ea,
+     when: "install >= 2 and windows_small + windows_large + patio_doors + exterior_doors + opening_count > 0"}
   - {id: sealant, description: "Sealant and shims", kind: material, unit: ea,
-     quantity: "windows_small + windows_large + patio_doors + exterior_doors", price_key: wd_sealant_ea,
-     when: "install == 1 and windows_small + windows_large + patio_doors + exterior_doors > 0"}
-  - {id: hardware, description: "Locksets and hinges", kind: material, unit: ea, quantity: "exterior_doors + interior_doors",
-     price_key: wd_hardware_ea, when: "exterior_doors + interior_doors > 0"}
-  # casing = opening perimeter: small window 14 ft, large 20, patio 22, exterior door 18, interior door 34 (both sides)
+     quantity: "windows_small + windows_large + patio_doors + exterior_doors + opening_count", price_key: wd_sealant_ea,
+     when: "install == 1 and windows_small + windows_large + patio_doors + exterior_doors + opening_count > 0"}
+  # ---- masonry (CBS), 2026-11-30: on new or full-frame work the frame (or the buck) is fastened to the block with
+  # concrete screws; a buck is the opening's perimeter in pressure-treated lumber; full-frame work in stucco is patched
+  - {id: masonry_anchors, description: "Concrete screws and anchors", kind: material, unit: ea,
+     quantity: "windows_small + windows_large + patio_doors + exterior_doors + opening_count", price_key: wd_anchors_ea,
+     when: "wall >= 2 and install >= 2 and windows_small + windows_large + patio_doors + exterior_doors + opening_count > 0"}
+  - {id: masonry_buck, description: "Pressure-treated wood buck, supplied and installed", kind: material, unit: lf,
+     quantity: "windows_small * 14 + windows_large * 20 + patio_doors * 22 + exterior_doors * 18 + opening_casing_lf",
+     waste: "0.10", price_key: wd_buck_lf,
+     when: "wall == 2 and install >= 2 and windows_small + windows_large + patio_doors + exterior_doors + opening_count > 0"}
+  - {id: stucco_patch, description: "Stucco patch around the opening", kind: labor, unit: ea,
+     quantity: "windows_small + windows_large + patio_doors + exterior_doors + opening_count", price_key: wd_stucco_patch_ea,
+     when: "wall >= 2 and install == 3 and windows_small + windows_large + patio_doors + exterior_doors + opening_count > 0"}
+  - {id: hardware, description: "Locksets and hinges", kind: material, unit: ea, quantity: "exterior_doors + interior_doors + opening_doors",
+     price_key: wd_hardware_ea, when: "exterior_doors + interior_doors + opening_doors > 0"}
+  # casing = opening perimeter: small window 14 ft, large 20, patio 22, exterior door 18, interior door 34 (both sides); list rows from their size
   - {id: casing, description: "Interior casing, supplied and installed", kind: material, unit: lf,
-     quantity: "windows_small * 14 + windows_large * 20 + patio_doors * 22 + exterior_doors * 18 + interior_doors * 34",
+     quantity: "windows_small * 14 + windows_large * 20 + patio_doors * 22 + exterior_doors * 18 + interior_doors * 34 + opening_casing_lf",
      waste: "0.05", price_key: wd_casing_lf,
-     when: "casing and windows_small + windows_large + patio_doors + exterior_doors + interior_doors > 0"}
+     when: "casing and windows_small + windows_large + patio_doors + exterior_doors + interior_doors + opening_count > 0"}
   - {id: permit, description: "Building permit", kind: other, unit: ea, quantity: "1", price_key: wd_permit_ea,
      when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: wd_inspect_ea, when: "inspections > 0"}

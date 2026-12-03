@@ -13,6 +13,7 @@ its lines and makes new ones, but the items stay the same.
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_HALF_UP
 
@@ -65,11 +66,24 @@ def _supplier(conn, company_id: str, price_key: str | None) -> str | None:
     return row["supplier"]
 
 
+def _list_row(ln) -> str:
+    """'<list>:<row>' for a line made from a list question's row (calc_json per_row / row), else ''."""
+    try:
+        calc = json.loads(ln["calc_json"] or "{}")
+    except (TypeError, ValueError, IndexError, KeyError):
+        return ""
+    if not isinstance(calc, dict) or not calc.get("per_row") or calc.get("row") in (None, ""):
+        return ""
+    return f"{calc['per_row']}:{calc['row']}"
+
+
 def bom_for_section(conn, company_id: str, section_id: int) -> list[dict]:
     """One trade section's bill of materials: its material lines, aggregated by price book item.
 
     Only construction trades have one (services and 'custom' return []).
-    Lines sharing a price key and unit are one row; hand lines (no price
+    Lines sharing a price key and unit are one row, except lines from a list
+    question's rows (each window or shutter size is its own row, item_key
+    '<price_key>#<list>:<row>'); hand lines (no price
     key) group by description and unit under item_key 'hand:<description>'.
     The order quantity adds each line's waste before rounding, so lines
     with different waste still order the right amount.
@@ -91,7 +105,13 @@ def bom_for_section(conn, company_id: str, section_id: int) -> list[dict]:
     for ln in conn.execute(
             "SELECT * FROM line_items WHERE trade_section_id = ? AND kind = 'material' ORDER BY sort_order, id",
             (section_id,)):
-        if ln["price_key"]:
+        row = _list_row(ln)
+        if ln["price_key"] and row:
+            # a list row (one window, one shutter) is its own thing to order, not lumped with the
+            # other sizes on the same price (2026-12-01, David: two window sizes showed as one row)
+            key = ("row", ln["price_key"], row, ln["unit"])
+            item_key = f"{ln['price_key']}#{row}"
+        elif ln["price_key"]:
             key = ("key", ln["price_key"], ln["unit"])
             item_key = ln["price_key"]
         else:

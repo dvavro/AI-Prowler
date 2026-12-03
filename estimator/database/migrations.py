@@ -1014,6 +1014,31 @@ ALTER TABLE auto_runs ADD COLUMN keep_approved INTEGER NOT NULL DEFAULT 1 CHECK 
     (31, "AI Auto Run shows the AI's live progress", """
 ALTER TABLE auto_runs ADD COLUMN live_json TEXT
 """),
+    # 2026-11-30 (David): an example picture for a price book material item ("price:<price_key>") or a trade's choice
+    # ("choice:<module>/<question>/<column>/<value>", e.g. the casement window style), shown in the windows list, its
+    # hover pop-ups and on the customer's quote. The company's own picture replaces the trade's built-in drawing. Small
+    # (the browser shrinks it to 800 px), so it's kept in the database and goes with its backups.
+    (32, "example pictures for price book items and trade choices", """
+CREATE TABLE item_pictures (
+    company_id   TEXT NOT NULL,
+    ref          TEXT NOT NULL,
+    mime         TEXT NOT NULL,
+    data         BLOB NOT NULL,
+    uploaded_by  TEXT,
+    uploaded_at  TEXT NOT NULL,
+    PRIMARY KEY (company_id, ref)
+)
+"""),
+    # 2026-12-01 (David: "the whole inspection must be zip code based and work across all 50 states"): the zip's
+    # county (the energy code's climate zone and many permit offices go by county) and its center point. A row
+    # cached before this has county NULL and is filled the next time that zip is looked up; '' means looked up
+    # and the county service had none.
+    (33, "zip codes know their county", """
+ALTER TABLE zip_cache ADD COLUMN latitude TEXT;
+ALTER TABLE zip_cache ADD COLUMN longitude TEXT;
+ALTER TABLE zip_cache ADD COLUMN county TEXT;
+ALTER TABLE zip_cache ADD COLUMN county_fips TEXT
+"""),
 ]
 
 

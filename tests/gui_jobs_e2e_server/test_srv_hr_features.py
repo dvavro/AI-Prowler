@@ -39,7 +39,8 @@ import pytest
 from playwright.sync_api import expect
 
 from test_srv_hr_apps import (_admin_sign_in, _crew_user_id, _http, _json,  # noqa: F401
-                              _portal_sign_in, hr, page_for)
+                              _portal_sign_in, hr, note_test_employee, page_for,
+                              remove_leftover_ztest_employees, unnote_test_employee)
 
 TODAY = dt.date.today()
 D = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()          # noqa: E731
@@ -63,6 +64,9 @@ def team(hr):
         return api
 
     david, vicki_admin = admin_api(hr["owner"]), admin_api(hr["manager"])
+    # 2026-12-01 (David): first remove what an earlier, interrupted run left (its teardown never ran) - the HR app's
+    # overnight reminders to those test employees bounced back to the owner's inbox
+    remove_leftover_ztest_employees(david)
     emps = []
     for n, (who, email) in enumerate(((hr["crew"], f"ztest.hf1.{RUN.lower()}+hrtest@example.com"),
                                       (hr["manager"], f"ztest.hf2.{RUN.lower()}+hrtest@example.com")), 1):
@@ -73,6 +77,7 @@ def team(hr):
                            "start_date": D(-40), "manager_name": hr["owner"].name},
             "compensation": {"pay_type": "hourly", "pay_rate": 21.5, "pay_frequency": "Bi-weekly"}})
         assert st == 200 and r.get("id"), f"create ZTEST HF{n}: {st} {r}"
+        note_test_employee(r["id"], f"ZTEST HF{n} {RUN}")
         emps.append(r["id"])
     users = {u["name"].lower(): u["id"] for u in david("GET", "/aiprowler-users")[1]["users"]}
     for emp_id, who in zip(emps, (hr["crew"], hr["manager"])):
@@ -103,6 +108,8 @@ def team(hr):
     left = [e for e in r.get("employees", []) if "+hrtest@" in (e.get("personal_email") or "")
             and RUN in (e.get("last_name") or "")]
     assert not left, f"ZTEST employees left on the server: {[e['id'] for e in left]}"
+    for emp_id in emps:
+        unnote_test_employee(emp_id)
 
 
 def _ok(res, what):

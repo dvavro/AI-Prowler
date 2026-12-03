@@ -6361,6 +6361,42 @@ def _capture_stdout():
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── FastMCP server — version-aware instructions ───────────────────────────────
+# Coding workflow (v10.0.0, 2026-12-03, David). Appended to _INSTRUCTIONS so
+# every coding session on a Personal install uses the coding tools the same
+# way. The tools are Tier A (personal only), so this block is cut back out of
+# the server's instructions once server mode is known (see _IS_SERVER_MODE).
+_CODING_INSTRUCTIONS_MARK = (
+    "\n\n"
+    "═══════════════════════════════════════════════════════════════\n"
+    " CODING WORKFLOW (Personal installs — when editing code)\n"
+    "═══════════════════════════════════════════════════════════════\n"
+    "Search learnings first as always, then:\n"
+    "  1. ORIENT: project_overview(root) once per session — it shows the\n"
+    "     project's rules file (AI_PROWLER_CODING_NOTES.md / CLAUDE.md).\n"
+    "     Follow those rules over anything general.\n"
+    "  2. UNDERSTAND before changing: find_definition, find_references,\n"
+    "     call_graph (read files on disk — never stale); read_file_lines for\n"
+    "     the exact code; git_log / git_blame to see why code is the way it is.\n"
+    "     Run find_references BEFORE changing any function's signature or\n"
+    "     behaviour, and check every caller it lists.\n"
+    "  3. PROTECT: checkpoint_files(...) before a multi-file or risky change.\n"
+    "  4. EDIT with apply_patch (unified diff, 2-3 context lines per hunk).\n"
+    "     Prefer it to str_replace_in_file / line_replace_in_file: it checks\n"
+    "     context, keeps encoding and line endings, fixes uniform indentation\n"
+    "     slips, and refuses a .py edit that would not parse. Use\n"
+    "     dry_run=True for large changes. If a hunk fails, re-read the file\n"
+    "     and rebuild the hunk — never guess.\n"
+    "  5. VERIFY: syntax_check / compile_check, then tests_for_file and\n"
+    "     run_tests with ONLY those paths. Never run the full suite unless\n"
+    "     the user asks (run_tests refuses without paths). GUI E2E tests run\n"
+    "     in human mode automatically. For HTTP handlers: http_probe; for\n"
+    "     PWA pages: pwa_check; for runtime errors: tail_log(filter='error').\n"
+    "  6. REPORT: git_diff for a summary of what changed. Tell the user what\n"
+    "     you verified and what you could not. Edits re-index automatically\n"
+    "     when the file is in an indexed folder.\n"
+    "  If the project rules or a learning conflict with this list, they win."
+)
+
 # The instructions= parameter was added in mcp >= 1.2.0.
 # We extract the text into _INSTRUCTIONS and detect support at runtime so the
 # server starts cleanly on older installs and upgrades automatically benefit.
@@ -6495,6 +6531,7 @@ _INSTRUCTIONS = (
     "    6. Adjust any the user disagrees with\n\n"
 
     "Tool sequence: search_learnings → search_documents → (record_learning if new info)"
+    + _CODING_INSTRUCTIONS_MARK
 )
 
 import inspect as _inspect
@@ -6604,6 +6641,17 @@ def _detect_server_mode() -> bool:
 
 _IS_SERVER_MODE: bool = _detect_server_mode()
 
+# v10.0.0: the coding-workflow section names Tier A (personal-only) tools, so
+# a server's handshake instructions drop it. FastMCP keeps the text on its
+# low-level server object; best-effort — a failure only leaves extra text.
+if _IS_SERVER_MODE:
+    _INSTRUCTIONS = _INSTRUCTIONS.replace(_CODING_INSTRUCTIONS_MARK, "")
+    try:
+        if getattr(mcp._mcp_server, "instructions", None):
+            mcp._mcp_server.instructions = _INSTRUCTIONS
+    except Exception as _exc:
+        _log.warning("Could not drop coding instructions in server mode: %s", _exc)
+
 # The Tier A tools: suppressed for ALL roles in server mode. (Count drifts
 # as tools are added — see the log line just below for the live count
 # rather than trusting a number in this comment.)
@@ -6612,6 +6660,14 @@ _TIER_A_SUPPRESSED: frozenset = frozenset({
     "compile_check", "syntax_check", "lint_check",
     "run_script", "run_script_start", "run_script_status", "run_script_kill",
     "check_python_import",
+    # Coding tools (coding_tools.py, v10.0.0 2026-12-03, David) — patch edits,
+    # pytest runs, git, checkpoints, log tails, localhost probes, Playwright
+    # page checks: all run code or read/write the host freely, personal only.
+    "apply_patch", "run_tests", "tests_for_file",
+    "find_definition", "find_references", "call_graph",
+    "git_status", "git_diff", "git_log", "git_blame",
+    "checkpoint_files", "list_checkpoints", "rollback_checkpoint",
+    "tail_log", "http_probe", "pwa_check", "project_overview",
     # Host filesystem writes NOT scoped by _check_personal_write_scope() —
     # backup/restore/approval-management tools, still operator/dev-only.
     # create_file, write_file, str_replace_in_file,
@@ -7172,6 +7228,38 @@ try:
     _log.info("Estimator tools registered: %s", _register_estimator(mcp))
 except Exception as _exc:  # the Estimator must never stop AI-Prowler starting
     _log.warning("Estimator tools not loaded: %s", _exc)
+
+# Coding tools (v10.0.0, 2026-12-03, David): apply_patch, run_tests, code
+# intelligence, git, checkpoints, tail_log, http_probe, pwa_check,
+# project_overview. Registered after the mcp.tool monkeypatch so Tier A hides
+# them on a server. The hooks are looked up at CALL time (lambdas), so the
+# helpers they name may be defined further down this file.
+def _coding_tools_hooks():
+    from types import SimpleNamespace as _NS
+    return _NS(
+        resolve_read=lambda p: _resolve_allowlisted_path(p),
+        resolve_write=lambda p, queue=True: _resolve_writable_path(p, queue_approval=queue),
+        read_text=lambda p: _read_text_preserving_endings(p),
+        apply_le=lambda t, le: _apply_line_ending(t, le),
+        make_backup=lambda p: _make_backup(p),
+        write_counter=lambda: _check_and_increment_write_counter(),
+        overwrite=lambda p, data: _ss_overwrite_user_file(p, data),
+        schedule_reindex=lambda p: _auto_reindex_schedule(p),
+        state_dir=str(Path.home() / ".ai-prowler"),
+        log_dir=str(_LOG_DIR),
+        python_exe=(os.path.join(os.environ.get("LocalAppData", ""), "Programs", "Python",
+                                 "Python311", "python.exe")
+                    if os.path.isfile(os.path.join(os.environ.get("LocalAppData", ""), "Programs",
+                                                   "Python", "Python311", "python.exe"))
+                    else sys.executable),
+    )
+
+
+try:
+    import coding_tools as _coding_tools
+    _log.info("Coding tools registered: %s", _coding_tools.register(mcp, _coding_tools_hooks()))
+except Exception as _exc:  # coding tools must never stop AI-Prowler starting
+    _log.warning("Coding tools not loaded: %s", _exc)
 
 # Estimator web app (Coder 2, Sprint 1): http://localhost:8770/estimator/ in its
 # own thread. Only in AI-Prowler's own HTTP server process (_IS_HTTP_SERVER),
@@ -10045,7 +10133,13 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
 
         "  • Dev tools (run/check code without leaving the conversation):\n"
         "      syntax_check, compile_check, check_python_import, lint_check,\n"
-        "      run_script, run_script_start, run_script_status, run_script_kill\n\n"
+        "      run_script, run_script_start, run_script_status, run_script_kill\n"
+        "    Coding tools (personal installs — see CODING TOOLS below):\n"
+        "      project_overview, apply_patch, run_tests, tests_for_file,\n"
+        "      find_definition, find_references, call_graph,\n"
+        "      git_status, git_diff, git_log, git_blame,\n"
+        "      checkpoint_files, list_checkpoints, rollback_checkpoint,\n"
+        "      tail_log, http_probe, pwa_check\n\n"
 
         "  • Indexing & admin:\n"
         "      index_path, update_tracked_directories, list_tracked_directories,\n"
@@ -10276,19 +10370,21 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
         "  capability. search_documents still works for code files in server\n"
         "  mode, just without exact-match/line-number precision.\n\n"
 
-        "EDITING FILES — REINDEX WHEN DONE\n"
+        "EDITING FILES — RE-INDEXING IS AUTOMATIC\n"
         + "-" * 30 + "\n"
         "Write tools (create_file, write_file, str_replace_in_file,\n"
-        "line_replace_in_file, restore_backup) do NOT\n"
-        "auto-index. They write to disk and create backups, but ChromaDB is\n"
-        "NOT updated until you ask for it.\n"
-        "  • Make ALL your edits to a file first (any number of\n"
-        "    str_replace_in_file / line_replace_in_file\n"
-        "    calls).\n"
-        "  • When you are DONE editing that file, call reindex_file(path)\n"
-        "    ONCE to sync it into the database.\n"
-        "  • Do NOT call reindex_file between every edit — one call at the\n"
-        "    end of the edit session per file is correct.\n"
+        "line_replace_in_file, apply_patch, rollback_checkpoint) write to disk,\n"
+        "create backups, and then QUEUE the file for re-indexing (v10.0.0).\n"
+        "A background thread re-indexes it a few seconds after the last edit,\n"
+        "on the database's own writer thread — so a burst of edits re-indexes\n"
+        "once, and the HTTP server is never blocked. Each tool's reply says\n"
+        "'Index: queued …' or 'not in an indexed folder' (access-only and\n"
+        "untracked folders are never indexed — nothing to do there).\n"
+        "  • You do NOT need to call reindex_file after editing. Call it only\n"
+        "    if you need the index updated immediately, or for a file changed\n"
+        "    outside AI-Prowler (by the user, git, or a script).\n"
+        "  • restore_backup does not queue a re-index — call reindex_file\n"
+        "    after it if the file is in an indexed folder.\n"
         "  • For a whole folder, use reindex_directory() instead of many\n"
         "    reindex_file() calls; reindex_all() rebuilds every tracked path\n"
         "    (the nuclear option — slow, rarely needed).\n"
@@ -10312,8 +10408,8 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
           "    old_str so it does not have this blank-line limitation.\n"
           "    Example: line_replace_in_file(path, 42, 44, code, dedent=True)\n"
           "             str_replace_in_file(path, old, new, dedent=True)\n"
-        "  Rationale: re-embedding on every write deadlocked the HTTP server\n"
-        "  on large files; explicit end-of-session reindex avoids that.\n"
+        "  Rationale: re-embedding INSIDE the write call deadlocked the HTTP\n"
+        "  server on large files (v7.0.0); the background queue avoids that.\n"
         "  Server mode: create_file/write_file/str_replace_in_file/\n"
         "  line_replace_in_file/create_directory are\n"
         "  scoped to the caller's own personal directory (blocked entirely if\n"
@@ -10339,6 +10435,51 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
         "                                  long-running scripts (tests, builds)\n"
         "  Server mode: NONE of these dev tools are available to any role —\n"
         "  code execution and static-analysis tools are personal-install-only.\n\n"
+
+        "CODING TOOLS — WORKING ON A CODE PROJECT (v10.0.0, personal only)\n"
+        + "-" * 30 + "\n"
+        "  Orient\n"
+        "  project_overview(root)       — version, git state, folders, modules,\n"
+        "                                  test groups + the project's rules file\n"
+        "                                  (AI_PROWLER_CODING_NOTES.md / CLAUDE.md).\n"
+        "                                  Call FIRST; root is remembered after.\n"
+        "  Understand (reads files on disk — never a stale index)\n"
+        "  find_definition(symbol)      — where a Python/JS name is defined\n"
+        "  find_references(symbol)      — every use: .py via AST, plus .js/.html/\n"
+        "                                  .bat/.iss/.json/.md. Run BEFORE changing\n"
+        "                                  a function's signature or behaviour.\n"
+        "  call_graph(function, depth)  — callers (1-3 levels) and callees\n"
+        "  git_log / git_blame          — history of a file / lines, and WHY\n"
+        "  git_status / git_diff        — what has changed so far (read-only)\n"
+        "  Protect\n"
+        "  checkpoint_files(paths)      — snapshot files before a risky change;\n"
+        "  list_checkpoints / rollback_checkpoint(id) — restore them (current\n"
+        "                                  versions are backed up first)\n"
+        "  Edit\n"
+        "  apply_patch(filepath, patch) — PREFERRED code edit: a unified diff\n"
+        "                                  (2-3 context lines per hunk). Checks the\n"
+        "                                  context, keeps encoding/BOM/CRLF, fixes a\n"
+        "                                  uniform indentation slip, refuses a .py\n"
+        "                                  edit that would not parse, all hunks or\n"
+        "                                  none. dry_run=True to preview.\n"
+        "  Verify\n"
+        "  tests_for_file(filepath)     — which test files cover a source file\n"
+        "  run_tests(paths)             — targeted pytest run, short summary\n"
+        "                                  (counts, failures, first traceback).\n"
+        "                                  Refuses a full-suite run unless\n"
+        "                                  full=True — only when the user asks.\n"
+        "                                  GUI E2E paths run in --human mode.\n"
+        "                                  Uses a throwaway test database.\n"
+        "  tail_log(name, filter)       — AI-Prowler's own logs (mcp, startup,\n"
+        "                                  audit, stdio), e.g. filter='error'\n"
+        "  http_probe(url)              — call a localhost endpoint, see status\n"
+        "                                  and body (auth='local' adds the token)\n"
+        "  pwa_check(url)               — load a localhost page headless: JS\n"
+        "                                  errors, failed requests, screenshot\n"
+        "  Order of work: project_overview → find_references/call_graph →\n"
+        "  checkpoint_files → apply_patch → syntax_check → tests_for_file →\n"
+        "  run_tests → git_diff to report. The project's rules file wins.\n"
+        "  Server mode: none of the coding tools exist on a server.\n\n"
 
         "COMMUNICATIONS — EMAIL, SMS, WHATSAPP\n"
         + "-" * 30 + "\n"
@@ -25917,8 +26058,109 @@ def _reindex_file_after_write(filepath: str, *, was_new: bool = False) -> None:
     whole tree. Writes still create backups and land on disk immediately; they
     just no longer touch ChromaDB. Kept as a stub so existing call sites and any
     external references remain valid.
+
+    v10.0.0 (2026-12-03, David): now forwards to _auto_reindex_schedule(), which
+    does NOT re-embed on the request thread — it only queues the path; a
+    background thread re-indexes it a few seconds later through _db_write (the
+    single DB-writer thread), the same path reindex_file() uses. That fixes the
+    stale-grep problem without bringing back the v7.0.0 deadlock.
+    Returns the one-line status for the tool's reply.
     """
-    return
+    try:
+        return _auto_reindex_schedule(filepath)
+    except Exception as exc:          # indexing must never fail a write
+        _log.warning("auto-reindex schedule failed for %s: %s", filepath, exc)
+        return "not queued — call reindex_file() when done editing"
+
+
+# ── Background auto re-index (v10.0.0) ──────────────────────────────────────
+# Writes queue their file here; one daemon thread waits until a file has been
+# quiet for _AUTO_REINDEX_DEBOUNCE_SEC (so a burst of edits re-indexes once),
+# then re-indexes it on the DB-writer thread. Only files under an INDEXED root
+# (~/.rag_auto_update_dirs.json) are queued — access-only and untracked
+# folders are never indexed, so nothing happens for them.
+_AUTO_REINDEX_DEBOUNCE_SEC = 3.0
+_auto_reindex_pending: dict = {}          # resolved path -> time last queued
+_auto_reindex_lock = threading.Lock()
+_auto_reindex_thread = None
+
+
+def _is_indexed_path(resolved: str) -> bool:
+    try:
+        from rag_preprocessor import load_auto_update_list
+        entries = load_auto_update_list() or []
+    except Exception:
+        return False
+    for e in entries:
+        if _path_is_under(resolved, e):
+            return True
+    return False
+
+
+def _auto_reindex_schedule(filepath: str) -> str:
+    """Queue filepath for a background re-index. Returns a one-line status."""
+    try:
+        resolved = str(Path(filepath).resolve(strict=False))
+    except Exception:
+        return "not queued (bad path)"
+    if not _is_indexed_path(resolved):
+        return "not in an indexed folder — nothing to re-index"
+    global _auto_reindex_thread
+    with _auto_reindex_lock:
+        _auto_reindex_pending[resolved] = _time.time()
+        # Under pytest the queue is kept (tests inspect it) but no thread runs
+        # unless a test opts in — no surprise embedding work in a test run.
+        if "pytest" in sys.modules and not os.environ.get("AIPROWLER_ALLOW_AUTO_REINDEX_IN_TESTS"):
+            return "queued (worker not started under pytest)"
+        if _auto_reindex_thread is None or not _auto_reindex_thread.is_alive():
+            _auto_reindex_thread = threading.Thread(target=_auto_reindex_worker,
+                                                    name="auto-reindex", daemon=True)
+            _auto_reindex_thread.start()
+    return f"queued — re-indexes automatically in ~{_AUTO_REINDEX_DEBOUNCE_SEC:.0f}s"
+
+
+def _auto_reindex_one(resolved: str) -> None:
+    from rag_preprocessor import index_file_list, get_chroma_client, COLLECTION_NAME
+
+    def _job():
+        try:
+            client, embedding_func = get_chroma_client()
+            coll = client.get_or_create_collection(name=COLLECTION_NAME,
+                                                   embedding_function=embedding_func)
+            coll.delete(where={"filepath": resolved})
+        except Exception as exc:
+            _log.warning("auto-reindex: purge failed for %s: %s", resolved, exc)
+        if not Path(resolved).is_file():
+            return {"chunks": 0}
+        return index_file_list([resolved], label="auto_reindex",
+                               root_directory=str(Path(resolved).parent),
+                               indexer_user=None, force=True)
+
+    stats = _db_write(_job, timeout=900.0)
+    _log.info("auto-reindex: %s -> %s chunk(s)", resolved,
+              stats.get("chunks", "?") if isinstance(stats, dict) else "?")
+
+
+def _auto_reindex_worker() -> None:
+    global _auto_reindex_thread
+    idle_rounds = 0
+    while True:
+        _time.sleep(1.0)
+        now = _time.time()
+        with _auto_reindex_lock:
+            ready = [p for p, t in _auto_reindex_pending.items()
+                     if now - t >= _AUTO_REINDEX_DEBOUNCE_SEC]
+            for p in ready:
+                _auto_reindex_pending.pop(p, None)
+            idle_rounds = 0 if (ready or _auto_reindex_pending) else idle_rounds + 1
+            if idle_rounds >= 60:                 # ~60s with nothing queued: exit.
+                _auto_reindex_thread = None       # decided under the lock, so a new
+                return                            # schedule() always starts a fresh worker
+        for p in ready:
+            try:
+                _auto_reindex_one(p)
+            except Exception as exc:
+                _log.warning("auto-reindex failed for %s: %s", p, exc)
 
 
 # ── Parent directory must exist (helper for create_file / write_file) ────────
@@ -26049,7 +26291,7 @@ def create_file(filepath: str, content: str, encoding: str = "text", ctx: "Conte
     mode_note = " [binary/base64]" if encoding == "base64" else ""
     return (f"✅ Created {resolved}{mode_note}\n"
             f"   {len(content_bytes):,} bytes written\n"
-            f"   NOT yet indexed — call reindex_file({resolved!r}) when done editing.")
+            f"   Index: {_reindex_file_after_write(resolved, was_new=True)}")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -26178,7 +26420,7 @@ def write_file(filepath: str, content: str, verify_after_write: bool = False, en
         f"✅ Wrote {resolved}{mode_note}",
         f"   {old_size:,} bytes  →  {len(content_bytes):,} bytes",
         f"   Backup: {backup_path}",
-        f"   NOT yet indexed — call reindex_file() when done editing.",
+        f"   Index: {_reindex_file_after_write(resolved)}",
     ]
     if verify_after_write and encoding == "text":
         out.append("")
@@ -26539,7 +26781,7 @@ def str_replace_in_file(filepath: str,
         f"   {size:,} bytes  →  {new_byte_count:,} bytes",
         f"   Encoding: {file_encoding}",
         f"   Backup: {backup_path}",
-        f"   NOT yet indexed — call reindex_file() when done editing.",
+        f"   Index: {_reindex_file_after_write(resolved)}",
     ]
     if _backslash_note:
         out.append(_backslash_note.rstrip())
@@ -26735,7 +26977,7 @@ def line_replace_in_file(filepath: str,
         f"   {size:,} bytes  →  {new_byte_count:,} bytes",
         f"   Encoding: {file_encoding}",
         f"   Backup: {backup_path}",
-        f"   NOT yet indexed — call reindex_file() when done editing.",
+        f"   Index: {_reindex_file_after_write(resolved)}",
         "",
         "─── Verify (5 lines before, change region, 5 lines after) ───",
     ]

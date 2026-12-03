@@ -45,9 +45,45 @@ def whisper_label(installed: bool) -> str:
     return "  Whisper installed" if installed else "  Whisper not installed — voicemails won't be transcribed"
 
 INT_FIELDS = ("voice_negotiation_steps", "voice_transcript_days", "voice_voicemail_seconds",
-              "voice_max_call_minutes", "voice_calls_per_hour")
-BOOL_FIELDS = ("voice_voicemail", "voice_repeat_customers", "voice_save_audio", "voice_relay", "voice_text_people")
+              "voice_max_call_minutes", "voice_calls_per_hour", "voice_speech_wait", "voice_retries")
+BOOL_FIELDS = ("voice_voicemail", "voice_repeat_customers", "voice_save_audio", "voice_relay", "voice_text_people",
+               "voice_menu", "voice_staff_as_customer", "voice_same_for_all")
 TEXT_FIELDS = ("voice_greeting", "voice_transfer_number", "voice_house_rules")
+
+# 2026-12-02 (David: hover help so the user can decide when and why to turn on Natural voice)
+RELAY_HELP = (
+    "Natural voice (Twilio ConversationRelay)\n\n"
+    "OFF — standard voice: Twilio's older text-to-speech voice. The caller must wait for the assistant to "
+    "finish talking, and there's a short pause after each thing they say.\n\n"
+    "ON — natural voice: a newer, more human-sounding voice. Callers can interrupt mid-sentence and it "
+    "stops to listen, replies come faster, and the call feels like talking to a person. The whole call "
+    "runs over one live connection, so a slow step is less likely to end the call with "
+    "\"application error\".\n\n"
+    "Turn it on when: customers call this line, and you want them to stay on and book rather than hang up "
+    "on a robot.\n"
+    "Leave it off when: you want the lowest cost per minute, or you haven't done the Twilio step below.\n\n"
+    "Before turning it on — accept Twilio's AI/ML terms (required):\n"
+    "  1. Log in to the Twilio Console (console.twilio.com).\n"
+    "  2. Go to Communications → Voice → Settings.\n"
+    "  3. Open the Privacy & Security tab and scroll to the bottom.\n"
+    "  4. Tick \"I understand use of these features is subject to the Predictive and Generative AI/ML "
+    "Features Addendum\" and click Save.\n"
+    "  If that box isn't ticked, Twilio refuses natural voice and every call quietly uses the standard "
+    "voice (Twilio's error log shows error 95250). Ticking it agrees to Twilio's AI terms for the whole "
+    "Twilio account, including subaccounts.\n\n"
+    "Cost (Twilio US prices, Dec 2026 — check twilio.com/voice/pricing, they change):\n"
+    "  • Both: incoming call minutes, about $0.0085 a minute on a local number.\n"
+    "  • Standard voice: speech recognition, $0.02 for each time the caller speaks (per 15 seconds "
+    "of listening) — about 2–3 times a minute, so roughly $0.04–$0.06 a minute.\n"
+    "  • Natural voice: $0.07 a minute for the whole call (speech recognition and voice included).\n"
+    "  • A typical 4-minute booking call: about $0.20–$0.28 standard, about $0.31 natural — roughly "
+    "4–12 cents more a call.\n"
+    "  • 100 such calls a month: about $20–$28 standard vs about $31 natural.\n"
+    "  • The AI's own cost (your Agent API Key) is the same either way.\n"
+    "  At 100 calls a month the difference is about $4–$12 a month — one extra booked job covers "
+    "months of it.\n\n"
+    "Employees and customers both get it. If it can't start for any reason, the call falls back to the "
+    "standard voice instead of failing.")
 
 
 # ── the server's team (same ids the server gives users at sign-in) ─────────────
@@ -109,7 +145,8 @@ def load(db: str, edition: str) -> dict:
 def form_to_values(form: dict, edition: str) -> dict:
     """Screen strings → typed settings. Raises ValueError with a plain message."""
     out = {}
-    for k in ("voice_mode", "voice_voice", "voice_negotiation", "voice_when_unsure", "voice_whisper_model"):
+    for k in ("voice_mode", "voice_voice", "voice_negotiation", "voice_when_unsure", "voice_whisper_model",
+              "voice_speech_model"):
         if k in form:
             out[k] = str(form[k])
     for k in TEXT_FIELDS:
@@ -138,7 +175,7 @@ def form_to_values(form: dict, edition: str) -> dict:
             out["voice_topics"] = [
                 {"name": str(t.get("name") or "").strip(), "listen": str(t.get("listen") or "").strip(),
                  "employee": str(t.get("employee") or ""), "backup": str(t.get("backup") or ""),
-                 "on": t.get("on", True) is not False}
+                 "on": t.get("on", True) is not False, "key": str(t.get("key") or "").strip()}
                 for t in form["voice_topics"] if str(t.get("name") or "").strip()]
     return out
 
@@ -147,9 +184,12 @@ def _nice(key: str) -> str:
     return key.replace("voice_", "").replace("_", " ")
 
 
-def save(db: str, form: dict, edition: str, team: list | None = None) -> tuple[bool, str]:
+def save(db: str, form: dict, edition: str, team: list | None = None,
+         baseline: dict | None = None) -> tuple[bool, str]:
     """Save the whole tab at once (so combined rules — e.g. voicemail needs an unrouted handler —
-    are checked together). team: the server's people, used to check pickers."""
+    are checked together). team: the server's people, used to check pickers.
+    baseline: what the tab showed when it opened - only what the user changed since then is written, so a tab
+    opened earlier doesn't undo a change made in the other tab (Phone and Web forms share the routing)."""
     try:
         values = form_to_values(form, edition)
     except ValueError as e:
@@ -158,6 +198,8 @@ def save(db: str, form: dict, edition: str, team: list | None = None) -> tuple[b
     # built-in topics with blank employee/backup and "on", which counted as a change nobody made).
     current = desk_db.get_settings(db)
     values = {k: v for k, v in values.items() if _same_form(k, current.get(k)) != _same_form(k, v)}
+    if baseline is not None:
+        values = {k: v for k, v in values.items() if k not in baseline or _same_form(k, baseline.get(k)) != _same_form(k, v)}
     mode = dict(MODE_LABELS).get(values.get("voice_mode", current.get("voice_mode", "")), "")
     if not values:
         return True, "Phone settings saved (nothing changed)." + (f" Calls: {mode}." if mode else "")
@@ -178,7 +220,8 @@ def _same_form(key: str, value):
     employee/backup and on=True when missing; text is stripped; lists stay lists."""
     if key == "voice_topics":
         return [(str(t.get("name") or "").strip(), str(t.get("listen") or "").strip(),
-                 str(t.get("employee") or ""), str(t.get("backup") or ""), t.get("on", True) is not False)
+                 str(t.get("employee") or ""), str(t.get("backup") or ""), t.get("on", True) is not False,
+                 str(t.get("key") or "").strip())
                 for t in (value or []) if str(t.get("name") or "").strip()]
     if isinstance(value, str):
         return value.strip()
@@ -228,7 +271,8 @@ def setup_check(db: str, edition: str, *, base: str = "", sms_config: dict | Non
             ok, why = False, str(e)
         lines.append((ok, "The AI is ready (Agent API Key)" if ok else f"The AI can't answer yet: {why}"))
         if s.get("voice_relay"):
-            lines.append((True, "Natural voice is on — needs Twilio's AI/ML Features Addendum accepted"))
+            lines.append((True, "Natural voice is on — needs Twilio's AI/ML Features Addendum accepted "
+                                "(Twilio Console → Voice → Settings → Privacy & Security, tick the box, Save)"))
     if mode == "messages" or s.get("voice_voicemail"):
         try:
             import desk_transcribe
@@ -365,6 +409,194 @@ def caller_choices(db: str, limit: int = 200) -> list:
 
 # ── the tab ────────────────────────────────────────────────────────────────────
 
+PHONE_ROUTING_NOTE = ("Phone calls only — website requests have their own routing on the Web forms tab, so "
+                      "changing this doesn't change that.")
+WEB_ROUTING_NOTE = ("Website only — phone calls have their own routing on the Phone tab, so changing this doesn't "
+                    "change that.")
+
+
+def web_load(db: str) -> dict:
+    """The website's routing as the Web forms tab shows it (a copy of the phone's until it's been saved)."""
+    s = desk_db.get_settings(db)
+    w = {k: s.get(k) for k in vs.WEB_DEFAULTS}
+    return w if s.get("web_topics") else vs.web_seed(s)
+
+
+def web_save(db: str, form: dict, edition: str, team: list | None = None,
+             baseline: dict | None = None) -> tuple[bool, str]:
+    """Save the Web forms tab's routing. form: {"web_unrouted_to": id, "web_topics": [rows]}. Written when it
+    differs from what the tab opened with (baseline), or the first time (so the website keeps its own copy)."""
+    values = {"web_unrouted_to": str(form.get("web_unrouted_to") or ""),
+              "web_topics": [{"path": str(t.get("path") or ""), "name": str(t.get("name") or "").strip(),
+                              "employee": str(t.get("employee") or ""), "backup": str(t.get("backup") or ""),
+                              "on": t.get("on", True) is not False} for t in (form.get("web_topics") or [])]}
+    stored = desk_db.get_settings(db)
+    first = not stored.get("web_topics")
+    if not first and baseline is not None:
+        values = {k: v for k, v in values.items() if baseline.get(k) != v}
+    if not values:
+        return True, "Website routing saved (nothing changed)."
+    old = vs.team_fn
+    if team is not None:
+        vs.team_fn = lambda: team
+    try:
+        desk_db.set_settings(db, values, edition=edition)
+    except desk_db.DeskError as e:
+        return False, f"Not saved: {e}."
+    finally:
+        vs.team_fn = old
+    return True, "Website routing saved."
+
+
+def gui_helpers():  # pragma: no cover - GUI
+    """(combo, row) - the Phone tab's look, for other tabs that show the routing editor."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    def combo(parent, pairs, value, width=40):
+        var = tk.StringVar(value=dict(pairs).get(value, pairs[0][1]))
+        cb = ttk.Combobox(parent, textvariable=var, state="readonly", width=width, values=[l for _, l in pairs])
+        try:
+            import desk_gui_agent
+            desk_gui_agent.calm(cb)
+        except Exception:  # noqa: BLE001
+            pass
+        return var, cb, (lambda: {l: v for v, l in pairs}.get(var.get(), ""))
+
+    def row(parent, label, width=30):
+        r = ttk.Frame(parent); r.pack(fill="x", pady=(2, 0))
+        ttk.Label(r, text=label, width=width, font=("Arial", 8)).pack(side="left")
+        return r
+    return combo, row
+
+
+def routing_editor(m, vals: dict, team: list, queues: list, combo, row, get: dict, topic_rows: list,
+                   *, keypad: bool = True) -> None:  # pragma: no cover - GUI
+    """The Phone tab's 'Messages and routing' editor (server only): Default, urgent copy and the topic table.
+    Fills `get` with voice_unrouted_to / voice_urgent_to / voice_topics (and voice_menu when keypad). The
+    website has its own (build_web_routing) since 2026-12-02."""
+    import tkinter as tk
+    from tkinter import ttk
+    small = ("Arial", 8)
+    people = person_choices(team, queues, allow_queue=True)
+    urgent_people = person_choices(team, empty=NO_URGENT)
+    employee_people = person_choices(team, empty=NO_EMPLOYEE)
+    backup_people = person_choices(team, empty=NO_BACKUP)
+    _v, cb, get["voice_unrouted_to"] = combo(row(m, "Default — no topic matched, goes to"), people,
+                                             vals["voice_unrouted_to"])
+    cb.pack(side="left")
+    ttk.Label(cb.master, text="  also gets call-backs, and messages when nobody for the topic is free",
+              font=small, foreground="gray").pack(side="left")
+    _v, cb, get["voice_urgent_to"] = combo(row(m, "Urgent copy also goes to"), urgent_people,
+                                           vals["voice_urgent_to"])
+    cb.pack(side="left")
+    ttk.Label(m, text="Topics — the AI picks one from the message; it goes to the employee, or the backup if "
+                      "they're off. A topic that's off, or has nobody, goes to the Default. Keep at least 10.",
+              font=small, foreground="gray").pack(anchor="w", pady=(4, 0))
+    ttk.Label(m, text=PHONE_ROUTING_NOTE, font=small, foreground="gray").pack(anchor="w")
+    if keypad:
+        mn = tk.BooleanVar(value=bool(vals.get("voice_menu")))
+        ttk.Checkbutton(m, text="Keypad menu — the greeting says \"For <topic>, press <key>\" for each topic given a "
+                                "key; the key rings that topic's employee (in transfer hours) or takes a message for "
+                                "them", variable=mn).pack(anchor="w", pady=(4, 0))
+        get["voice_menu"] = mn.get
+    grid = ttk.Frame(m); grid.pack(fill="x")
+    heads = ("On", "Topic", "Listen for", "Employee", "Backup") + (("Key",) if keypad else ())
+    for c, t in enumerate(heads):
+        ttk.Label(grid, text=t, font=("Arial", 8, "bold")).grid(row=0, column=c, sticky="w")
+    key_choices = [("", "—")] + [(k, k) for k in vs.MENU_KEYS]
+
+    def add_topic(t=None):
+        t = t or {"name": "", "listen": "", "employee": "", "backup": "", "on": True, "key": ""}
+        i = len(topic_rows) + 1
+        on = tk.BooleanVar(value=t.get("on", True) is not False)
+        ttk.Checkbutton(grid, variable=on).grid(row=i, column=0, sticky="w")
+        nm, ls = tk.StringVar(value=t["name"]), tk.StringVar(value=t["listen"])
+        ttk.Entry(grid, textvariable=nm, width=24).grid(row=i, column=1, sticky="w", pady=1)
+        ttk.Entry(grid, textvariable=ls, width=40).grid(row=i, column=2, sticky="w", padx=4)
+        _e, ecb, eget = combo(grid, employee_people, t.get("employee", ""), 26)
+        ecb.grid(row=i, column=3, sticky="w")
+        _b, bcb, bget = combo(grid, backup_people, t.get("backup", ""), 26)
+        bcb.grid(row=i, column=4, sticky="w", padx=4)
+        if keypad:
+            _k, kcb, kget = combo(grid, key_choices, str(t.get("key") or ""), 3)
+            kcb.grid(row=i, column=5, sticky="w")
+        else:
+            key = str(t.get("key") or "")       # kept as is - the keypad key is set on the Phone tab
+            kget = lambda: key  # noqa: E731
+        topic_rows.append(lambda: {"name": nm.get(), "listen": ls.get(), "employee": eget(), "backup": bget(),
+                                   "on": bool(on.get()), "key": kget()})
+
+    for t in vals["voice_topics"]:
+        add_topic(dict({"employee": "", "backup": ""}, **t))
+    ttk.Button(m, text="+ Add a topic", command=lambda: add_topic() if len(topic_rows) < 30 else None
+               ).pack(anchor="w", pady=(4, 0))
+    get["voice_topics"] = lambda: [g() for g in topic_rows]
+
+
+def build_web_routing(f, db: str, edition: str) -> None:  # pragma: no cover - GUI
+    """The Web forms tab's 'Messages and routing' section - server only (a personal install sends everything to
+    the owner). The website's OWN routing (web_unrouted_to / web_topics), separate from the Phone tab's
+    (2026-12-02, David): one row per choice on the customer page, the Phone tab's look."""
+    if edition != rules.BUSINESS:
+        return
+    from tkinter import ttk
+    import tkinter as tk
+    small = ("Arial", 8)
+    vals = web_load(db)
+    team = team_people()
+    try:
+        import desk_routing
+        queues = desk_routing.list_queues(db)
+    except Exception:  # noqa: BLE001
+        queues = []
+    combo, row = gui_helpers()
+    m = ttk.LabelFrame(f, text="Messages and routing — who gets each website request (the ticket is assigned to "
+                               "them)", padding=(6, 4))
+    m.pack(fill="x", pady=(6, 0))
+    _v, cb, get_default = combo(row(m, "Default — nobody free, goes to"), person_choices(team, queues, allow_queue=True),
+                                vals["web_unrouted_to"])
+    cb.pack(side="left")
+    ttk.Label(cb.master, text="  gets a request when the choice's employee and backup are both off, or it has nobody",
+              font=small, foreground="gray").pack(side="left")
+    ttk.Label(m, text="Each choice on the customer page goes to its employee, or the backup if they're off. A choice "
+                      "that's off, or has nobody, goes to the Default. No mobile number is needed — the ticket is "
+                      "assigned to them in the app.", font=small, foreground="gray", wraplength=900,
+              justify="left").pack(anchor="w", pady=(4, 0))
+    ttk.Label(m, text=WEB_ROUTING_NOTE, font=small, foreground="gray").pack(anchor="w")
+    grid = ttk.Frame(m); grid.pack(fill="x", pady=(4, 0))
+    for c, t in enumerate(("On", "Choice on the page", "Topic (on the ticket)", "Employee", "Backup")):
+        ttk.Label(grid, text=t, font=("Arial", 8, "bold")).grid(row=0, column=c, sticky="w")
+    employee_people = person_choices(team, empty=NO_EMPLOYEE)
+    backup_people = person_choices(team, empty=NO_BACKUP)
+    labels = {p: l for p, _n, l in vs.WEB_CHOICES}
+    rows = []
+    for i, t in enumerate(vals["web_topics"], 1):
+        on = tk.BooleanVar(value=t.get("on", True) is not False)
+        ttk.Checkbutton(grid, variable=on).grid(row=i, column=0, sticky="w")
+        ttk.Label(grid, text=labels.get(t["path"], t["path"]), width=24).grid(row=i, column=1, sticky="w")
+        nm = tk.StringVar(value=t.get("name") or "")
+        ttk.Entry(grid, textvariable=nm, width=26).grid(row=i, column=2, sticky="w", padx=4, pady=1)
+        _e, ecb, eget = combo(grid, employee_people, t.get("employee", ""), 26)
+        ecb.grid(row=i, column=3, sticky="w")
+        _b, bcb, bget = combo(grid, backup_people, t.get("backup", ""), 26)
+        bcb.grid(row=i, column=4, sticky="w", padx=4)
+        rows.append(lambda p=t["path"], on=on, nm=nm, eget=eget, bget=bget: {
+            "path": p, "name": nm.get(), "employee": eget(), "backup": bget(), "on": bool(on.get())})
+    msg = tk.StringVar()
+    seen = dict(vals)
+
+    def do_save():
+        form = {"web_unrouted_to": get_default(), "web_topics": [g() for g in rows]}
+        ok, text = web_save(db, form, edition, team=team, baseline=seen)
+        if ok:
+            seen.update(web_load(db))
+        msg.set(text)
+    bar = ttk.Frame(m); bar.pack(fill="x", pady=(4, 0))
+    ttk.Button(bar, text="💾 Save routing", command=do_save).pack(side="left")
+    ttk.Label(bar, textvariable=msg, font=("Arial", 8)).pack(side="left", padx=8)
+
+
 def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dict:  # pragma: no cover - GUI
     import tkinter as tk
     from tkinter import ttk
@@ -459,8 +691,14 @@ def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dic
     ttk.Label(r, text="calls an hour from one number (0 = no limit)", font=small).pack(side="left")
     get["voice_max_call_minutes"], get["voice_calls_per_hour"] = mx.get, cph.get
     relay = tk.BooleanVar(value=bool(vals["voice_relay"]))
-    ttk.Checkbutton(a, text="Natural voice — talk over the assistant, faster replies (Twilio ConversationRelay; "
-                            "needs Twilio's AI/ML Features Addendum)", variable=relay).pack(anchor="w")
+    cb = ttk.Checkbutton(a, text="Natural voice — talk over the assistant, faster replies (Twilio ConversationRelay; "
+                                 "needs Twilio's AI/ML Features Addendum)  ⓘ", variable=relay)
+    cb.pack(anchor="w")
+    try:
+        from desk_gui_agent import _tooltip
+        _tooltip(cb, RELAY_HELP, wrap=640)               # wide, so the long help stays short enough to fit
+    except Exception:  # noqa: BLE001 — help is a nicety
+        pass
     get["voice_relay"] = relay.get
 
     # ── How it helps callers
@@ -474,9 +712,38 @@ def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dic
     get["voice_negotiation_steps"] = st.get
     _v, cb, get["voice_when_unsure"] = combo(row(h, "When it isn't sure"), UNSURE_LABELS, vals["voice_when_unsure"])
     cb.pack(side="left")
+    # 2026-12-01 (David: background noise): the recogniser, the pause that ends a sentence, how often to ask again
+    r = row(h, "Speech recognition")
+    _v, cb, get["voice_speech_model"] = combo(r, vs.SPEECH_MODELS, vals.get("voice_speech_model",
+                                                                           vs.DEFAULTS["voice_speech_model"]), 34)
+    cb.pack(side="left")
+    ttk.Label(r, text="  Twilio charges about half a cent more per answer than \"Twilio picks\"", font=small,
+              foreground="gray").pack(side="left")
+    r = row(h, "Noisy calls")
+    ttk.Label(r, text="pause that ends a sentence", font=small).pack(side="left")
+    sw = tk.StringVar(value=str(vals.get("voice_speech_wait", vs.DEFAULTS["voice_speech_wait"])))
+    ttk.Spinbox(r, textvariable=sw, from_=1, to=5, width=3).pack(side="left", padx=2)
+    ttk.Label(r, text="sec    ask again up to", font=small).pack(side="left")
+    rt = tk.StringVar(value=str(vals.get("voice_retries", vs.DEFAULTS["voice_retries"])))
+    ttk.Spinbox(r, textvariable=rt, from_=1, to=5, width=3).pack(side="left", padx=2)
+    ttk.Label(r, text="times, then take a message (to the Default, with the recording)", font=small).pack(side="left")
+    get["voice_speech_wait"], get["voice_retries"] = sw.get, rt.get
     rep = tk.BooleanVar(value=bool(vals["voice_repeat_customers"]))
     ttk.Checkbutton(h, text="Offer a returning customer their usual service first", variable=rep).pack(anchor="w")
     get["voice_repeat_customers"] = rep.get
+    if biz:
+        sac = tk.BooleanVar(value=bool(vals.get("voice_staff_as_customer")))
+        ttk.Checkbutton(h, text="Employees can get quotes, book services and file requests like a customer (after "
+                                "they say no to an internal ticket) — to try it out, or to book for a customer",
+                        variable=sac).pack(anchor="w")
+        get["voice_staff_as_customer"] = sac.get
+    same = tk.BooleanVar(value=bool(vals.get("voice_same_for_all")))
+    ttk.Checkbutton(h, text=("Greet everyone the same — every caller hears the greeting above (with its recording "
+                             "notice); a known customer" + (" or employee" if biz else "") + " is greeted by name "
+                             "(\"Hi David.\")" + (". Only the greeting changes: employees are still asked about an "
+                                                  "internal ticket" if biz else "")),
+                    variable=same).pack(anchor="w")
+    get["voice_same_for_all"] = same.get
     ttk.Label(h, text="House rules — plain English the assistant must follow (e.g. \"Don't book anything over two "
                       "stories; make a call-back ticket.\")", font=small).pack(anchor="w", pady=(4, 0))
     rules_box = tk.Text(h, height=4, width=100, wrap="word", font=("Arial", 9))
@@ -495,41 +762,7 @@ def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dic
                     variable=tx).pack(anchor="w")
     get["voice_text_people"] = tx.get
     if biz:
-        _v, cb, get["voice_unrouted_to"] = combo(row(m, "Default — no topic matched, goes to"), people,
-                                                 vals["voice_unrouted_to"])
-        cb.pack(side="left")
-        ttk.Label(cb.master, text="  also gets call-backs, and messages when nobody for the topic is free",
-                  font=small, foreground="gray").pack(side="left")
-        _v, cb, get["voice_urgent_to"] = combo(row(m, "Urgent copy also goes to"), urgent_people,
-                                               vals["voice_urgent_to"])
-        cb.pack(side="left")
-        ttk.Label(m, text="Topics — the AI picks one from the message; it goes to the employee, or the backup if "
-                          "they're off. A topic that's off, or has nobody, goes to the Default. Keep at least 10.",
-                  font=small, foreground="gray").pack(anchor="w", pady=(4, 0))
-        grid = ttk.Frame(m); grid.pack(fill="x")
-        for c, t in enumerate(("On", "Topic", "Listen for", "Employee", "Backup")):
-            ttk.Label(grid, text=t, font=("Arial", 8, "bold")).grid(row=0, column=c, sticky="w")
-
-        def add_topic(t=None):
-            t = t or {"name": "", "listen": "", "employee": "", "backup": "", "on": True}
-            i = len(topic_rows) + 1
-            on = tk.BooleanVar(value=t.get("on", True) is not False)
-            ttk.Checkbutton(grid, variable=on).grid(row=i, column=0, sticky="w")
-            nm, ls = tk.StringVar(value=t["name"]), tk.StringVar(value=t["listen"])
-            ttk.Entry(grid, textvariable=nm, width=24).grid(row=i, column=1, sticky="w", pady=1)
-            ttk.Entry(grid, textvariable=ls, width=40).grid(row=i, column=2, sticky="w", padx=4)
-            _e, ecb, eget = combo(grid, employee_people, t.get("employee", ""), 26)
-            ecb.grid(row=i, column=3, sticky="w")
-            _b, bcb, bget = combo(grid, backup_people, t.get("backup", ""), 26)
-            bcb.grid(row=i, column=4, sticky="w", padx=4)
-            topic_rows.append(lambda: {"name": nm.get(), "listen": ls.get(), "employee": eget(), "backup": bget(),
-                                       "on": bool(on.get())})
-
-        for t in vals["voice_topics"]:
-            add_topic(dict({"employee": "", "backup": ""}, **t))
-        ttk.Button(m, text="+ Add a topic", command=lambda: add_topic() if len(topic_rows) < 30 else None
-                   ).pack(anchor="w", pady=(4, 0))
-        get["voice_topics"] = lambda: [g() for g in topic_rows]
+        routing_editor(m, vals, team, queues, combo, row, get, topic_rows, keypad=True)
     else:
         ttk.Label(m, text="On this personal install every message and call-back comes to you — no topics to set up.",
                   font=small, foreground="gray").pack(anchor="w")
@@ -589,8 +822,16 @@ def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dic
     b = ttk.Frame(f); b.pack(fill="x", pady=(8, 0))
     msg = tk.StringVar()
 
+    seen = dict(vals)
+
     def do_save():
-        ok, text = save(db, {k: fn() for k, fn in get.items()}, edition, team=team if biz else None)
+        form = {k: fn() for k, fn in get.items()}
+        ok, text = save(db, form, edition, team=team if biz else None, baseline=seen)
+        if ok:
+            try:
+                seen.update(form_to_values(form, edition))
+            except ValueError:
+                pass
         msg.set(text)
         try:
             from desk_gui_settings import _say
@@ -713,7 +954,8 @@ def _try_window(parent, db, edition, business, *, employee: bool = False,
             if st.get("step") == "done":
                 show("Assistant", "(the call has ended — click Start over)")
                 return
-            out = desk_voice.rehearse_staff(st, text, team, mode)
+            out = desk_voice.rehearse_staff(st, text, team, mode,
+                                            sms=bool(desk_db.get_settings(db).get("sms_fallback_default")))
             hist.extend([("caller", text), ("assistant", out["say"])])
             show("Assistant", out["say"], out.get("would") or "")
             return

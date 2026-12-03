@@ -79,17 +79,20 @@ def money(v: float) -> str:
 # ── catalog and pricing ───────────────────────────────────────────────────────
 
 def catalog(db: str, settings: dict) -> list:
-    """Services the phone may quote: online services that have phone rules."""
+    """Services the phone may quote: every service booked online (Web forms → Services offered online, Type =
+    Service). A service with phone rules (voice_services) gets its sizing questions and plans; one without is quoted
+    at its list price, one-time, no questions (2026-12-01, David: no screen set phone rules, so the phone could
+    quote nothing). Products (Type = Product) are bought on the Shop page, never booked by phone."""
     rules_by = settings.get("voice_services") or {}
-    if not rules_by:
-        return []
     jdb = _jobs_db()
     if not jdb:
         return []
     import booking_db
     out = []
     for x in booking_db.list_services(jdb, online_only=True):
-        r = rules_by.get(x["code"])
+        if x.get("mode") == "request":
+            continue
+        r = rules_by.get(x["code"], {})
         if r is not None:
             out.append({"code": x["code"], "name": x["name"], "base": float(x.get("unit_price") or 0),
                         "minutes": x.get("minutes", 0), "rule": r})
@@ -204,6 +207,97 @@ def usual_service(db: str, contact: dict) -> str:
         return ""
 
 
+# ── open times for a day the caller names ─────────────────────────────────────
+# 2026-12-02 (David: "I told it I wanted to book next week Monday … it said I could not view that far, it only found
+# 3 open slots today and tomorrow"): offer_times always took the first three windows from today and the AI wasn't
+# told the date, so a named day couldn't be searched. Now offer_times takes date (YYYY-MM-DD) and part
+# (morning / afternoon); the search starts on that day and runs a week on, within the booking horizon.
+
+def _parse_day(value) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return None
+
+
+def _day_words(d: dt.date) -> str:
+    return f"{d.strftime('%A')} the {d.day}{'th' if 11 <= d.day % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(d.day % 10, 'th')}"
+
+
+def horizon(s: dict) -> int:
+    try:
+        return max(1, int(s.get("booking_horizon_days") or 21))
+    except (TypeError, ValueError):
+        return 21
+
+
+def find_times(s: dict, code: str, edition: str, *, day: dt.date | None = None, part: str = "",
+               today: dt.date | None = None, windows_fn=None) -> dict:
+    """{"wins": up to 3 windows, "exact": the asked-for day had one, "too_far": day past the horizon, "last": the
+    last bookable date}. Searches from `day` (or today) for a week; part = morning / afternoon narrows it."""
+    import booking_flow
+    today = today or booking_flow._now().date()
+    last = today + dt.timedelta(days=horizon(s))
+    out = {"wins": [], "exact": False, "too_far": False, "last": last}
+    if day and day > last:
+        out["too_far"] = True
+        return out
+    start = max(day or today, today)
+    fn = windows_fn or (lambda f, t: booking_flow.windows(_jobs_db(), s, code, edition, from_date=f, to_date=t))
+    try:
+        wins = fn(start, min(start + dt.timedelta(days=6), last) if day else None)
+    except Exception as e:  # noqa: BLE001
+        log.warning("phone quote: windows failed: %s", e)
+        wins = []
+    part = (part or "").strip().lower()
+    if part in ("morning", "am"):
+        wins = [w for w in wins if str(w.get("start", "")) < "12:00"]
+    elif part in ("afternoon", "pm", "evening"):
+        wins = [w for w in wins if str(w.get("start", "")) >= "12:00"]
+    out["exact"] = bool(day) and any(w.get("date") == start.isoformat() for w in wins)
+    if out["exact"]:
+        wins = [w for w in wins if w.get("date") == start.isoformat()] + [w for w in wins if w.get("date") != start.isoformat()]
+    out["wins"] = wins[:3]
+    return out
+
+
+def times_text(s: dict, svc: dict, args: dict, edition: str, q: dict, *, today=None, windows_fn=None) -> str:
+    """What the assistant says for offer_times (and q["offered"] = the window keys offered)."""
+    day = _parse_day(args.get("date"))
+    part = str(args.get("part") or "")
+    r = find_times(s, svc["code"], edition, day=day, part=part, today=today, windows_fn=windows_fn)
+    q.pop("offered", None)
+    if r["too_far"]:
+        return (f"I can only book up to {horizon(s)} days ahead, so the latest day I can offer is "
+                f"{_day_words(r['last'])}. Would you like a time before then, or shall I have someone call you "
+                "to schedule it?")
+    wins = r["wins"]
+    when = (f" {part.strip().lower()}" if part.strip() else "")
+    if not wins:
+        if day:
+            return (f"I don't see an open{when} time on {_day_words(day)} or the week after it. Would you like "
+                    "another day, or shall I have someone call you to schedule?")
+        return ("I don't see an open time I can offer right now; I can have someone call you to schedule. "
+                "Would you like that?")
+    q["offered"] = [w["key"] for w in wins]
+    names = ["first", "second", "third"]
+    listed = "; ".join(f"{names[i]}, {w['label']}" for i, w in enumerate(wins))
+    if day and not r["exact"]:
+        return f"{_day_words(day)} is full{when}. The closest I have are: {listed}. Which works for you?"
+    return f"I have {listed}. Which works for you?"
+
+
+def date_line(s: dict, today: dt.date | None = None) -> str:
+    """For the assistant's instructions: today's date and how far ahead it may book."""
+    import booking_flow
+    today = today or booking_flow._now().date()
+    last = today + dt.timedelta(days=horizon(s))
+    return (f"TODAY is {today.strftime('%A %d %B %Y')}. Times can be booked up to {horizon(s)} days ahead "
+            f"(through {last.strftime('%A %d %B %Y')}). When the caller names a day (\"next Monday\", \"the 14th\"), "
+            "work out its date and pass it to offer_times as date YYYY-MM-DD (and part morning or afternoon if they "
+            "say so). Never say a day can't be booked or is too far out yourself — offer_times checks and says so.")
+
+
 # ── the call side ──────────────────────────────────────────────────────────────
 
 def _v():
@@ -250,21 +344,11 @@ def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now
         svc = find_service(db, s, code)
         if not svc:
             return _say_listen(db, call, "Which service would you like to book?", base)
-        import booking_flow
-        try:
-            wins = booking_flow.windows(_jobs_db(), s, svc["code"], edition)[:3]
-        except Exception as e:  # noqa: BLE001
-            log.warning("phone quote: windows failed: %s", e)
-            wins = []
-        if not wins:
-            return _say_listen(db, call, "I don't see an open time I can offer right now; I can have someone call "
-                                         "you to schedule. Would you like that?", base)
-        q.setdefault("service", svc["code"])
-        q["offered"] = [w["key"] for w in wins]
-        st["quote"] = q
-        store.update(db, sid, state=st)
-        names = ["first", "second", "third"]
-        text = "I have " + "; ".join(f"{names[i]}, {w['label']}" for i, w in enumerate(wins)) + ". Which works for you?"
+        text = times_text(s, svc, args, edition, q)
+        if q.get("offered"):
+            q.setdefault("service", svc["code"])
+            st["quote"] = q
+            store.update(db, sid, state=st)
         return _say_listen(db, call, text, base)
     if action == "pick_time":
         return _pick(db, s, call, st, str(args.get("choice") or ""), base, now, edition)
@@ -427,11 +511,19 @@ def _book(db, s, call, st, base, now, edition) -> str:
              + (f" (list {money(q['list'])})" if q.get("list") and q["list"] != q["price"] else ""))
     approval = " — needs the owner's OK on price" if q.get("needs_approval") else ""
     answers = ", ".join(f"{k}: {a}" for k, a in (q.get("answers") or {}).items())
+    # 2026-12-02 (David: the booking went to David AND Vicki): routed by the Phone tab's topics - a visit booked goes
+    # to Scheduling, a quote with no time to New service or quote (each falls back to the Default person)
+    r = v.route_ticket(db, s, edition, "Scheduling" if q.get("hold") else "New service or quote")
     t = desk_db.create_ticket(db, title=f"Phone quote: {svc['name']} ({plan_words})"[:120], kind=rules.EXTERNAL,
                               actor=v._agent_actor(s), edition=edition, source="phone", contact_id=c["contact_id"],
-                              description=(f"Agreed on the phone: {terms}{approval}.\nSizing: {answers or '-'}."
-                                           f"\nCounteroffers: {q.get('counters') or 'none'}.")[:5000])
+                              assignee=r["assignee"], queue_id=r["queue_id"],
+                              description=(f"Service: {svc['name']} ({svc['code']}) — {money(q['price'])}"
+                                           + (f", about {svc['minutes']} min" if svc.get("minutes") else "")
+                                           + f"\nAgreed on the phone: {terms}{approval}.\nSizing: {answers or '-'}."
+                                           f"\nCounteroffers: {q.get('counters') or 'none'}."
+                                           "\nBooked by: the phone assistant, on a call.")[:5000])
     tid = t["ticket_id"]
+    v.route_note(db, s, edition, tid, r)
     job_note = ""
     try:
         import booking_db
@@ -443,7 +535,7 @@ def _book(db, s, call, st, base, now, edition) -> str:
         if q.get("hold"):
             b = booking_flow.create_pending(jdb, s, q["hold"], customer_id=cust_id, customer_name=c.get("name") or "",
                                             service_name=svc["name"], notes=notes, edition=edition, now=now,
-                                            made_by="phone assistant", check_backups=False)
+                                            made_by="phone assistant", check_backups=False, price=q.get("price"))
             booking_flow.link_ticket(jdb, b["job_id"], tid)
             job_note = f" Booking {b['job_id']} is waiting for approval."
         else:
@@ -465,8 +557,8 @@ def _book(db, s, call, st, base, now, edition) -> str:
             import desk_alerts
             url = desk_portal.link_url(desk_alerts._call("base_url", default="") or base,
                                        desk_portal.issue_link(db, tid, c["contact_id"]))
-            v._sms(c["phone"], f"Your quote {tid}: {terms}. Confirmed by text once approved. "
-                               f"Accept or change it here: {url}")
+            v._sms_later(c["phone"], f"Your quote {tid}: {terms}. Confirmed by text once approved. "
+                                     f"Accept or change it here: {url}")
         except Exception as e:  # noqa: BLE001
             log.warning("phone quote: terms text not sent: %s", e)
     st = store.get(db, call["call_sid"])["state"]
@@ -500,7 +592,9 @@ def preview(db: str, s: dict, r: dict, caller: dict) -> tuple:
             return nxt["ask"], f"ask the sizing question '{nxt['id']}'"
         return f"For {svc['name']} it's {plans_sentence(svc, answers)}.", "quote from your prices"
     if r["action"] == "offer_times":
-        return "Here are the next open times…", "offer the next three open windows"
+        day = _parse_day((r.get("args") or {}).get("date"))
+        return ("Here are the open times…",
+                f"offer up to three open windows from {day.isoformat()}" if day else "offer the next three open windows")
     if r["action"] == "pick_time":
         return "Let me hold that time.", "hold the chosen window"
     if r["action"] == "counter":

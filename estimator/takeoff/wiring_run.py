@@ -224,6 +224,9 @@ def run(conn, ctx: RequestContext, estimate_id: int, settings: dict | None = Non
     from estimator.takeoff import wiring_schematic
     wiring_schematic.write(result, str(schematic_path(est["id"])), est.get("title") or f"estimate {est['id']}")
     result["schematic"] = True
+    # 2026-12-02 (David): a copy of both drawings goes in the project's drawings folder, next to its plans and bids
+    from estimator import project_drawings
+    project_drawings.save_copies(est["id"])
     result["settings"] = {k: v for k, v in result["settings"].items() if k != "route"} | \
         {"route": {str(k): v for k, v in result["settings"].get("route", {}).items()}}
     if result.get("conduit"):

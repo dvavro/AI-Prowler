@@ -1165,6 +1165,14 @@ def get_call_transcript(db_path, actor, edition, *, call_sid) -> str:
 
 
 SETTING_HELP = {
+    "voice_same_for_all": "phone: greet everyone the same - every caller hears the greeting (with its recording "
+                          "notice) and a known customer or employee is greeted by name; only the greeting changes "
+                          "(employees are still asked about an internal ticket)",
+    "web_unrouted_to": "server: who gets a website request when its choice's employee and backup are both off or "
+                       "it has nobody (a team user id or queue:<id>) - the website's own Default, separate from the "
+                       "phone's (set it on Service Desk → Settings → Web forms)",
+    "web_topics": "server: website routing, one row per page choice (book, new, problem, buy) with employee, backup "
+                  "and on - separate from the phone's topics (set it on Service Desk → Settings → Web forms)",
     "customer_status_updates": "tell the customer, in one line, when their request is in progress and when it's closed",
     "own_tickets": "the Owner can file tickets to himself (Solo)",
     "subcontractor_tickets": "the Owner can open tickets about a subcontractor",
@@ -1180,6 +1188,7 @@ SETTING_HELP = {
     "digest_hour": "hour of the morning digest email (0-23)",
     "booking_paths": "which choices the customer page offers: book (a service at an open time), buy (the Shop — products with photos/specs, paid online), new (Get a quote — a call-back request), problem (report a problem)",
     "booking_welcome": "one optional welcome line at the top of the customer page",
+    "page_home_url": "the company's own website — every customer page shows '← Back to <site>' (blank = the Jobs app's Settings → Website)",
     "booking_approval": ("approve_all = every booking waits for an approver (default); preapprove = windows that "
                          "meet the rules are booked at once (instant booking); auto = confirm every open window"),
     "booking_approve_managers": "on a server, managers can approve bookings as well as the owner (default on)",

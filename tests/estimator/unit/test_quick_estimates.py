@@ -37,7 +37,9 @@ def test_golden_cases(db, module_id, case):  # S2-Q01
     if "expected_subtotal_cents" in case:
         assert totals["subtotal_cents"] == case["expected_subtotal_cents"]
     if "expected_lines" in case:
-        got = {ln["calc"]["rule"]: ln["total_cents"] for ln in e["sections"][0]["lines"]}
+        # a list question's per-row line is "<rule>#<row>" (2026-11-29)
+        got = {ln["calc"]["rule"] + (f"#{ln['calc']['row']}" if ln["calc"].get("row") else ""): ln["total_cents"]
+               for ln in e["sections"][0]["lines"]}
         assert got == case["expected_lines"]
 
 

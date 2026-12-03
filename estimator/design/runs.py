@@ -134,6 +134,10 @@ def save(state: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
     tmp.replace(p)
+    # 2026-12-02 (David): each drawing an AI design makes is copied to the project's drawings folder as well
+    if state.get("rev") and state.get("status") not in ("working", "discarded"):
+        from estimator import project_drawings
+        project_drawings.save_copies(state["estimate_id"])
 
 
 def file_path(estimate_id: int, trade: str, rev: int, what: str) -> Path:
@@ -175,7 +179,7 @@ def public(state: dict | None) -> dict | None:
         out["design"] = {"summary": d.get("summary"), "assumptions": d.get("assumptions"), "notes": d.get("notes"),
                          "changes": d.get("changes")}
         out["counts"] = describe.summary(d)
-        out["sheets"] = ([{"key": k, "title": draw_plans.SHEETS[k],
+        out["sheets"] = ([{"key": k, "title": draw_plans.sheet_title(k, d),
                            "ready": bool(state.get("rev")) and sheet_path(state["estimate_id"], state["rev"], k).is_file()}
                           for k in describe.sheets_for(d)] if _does(state, "draw") else [])
         out["trade_answers"] = _answers_shown(state)
@@ -995,7 +999,8 @@ def approve(conn, ctx: RequestContext, estimate_id: int, trade: str, confirm: bo
             placed = state.get("placed") or {}
             here = placed.get("rev") == state["rev"] and placed.get("plan_set_ids")
             raise ConfirmationRequired(
-                f"Approve the AI plans (revision {state['rev']}: " + ", ".join(draw_plans.SHEETS[k] for k in keys)
+                f"Approve the AI plans (revision {state['rev']}: "
+                + ", ".join(draw_plans.sheet_title(k, state["design"]) for k in keys)
                 + ")? " + ("They're the drawing on the Measure screen now." if here else
                            "They become this project's plans and the app reads and measures them.")
                 + " Their measurements are approved, what you'd approved before takes the new drawing's numbers, anything"
@@ -1198,7 +1203,7 @@ def _place_plans(conn, ctx, state, rev: int | None = None, keys: list[str] | Non
         src = sheet_path(est_id, rev, key)
         if redraw or not src.is_file():
             draw_plans.DRAW[key](state["design"], str(src), state.get("project") or "Project")
-        dst = tmpdir / f"{draw_plans.SHEETS[key]}.dxf"
+        dst = tmpdir / f"{draw_plans.sheet_title(key, state['design'])}.dxf"
         shutil.copyfile(src, dst)
         up = store.upload(conn, ctx, est_id, str(dst), before.get(key), confirm=True, design_firm="AI design (AI-Prowler)")
         placed["plan_set_ids"].append(up["plan_set_id"])

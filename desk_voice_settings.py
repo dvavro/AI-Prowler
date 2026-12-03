@@ -65,7 +65,85 @@ DEFAULTS = {
     "voice_calls_per_hour": 6,              # calls one number may make per hour (0 = no limit)
     "voice_relay": False,                   # Phase 4: natural conversation (ConversationRelay)
     "voice_services": {},                   # Phase 3: per service code phone quote rules
+    # 2026-12-01 (David: "if there is any background noise the assistant decides the message is garbled and
+    # assigns the ticket to me to call back"): the speech recogniser, how long a pause ends what was said, how many
+    # times it asks again before it takes a recorded message (to the Default person), and the keypad menu.
+    "voice_speech_model": "deepgram_nova-3",  # SPEECH_MODELS
+    "voice_speech_wait": 2,                 # seconds of quiet that end what the caller said (not "auto": a model is set)
+    "voice_retries": 3,                     # tries ("say it again?") before a recorded message
+    "voice_menu": False,                    # read the keypad menu (topics with a key) in the greeting
+    # 2026-12-02 (David): employees can quote, book and file requests like a customer (after "no" to the internal ticket)
+    "voice_staff_as_customer": False,
+    # 2026-12-02 (David): the same greeting for employees and customers (so its recording notice is said to
+    # everyone), a recognised number greeted by name. Only the greeting - the rest of the call is unchanged.
+    "voice_same_for_all": False,
 }
+
+# Website routing (2026-12-02, David: "make them separate because a user that has both may change one and not
+# realize that the other has changed … this allows the Voice capabilities to be different than the On Line
+# Assistant"). Its own Default and one row per choice on the customer page. [] = not set up yet: the first time
+# it's needed it starts as a one-time copy of the phone's (so an update doesn't leave website requests unrouted);
+# after that the two never change each other. Server only.
+WEB_CHOICES = (                              # (page choice, topic name it was copied from, label on the screen)
+    ("book", "Scheduling", "Book a visit"),
+    ("new", "New service or quote", "New service request"),
+    ("problem", "Complaint or redo", "Report a problem"),
+    ("buy", "Billing and payments", "Buy a product (order)"),
+)
+WEB_DEFAULTS = {
+    "web_unrouted_to": "",                   # server: user id or "queue:<id>" when no row's person is free
+    "web_topics": [],                        # [{"path","name","employee","backup","on"}] - one per WEB_CHOICES
+}
+DEFAULTS.update(WEB_DEFAULTS)
+
+
+def web_seed(s: dict) -> dict:
+    """The website's routing as a one-time copy of the phone's (same topic names → same people)."""
+    by_name = {str(t.get("name") or "").strip().lower(): t for t in (s.get("voice_topics") or [])}
+    rows = []
+    for path, name, _label in WEB_CHOICES:
+        t = by_name.get(name.lower(), {})
+        rows.append({"path": path, "name": name, "employee": str(t.get("employee") or ""),
+                     "backup": str(t.get("backup") or ""), "on": t.get("on", True) is not False})
+    return {"web_unrouted_to": str(s.get("voice_unrouted_to") or ""), "web_topics": rows}
+
+
+def web_routing(s: dict) -> dict:
+    """The website's routing in the shape desk_voicemail.route() reads (voice_topics / voice_unrouted_to)."""
+    w = s if s.get("web_topics") else {**s, **web_seed(s)}
+    return {"voice_topics": list(w["web_topics"]), "voice_unrouted_to": w.get("web_unrouted_to") or ""}
+
+
+def _check_web_topics(rows, business: bool) -> None:
+    paths = [p for p, _n, _l in WEB_CHOICES]
+    if not isinstance(rows, list) or len(rows) != len(paths):
+        raise ValueError(f"the website routing table needs one row for each page choice ({', '.join(paths)})")
+    seen = set()
+    for r in rows:
+        if not isinstance(r, dict) or r.get("path") not in paths or r["path"] in seen:
+            raise ValueError(f"each website routing row needs a different page choice: {', '.join(paths)}")
+        seen.add(r["path"])
+        name = str(r.get("name") or "").strip()
+        if not name or len(name) > 40:
+            raise ValueError(f"website routing {r['path']}: the topic needs a name of 1-40 characters")
+        if "on" in r and not isinstance(r["on"], bool):
+            raise ValueError(f"website routing {name!r}: on must be yes or no")
+        if business:
+            for field in ("employee", "backup"):
+                uid = str(r.get(field) or "").strip()
+                if uid:
+                    _check_person(f"website {name!r} {field}", uid, need_phone=False)
+
+# 2026-12-01: Twilio <Gather speechModel=…>. Deepgram Nova-3 scores well on English word accuracy in independent
+# benchmarks and takes the team names as hints; "default" lets Twilio pick (and fail over in an outage - the named
+# models don't). Pricing per answer (Twilio US, Dec 2026): Twilio picks $0.020, Deepgram / Google v2 $0.025.
+SPEECH_MODELS = (
+    ("deepgram_nova-3", "Deepgram Nova-3 (recommended)"),
+    ("googlev2_telephony", "Google v2 telephony"),
+    ("phone_call", "Google phone call (older)"),
+    ("default", "Twilio picks (the old setting)"),
+)
+MENU_KEYS = tuple("23456789")              # 0 = a person and 1 = leave a message are taken
 
 # The assistant's speaking voice (2026-11-27, David: "female and soft"). Twilio <Say voice=…>
 # names; the Amazon Polly neural voices sound natural and cost Twilio a little more than the
@@ -88,8 +166,11 @@ CHOICES = {
     "voice_negotiation": NEGOTIATION,
     "voice_when_unsure": WHEN_UNSURE,
     "voice_whisper_model": ("tiny.en", "base.en", "small.en", "medium.en"),
+    "voice_speech_model": tuple(m for m, _l in SPEECH_MODELS),
 }
 RANGES = {
+    "voice_speech_wait": (1, 5),
+    "voice_retries": (1, 5),
     "voice_negotiation_steps": (0, 5),
     "voice_transcript_days": (0, 3650),
     "voice_voicemail_seconds": (30, 600),
@@ -155,11 +236,16 @@ def validate(key: str, value, edition: str | None = None) -> None:
     if key == "voice_unrouted_to" and value.strip() and business:
         v = value.strip()
         if not v.startswith("queue:"):
-            _check_person("Default — no topic matched", v)
+            # No mobile needed (2026-12-02): a website-only business has no texting; tickets still land.
+            _check_person("Default — no topic matched", v, need_phone=False)
     if key == "voice_urgent_to" and value.strip() and business:
         _check_person("Urgent messages also go to", value.strip())
     if key == "voice_topics":
         _check_topics(value, business)
+    if key == "web_unrouted_to" and value.strip() and business and not value.strip().startswith("queue:"):
+        _check_person("Website Default — nobody for the choice is free", value.strip(), need_phone=False)
+    if key == "web_topics" and value:          # [] = not set up yet (the phone's copy is used)
+        _check_web_topics(value, business)
     if key == "voice_services":
         _check_services(value)
 
@@ -169,7 +255,7 @@ def _check_topics(rows, business: bool) -> None:
         raise ValueError(f"the message topics table needs at least {MIN_TOPIC_ROWS} rows")
     if len(rows) > MAX_TOPIC_ROWS:
         raise ValueError(f"the message topics table can have at most {MAX_TOPIC_ROWS} rows")
-    names = set()
+    names, keys = set(), set()
     for i, r in enumerate(rows, 1):
         if not isinstance(r, dict):
             raise ValueError(f"message topic {i} must be a row with name, listen, employee and backup")
@@ -183,11 +269,18 @@ def _check_topics(rows, business: bool) -> None:
             raise ValueError(f"message topic {name!r}: on must be yes or no")
         if len(str(r.get("listen") or "")) > 200:
             raise ValueError(f"message topic {name!r}: what to listen for can be at most 200 characters")
+        key = str(r.get("key") or "").strip()            # 2026-12-01: the keypad menu
+        if key:
+            if key not in MENU_KEYS:
+                raise ValueError(f"message topic {name!r}: the keypad key must be 2 to 9 (0 is a person, 1 a message)")
+            if key in keys:
+                raise ValueError(f"keypad key {key} is used by two topics")
+            keys.add(key)
         if business:
             for field, what in (("employee", "employee"), ("backup", "backup")):
                 uid = str(r.get(field) or "").strip()
                 if uid:
-                    _check_person(f"topic {name!r} {what}", uid)
+                    _check_person(f"topic {name!r} {what}", uid, need_phone=False)
 
 
 def _check_services(svc) -> None:
@@ -234,7 +327,25 @@ def apply_voice(twiml: str, s: dict) -> str:
     v = s.get("voice_voice") or DEFAULTS["voice_voice"]
     if v not in CHOICES["voice_voice"]:
         v = DEFAULTS["voice_voice"]
-    return (twiml or "").replace("<Say>", f'<Say voice="{v}">')
+    twiml = (twiml or "").replace("<Say>", f'<Say voice="{v}">')
+    # 2026-12-01: and every <Gather> its speech recogniser. A chosen model needs a fixed pause in seconds - Twilio:
+    # "don't use auto for speechTimeout" with a speechModel.
+    m = s.get("voice_speech_model", DEFAULTS["voice_speech_model"])
+    if m in CHOICES["voice_speech_model"] and m != "default":
+        try:
+            wait = min(5, max(1, int(s.get("voice_speech_wait", DEFAULTS["voice_speech_wait"]))))
+        except (TypeError, ValueError):
+            wait = DEFAULTS["voice_speech_wait"]
+        twiml = twiml.replace('speechTimeout="auto"', f'speechModel="{m}" speechTimeout="{wait}"')
+    return twiml
+
+
+def menu(s: dict) -> list:
+    """The keypad menu: [(key, topic row)] for the switched-on topics given a key 2-9, in key order (2026-12-01)."""
+    if not s.get("voice_menu"):
+        return []
+    rows = [(str(r.get("key") or "").strip(), r) for r in topics(s)]
+    return sorted(((k, r) for k, r in rows if k in MENU_KEYS), key=lambda kr: kr[0])
 
 
 def topics(s: dict) -> list:

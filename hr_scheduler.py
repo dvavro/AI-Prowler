@@ -201,8 +201,27 @@ def _is_monthly_due(last_run_iso, day_of_month: int, hour: int, minute: int,
 # ── Recipient / mail helpers (lazy-import ai_prowler_mcp; safe no-ops on
 #    failure — same defensive idiom as scheduler_jobs.py's helpers) ──────────
 
+# 2026-12-01 (David: "why do I keep getting this email error from the HR app?"): test employees left on the server
+# had example.com addresses, and every overnight reminder to them bounced back to the owner's inbox. Domains reserved
+# for testing and documentation (RFC 2606 / RFC 6761) can never receive mail, so nothing is sent to them.
+_RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
+_RESERVED_SUFFIXES = (".example", ".test", ".invalid", ".localhost", ".example.com", ".example.net", ".example.org")
+
+
+def is_undeliverable_address(addr: str) -> bool:
+    """True for an address at a reserved test domain (example.com, *.test, *.invalid ...) or 'localhost'."""
+    domain = str(addr or "").strip().rsplit("@", 1)[-1].strip().strip(">").lower().rstrip(".")
+    if not domain or "@" not in str(addr or ""):
+        return False
+    return (domain in _RESERVED_DOMAINS or domain == "localhost"
+            or any(domain.endswith(s) for s in _RESERVED_SUFFIXES))
+
+
 def _send_mail(subject: str, html_body: str, to_addr: str) -> bool:
     if not to_addr:
+        return False
+    if is_undeliverable_address(to_addr):
+        _log.info("hr_scheduler: %s is a reserved test address — mail not sent (%s)", to_addr, subject)
         return False
     try:
         from ai_prowler_mcp import send_email  # noqa: local import, see module docstring

@@ -122,7 +122,7 @@ def test_modules_match_screenshot():  # S28-T09
         ("Plumbing", "construction", "quick or plans", "0.1.0"),
         ("Roofing", "construction", "quick or plans", "0.1.0"),
         ("Siding", "construction", "quick or plans", "0.1.0"),
-        ("Windows and Doors", "construction", "quick or plans", "0.1.0"),
+        ("Windows and Doors", "construction", "quick or plans", "0.3.0"),      # 0.2.0 2026-11-29: lists + shutters; 0.3.0 2026-11-30: interior shutters
         ("Car Detailing", "service", "quick quote", "0.1.2"),          # 2026-11-14; 0.1.1-0.1.2 2026-11-15
         ("Carpet Cleaning", "service", "quick quote", "0.1.0"),        # 2026-11-27
         ("General Service Job", "service", "quick quote", "0.1.0"),

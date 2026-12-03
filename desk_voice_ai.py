@@ -108,7 +108,9 @@ def ask_json(db: str, settings: dict, edition: str, system: str, user: str, *, w
         _record(db, prov_name, model, usage or {}, cost, f"{what}: {len(text or '')} chars")
     except Exception as e:  # noqa: BLE001
         log.warning("phone assistant: AI call failed: %s", e)
-        return None, f"the AI didn't answer ({type(e).__name__})"
+        # 2026-12-01 (David: every call failed with only "ProviderError" to go on): keep the provider's own message
+        # (e.g. "HTTP 400: credit balance is too low") - it's shown with the call and on the ticket
+        return None, f"the AI didn't answer ({type(e).__name__}: {str(e)[:200]})"
     reply = parse_json(text)
     if reply is None:
         return None, "the AI's answer wasn't usable"

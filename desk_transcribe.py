@@ -182,19 +182,21 @@ def _model(name: str, device: str = "auto"):
     return m if m is not None else _model(name, "cpu")
 
 
-def _run(m, path: str) -> str:
-    segments, _info = m.transcribe(str(path), language="en", vad_filter=True, beam_size=5)
+def _run(m, path: str, hint: str = "") -> str:
+    kw = {"initial_prompt": hint} if hint else {}       # names to expect: spelled right (2026-11-29)
+    segments, _info = m.transcribe(str(path), language="en", vad_filter=True, beam_size=5, **kw)
     return " ".join(s.text.strip() for s in segments).strip()     # (segments is lazy: the work is here)
 
 
-def transcribe(path: str, model_name: str = DEFAULT_MODEL) -> str:
+def transcribe(path: str, model_name: str = DEFAULT_MODEL, hint: str = "") -> str:
+    """hint: words the message is likely to contain (team names), passed to Whisper as its prompt."""
     if model_name not in MODELS:
         model_name = DEFAULT_MODEL
     if engine is not None:
         return (engine(path, model_name) or "").strip()
     m = _model(model_name)
     try:
-        return _run(m, path)
+        return _run(m, path, hint)
     except Exception as e:  # noqa: BLE001
         cpu = _model(model_name, "cpu")
         if cpu is m:
@@ -203,6 +205,6 @@ def transcribe(path: str, model_name: str = DEFAULT_MODEL) -> str:
         with _lock:
             _models[(model_name, "auto")] = cpu              # don't try the card again this run
         try:
-            return _run(cpu, path)
+            return _run(cpu, path, hint)
         except Exception as e2:  # noqa: BLE001
             raise Failed(f"the recording couldn't be transcribed: {e2}") from e2

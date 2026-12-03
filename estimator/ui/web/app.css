@@ -106,6 +106,9 @@ code { background: #eef1f4; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .ai-filled { background: #fff7d6; border-radius: 6px; box-shadow: 0 0 0 2px #fde68a; }
 .ai-filled::after { content: " ✨"; }
 .drawing-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* 2026-12-02: 📷 Camera beside a file box - sits at the box's level; big enough to tap on a phone */
+.camera-wrap { display: inline-flex; align-self: flex-end; }
+.camera-btn.button { min-height: 40px; white-space: nowrap; }
 /* the picture, big: dark backdrop, click outside or Esc to close */
 .drawing-viewer { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, 0.85); display: flex;
                   flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
@@ -162,6 +165,39 @@ progress { width: 100%; height: 10px; margin-top: 10px; }
 .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; }
 label.check { display: flex; align-items: center; gap: 8px; }
 label.check input { width: auto; margin: 0; }
+/* 2026-11-29: list questions (windows and doors, shutters) - a table, one row per item */
+.qlist { margin: 10px 0 14px; }
+/* 2026-12-01 (David: "make the item entry scrollable as now there are too many columns ... make all the item entries like
+   shutters also scrollable"): every list keeps its boxes wide enough to read their choice and scrolls sideways instead
+   of squeezing them ("Single hun", "Exteri"); Location stays pinned at the left so you always see which row it is. */
+.qlist .table-wrap { overflow-x: auto; max-width: 100%; padding-bottom: 4px; }
+.qlist table.list-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; margin: 6px 0; }
+.qlist table.list-table th { text-align: left; font-weight: 600; font-size: 13px; padding: 2px 4px; white-space: nowrap; }
+.qlist table.list-table td { padding: 2px 4px; white-space: nowrap; }
+.qlist table.list-table input, .qlist table.list-table select { margin: 0; min-width: 70px; }
+.qlist table.list-table select { width: auto; min-width: 110px; }             /* as wide as its longest choice */
+.qlist table.list-table input[type="number"] { width: 90px; }
+.qlist table.list-table input[data-col="qty"] { width: 70px; }
+.qlist table.list-table input[data-col="location"] { min-width: 170px; width: 190px; }
+.qlist table.list-table th:first-child, .qlist table.list-table td:first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--card, #fff); }
+.qlist table.list-table td:last-child { width: 1%; }
+.qlist .scroll-hint { font-size: 12px; color: var(--muted, #6b7280); margin: 2px 0 0; }
+/* 2026-11-30: pictures - the picked style / shutter type beside its box, in the hover pop-up, and in the Price Book */
+.cell-pic { display: flex; align-items: center; gap: 6px; }
+img.choice-thumb { width: 40px; height: 40px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px;
+  background: #fff; cursor: zoom-in; flex: none; }
+.help-hover-tip.with-pics { max-width: 440px; white-space: normal; }
+.tip-choice { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
+.tip-choice img, .tip-choice .tip-nopic { width: 40px; height: 40px; flex: none; object-fit: contain; background: #fff;
+  border-radius: 3px; }
+.tip-choice .tip-nopic { background: transparent; }
+img.pb-pic { width: 36px; height: 36px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px;
+  background: #fff; cursor: zoom-in; vertical-align: middle; }
+.pb-pics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 0; }
+.pb-pic-card { border: 1px solid var(--line); border-radius: 6px; padding: 8px; text-align: center; font-size: 13px; }
+.pb-pic-card img { width: 96px; height: 96px; object-fit: contain; display: block; margin: 0 auto 6px; cursor: zoom-in; }
+.pb-pic-card .muted { display: block; margin-bottom: 4px; }
 .big-money { font-size: 32px; font-weight: 700; }
 .result table { margin: 12px 0; }
 h3 { margin: 22px 0 10px; font-size: 17px; }
@@ -642,6 +678,7 @@ tr.pb-history > td { background: #f8fafc; }
 
 /* Question explanations: hover (or tap) the question text to see them (2026-11-18, Jamie). */
 .help-hover { cursor: help; border-bottom: 1px dotted #98a2b3; }
+.help-hover-tip { white-space: pre-line; }   /* 2026-11-30: one line per choice (window Style, Glass, Frame, shutter Type) */
 .help-hover-tip { position: fixed; z-index: 9999; max-width: 340px; background: #1d2330; color: #fff; font-size: 13px;
   line-height: 1.45; font-weight: 400; padding: 8px 10px; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
   pointer-events: none; }

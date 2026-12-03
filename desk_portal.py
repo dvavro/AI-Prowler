@@ -280,6 +280,28 @@ def clean_phone(phone) -> str:
     raise desk_db.DeskError("that phone number doesn't look right — use 10 digits, like 386-555-0100")
 
 
+def home_link(settings: dict) -> dict:
+    """{"url", "label"} of the company website every customer page links back to (2026-12-01, David: "the user can
+    always exit support and go back to the home page of the user's company website"). The Web forms setting wins;
+    blank = the Jobs app's Settings → Website. No website: {"url": ""} and the page shows no link."""
+    url = desk_db.home_url(settings.get("page_home_url") or "") or ""
+    if not url and _jobs_db():
+        try:
+            import booking_db
+            from db_access import get_connection
+            conn = get_connection(_jobs_db())
+            try:
+                url = desk_db.home_url(booking_db._jobs_setting(conn, "Website", "")) or ""
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001
+            url = ""
+    if not url:
+        return {"url": "", "label": ""}
+    host = re.sub(r"^https?://", "", url, flags=re.I).split("/")[0]
+    return {"url": url, "label": host[4:] if host.lower().startswith("www.") else host}
+
+
 def page_paths(settings: dict) -> list:
     """The paths the page offers, in page order (Phase 2: 'book' — live arrival windows)."""
     return [p for p in desk_db.BOOKING_PATHS if p in (settings.get("booking_paths") or ["problem"])] or ["problem"]
@@ -360,6 +382,42 @@ def _jobs_db() -> str:
 def _address_text(a: dict) -> str:
     line2 = " ".join(x for x in (a.get("city", ""), a.get("state", ""), a.get("zip", "")) if x)
     return ", ".join(x for x in (a.get("street", ""), line2) if x)
+
+
+# Website ticket routing (2026-12-02, David: "want web bookings sent to the Scheduling topic's person the same
+# way [as the phone]… users may not have an SMS service and only have a web site … message routing and ticket
+# routing are only available for a server mode"). Then (same day): "make them separate" - the website has its own
+# routing (Web forms tab: web_unrouted_to / web_topics), one row per page choice; a row that's off or has nobody
+# free falls to the website's Default.
+def web_route(settings: dict, path: str, edition: str) -> dict | None:
+    """Server only: the person for this page choice (no mobile number needed), else the website's Default.
+    None on a personal install - the owner gets everything, as before."""
+    if edition != rules.BUSINESS:
+        return None
+    import desk_voice_settings as vs
+    import desk_voicemail as vm
+    try:
+        w = vs.web_routing(settings)
+        row = next((r for r in w["voice_topics"] if r.get("path") == path), None)
+        return vm.route(w, row["name"] if row else "", edition, need_phone=False)
+    except Exception:  # noqa: BLE001 — never block a customer's request over routing
+        return None
+
+
+def web_route_label(r: dict, t: dict) -> str:
+    """The routing check on the ticket (internal), like the phone's: what actually happened."""
+    topic = r.get("topic") or ""
+    if r.get("via") == "employee":
+        return f"TOPIC MATCH: {r.get('topic')}"
+    if r.get("via") == "backup":
+        return f"TOPIC MATCH: {r.get('topic')} (backup — the employee is away)"
+    why = f"{topic} — nobody free" if topic else "no matching topic is on"
+    got = (t.get("assignee") or "", t.get("queue_id") or "")
+    if any(got) and got != (r.get("assignee") or "", r.get("queue_id") or ""):
+        return f"ROUTING RULE: {why}, so a Service Desk routing rule took it"
+    if any(got):
+        return f"DEFAULT: {why}"
+    return f"DEFAULT: {why} — no Default set, nobody has it"
 
 
 def verify_and_file(db_path: str, *, contact_id: str, code: str, title: str = "",
@@ -520,6 +578,8 @@ def verify_and_file(db_path: str, *, contact_id: str, code: str, title: str = ""
             job_id = made["job_id"]
             if made["backups"]:
                 body += "\nOr: " + "; ".join(made["backups"])
+            # 2026-12-01 (David: the ticket didn't show the service, cost or where it was booked)
+            body = "\n".join(x for x in (made.get("summary", ""), body, made.get("via", "")) if x)
         except Exception as e:  # noqa: BLE001 — the ticket still gets filed
             booking_db.release_hold(jobs_db, held["hold_id"])
             note = f"Couldn't add this booking to the Jobs app automatically ({e}) — please call the customer."
@@ -567,10 +627,14 @@ def verify_and_file(db_path: str, *, contact_id: str, code: str, title: str = ""
                                    linked_customer_id=customer_id, actor={"id": "portal", "role": "customer"})
         except Exception:  # noqa: BLE001
             pass
+    routed = web_route(s, path, edition)
     t = desk_db.create_ticket(db_path, title=(title or "").strip()[:200], kind=rules.EXTERNAL,
                               actor=actor, edition=edition, description=body[:5000],
                               source="portal", contact_id=contact_id,
-                              customer_id=customer_id, job_id=(job_id or "").strip() or None)
+                              customer_id=customer_id, job_id=(job_id or "").strip() or None,
+                              topic_route=routed)
+    if routed:
+        note = ((note + "\n") if note else "") + f"🧭 Routing: {web_route_label(routed, t)}\n(detail: {routed['why']})"
     if path in ("new", "book", "buy") and job_id and jobs_db:
         try:
             import booking_db
@@ -741,7 +805,9 @@ def ask_assistant(db_path: str, token: str, question: str, *, edition: str, busi
     except Exception:  # noqa: BLE001 - the ask never fails because of the context file
         context = ""
     context_block = f"\nAdditional business information:\n{context}" if context else ""
-    user = (f"Request: {t.get('ticket_id')} - {detail.get('title') or ''}\n"
+    import booking_flow as _bf             # 2026-12-02: today's date, so "is my visit tomorrow?" is answered right
+    user = (f"TODAY is {_bf._now().date().strftime('%A %d %B %Y')}.\n"
+            f"Request: {t.get('ticket_id')} - {detail.get('title') or ''}\n"
             f"Status: {detail.get('state') or ''}{fact_lines}\n"
             f"Details: {detail.get('description') or ''}"
             f"{bk_line}{spec_line}{context_block}\n"
@@ -844,6 +910,52 @@ def _offering_block(x: dict, price_key: str) -> str:
     return "\n".join(lines)
 
 
+def availability_text(s: dict, edition: str, services: list, *, today=None, windows_fn=None,
+                      max_services: int = 6, max_days: int = 14, per_day: int = 4) -> str:
+    """For the page chat (2026-12-02, David: "can you also check the online AI Assistant?" - after the phone
+    assistant couldn't find next Monday): today's date and each online-bookable service's open arrival windows by
+    day, so "anything next Monday?" is answered from the real calendar. The chat still never books - the visitor
+    picks the time on the page."""
+    import booking_flow
+    today = today or booking_flow._now().date()
+    try:
+        days_ahead = max(1, int(s.get("booking_horizon_days") or 21))
+    except (TypeError, ValueError):
+        days_ahead = 21
+    last = today + datetime.timedelta(days=days_ahead)
+    head = (f"TODAY is {today.strftime('%A %d %B %Y')}. Online booking goes up to {days_ahead} days ahead "
+            f"(through {last.strftime('%A %d %B %Y')}).")
+    try:
+        import booking_db
+        instant = {x["code"] for x in booking_db.list_services(_jobs_db(), online_only=True)
+                   if x.get("mode") == "instant"} if not windows_fn else {x["code"] for x in services}
+    except Exception:  # noqa: BLE001
+        instant = set()
+    fn = windows_fn or (lambda code: booking_flow.windows(_jobs_db(), s, code, edition))
+    blocks = []
+    for x in [v for v in services if v.get("code") in instant][:max_services]:
+        try:
+            wins = fn(x["code"])
+        except Exception:  # noqa: BLE001
+            continue
+        by_day: dict = {}
+        for w in wins:
+            day, _, times = str(w.get("label") or "").partition(", ")
+            by_day.setdefault((w.get("date"), day), []).append(times or w.get("label"))
+        if not by_day:
+            blocks.append(f"- {x['name']}: no open times right now")
+            continue
+        days = [f"{d}: {', '.join(t[:per_day])}{' …' if len(t) > per_day else ''}"
+                for (_iso_d, d), t in sorted(by_day.items())[:max_days]]
+        blocks.append(f"- {x['name']}: " + "; ".join(days))
+    if not blocks:
+        return head
+    return (head + " Open arrival windows (the visitor picks one in the list on the booking page - you can't book):\n"
+            + "\n".join(blocks)
+            + "\nA day not listed has no open time (or is past the booking range). Work out dates like \"next "
+              "Monday\" from TODAY and answer from this list only.")
+
+
 def ask_general(db_path: str, question: str, *, edition: str, business: str = "",
                 page: str = "landing", ask_token: str = "", ip: str = "",
                 now=None) -> dict:
@@ -925,11 +1037,18 @@ def ask_general(db_path: str, question: str, *, edition: str, business: str = ""
     except Exception:  # noqa: BLE001 - the ask never fails because of the context file
         context = ""
     context_block = f"Additional business information:\n{context}\n" if context else ""
+    avail = ""
+    if page in ("book", "landing") and services and "book" in page_paths(s):
+        try:
+            avail = availability_text(s, edition, services) + "\n"
+        except Exception:  # noqa: BLE001 — the ask never fails over the calendar
+            avail = ""
     user = (f"Business: {biz or ''}\n"
             f"Welcome: {s.get('booking_welcome') or ''}\n"
             f"The visitor is {purpose}.\n"
             f"Services offered:\n{svc_lines}\n"
             f"Products for sale:\n{prod_lines}\n"
+            f"{avail}"
             f"{context_block}\n"
             f"Visitor's question: {q}")
     model = prov.model_for(provider)
@@ -1270,6 +1389,7 @@ def _route(method, sub, q, raw, ctype, ip, db, edition, base_url, business, now)
                         "tax_rate": tax_rate, "max_qty": 20, "phone_required": True,
                         "backups": int(s.get("booking_backups", 2)),
                         "approval": s.get("booking_approval", "approve_all"),
+                        "home": home_link(s),
                         "look": desk_page_look.public_look(db)})
     # The page look (2026-10-30): the business's icon and background picture.
     if sub in ("/page/logo", "/page/background") and method == "GET":

@@ -327,7 +327,9 @@ def test_E2E_S17_M7d_trade_switched_off_is_not_offered(page, db):
     dismiss_tour(page)
     shown = page.eval_on_selector_all("#pb-module option", "os => os.map(o => o.value)")
     assert "concrete" not in shown and "framing" in shown
-    assert page.locator("#prices tr[data-key^=cc_]").count() == 0
+    # concrete's own keys (carpet cleaning's prices start with cc_ too, so the prefix alone can't tell)
+    for key in ("cc_concrete_cy", "cc_demo_sqft", "cc_rebar_lf", "cc_finish_sqft"):
+        assert page.locator(f"#prices tr[data-key={key}]").count() == 0, key
     page.goto(page.base + "#/agents")
     page.wait_for_selector("#agents-settings-where")
     assert "Concrete" in page.inner_text("#agents-settings-where")

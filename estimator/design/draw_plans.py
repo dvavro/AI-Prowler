@@ -20,12 +20,40 @@ reader that works from printed dimensions gets the same numbers the geometry giv
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from estimator.design import describe as dsc
 
 SHEETS = {"site": "C-101 SITE PLAN", "floor": "A-101 FLOOR PLAN", "foundation": "S-101 FOUNDATION PLAN",
           "roof": "A-201 ROOF PLAN", "demolition": "D-101 DEMOLITION PLAN"}
+
+# 2026-12-02 (David: a garage floor coating job got a "DEMOLITION PLAN" - "lets call the Demolition Plan Concrete Grinding
+# and prep, removal is only for the grinding dust"): when everything on the D sheet is surface prep - grinding off a
+# coating, crack repair, moving a water heater out of the way and back - it's titled for that; a real tear-out (an old
+# fence, slab, shed, wall ...) keeps DEMOLITION PLAN.
+PREP_TITLE = "D-101 CONCRETE GRINDING & PREP PLAN"
+_PREP = re.compile(r"grind|crack|prep|profile|csp|scarif|shot ?blast|bead ?blast|etch|sand(?:ing)?\b|reinstall|"
+                   r"re-?install|detach and reset|set aside|move (?:and|then) (?:re)?set|vacuum|dust", re.I)
+_TEAR_OUT = re.compile(r"demolish|tear (?:out|down|off)|break (?:up|out)|jackhammer|haul|dumpster|"
+                       r"remove (?:the )?(?:old |existing )?(?:fence|slab|shed|wall|roof|deck|driveway|patio|sidewalk|"
+                       r"building|structure|footing|foundation|tree|stump|concrete)", re.I)
+
+
+def is_prep(design: dict | None) -> bool:
+    """True when the design's demolition list is only surface prep (and at least some grinding / crack work)."""
+    items = [str((d or {}).get("what") or "") for d in (design or {}).get("demolition") or []]
+    if not items or any(_TEAR_OUT.search(t) for t in items):
+        return False
+    return all(_PREP.search(t) for t in items) and any(re.search(r"grind|crack|prep|profile|csp", t, re.I) for t in items)
+
+
+def sheet_title(key: str, design: dict | None = None) -> str:
+    """The sheet's title as drawn and as its plan file is named ("D-101 CONCRETE GRINDING & PREP PLAN" for prep-only
+    work, else SHEETS[key])."""
+    return PREP_TITLE if key == "demolition" and is_prep(design) else SHEETS[key]
+
+
 TEXT_H = 0.75
 SMALL_H = 0.5
 # Block names the symbol library knows (plan_engine/symbol_library.py: block words).
@@ -82,12 +110,12 @@ def _bounds(pts):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _title(doc, msp, sheet_key, project, extents):
+def _title(doc, msp, sheet_key, project, extents, title=None):
     """A title block under the drawing: the sheet's title, the project and who drew it."""
     x0, y0, x1, _y1 = extents
     lay = _layer(doc, "A-ANNO-TTLB", 7)
     y = y0 - 6
-    _text(msp, SHEETS[sheet_key], x0, y, 1.4, lay)
+    _text(msp, title or SHEETS[sheet_key], x0, y, 1.4, lay)
     _text(msp, f"{project}  -  drawn by AI design (AI-Prowler) from the customer's description - check before building",
           x0, y - 2.2, SMALL_H, lay)
     _poly(msp, [(x0 - 2, y - 3.2), (max(x1, x0 + 60) + 2, y - 3.2), (max(x1, x0 + 60) + 2, y + 2.2), (x0 - 2, y + 2.2)],
@@ -618,10 +646,13 @@ def draw_roof(design: dict, out_path: str, project: str) -> dict:
 
 
 def draw_demolition(design: dict, out_path: str, project: str) -> dict:
-    doc, msp = _new(SHEETS["demolition"])
+    title, prep = sheet_title("demolition", design), is_prep(design)
+    doc, msp = _new(title)
     lines = [f"{d['what'].upper()}: {d['qty']:g} {d['unit'].upper()}" for d in design["demolition"]]
-    _notes(doc, msp, lines + ["HAUL AWAY AND DISPOSE OF ALL DEBRIS; PROTECT WHAT STAYS"], 0, 0, "DEMOLITION")
-    _title(doc, msp, "demolition", project, (0, -1.3 * (len(lines) + 2), 60, 0))
+    last = ("VACUUM AND DISPOSE OF ALL GRINDING DUST; PROTECT WHAT STAYS" if prep
+            else "HAUL AWAY AND DISPOSE OF ALL DEBRIS; PROTECT WHAT STAYS")
+    _notes(doc, msp, lines + [last], 0, 0, "CONCRETE GRINDING AND PREP" if prep else "DEMOLITION")
+    _title(doc, msp, "demolition", project, (0, -1.3 * (len(lines) + 2), 60, 0), title)
     doc.saveas(out_path)
     return {"sheet": "demolition", "path": out_path}
 

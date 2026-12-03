@@ -56,6 +56,143 @@ def test_code_by_text_then_ticket_and_link(db):
         con.close()
 
 
+def _web_topics(db, monkeypatch, *, employee="", default=""):
+    """Server: the website's routing with 'Report a problem' given to `employee`."""
+    import desk_voice_settings as vs
+    import desk_voicemail as vm
+    team = [{"id": "kim", "name": "Kim", "role": "staff", "phone": "", "email": "kim@x.test"},
+            {"id": "lee", "name": "Lee", "role": "manager", "phone": "+13865550009", "email": "lee@x.test"}]
+    monkeypatch.setattr(vs, "team_fn", lambda: team)
+    monkeypatch.setattr(vm, "_available", lambda uid: True)
+    w = vs.web_seed({})
+    for t in w["web_topics"]:
+        if t["path"] == "problem":
+            t["employee"] = employee
+    desk_db.set_settings(db, {"web_topics": w["web_topics"], "web_unrouted_to": default}, edition=r.BUSINESS)
+    return vs
+
+
+def test_web_request_goes_to_topic_person_without_a_mobile(db, monkeypatch):
+    """2026-12-02 (David): website requests go to the topic's person like the phone, on a server - even
+    when that person has no mobile (no texting) - instead of unassigned (which alerts the owner and every
+    manager). The ticket says how it was routed."""
+    db, sent = db
+    _web_topics(db, monkeypatch, employee="kim", default="lee")
+    s = p.start_request(db, name="Mrs. Lopez", phone="386-555-0100", ip="1.2.3.4")
+    out = p.verify_and_file(db, contact_id=s["contact_id"], code=code_from(sent), title="Missed a window",
+                            ip="1.2.3.4", edition=r.BUSINESS, base_url="https://desk.example")
+    t = desk_db.get_ticket(db, out["ticket_id"])
+    assert (t["assignee"], t["state"]) == ("kim", r.ASSIGNED)
+    notes = desk_db.get_ticket_detail(db, t["ticket_id"], actor=None, edition=r.BUSINESS)["messages"]
+    assert any("TOPIC MATCH: Complaint or redo" in (m.get("body") or "") for m in notes)
+
+
+def test_web_request_falls_to_default(db, monkeypatch):
+    db, sent = db
+    _web_topics(db, monkeypatch, employee="", default="lee")
+    s = p.start_request(db, name="Mrs. Lopez", phone="386-555-0100", ip="1.2.3.4")
+    out = p.verify_and_file(db, contact_id=s["contact_id"], code=code_from(sent), title="Missed a window",
+                            ip="1.2.3.4", edition=r.BUSINESS, base_url="https://desk.example")
+    assert desk_db.get_ticket(db, out["ticket_id"])["assignee"] == "lee"
+
+
+def test_web_routing_is_server_only():
+    assert p.web_route({"web_unrouted_to": "lee"}, "book", r.SOLO) is None
+
+
+def test_web_and_phone_routing_are_separate(db, monkeypatch):
+    """2026-12-02 (David: "make them separate because a user that has both may change one and not realize that
+    the other has changed"): changing the phone's topics or Default never changes the website's, and back."""
+    db, _sent = db
+    vs = _web_topics(db, monkeypatch, employee="kim", default="lee")
+    phone = [dict(t, employee="lee", backup="") for t in vs.DEFAULT_TOPICS]
+    desk_db.set_settings(db, {"voice_topics": phone, "voice_unrouted_to": "kim"}, edition=r.BUSINESS)
+    s = desk_db.get_settings(db)
+    assert s["web_unrouted_to"] == "lee"
+    assert next(t for t in s["web_topics"] if t["path"] == "problem")["employee"] == "kim"
+    assert p.web_route(s, "problem", r.BUSINESS)["assignee"] == "kim"
+    assert p.web_route(s, "book", r.BUSINESS)["assignee"] == "lee"          # nobody on 'book': the website Default
+    w = vs.web_seed({})
+    desk_db.set_settings(db, {"web_topics": w["web_topics"], "web_unrouted_to": ""}, edition=r.BUSINESS)
+    s = desk_db.get_settings(db)
+    assert s["voice_unrouted_to"] == "kim" and all(t["employee"] == "lee" for t in s["voice_topics"])
+
+
+def test_web_routing_starts_as_a_one_time_copy_of_the_phones(db, monkeypatch):
+    """After the update the website isn't left unrouted: until it's saved it uses a copy of the phone's routing,
+    and the first change to the phone's routing keeps the website's copy as it was."""
+    db, _sent = db
+    import desk_voice_settings as vs
+    import desk_voicemail as vm
+    team = [{"id": "kim", "name": "Kim", "role": "staff", "phone": "+13865550008", "email": "k@x.test"},
+            {"id": "lee", "name": "Lee", "role": "manager", "phone": "+13865550009", "email": "l@x.test"}]
+    monkeypatch.setattr(vs, "team_fn", lambda: team)
+    monkeypatch.setattr(vm, "_available", lambda uid: True)
+    before = [dict(t, employee=("kim" if t["name"] == "Scheduling" else ""), backup="") for t in vs.DEFAULT_TOPICS]
+    con = desk_db.get_connection(db)        # as an older version stored it: phone routing, no website routing
+    with con:
+        for k, v in (("voice_topics", before), ("voice_unrouted_to", "lee")):
+            con.execute("INSERT INTO desk_settings (key, value, last_edited_at, last_edited_by) VALUES (?, ?, ?, ?)",
+                        (k, json.dumps(v), "2026-12-01T00:00:00Z", "owner"))
+    con.close()
+    s = desk_db.get_settings(db)
+    assert s["web_topics"] == [] and p.web_route(s, "book", r.BUSINESS)["assignee"] == "kim"
+    after = [dict(t, employee="lee", backup="") for t in vs.DEFAULT_TOPICS]
+    desk_db.set_settings(db, {"voice_topics": after, "voice_unrouted_to": "kim"}, edition=r.BUSINESS)
+    s = desk_db.get_settings(db)
+    assert p.web_route(s, "book", r.BUSINESS)["assignee"] == "kim"          # the copy as it was
+    assert s["web_unrouted_to"] == "lee" and [t["path"] for t in s["web_topics"]] == ["book", "new", "problem", "buy"]
+
+
+def test_web_forms_tab_load_and_save(db, monkeypatch):
+    """The Web forms tab: shows the phone's copy until saved; saving writes only the website's settings."""
+    db, _sent = db
+    import desk_gui_phone as gp
+    import desk_voice_settings as vs
+    monkeypatch.setattr(vs, "team_fn", lambda: [{"id": "kim", "name": "Kim", "role": "staff", "phone": ""}])
+    shown = gp.web_load(db)
+    assert [t["path"] for t in shown["web_topics"]] == ["book", "new", "problem", "buy"]
+    form = {"web_unrouted_to": "kim", "web_topics": [dict(t, employee="kim") for t in shown["web_topics"]]}
+    ok, msg = gp.web_save(db, form, r.BUSINESS, baseline=shown)
+    assert ok, msg
+    s = desk_db.get_settings(db)
+    assert s["web_unrouted_to"] == "kim" and s["voice_unrouted_to"] == ""
+    assert all(t["employee"] == "kim" for t in s["web_topics"])
+    assert all(not t["employee"] for t in s["voice_topics"])
+    ok, msg = gp.web_save(db, form, r.BUSINESS, baseline=gp.web_load(db))
+    assert ok and "nothing changed" in msg
+
+
+def test_page_chat_knows_today_and_the_open_days():
+    """2026-12-02 (after the phone assistant couldn't find "next Monday"): the booking page's chat is told today's
+    date and each online service's open windows by day - and that it can't book, the visitor picks on the page."""
+    import datetime as _d
+    today = _d.date(2026, 12, 2)
+    wins = [{"key": "2026-12-07T09:00-11:00", "date": "2026-12-07", "label": "Mon 07 Dec, 9–11"},
+            {"key": "2026-12-07T13:00-15:00", "date": "2026-12-07", "label": "Mon 07 Dec, 1–3"},
+            {"key": "2026-12-03T09:00-11:00", "date": "2026-12-03", "label": "Thu 03 Dec, 9–11"}]
+    text = p.availability_text({"booking_horizon_days": 21}, r.BUSINESS,
+                               [{"code": "WIN-EXT", "name": "Exterior windows"}, {"code": "GUT", "name": "Gutters"}],
+                               today=today, windows_fn=lambda code: wins if code == "WIN-EXT" else [])
+    assert "TODAY is Wednesday 02 December 2026" in text and "through Wednesday 23 December 2026" in text
+    assert "- Exterior windows: Thu 03 Dec: 9–11; Mon 07 Dec: 9–11, 1–3" in text       # by day, in date order
+    assert "- Gutters: no open times right now" in text and "you can't book" in text
+    src = (ROOT / "desk_portal.py").read_text(encoding="utf-8")
+    assert "avail = availability_text(s, edition, services)" in src and "TODAY is {_bf._now()" in src
+
+
+def test_web_routing_table_is_checked(db, monkeypatch):
+    db, _sent = db
+    vs = _web_topics(db, monkeypatch)
+    rows = vs.web_seed({})["web_topics"]
+    with pytest.raises(desk_db.DeskError, match="one row for each page choice"):
+        desk_db.set_settings(db, {"web_topics": rows[:3]}, edition=r.BUSINESS)
+    with pytest.raises(desk_db.DeskError, match="isn't on the team"):
+        desk_db.set_settings(db, {"web_topics": [dict(rows[0], employee="ghost")] + rows[1:]}, edition=r.BUSINESS)
+    with pytest.raises(desk_db.DeskError, match="isn't on the team"):
+        desk_db.set_settings(db, {"web_unrouted_to": "ghost"}, edition=r.BUSINESS)
+
+
 def test_email_code_when_chosen_and_phone_always_required(db):
     """2026-10-30 (booking-spec.md §3.1): a phone number is required on every request so the
     team can call back; the code goes by email when the customer chooses email."""

@@ -244,6 +244,28 @@ def test_business_calendar_blocks_on_a_personal_install_only(jobs_db):
         bdb.replace_busy(jobs_db, "2027-03-01", "2027-03-07", [{"start": "2027-03-02T10:00", "end": "2027-03-02T09:00"}])
 
 
+def test_google_busy_times_count_only_while_the_option_is_on(jobs_db):
+    """2026-12-02 (David: "consider both the jobs calendar and google calendar for open time slots if configured …
+    enable selections … for the server mode only the Jobs App calendar"): with the settings given, Google busy times
+    block open times only while Web forms → Calendar & openings → Google Calendar is ticked; never on a server."""
+    bdb.replace_busy(jobs_db, "2027-03-01", "2027-03-07", [{"start": "2027-03-02T13:00", "end": "2027-03-02T17:00"}])
+    on, off = {"calendar_sync": "ai"}, {"calendar_sync": "off"}
+    assert starts(jobs_db, edition="solo", booking=on) == ["07:00", "09:00"]        # Jobs app + Google
+    assert starts(jobs_db, edition="solo", booking=off) == ALL                      # unticked: Jobs app only
+    assert starts(jobs_db, edition="business", booking=on) == ALL                   # server: Jobs app only
+    assert bdb.uses_google(None) is True and bdb.uses_google({}) is False
+
+
+def test_sync_prompt_reads_several_google_calendars():
+    import booking_calendar as bc
+    one = bc.sync_prompt({"calendar_name": "Blue Wave Jobs", "booking_horizon_days": 21})
+    assert 'the Google Calendar "Blue Wave Jobs" (only that calendar)' in one
+    two = bc.sync_prompt({"calendar_name": "Blue Wave Jobs, David personal", "booking_horizon_days": 21})
+    assert 'my Google Calendars "Blue Wave Jobs", "David personal" (only these)' in two
+    assert 'create the event on the calendar "Blue Wave Jobs"' in two and "Call calendar_sync_busy once" in two
+    assert bc.calendar_names({"calendar_name": " A ,, B "}) == ["A", "B"]
+
+
 def test_page_json_never_shows_the_crew(jobs_db):
     out = bdb.to_json(bdb.windows_for(jobs_db, "WIN-EXT", now=NOW, from_date=TUE, to_date=TUE))
     assert out[0] == {"key": "2027-03-02T07:00-09:00", "date": "2027-03-02", "start": "07:00", "end": "09:00",

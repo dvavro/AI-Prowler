@@ -75,7 +75,12 @@ def my_work(conn, ctx: RequestContext, user_id: str | None = None) -> dict:
     marks = ",".join("?" for _ in OPEN_STATUSES)
     rows = [dict(r) for r in conn.execute(
         f"SELECT id, title, status, due_date, updated_at, is_practice FROM estimates WHERE company_id = ?"
-        f" AND assigned_to = ? AND status IN ({marks}) ORDER BY is_practice, COALESCE(due_date, '9999'), id",
+        f" AND assigned_to = ? AND status IN ({marks})"
+        # 2026-12-02 (David: an old version stayed in Needs attention after its revision was lost) - a version
+        # with a newer revision is history: the newer one carries the work
+        f" AND NOT EXISTS (SELECT 1 FROM estimates n WHERE n.parent_estimate_id = estimates.id"
+        f" AND n.company_id = estimates.company_id)"
+        f" ORDER BY is_practice, COALESCE(due_date, '9999'), id",
         (ctx.company_id, user, *OPEN_STATUSES))]
     ests, practice = [], []
     for r in rows:   # practice jobs are listed, labelled and kept apart, so a notice about one always has a match

@@ -177,6 +177,19 @@ def test_reminder_is_short_when_nothing_is_waiting_and_due_after_a_server_run(pe
     assert "nothing is waiting" in "\n".join(pending.reminder_lines())
 
 
+def test_an_hr_test_employee_is_noted_until_it_is_deleted(pending):
+    """2026-12-01 (David: bounce emails from HR test employees an interrupted run left on the server)."""
+    pending.add("HR test employee EMP-00009 (ZTEST HF1 CD9C23) on the server", "hr:EMP-00009")
+    pending.add("HR test employee EMP-00010 (ZTEST HF2 CD9C23) on the server", "hr:EMP-00010")
+    pending.add("server mileage test records", "test_srv_mileage")
+    assert pending.remove("hr:EMP-00009") == 1                     # deleted at the end of the test: note gone
+    text = "\n".join(pending.reminder_lines())
+    assert "SERVER CLEANUP IS DUE - 2 item(s)" in text and "EMP-00010" in text and "EMP-00009" not in text
+    assert "test_HR_00_remove_leftover_test_employees" in text and text.isascii()
+    assert pending.remove("hr:EMP-00010") == 1 and pending.remove("hr:EMP-00010") == 0
+    assert pending.remove("test_srv_mileage") == 1 and not pending.PENDING_FILE.exists()   # last one: file gone
+
+
 def test_every_pytest_run_prints_the_reminder():
     src = (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
     assert "def pytest_terminal_summary" in src and "server_cleanup" in src and "pending.py" in src

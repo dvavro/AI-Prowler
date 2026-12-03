@@ -122,7 +122,8 @@ def _plan_overrides(conn, section_id: int) -> list[dict]:
                            (section_id,)):
         calc = json.loads(li["calc_json"] or "{}")
         ov = calc.get("override") or {}
-        out.append({"line_id": li["id"], "rule": calc.get("rule"), "description": li["description"],
+        out.append({"line_id": li["id"], "rule": calc.get("rule"), "row": calc.get("row"),
+                    "key": quick.line_key(calc.get("rule") or "", calc.get("row")), "description": li["description"],
                     "changed": ov.get("changed", {}), "reason": li["override_reason"], "by": li["override_by"]})
     return out
 
@@ -184,11 +185,11 @@ def apply_assembly(conn, ctx: RequestContext, estimate_id: int, rev: int, module
                            + ", ".join(mod.required_any), at_least_one=list(mod.required_any))
     planned = quick.build_lines(mod, variables)
     overrides = _plan_overrides(conn, sid) if sid is not None else []
-    rules_now = {p["rule"].id for p in planned}
-    carried = [o for o in overrides if keep_overrides and o["rule"] in rules_now
+    rules_now = {p["key"] for p in planned}
+    carried = [o for o in overrides if keep_overrides and o["key"] in rules_now
                and any(k in KEPT_ON_REAPPLY for k in o["changed"])]
     dropped = [o for o in overrides if o not in carried or "quantity" in o["changed"]]
-    preview = [{"rule": p["rule"].id, "description": p["rule"].description, "quantity": service.qty_text(p["quantity"]),
+    preview = [{"rule": p["key"], "description": p["description"], "quantity": service.qty_text(p["quantity"]),
                 "unit": p["rule"].unit, "waste_pct": str(p["waste_pct"]), "kind": p["rule"].kind} for p in planned]
     used_ids = sorted({i for s in sources.values() for i in s.get("measurement_ids", [])})
     msg = (f"Apply the {mod.name} assembly to estimate {est['id']}: "
@@ -214,7 +215,8 @@ def apply_assembly(conn, ctx: RequestContext, estimate_id: int, rev: int, module
         reapplied = []
         for o in carried:
             li = conn.execute("SELECT * FROM line_items WHERE trade_section_id = ? AND json_extract(calc_json,"
-                              " '$.rule') = ?", (sid, o["rule"])).fetchone()
+                              " '$.rule') = ? AND json_extract(calc_json, '$.row') IS ?",
+                              (sid, o["rule"], o.get("row"))).fetchone()
             if li is None:
                 continue
             changes = {k: v["to"] for k, v in o["changed"].items() if k in KEPT_ON_REAPPLY}

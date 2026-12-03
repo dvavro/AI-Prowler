@@ -215,8 +215,11 @@ def est_quick_questions(module_id: str) -> str:
 def est_quick_answer(estimate_id: int, module_id: str, answers: dict | str, rev: int) -> str:
     """Price a quick estimate from answers (question id -> answer) and put the lines on the estimate.
 
-    Booleans as true/false, choices by their value (e.g. "heavy"), numbers as numbers.
-    Answering again replaces that module's lines. Watch "warnings": sample prices are placeholders.
+    Booleans as true/false, choices by their value (e.g. "heavy"), numbers as numbers. A "list" question takes rows,
+    one object per item with its columns, e.g. windows_doors "openings": [{"location": "Kitchen", "width": 36,
+    "height": 48, "qty": 2, "style": "casement", "glass": "impact", "frame": "aluminum"}] (sizes in inches; each row
+    becomes its own priced line). Answering again replaces that module's lines. Watch "warnings": sample prices are
+    placeholders.
     """
     def go(c):
         return quick.answer(c, _ctx(), int(estimate_id), module_id, _obj(answers, "answers"), rev)

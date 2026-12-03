@@ -32,45 +32,101 @@ class _Resp:
         return False
 
 
+FCC_VOLUSIA = {"Block": {"FIPS": "121270910011000"}, "County": {"FIPS": "12127", "name": "Volusia"},
+               "State": {"FIPS": "12", "code": "FL", "name": "Florida"}, "status": "OK"}
+NSB_OUT = {"zip": "32168", "city": "New Smyrna Beach", "state": "Florida", "state_abbr": "FL",
+           "latitude": "29.0247", "longitude": "-80.9584", "county": "Volusia County", "county_fips": "12127"}
+
+
+def _url(url):
+    return url.full_url if hasattr(url, "full_url") else str(url)
+
+
 @pytest.fixture
 def http(monkeypatch):
-    """urlopen answers with New Smyrna Beach and records every call."""
+    """urlopen answers Zippopotam with New Smyrna Beach and the FCC with Volusia, and records every call."""
     calls = []
 
     def fake(url, timeout=None):
-        calls.append(url.full_url if hasattr(url, "full_url") else str(url))
-        return _Resp(NSB)
+        calls.append(_url(url))
+        return _Resp(FCC_VOLUSIA if "geo.fcc.gov" in _url(url) else NSB)
 
     monkeypatch.setattr(urllib.request, "urlopen", fake)
     return calls
 
 
-def test_lookup_returns_city_state_and_abbreviation(http):
-    out = zl.lookup_zip("32168")
-    assert out == {"zip": "32168", "city": "New Smyrna Beach", "state": "Florida", "state_abbr": "FL"}
-    assert "32168" in http[0] and len(http) == 1
-    assert "county" not in out        # Zippopotam does not return a county
+def test_lookup_returns_city_state_and_county(http):
+    """2026-12-01 (David: the inspection works across all 50 states): the county comes from the FCC, by the
+    zip's center point."""
+    assert zl.lookup_zip("32168") == NSB_OUT
+    assert "api.zippopotam.us/us/32168" in http[0] and len(http) == 2
+    assert "geo.fcc.gov" in http[1] and "latitude=29.024700" in http[1] and "longitude=-80.958400" in http[1]
 
 
 def test_second_lookup_comes_from_the_cache(db, http):
     first = zl.lookup_zip("32168", db)
     second = zl.lookup_zip("32168", db)
-    assert first == second
-    assert len(http) == 1                                   # the second call never touched the network
-    row = db.execute("SELECT city, state_abbr FROM zip_cache WHERE zip_code = '32168'").fetchone()
-    assert tuple(row) == ("New Smyrna Beach", "FL")
+    assert first == second == NSB_OUT
+    assert len(http) == 2                                   # the second call never touched the network
+    row = db.execute("SELECT city, state_abbr, county, county_fips FROM zip_cache WHERE zip_code = '32168'").fetchone()
+    assert tuple(row) == ("New Smyrna Beach", "FL", "Volusia County", "12127")
 
 
 def test_cached_zip_never_touches_the_network(db, monkeypatch):
-    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
-               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', ?)", (NOW,))
+    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, latitude, longitude, county, county_fips,"
+               " looked_up_at) VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', '29.0247', '-80.9584',"
+               " 'Volusia County', '12127', ?)", (NOW,))
 
     def boom(url, timeout=None):
         raise AssertionError("a cached zip must not call the API")
 
     monkeypatch.setattr(urllib.request, "urlopen", boom)
-    assert zl.lookup_zip("32168", db) == {"zip": "32168", "city": "New Smyrna Beach",
-                                          "state": "Florida", "state_abbr": "FL"}
+    assert zl.lookup_zip("32168", db) == NSB_OUT
+
+
+def test_a_zip_cached_before_the_county_gets_it_once(db, http):
+    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
+               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', ?)", (NOW,))
+    assert zl.lookup_zip("32168", db) == NSB_OUT
+    assert zl.lookup_zip("32168", db) == NSB_OUT and len(http) == 2      # once, then from the cache
+
+
+def test_an_old_cached_zip_still_works_offline(db, monkeypatch):
+    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, looked_up_at)"
+               " VALUES ('32168', 'New Smyrna Beach', 'Florida', 'FL', ?)", (NOW,))
+
+    def down(url, timeout=None):
+        raise urllib.error.URLError("no route to host")
+
+    monkeypatch.setattr(urllib.request, "urlopen", down)
+    out = zl.lookup_zip("32168", db)
+    assert (out["city"], out["state_abbr"], out["county"]) == ("New Smyrna Beach", "FL", None)
+
+
+def test_the_county_service_down_still_gives_the_place(db, monkeypatch):
+    calls = []
+
+    def half(url, timeout=None):
+        calls.append(_url(url))
+        if "geo.fcc.gov" in _url(url):
+            raise urllib.error.URLError("down")
+        return _Resp(NSB)
+
+    monkeypatch.setattr(urllib.request, "urlopen", half)
+    out = zl.lookup_zip("32168", db)
+    assert out["city"] == "New Smyrna Beach" and out["county"] is None
+    zl.lookup_zip("32168", db)
+    assert sum("geo.fcc.gov" in c for c in calls) == 2      # no county cached, so it's asked again next time
+
+
+@pytest.mark.parametrize("name, want", [("Volusia", "Volusia County"), ("Orleans Parish", "Orleans Parish"),
+                                        ("Anchorage Municipality", "Anchorage Municipality"),
+                                        ("Richmond city", "Richmond city")])
+def test_county_names_read_naturally(monkeypatch, name, want):
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda url, timeout=None: _Resp({"County": {"FIPS": "1", "name": name}, "status": "OK"}))
+    assert zl.lookup_county("29.0", "-81.0")["county"] == want
+    assert zl.lookup_county(None, "-81.0") is None
 
 
 def test_unknown_zip_returns_none(monkeypatch):
