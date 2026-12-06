@@ -28,7 +28,9 @@ def leads(db):
 def test_off_until_turned_on(db_path):
     assert not su.is_on(db_path)
     info = su.page_info(db_path)
-    assert info["on"] is False and set(info) == {"on", "business", "mode", "title", "intro", "button"}
+    assert info["on"] is False and set(info) == {"on", "business", "mode", "title", "intro", "button", "page"}
+    # A fresh install's page is plain: nothing about any other business.
+    assert info["page"] == {"brand": "", "website": "", "logo": "", "video": "", "who": [], "pictures": [], "faq": []}
     out = su.submit(db_path, form(), "1.1.1.1")
     assert not out["ok"] and leads(db_path) == []
     assert "ON" in su.set_on(db_path, True) and su.is_on(db_path)
@@ -74,6 +76,28 @@ def test_page_words_and_trial_form_on_a_service_setup(db_path):
             assert "form type" in str(e) or "Keep the headline" in str(e)
         else:
             raise AssertionError(bad)
+
+
+def test_page_extras_are_checked_and_kept(db_path):
+    su.save_page(db_path, {"brand": "Acme Windows", "website": "https://acme.example", "button": "Sign me up",
+                           "who": ["Homeowners", "", "Shops"], "pictures": [{"url": "https://acme.example/a.png",
+                                                                            "caption": "Our van"}],
+                           "faq": [{"q": "Do you clean skylights?", "a": "Yes."}, {"q": "no answer", "a": ""}],
+                           "evil": "<script>"})
+    info = su.page_info(db_path)
+    assert info["business"] == "Acme Windows" and info["button"] == "Sign me up"
+    p = info["page"]
+    assert p["who"] == ["Homeowners", "Shops"] and len(p["faq"]) == 1 and "evil" not in p and "button" not in p
+    for bad in ({"website": "http://acme.example"}, {"logo": "javascript:alert(1)"},
+                {"pictures": [{"url": "https://x.example/a.png\" onerror=x"}]}, {"brand": "x" * 81}):
+        try:
+            su.save_page(db_path, bad)
+        except Exception as e:
+            assert "https://" in str(e) or "too long" in str(e)
+        else:
+            raise AssertionError(bad)
+    su.save_page(db_path, {})                                   # empty again = plain page
+    assert su.page_info(db_path)["page"]["faq"] == []
 
 
 def test_robots_are_thanked_but_not_saved(db_path):

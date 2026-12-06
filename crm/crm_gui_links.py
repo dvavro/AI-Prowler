@@ -20,6 +20,7 @@ rag_gui.py calls build_section(app, parent) inside the Business tab.
 from __future__ import annotations
 
 import os
+import re
 
 CRM_PATH = "/crm/"
 BUSINESS_TYPES = (("home_services", "Service business (cleaning, repairs, ...)"),
@@ -327,13 +328,56 @@ def build_section(app, parent, db: str | None = None) -> dict:
         title_var = tk.StringVar(value=cur["title"])
         ttk.Entry(body, textvariable=title_var, width=55).pack(anchor="w", pady=(2, 8))
         ttk.Label(body, text="A few words about you. Start a line with - to make a list.").pack(anchor="w")
-        txt = tk.Text(body, width=60, height=8, wrap="word")
+        txt = tk.Text(body, width=60, height=6, wrap="word")
         txt.insert("1.0", cur["intro"])
         txt.pack(anchor="w", pady=(2, 8))
+
+        # More of the page (all optional, all your own): name at the top, website, logo, video, button words,
+        # who it's for, pictures and questions. Empty = not shown.
+        page = crm_signup.get_page(out["db"])
+        grid = ttk.Frame(body)
+        grid.pack(fill="x", pady=(0, 6))
+        pv = {}
+        for r, (key, label) in enumerate((("brand", "Name at the top"), ("website", "Your website (https://...)"),
+                                          ("logo", "Logo picture address (https://...)"),
+                                          ("video", "Video address (https://..., .mp4)"),
+                                          ("button", "Button words"))):
+            ttk.Label(grid, text=label).grid(row=r, column=0, sticky="w", padx=(0, 6), pady=1)
+            pv[key] = tk.StringVar(value=page.get(key, ""))
+            ttk.Entry(grid, textvariable=pv[key], width=48).grid(row=r, column=1, sticky="w", pady=1)
+
+        def _box(label, text, height):
+            ttk.Label(body, text=label).pack(anchor="w")
+            t = tk.Text(body, width=60, height=height, wrap="word")
+            t.insert("1.0", text)
+            t.pack(anchor="w", pady=(2, 6))
+            return t
+
+        who_t = _box("Who it's for (one per line)", "\n".join(page.get("who") or []), 4)
+        pic_t = _box("Pictures: one per line, picture address | caption",
+                     "\n".join(f"{p['url']} | {p.get('caption', '')}".rstrip(" |") for p in page.get("pictures") or []), 3)
+        faq_t = _box("Questions: question on the first line, answer under it, a blank line between them",
+                     "\n\n".join(f"{f['q']}\n{f['a']}" for f in page.get("faq") or []), 7)
+
+        def _page_from_boxes():
+            faq = []
+            for block in re.split(r"\n\s*\n", faq_t.get("1.0", "end").strip()):
+                lines = [x for x in block.strip().splitlines() if x.strip()]
+                if len(lines) >= 2:
+                    faq.append({"q": lines[0].strip(), "a": " ".join(x.strip() for x in lines[1:])})
+            pics = []
+            for line in pic_t.get("1.0", "end").splitlines():
+                if line.strip():
+                    url, _, cap = line.partition("|")
+                    pics.append({"url": url.strip(), "caption": cap.strip()})
+            return {**{k: v.get() for k, v in pv.items()},
+                    "who": [x.strip() for x in who_t.get("1.0", "end").splitlines() if x.strip()],
+                    "pictures": pics, "faq": faq}
 
         def _save():
             try:
                 kind = keys[labels.index(kind_var.get())] if kind_var.get() in labels else ""
+                crm_signup.save_page(out["db"], _page_from_boxes())
                 msg = crm_signup.save_settings(out["db"], kind, title_var.get(), txt.get("1.0", "end"))
             except Exception as e:
                 messagebox.showerror("Sign-up page", str(e), parent=win)

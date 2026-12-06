@@ -122,16 +122,83 @@ def save_settings(db: str, kind: str = "", title: str = "", intro: str = "") -> 
     return "Sign-up page saved."
 
 
+# Extra parts of the page (2026-12-06): each business fills in its OWN in its own database. Nothing here is
+# about any one business, so every install starts with a plain page that shows only its own name and the form.
+META_PAGE = "signup_page"              # JSON, see PAGE_KEYS
+PAGE_KEYS = ("brand", "website", "logo", "video", "button", "who", "pictures", "faq")
+PAGE_LIMITS = {"brand": 80, "website": 300, "logo": 500, "video": 500, "button": 40, "item": 200,
+               "answer": 800, "who": 8, "pictures": 6, "faq": 12}
+
+
+def _url(v: str, what: str) -> str:
+    v = (v or "").strip()
+    if not v:
+        return ""
+    if not re.match(r"^https://[^\s\"'<>]+$", v) or len(v) > PAGE_LIMITS["logo"]:
+        raise CRMError(f"The {what} must be a full https:// web address.")
+    return v
+
+
+def _text(v, n: int, what: str) -> str:
+    v = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", str(v or "")).strip()
+    if len(v) > n:
+        raise CRMError(f"The {what} is too long (keep it under {n} characters).")
+    return v
+
+
+def get_page(db: str) -> dict:
+    import crm_marketing
+    try:
+        p = json.loads(crm_marketing._meta(db, META_PAGE, "{}")) or {}
+    except ValueError:
+        p = {}
+    return {k: p.get(k, [] if k in ("who", "pictures", "faq") else "") for k in PAGE_KEYS}
+
+
+def save_page(db: str, page: dict) -> str:
+    """Check and save the extra parts of the page. Unknown keys are dropped; nothing is fetched from the web."""
+    import crm_marketing
+    page = page or {}
+    out = {"brand": _text(page.get("brand"), PAGE_LIMITS["brand"], "name at the top"),
+           "website": _url(page.get("website"), "website"),
+           "logo": _url(page.get("logo"), "logo picture"),
+           "video": _url(page.get("video"), "video"),
+           "button": _text(page.get("button"), PAGE_LIMITS["button"], "button words")}
+    who = [_text(w, PAGE_LIMITS["item"], "\"who it's for\" line") for w in (page.get("who") or [])]
+    out["who"] = [w for w in who if w][:PAGE_LIMITS["who"]]
+    pics = []
+    for p in page.get("pictures") or []:
+        p = p if isinstance(p, dict) else {"url": p}
+        url = _url(p.get("url"), "picture")
+        if url:
+            pics.append({"url": url, "caption": _text(p.get("caption"), PAGE_LIMITS["item"], "picture caption")})
+    out["pictures"] = pics[:PAGE_LIMITS["pictures"]]
+    faq = []
+    for f in page.get("faq") or []:
+        q = _text((f or {}).get("q"), PAGE_LIMITS["item"], "question")
+        a = _text((f or {}).get("a"), PAGE_LIMITS["answer"], "answer")
+        if q and a:
+            faq.append({"q": q, "a": a})
+    out["faq"] = faq[:PAGE_LIMITS["faq"]]
+    crm_marketing._set_meta(db, META_PAGE, json.dumps(out))
+    return "Sign-up page saved."
+
+
 def page_info(db: str) -> dict:
-    """The only things the public page is told: on/off, the business name, which form to show and its words."""
+    """The only things the public page is told: on/off, the business name, which form to show and the page's
+    own words and pictures (all typed in by this business). Nothing from the CRM's customers or leads."""
     import crm_marketing
     m = mode(db)
     title, intro, button = DEFAULTS[m]
     name = crm_marketing._meta(db, "business_name") or ""
-    return {"on": is_on(db), "business": name, "mode": m,
+    page = get_page(db)
+    if page["button"]:
+        button = page["button"]
+    page.pop("button", None)
+    return {"on": is_on(db), "business": page.get("brand") or name, "mode": m,
             "title": crm_marketing._meta(db, META_TITLE) or title,
             "intro": crm_marketing._meta(db, META_INTRO) or intro,
-            "button": button}
+            "button": button, "page": page}
 
 
 def link(base: str) -> str:
