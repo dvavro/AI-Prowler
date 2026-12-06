@@ -225,6 +225,9 @@ crm_pwa_growth.MANAGER_ACTIONS = crm_pwa_growth.MANAGER_ACTIONS | crm_getstarted
 # Ready-made messages for leads, e.g. free trials (2026-12-06).
 import crm_lead_drafts  # noqa: E402
 ACTIONS.update(crm_lead_drafts.ACTIONS)
+# Messages inbox + Connections page (2026-12-06).
+import crm_inbox  # noqa: E402
+ACTIONS.update(crm_inbox.ACTIONS)
 
 
 def crm_app(action: str = "dashboard", params: Optional[dict] = None, user: str = "", role: str = "") -> str:
