@@ -13659,6 +13659,18 @@ try { localStorage.removeItem('aiRoutingJob'); } catch (e) {}
 #screen-crm .cal-day .devent.hol{color:#ffcf70;font-weight:600}
 #screen-crm .cal-day .devent.done{color:var(--green)}
 #screen-crm .cal-day .devent.rem{color:#c9a6ff}
+/* Phone fit (2026-12-06): the whole week fits the screen, no sideways scrolling */
+#screen-crm .cal-month-wrap{overflow-x:visible}
+#screen-crm .cal-month{min-width:0}
+#screen-crm .cal-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
+#screen-crm .cal-day{min-width:0}
+@media(max-width:600px){
+  #screen-crm .cal-grid{gap:2px}
+  #screen-crm .cal-day{min-height:58px;padding:3px 3px 4px;border-radius:6px}
+  #screen-crm .cal-day .dnum{font-size:11px}
+  #screen-crm .cal-day .devent{font-size:8px;line-height:1.25}
+  #screen-crm .cal-day .dmore{font-size:8px}
+}
 #screen-crm .rem-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--border)}
 #screen-crm .rem-row:first-of-type{border-top:0}
 #screen-crm .rem-row span{flex:1;min-width:0;font-size:15px}
