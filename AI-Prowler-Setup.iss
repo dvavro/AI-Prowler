@@ -332,6 +332,8 @@ Source: "crm\crm_trials.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_bulk.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 ; 2026-12-06: Business tab CRM section + the CRM app (PWA) served at /crm/
 Source: "crm\crm_gui_links.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_signup.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\signup.html"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\index.html"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\manifest.json"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\sw.js"; DestDir: "{app}\crm"; Flags: ignoreversion

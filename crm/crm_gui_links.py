@@ -224,6 +224,88 @@ def build_section(app, parent, db: str | None = None) -> dict:
               text=("Opens in any web browser or on a phone, like the Jobs app. Sign in with the same "
                     "name and token. Field crew can't open the CRM.")).pack(anchor="w", pady=(2, 0))
 
+    # -- website sign-up form (2026-12-06): public link, QR and code for web pages --
+    import crm_signup
+
+    def _signup_url():
+        u = url_var.get().strip()
+        return crm_signup.link(u.rstrip("/").rsplit("/crm", 1)[0]) if u else ""
+
+    signup_var = tk.StringVar(value=_signup_url())
+    url_var.trace_add("write", lambda *_: signup_var.set(_signup_url()))
+    out["signup_var"] = signup_var
+    srow = ttk.Frame(lf)
+    srow.pack(fill="x", pady=(8, 2))
+    ttk.Label(srow, text="Website sign-up form", width=17, font=("Arial", 8)).pack(side="left")
+    ttk.Entry(srow, textvariable=signup_var, width=40, state="readonly",
+              font=("Courier New", 9)).pack(side="left", padx=(0, 4))
+
+    def _clip(text, what):
+        app.root.clipboard_clear()
+        app.root.clipboard_append(text)
+        app.root.update()
+        _status(f"📋  Copied {what}")
+
+    def _s_url():
+        u = signup_var.get().strip()
+        if not u:
+            messagebox.showwarning("No URL", "Activate Remote Access in Settings tab first.")
+        return u
+
+    def _s_copy():
+        u = _s_url()
+        if u:
+            _clip(u, f"the sign-up form link: {u}")
+
+    def _s_code():
+        u = _s_url()
+        if u:
+            _clip(crm_signup.embed_code(u), "the website code - paste it into your web page")
+            messagebox.showinfo("Website code copied",
+                                "The code for your web page is copied. Paste it into your website editor "
+                                "(an \"HTML\" or \"Embed code\" box) where you want the form to show.\n\n"
+                                "Or just add the link as a \"Sign up\" button.")
+
+    def _s_qr():
+        try:
+            import setup_wizard as sw
+            sw.show_qr_window(app.root, "Sign-up form — scan with your phone", signup_var.get().strip(),
+                              "Opens your sign-up form. Print it on flyers or business cards.")
+        except Exception as e:
+            messagebox.showerror("QR code", f"Couldn't show the QR code:\n{e}")
+
+    ttk.Button(srow, text="📋 Copy", command=_s_copy).pack(side="left", padx=(0, 4))
+    ttk.Button(srow, text="🌐 Website code", command=_s_code).pack(side="left", padx=(0, 4))
+    ttk.Button(srow, text="📱 QR", command=_s_qr).pack(side="left", padx=(0, 8))
+    form_on = tk.BooleanVar(value=False)
+    out["signup_on"] = form_on
+
+    def _form_toggle():
+        try:
+            if "db" not in out:
+                out["db"] = db_path(db)
+            text = crm_signup.set_on(out["db"], form_on.get())
+        except Exception as e:
+            form_on.set(not form_on.get())
+            messagebox.showerror("Sign-up form", f"Couldn't change it:\n{e}")
+            return
+        _status("🤝  " + text, 5000)
+
+    ttk.Checkbutton(srow, text="Form is on", variable=form_on, command=_form_toggle).pack(side="left")
+    out["signup_toggle"] = _form_toggle
+    try:
+        import crm_schema
+        if db or os.path.isfile(crm_schema.default_db_path()):
+            out["db"] = db_path(db)
+            form_on.set(crm_signup.is_on(out["db"]))
+    except Exception:
+        pass
+    ttk.Label(lf, font=("Arial", 8), foreground="gray", wraplength=620, justify="left",
+              text=("For anyone: put this link, the QR code or the website code on your web pages. "
+                    "People leave their name and how to reach them, and they show up in the CRM's Sales "
+                    "page as a new lead (Software sales: a free trial). The form shows nothing from your "
+                    "CRM. Tick \"Form is on\" to start taking sign-ups.")).pack(anchor="w", pady=(2, 0))
+
     # -- settings (hidden until asked for) --
     box = ttk.Frame(lf)
     shown = tk.BooleanVar(value=False)

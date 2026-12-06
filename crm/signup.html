@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign up</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; background: #0a0d14; color: #e6edf6;
+         display: flex; justify-content: center; padding: 20px 14px; }
+  .card { width: 100%; max-width: 480px; background: #121826; border: 1px solid #243045; border-radius: 14px; padding: 22px 20px; }
+  .biz { color: #22d3ee; font-weight: 700; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; min-height: 16px; }
+  h1 { font-size: 22px; margin: 6px 0 4px; }
+  p.sub { margin: 0 0 16px; color: #9fb0c8; font-size: 14px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 5px; }
+  label small { color: #7f8ea6; font-weight: 400; }
+  input, textarea { width: 100%; font: inherit; font-size: 16px; color: #e6edf6; background: #0d1320; border: 1px solid #2b3a52;
+                    border-radius: 10px; padding: 12px; }
+  input:focus, textarea:focus { outline: 2px solid #22d3ee; border-color: transparent; }
+  textarea { min-height: 84px; resize: vertical; }
+  .trap { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
+  button { margin-top: 18px; width: 100%; font: inherit; font-size: 17px; font-weight: 700; color: #04121a; background: #22d3ee;
+           border: 0; border-radius: 12px; padding: 14px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { margin-top: 12px; font-size: 14px; min-height: 18px; }
+  .msg.bad { color: #fca5a5; }
+  .done { text-align: center; padding: 26px 6px; }
+  .done .tick { font-size: 44px; color: #22d3ee; }
+  .note { margin-top: 14px; font-size: 12px; color: #7f8ea6; text-align: center; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="biz" id="biz"></div>
+  <h1 id="title">Loading…</h1>
+  <p class="sub" id="sub"></p>
+  <form id="form" novalidate style="display:none">
+    <label for="name">Your name</label>
+    <input id="name" name="name" maxlength="120" autocomplete="name" required>
+    <label for="company">Business name <small>(if you have one)</small></label>
+    <input id="company" name="company" maxlength="160" autocomplete="organization">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" maxlength="200" autocomplete="email" inputmode="email">
+    <label for="phone">Phone <small>(email or phone is fine)</small></label>
+    <input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel" inputmode="tel">
+    <label for="message" id="msgLabel">Anything you'd like us to know? <small>(optional)</small></label>
+    <textarea id="message" name="message" maxlength="1000"></textarea>
+    <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label>
+      <input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+    <button type="submit" id="send">Send</button>
+    <div class="msg" id="msg" role="status" aria-live="polite"></div>
+    <div class="note">We only use your details to contact you about this. No spam.</div>
+  </form>
+</div>
+<script>
+(function () {
+  var opened = Date.now();
+  var $ = function (id) { return document.getElementById(id); };
+  function off(text) {
+    $('title').textContent = 'Not taking sign-ups right now';
+    $('sub').textContent = text || 'Please check back later.';
+    $('form').style.display = 'none';
+  }
+  fetch('/crm/signup-info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.business) { $('biz').textContent = d.business; document.title = d.title + ' - ' + d.business; }
+    if (!d.on) { off(); return; }
+    $('title').textContent = d.title;
+    $('send').textContent = d.button;
+    $('sub').textContent = d.mode === 'trial'
+      ? 'Tell us how to reach you and we will set up your free trial.'
+      : 'Leave your details and we will get back to you.';
+    if (d.mode !== 'trial') $('msgLabel').innerHTML = 'What can we help with? <small>(optional)</small>';
+    $('form').style.display = '';
+    $('name').focus();
+  }).catch(function () { off('Please try again in a minute.'); });
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var data = { t: opened };
+    ['name', 'company', 'email', 'phone', 'message', 'website'].forEach(function (k) { data[k] = $(k).value; });
+    var m = $('msg');
+    if (!data.name.trim()) { m.className = 'msg bad'; m.textContent = 'Please type your name.'; $('name').focus(); return; }
+    if (!data.email.trim() && !data.phone.trim()) {
+      m.className = 'msg bad'; m.textContent = 'Please give an email or a phone number.'; $('email').focus(); return;
+    }
+    $('send').disabled = true; m.className = 'msg'; m.textContent = 'Sending…';
+    fetch('/crm/signup-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok) {
+          $('card').innerHTML = '<div class="done"><div class="tick">✓</div><h1>Thanks!</h1><p class="sub"></p></div>';
+          $('card').querySelector('.sub').textContent = d.message;
+        } else {
+          $('send').disabled = false; m.className = 'msg bad'; m.textContent = d.message || 'Please try again.';
+        }
+      })
+      .catch(function () { $('send').disabled = false; m.className = 'msg bad'; m.textContent = 'Could not send. Please try again.'; });
+  });
+})();
+</script>
+</body>
+</html>

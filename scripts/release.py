@@ -623,6 +623,8 @@ MANIFEST_FILES = [
     "crm/README.md",
     # 2026-12-06: Business tab CRM section + the CRM app (PWA) served at /crm/
     "crm/crm_gui_links.py",
+    "crm/crm_signup.py",
+    "crm/signup.html",
     "crm/index.html",
     "crm/manifest.json",
     "crm/sw.js",

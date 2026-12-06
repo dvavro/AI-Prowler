@@ -795,7 +795,77 @@ def _crm_app_route(path: str) -> bool:
     return path == "/crm" or path.startswith("/crm/")
 
 
-async def _crm_app_serve(path: str, send) -> None:
+async def _crm_signup_serve(path: str, scope, receive, send, _root: str) -> None:
+    """Public website sign-up form (2026-12-06, Jamie): /crm/signup (the page),
+    /crm/signup-info (business name + on/off, nothing else), /crm/signup-send
+    (POST JSON). No sign-in; crm\\crm_signup.py has the spam trap, the limits
+    and the off switch, and only ever answers with a thank-you."""
+    import json as _cs_json
+    import sys as _cs_sys
+
+    async def _out(status: int, body: bytes, ctype: bytes):
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [[b"content-type", ctype], [b"content-length", str(len(body)).encode()],
+                                [b"cache-control", b"no-store"], [b"x-content-type-options", b"nosniff"]]})
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    async def _json(status: int, obj: dict):
+        await _out(status, _cs_json.dumps(obj).encode(), b"application/json; charset=utf-8")
+
+    if _root not in _cs_sys.path:
+        _cs_sys.path.insert(0, _root)
+    import crm_signup as _cs
+    _method = (scope or {}).get("method", "GET").upper()
+    if path == "/crm/signup":
+        try:
+            with open(_os_path_join(_root, "signup.html"), "rb") as _f:
+                await _out(200, _f.read(), b"text/html; charset=utf-8")
+        except Exception as _cs_e:
+            _log.error("CRM sign-up page: %s", _cs_e)
+            await _out(404, b"Not Found", b"text/plain; charset=utf-8")
+        return
+    if path == "/crm/signup-info":
+        try:
+            await _json(200, _cs.page_info(_cs.db_path()))
+        except Exception as _cs_e:
+            _log.error("CRM sign-up info: %s", _cs_e)
+            await _json(200, {"on": False, "business": "", "mode": "lead", "title": "Sign up", "button": "Send"})
+        return
+    # /crm/signup-send
+    if _method != "POST" or receive is None:
+        await _json(405, {"ok": False, "message": "Use the form to sign up."})
+        return
+    _body, _more = b"", True
+    while _more:
+        _m = await receive()
+        if _m.get("type") != "http.request":
+            break
+        _body += _m.get("body", b"")
+        _more = _m.get("more_body", False)
+        if len(_body) > 8192:
+            await _json(413, {"ok": False, "message": "That is too long. Please keep it shorter."})
+            return
+    _hdrs = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in (scope or {}).get("headers", [])}
+    _visitor = (_hdrs.get("cf-connecting-ip") or _hdrs.get("x-forwarded-for", "").split(",")[0].strip()
+                or ((scope or {}).get("client") or ["?"])[0])
+    try:
+        _status, _ans = _cs.handle_json(_body, _visitor)
+    except Exception as _cs_e:
+        _log.error("CRM sign-up: %s", _cs_e)
+        _status, _ans = 200, {"ok": False, "message": "Something went wrong. Please try again later."}
+    _ans.pop("saved", None)
+    await _json(_status, _ans)
+
+
+def _os_path_join(*a):
+    import os as _opj
+    return _opj.path.join(*a)
+
+
+_CRM_SIGNUP_PATHS = frozenset({"/crm/signup", "/crm/signup-info", "/crm/signup-send"})
+
+
+async def _crm_app_serve(path: str, send, scope=None, receive=None) -> None:
     import mimetypes as _ca_mt
     import os as _ca_os
 
@@ -808,6 +878,10 @@ async def _crm_app_serve(path: str, send) -> None:
         await _plain(301, b"Moved", [[b"location", b"/crm/"]])
         return
     _root = _ca_os.path.join(_ca_os.path.dirname(_ca_os.path.abspath(__file__)), "crm")
+    _p = path.split("?", 1)[0].rstrip("/")
+    if _p in _CRM_SIGNUP_PATHS:
+        await _crm_signup_serve(_p, scope, receive, send, _root)
+        return
     _rel = path[len("/crm/"):].split("?", 1)[0].strip("/") or "index.html"
     if _rel not in _CRM_APP_FILES:
         if "." in _rel.rsplit("/", 1)[-1]:                # a file we do not serve (.py etc.)
@@ -34727,8 +34801,9 @@ def _run_server_mode(port: int, token: str,
 
             # ── CRM app (PWA), server mode (2026-12-06) — static page, no sign-in to
             # load it; its calls go through /pwa-login + /pwa-api (crm_app) below.
+            # /crm/signup* is the public website sign-up form (crm_signup.py).
             if _crm_app_route(path):
-                await _crm_app_serve(path, send)
+                await _crm_app_serve(path, send, scope, receive)
                 return
 
             # ── Estimator web app + API, server mode (Coder 2 Sprint 3, 2026-11-08) ──
@@ -37462,7 +37537,7 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
 
             # ── CRM app (PWA), personal mode (2026-12-06) — same as server mode.
             if _crm_app_route(path):
-                await _crm_app_serve(path, send)
+                await _crm_app_serve(path, send, scope, receive)
                 return
 
 

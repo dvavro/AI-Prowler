@@ -39,7 +39,7 @@ os.chdir(APP)
 import ai_prowler_mcp as M  # noqa: E402
 
 
-async def get(path):
+async def get(path, method="", data=b""):
     out = {}
 
     async def send(msg):
@@ -48,12 +48,22 @@ async def get(path):
             out["headers"] = {k.decode().lower(): v.decode() for k, v in msg["headers"]}
         else:
             out["body"] = out.get("body", b"") + msg.get("body", b"")
-    await M._crm_app_serve(path, send)
+    if method:
+        sent = [False]
+
+        async def receive():
+            if sent[0]:
+                return {"type": "http.disconnect"}
+            sent[0] = True
+            return {"type": "http.request", "body": data, "more_body": False}
+        await M._crm_app_serve(path, send, {"method": method, "headers": [], "client": ("127.0.0.1", 1)}, receive)
+    else:
+        await M._crm_app_serve(path, send)
     return out
 
 
-def fetch(path):
-    return asyncio.run(get(path))
+def fetch(path, method="", data=b""):
+    return asyncio.run(get(path, method, data))
 
 
 p = fetch("/crm/")
@@ -72,6 +82,17 @@ for bad in ("/crm/crm_db.py", "/crm/../ai_prowler_mcp.py", "/crm/tests/test_crm_
     say(fetch(bad)["status"] == 404, "refused " + bad)
 say(M._crm_app_route("/crm/") and M._crm_app_route("/crm") and not M._crm_app_route("/crmx")
     and not M._crm_app_route("/crm-api"), "route matches /crm only")
+# Website sign-up form (2026-12-06). Nothing here saves a sign-up.
+f = fetch("/crm/signup")
+say(f["status"] == 200 and b"/crm/signup-send" in f.get("body", b"") and b"crm_app" not in f.get("body", b""),
+    "/crm/signup serves the sign-up page (no CRM code in it)")
+i = fetch("/crm/signup-info")
+info = json.loads(i.get("body", b"{}") or b"{}")
+say(i["status"] == 200 and set(info) == {"on", "business", "mode", "title", "button"},
+    "/crm/signup-info tells only on/off, business name and form type")
+say(fetch("/crm/signup-send")["status"] == 405, "sign-up needs a POST")
+say(fetch("/crm/signup-send", "POST", b"not json")["status"] == 400, "a broken sign-up is refused")
+print("     sign-up form is " + ("ON" if info.get("on") else "OFF (turn it on in the Business tab)"))
 with open(os.path.join(APP, "ai_prowler_mcp.py"), encoding="utf-8") as f:
     src = f.read()
 say(src.count("if _crm_app_route(path):") == 2, "both routers (personal + server) send /crm to the app")
