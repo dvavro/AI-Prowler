@@ -3494,6 +3494,20 @@ or from the Help menu."""
         except Exception as _est_e:
             print(f"[estimator tab] skipped: {_est_e}")
 
+        # 10 ← 🤝 CRM (2026-12-05). Built in CRM/crm_gui.py (installed to {app}\CRM), added after
+        # the fixed tabs so it never shifts the _TAB_INDEX_* constants. A problem there never stops the GUI.
+        self._TAB_INDEX_CRM = None
+        try:
+            import sys as _crm_sys
+            _crm_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crm")   # lower-case folder (2026-12-06)
+            if os.path.isdir(_crm_dir) and _crm_dir not in _crm_sys.path:
+                _crm_sys.path.append(_crm_dir)
+            from crm_gui import build_crm_tab
+            if build_crm_tab(self) is not None:
+                self._TAB_INDEX_CRM = self.notebook.index('end') - 1
+        except Exception as _crm_e:
+            print(f"[crm tab] skipped: {_crm_e}")
+
         # 9 (conditional) ← Admin tab: ONLY in Business server mode. Appended
         # LAST so it never shifts the fixed _TAB_INDEX_* constants above.
         # NOTE: read the RUNTIME config (~/.ai-prowler/config.json) — that's
@@ -12694,6 +12708,8 @@ or from the Help menu."""
                                 if d and getattr(self, '_desk_url_vars', None):   # Service Desk rows
                                     self._desk_url_vars['app'].set(f"https://{d}/desk/")
                                     self._desk_url_vars['support'].set(f"https://{d}/support/new")
+                                if d and getattr(self, '_crm_links', None):   # CRM app row (2026-12-06)
+                                    self._crm_links['url_var'].set(f"https://{d}/crm/")
                             except Exception:
                                 pass
                             try:
@@ -15748,6 +15764,22 @@ or from the Help menu."""
             self._desk_settings = _dgs.build_section(self, banner)
         except Exception as _e_dgs:
             ttk.Label(banner, text=f"Service Desk settings unavailable: {_e_dgs}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
+        # ── 🤝 CRM app (PWA) link + CRM settings — 2026-12-06, Jamie ─────────────
+        # "Add a new section in the business tab" (not a new tab): the /crm/ app's
+        # address (Copy / Email / QR) and its settings, both modes. Built in
+        # crm\crm_gui_links.py; a CRM problem never stops the GUI.
+        self._crm_links = None
+        try:
+            import sys as _crml_sys
+            _crml_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crm")
+            if os.path.isdir(_crml_dir) and _crml_dir not in _crml_sys.path:
+                _crml_sys.path.append(_crml_dir)
+            import crm_gui_links as _crml
+            self._crm_links = _crml.build_section(self, banner)
+        except Exception as _e_crml:
+            ttk.Label(banner, text=f"CRM app link unavailable: {_e_crml}",
                       font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
 
         ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)

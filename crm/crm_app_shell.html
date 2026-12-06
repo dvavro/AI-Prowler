@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI-Prowler CRM">
+<meta name="theme-color" content="#07080f">
+<title>AI-Prowler CRM</title>
+<link rel="manifest" href="/crm/manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/crm/icon-192.png">
+<link rel="apple-touch-icon" href="/crm/icon-192.png">
+<!-- AI-Prowler CRM app (2026-12-06). BUILT FILE - do not edit index.html by hand.
+     crm\build_crm_app.py makes it from this shell (crm\crm_app_shell.html) plus, from
+     jobs\index.html: the Jobs app's styles (same look), the logo, the version badge
+     and the CRM screens block (the same code the Jobs app's CRM tab runs).
+     Sign-in is the Jobs app's: /pwa-token, /pwa-login (server), /pwa-verify
+     (personal), saved in localStorage 'ap_auth', so one sign-in works in both apps.
+     Every CRM call goes to /pwa-api with tool crm_app. -->
+<style>
+/*@@JOBS_CSS@@*/
+</style>
+<style>
+/* CRM app extras */
+.crm-app-out{font-size:12px;padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;margin-left:10px}
+.crm-app-out:hover{color:var(--cyan);border-color:var(--cyan)}
+.crm-app-right{display:flex;align-items:center}
+.crm-app-msg{max-width:420px;margin:40px auto;text-align:center;color:var(--muted);font-size:15px;line-height:1.6}
+.crm-app-msg b{display:block;color:#fff;font-size:18px;margin-bottom:8px}
+</style>
+</head>
+<body>
+<!--@@VERSION_BADGE@@-->
+
+<div id="authScreen" class="auth-screen">
+  <img src="@@LOGO@@" alt="AI-Prowler" style="width:96px;height:96px;border-radius:20px;object-fit:cover;">
+  <h1 class="auth-title">AI-Prowler CRM</h1>
+  <p class="auth-sub" id="authSub">Enter your Bearer Token from AI-Prowler Settings &rarr; Remote Access.</p>
+  <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none">
+  <div class="auth-input-wrap">
+    <input id="authCode" class="auth-input" type="password" placeholder="Password" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
+    <button type="button" id="authEyeBtn" data-testid="auth-eye" class="auth-eye-btn" onclick="toggleAuthPasswordVisibility()" aria-label="Show password" tabindex="-1">&#x1F441;&#xFE0F;</button>
+  </div>
+  <button class="auth-btn" data-testid="auth-unlock" onclick="doAuth()">&#x1F513; Unlock</button>
+  <p id="authError" style="font-size:13px;color:var(--red);display:none"></p>
+  <p id="authHelp" style="font-size:11px;color:#5a607a;margin-top:8px;max-width:300px;line-height:1.5"></p>
+</div>
+
+<div id="app" style="display:none">
+  <div id="updateBanner">
+    <span class="msg">&#x1F504; A new version is available</span>
+    <div class="actions">
+      <button class="btn-later" onclick="_dismissUpdateBanner()">Later</button>
+      <button class="btn-refresh" onclick="_refreshForUpdate()">Refresh Now</button>
+    </div>
+  </div>
+  <div class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-icon"><img src="@@LOGO@@" alt="AI-Prowler" style="width:34px;height:34px;border-radius:8px;object-fit:cover;"></div>
+      <div>
+        <div class="brand-name">AI-PROWLER CRM</div>
+        <div class="brand-role" id="topbarRole">Owner</div>
+      </div>
+    </div>
+    <div class="crm-app-right">
+      <div class="conn-dot" id="connDot"></div>
+      <button type="button" class="crm-app-out" data-testid="crm-sign-out" onclick="signOut()">Sign out</button>
+    </div>
+  </div>
+  <div class="main">
+    <div id="screen-crm" class="screen active"><div id="crmBody"></div></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ── STATE / SIGN-IN (same rules as the Jobs app) ─────────────────────────────
+const MCP_URL = window.location.origin + '/pwa-api';
+let BEARER_TOKEN = '';   // personal mode: the owner's token
+let ACCESS_TOKEN = '';   // server mode: per-person token from /pwa-login
+let state = { token: null, userName: '', userRole: 'field_crew', ownerName: '', serverMode: false };
+
+async function loadBearerToken() {
+  try {
+    const res = await fetch(window.location.origin + '/pwa-token');
+    if (res.ok) {
+      const data = await res.json();
+      state.ownerName  = data.owner_name || '';
+      state.serverMode = (data.mode || 'personal') === 'server';
+    }
+  } catch (e) { console.warn('Could not load app info:', e); }
+}
+function _withAuth(headers) {
+  const t = state.serverMode ? ACCESS_TOKEN : BEARER_TOKEN;
+  if (t) headers['Authorization'] = 'Bearer ' + t;
+  return headers;
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  _initUpdateBanner();
+  const saved = localStorage.getItem('ap_auth');
+  if (saved) {
+    try {
+      const s = JSON.parse(saved);
+      if (s.mode === 'server') {
+        ACCESS_TOKEN     = s.access_token || '';
+        state.userName   = s.userName || '';
+        state.userRole   = s.userRole || 'field_crew';
+        state.serverMode = true;
+        if (!ACCESS_TOKEN) throw new Error('no access_token in saved auth');
+      } else {
+        BEARER_TOKEN = s.token || '';
+        await loadBearerToken();
+      }
+      bootApp();
+      return;
+    } catch (e) { localStorage.removeItem('ap_auth'); }
+  }
+  await loadBearerToken();
+  showAuth();
+});
+
+function showAuth() {
+  document.getElementById('authScreen').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+  const nameEl = document.getElementById('authName');
+  const subEl  = document.getElementById('authSub');
+  const helpEl = document.getElementById('authHelp');
+  if (state.serverMode) {
+    nameEl.style.display = '';
+    subEl.textContent = 'Enter your name and personal token to log in.';
+    helpEl.textContent = '\u{1F4A1} Use the same name and token as the Jobs app. Ask your admin if you don\'t have them.';
+  } else {
+    nameEl.style.display = 'none';
+    subEl.textContent = 'Enter your Bearer Token from AI-Prowler Settings → Remote Access.';
+    helpEl.textContent = '\u{1F4A1} Find your token in AI-Prowler → Settings → Remote Access → Bearer Token → Show';
+  }
+}
+function toggleAuthPasswordVisibility() {
+  const inp = document.getElementById('authCode');
+  const btn = document.getElementById('authEyeBtn');
+  if (inp.type === 'password') { inp.type = 'text'; btn.innerHTML = '&#x1F648;'; btn.setAttribute('aria-label', 'Hide password'); }
+  else { inp.type = 'password'; btn.innerHTML = '&#x1F441;&#xFE0F;'; btn.setAttribute('aria-label', 'Show password'); }
+}
+function clearAuthError() {
+  document.getElementById('authCode').classList.remove('auth-input-invalid');
+  document.getElementById('authError').style.display = 'none';
+}
+function showAuthError(msg) {
+  const errEl = document.getElementById('authError');
+  errEl.textContent = msg;
+  errEl.style.display = 'block';
+  document.getElementById('authCode').classList.add('auth-input-invalid');
+}
+async function doAuth() {
+  const entered = document.getElementById('authCode').value.trim();
+  clearAuthError();
+  if (!entered) { showAuthError('Please enter your password.'); return; }
+  if (!state.serverMode && !BEARER_TOKEN) await loadBearerToken();
+  if (state.serverMode) {
+    const enteredName = document.getElementById('authName').value.trim();
+    if (!enteredName) { showAuthError('Please enter your name.'); return; }
+    try {
+      const res = await fetch(window.location.origin + '/pwa-login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: enteredName, token: entered }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showAuthError(data.error || 'Name or password not recognized. Check with your admin.');
+        document.getElementById('authCode').value = '';
+        return;
+      }
+      ACCESS_TOKEN   = data.access_token || '';
+      state.userName = data.name || '';
+      state.userRole = data.role || 'field_crew';
+    } catch (e) { showAuthError('Could not reach the server. Check your connection and try again.'); return; }
+    localStorage.setItem('ap_auth', JSON.stringify({ mode: 'server', access_token: ACCESS_TOKEN,
+      userName: state.userName, userRole: state.userRole }));
+    state.token = 'local';
+    bootApp();
+    return;
+  }
+  let verified = false;
+  try {
+    const vres = await fetch(window.location.origin + '/pwa-verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: entered }),
+    });
+    verified = vres.ok;
+  } catch (e) { showAuthError('Could not reach the server. Check your connection and try again.'); return; }
+  if (!verified) {
+    showAuthError('Incorrect password. Check your Bearer Token in AI-Prowler Settings.');
+    document.getElementById('authCode').value = '';
+    return;
+  }
+  BEARER_TOKEN = entered;
+  localStorage.setItem('ap_auth', JSON.stringify({ mode: 'personal', token: BEARER_TOKEN }));
+  state.token = 'local';
+  bootApp();
+}
+function signOut() {
+  if (state.serverMode && ACCESS_TOKEN) {
+    try {
+      fetch(window.location.origin + '/pwa-logout', { method: 'POST', keepalive: true,
+        headers: { 'Authorization': 'Bearer ' + ACCESS_TOKEN } }).catch(function () {});
+    } catch (e) {}
+  }
+  localStorage.removeItem('ap_auth');
+  BEARER_TOKEN = ''; ACCESS_TOKEN = '';
+  location.reload();
+}
+
+// ── BOOT ─────────────────────────────────────────────────────────────────────
+function _roleLabel(r) {
+  r = (r || '').trim().toLowerCase();
+  return { owner: 'Owner', manager: 'Manager', staff: 'Staff', field_crew: 'Field crew' }[r] || (r ? r : 'Owner');
+}
+function bootApp() {
+  document.getElementById('authScreen').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  document.getElementById('topbarRole').textContent = state.serverMode
+    ? ((state.userName || 'Team member') + ' · ' + _roleLabel(state.userRole))
+    : (state.ownerName || 'Owner');
+  setConn(true);
+  if (typeof crmAllowed === 'function' && !crmAllowed()) {
+    document.getElementById('crmBody').innerHTML = '<div class="crm-app-msg" data-testid="crm-app-no-access"><b>The CRM is for the office team</b>' +
+      'Owners, managers and office staff can use the CRM. Field crew use the Jobs app. Ask your admin if you need access.</div>';
+    return;
+  }
+  if (typeof _crmFabSync === 'function') _crmFabSync('crm');
+  if (typeof crmShow === 'function') crmShow('home');
+}
+function setConn(ok) {
+  const d = document.getElementById('connDot');
+  if (d) d.style.background = ok ? 'var(--green)' : 'var(--red)';
+}
+
+// ── SERVER CALLS ─────────────────────────────────────────────────────────────
+function handleAuthExpired() {
+  localStorage.removeItem('ap_auth');
+  ACCESS_TOKEN = ''; BEARER_TOKEN = '';
+  showAuth();
+}
+async function mcpCall(tool, args = {}) {
+  const headers = _withAuth({ 'Content-Type': 'application/json' });
+  let res;
+  try {
+    res = await fetch(MCP_URL, { method: 'POST', headers, body: JSON.stringify({ tool, args }) });
+  } catch (e) { setConn(false); throw new Error('Could not reach AI-Prowler. Check your connection.'); }
+  setConn(true);
+  if (res.status === 401) { handleAuthExpired(); throw new Error('Your session expired — please log in again.'); }
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+  if (!data || !data.ok) throw new Error((data && data.error) || 'API error');
+  return data.result;
+}
+function showToast(msg, type = '') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (type ? ' ' + type : '');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.className = 'toast', 2800);
+}
+
+// ── UPDATE-AVAILABLE BANNER (same as the Jobs app) ───────────────────────────
+let _updatePending = false, _swRegistration = null, _swBaseline = null, _lastBuildCheck = 0;
+function _initUpdateBanner() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('/crm/sw.js', { scope: '/crm/' }).then(reg => {
+    _swRegistration = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) _showUpdateBanner();
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      if (!w) return;
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) _showUpdateBanner();
+      });
+    });
+    reg.update().catch(() => {});
+  }).catch(() => {});
+  _checkServerBuild(true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') _checkServerBuild(true); });
+  window.addEventListener('focus', () => _checkServerBuild(false));
+  setInterval(() => _checkServerBuild(true), 5 * 60 * 1000);
+}
+function _checkServerBuild(force) {
+  if (!force && Date.now() - _lastBuildCheck < 60 * 1000) return;
+  _lastBuildCheck = Date.now();
+  if (_swRegistration) _swRegistration.update().catch(() => {});
+  fetch('/crm/sw.js', { cache: 'no-store', credentials: 'same-origin' })
+    .then(r => (r.ok ? r.text() : ''))
+    .then(t => {
+      const m = t.match(/const CACHE = '([^']*)'/);
+      if (!m || m[1] === 'auto') return;
+      if (_swBaseline === null) _swBaseline = m[1];
+      else if (m[1] !== _swBaseline) _showUpdateBanner();
+    })
+    .catch(() => {});
+}
+function _showUpdateBanner() { _updatePending = true; const el = document.getElementById('updateBanner'); if (el) el.classList.add('show'); }
+function _dismissUpdateBanner() { const el = document.getElementById('updateBanner'); if (el) el.classList.remove('show'); }
+function _refreshForUpdate() { window.location.reload(); }
+</script>
+
+<!--@@CRM_BLOCK@@-->
+</body>
+</html>

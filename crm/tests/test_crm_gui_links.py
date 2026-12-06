@@ -1,0 +1,98 @@
+"""Business tab CRM section: app address, settings save/load, and the section itself."""
+import json
+import os
+import sys
+
+import pytest
+
+APP = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if APP not in sys.path:
+    sys.path.append(APP)            # desk_gui_links lives in AI-Prowler itself
+
+import crm_gui_links as L  # noqa: E402
+import crm_sales  # noqa: E402
+from crm_db import CRMError  # noqa: E402
+
+
+@pytest.fixture
+def state_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIPROWLER_TEST_STATE_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_crm_url_follows_remote_access(state_dir):
+    assert L.crm_url({}) == ""
+    assert L.crm_url({"tunnel_domain": "https://shop.example.com/"}) == "https://shop.example.com/crm/"
+    (state_dir / "config.json").write_text(json.dumps({"tunnel_domain": "abc.example.net"}), encoding="utf-8")
+    assert L.crm_url() == "https://abc.example.net/crm/"
+    assert any("Remote Access" in n for n in L.notes({}))
+    assert not any("Remote Access" in n for n in L.notes({"tunnel_domain": "x.example"}))
+
+
+def test_settings_save_and_load(db_path, tmp_path):
+    s = L.load_settings(db_path)
+    assert s["business_name"] == "" and s["response_hours"]["Urgent"] == 1
+    folder = str(tmp_path / "signups")
+    msg = L.save_settings(db_path, {"business_name": "Sparkle Windows", "business_type": "software",
+                                    "review_link": "https://g.page/r/sparkle", "trial_folder": folder,
+                                    "response_hours": {"Urgent": "2", "High": "6", "Normal": "24", "Low": "72"}})
+    assert msg.startswith("CRM settings saved.")
+    s = L.load_settings(db_path)
+    assert s["business_name"] == "Sparkle Windows"
+    assert s["business_type"] == "software"
+    assert s["review_link"] == "https://g.page/r/sparkle"
+    assert s["trial_folder"] == folder
+    assert s["response_hours"]["Urgent"] == 2 and s["response_hours"]["High"] == 6
+    assert [st["name"] for st in crm_sales.list_stages(db_path)][:3] == ["New lead", "Demo booked", "Trial"]
+
+
+def test_bad_values_save_nothing(db_path):
+    for bad in ({"review_link": "g.page/r/x"}, {"response_hours": {"Urgent": "soon"}},
+                {"response_hours": {"High": "0"}}, {"business_type": "rockets"}):
+        with pytest.raises(CRMError):
+            L.save_settings(db_path, dict({"business_name": "Nope"}, **bad))
+    assert L.load_settings(db_path)["business_name"] == ""
+
+
+def test_changing_type_keeps_existing_steps(db_path):
+    crm_sales.apply_setup(db_path, "home_services")
+    msg = L.save_settings(db_path, {"business_type": "software"})
+    assert "stay as they are" in msg
+    assert L.load_settings(db_path)["business_type"] == "software"
+    assert [st["name"] for st in crm_sales.list_stages(db_path)][1] == "Contacted"
+
+
+def test_section_builds_and_saves(db_path, state_dir):
+    tk = pytest.importorskip("tkinter")
+    from tkinter import ttk
+    (state_dir / "config.json").write_text(json.dumps({"tunnel_domain": "abc.example.net"}), encoding="utf-8")
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        pytest.skip(f"no display: {exc}")
+    root.withdraw()
+    try:
+        class App:
+            pass
+        app = App()
+        app.root = root
+        app.status_var = tk.StringVar(value="Ready")
+        parent = ttk.Frame(root)
+        parent.pack()
+        sec = L.build_section(app, parent, db=db_path)
+        assert sec["url_var"].get() == "https://abc.example.net/crm/"
+        sec["toggle"]()                                    # show settings: loads them
+        assert sec["hours"]["Normal"].get() == "24"
+        sec["settings"]["business_name"].set("Sparkle Windows")
+        sec["type_box"].set(dict(L.BUSINESS_TYPES)["home_services"])
+        sec["hours"]["Urgent"].set("3")
+        assert sec["save"]() is True
+        assert "saved" in sec["message"].get()
+        s = L.load_settings(db_path)
+        assert s["business_name"] == "Sparkle Windows" and s["response_hours"]["Urgent"] == 3
+        assert s["business_type"] == "home_services"
+        sec["hours"]["Low"].set("never")
+        assert sec["save"]() is False and "Low" in sec["message"].get()
+        sec["toggle"]()                                    # hide again
+    finally:
+        root.destroy()

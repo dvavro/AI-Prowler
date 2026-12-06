@@ -304,6 +304,40 @@ Source: "mileage_pdf.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "scope_resolver.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "scope_lookup.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "file_watchdog.py"; DestDir: "{app}"; Flags: ignoreversion
+; 2026-12-05: CRM add-on (crm_* MCP tools). ai_prowler_mcp.py loads these from
+; {app}\CRM at startup (guarded: a missing/broken CRM never stops the server).
+; Also listed in scripts/release.py MANIFEST_FILES. Tests are not shipped.
+Source: "crm\crm_schema.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_db.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_timeline.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_service.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_comm_sync.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_messages.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_insights.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_mcp_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_gui.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_pwa_api.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_sales.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_sales_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_marketing.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_marketing_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_pwa_growth.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_gui_growth.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_software.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_seasonal.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_pwa_extras.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_gui_extras.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_extras_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_trials.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_bulk.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+; 2026-12-06: Business tab CRM section + the CRM app (PWA) served at /crm/
+Source: "crm\crm_gui_links.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\index.html"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\manifest.json"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\sw.js"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\icon-192.png"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\icon-512.png"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\README.md"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "RAG_RUN.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "create_shortcut.py"; DestDir: "{app}"; Flags: ignoreversion

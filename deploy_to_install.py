@@ -4,9 +4,12 @@
     deploy_to_install.bat --dry-run     only list what would change
     deploy_to_install.bat --restore     put back what the last deploy replaced
 
-What counts as a program file:
-  - every file on the release list, update_manifest.json (the same list AI-Prowler's updater uses), and
-  - the whole estimator\\ folder (not on the release list yet).
+What counts as a program file (2026-12-06: all of these together, new and old files):
+  - every file in update_manifest.json (the list AI-Prowler's updater used for the last release),
+  - every file the installer ships into the program folder (AI-Prowler-Setup.iss [Files], {app} only),
+  - every file on the release list for the next release (scripts\\release.py MANIFEST_FILES), and
+  - the whole estimator\\ and crm\\ folders (crm without its tests and screenshots).
+  Installers and other .exe/.dll/.msi files are never copied.
 Nothing else is touched: your data (hr_db.json, employee\\, hr_task_tracking.json, settings in your user folder),
 the installer and uninstaller, cloudflared.exe and the dev-only files stay as they are.
 
@@ -33,7 +36,9 @@ SRC = Path(__file__).resolve().parent
 DST = Path(os.environ.get("AI_PROWLER_INSTALL_DIR", r"C:\Program Files\AI-Prowler"))
 BACKUPS = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "AI-Prowler" / "deploy_backups"
 KEEP_BACKUPS = 5
-EXTRA_FOLDERS = ("estimator",)                    # copied whole, in addition to the release list
+EXTRA_FOLDERS = ("estimator", "crm")              # copied whole, in addition to the release list
+#   crm\ (2026-12-06): the CRM add-on + CRM app (/crm/); its files are on scripts\release.py's list but not
+#   in update_manifest.json until the next release is cut.
 SKIP_PARTS = {"__pycache__", ".git"}
 SKIP_SUFFIX = (".pyc", ".pyo")
 # Text files are compared and written with Unix line endings, like the release ships them: git on Windows checks
@@ -57,21 +62,72 @@ def same(src: Path, dst: Path) -> bool:
     return a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
 
 
+NEVER_DEPLOY_SUFFIX = (".exe", ".msi", ".dll")    # installers / binaries (python-3.11.8-amd64.exe etc.) stay as installed
+
+
+def _expand(pattern: str) -> list[str]:
+    """One path or * pattern (relative to the working folder) -> existing files, as a/b paths."""
+    pattern = pattern.replace("\\", "/")
+    if "*" not in pattern:
+        return [pattern]
+    return [p.relative_to(SRC).as_posix() for p in SRC.glob(pattern) if p.is_file()]
+
+
+def _iss_files() -> list[str]:
+    """Every file AI-Prowler-Setup.iss [Files] installs into {app} (not the user-folder ones)."""
+    import re
+    iss = SRC / "AI-Prowler-Setup.iss"
+    if not iss.exists():
+        return []
+    text = iss.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"^\[Files\](.*?)^\[", text, re.S | re.M)
+    out = []
+    for src, dest in re.findall(r'Source:\s*"([^"]+)";\s*DestDir:\s*"([^"]+)"', m.group(1) if m else ""):
+        if dest.lower().startswith("{app}"):
+            out += _expand(src)
+    return out
+
+
+def _release_list_files() -> list[str]:
+    """scripts\\release.py MANIFEST_FILES (what the next release will ship)."""
+    try:
+        sys.path.insert(0, str(SRC / "scripts"))
+        import release                                   # only defines things; nothing runs on import
+        names = list(release.MANIFEST_FILES)
+    except Exception as e:                               # never a reason to stop a deploy
+        print(f"(Couldn't read the release list in scripts\\release.py: {e})")
+        return []
+    finally:
+        if sys.path and sys.path[0] == str(SRC / "scripts"):
+            sys.path.pop(0)
+    out = []
+    for n in names:
+        out += _expand(n)
+    return out
+
+
 def program_files() -> list[str]:
     """Relative paths (with /) of every program file to deploy."""
     manifest = SRC / "update_manifest.json"
     if not manifest.exists():
         raise SystemExit(f"Can't find {manifest}. Run this from the AI-Prowler working folder.")
     files = [f["path"] for f in json.loads(manifest.read_text(encoding="utf-8"))["files"]]
+    # 2026-12-06 (Jamie): "include all AI-Prowler files new and old". update_manifest.json is only
+    # rewritten when a release is cut, so new files were missed. Also take every program file the
+    # installer ships (AI-Prowler-Setup.iss [Files] into {app}) and everything on the release list
+    # (scripts\release.py MANIFEST_FILES), with their * patterns expanded.
+    files += _iss_files() + _release_list_files()
     for folder in EXTRA_FOLDERS:
         base = SRC / folder
         if base.is_dir():
             for p in base.rglob("*"):
+                if folder == "crm" and {"tests", "screenshots"} & set(p.relative_to(base).parts):
+                    continue                              # CRM tests and doc pictures stay in the working folder
                 if p.is_file() and not (SKIP_PARTS & set(p.parts)) and not p.name.endswith(SKIP_SUFFIX) \
                         and ".bak" not in p.suffix:
                     files.append(p.relative_to(SRC).as_posix())
     files.append("update_manifest.json")
-    return sorted(set(files))
+    return sorted(f for f in set(files) if not f.lower().endswith(NEVER_DEPLOY_SUFFIX))
 
 
 def ai_prowler_running() -> list[str]:
