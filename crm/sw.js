@@ -19,10 +19,16 @@ self.addEventListener('activate', e => {
 
 // Network-first for everything (code and data always fresh online); the cache
 // is only used when there is no network. Only GET requests are ever cached.
+// Left alone (the browser handles them itself): other websites (e.g. a sign-up page video hosted
+// elsewhere), video/audio and any "Range" (part of a file) request. Passing those through here broke
+// video playback on the sign-up page ("data source error").
 self.addEventListener('fetch', e => {
+  var req = e.request, url = new URL(req.url);
+  if (url.origin !== self.location.origin || req.headers.has('range') ||
+      req.destination === 'video' || req.destination === 'audio') return;
   e.respondWith(
     fetch(e.request).then(function (res) {
-      if (e.request.method === 'GET') {
+      if (e.request.method === 'GET' && res.status === 200) {
         var resClone = res.clone();
         caches.open(CACHE).then(function (c) { c.put(e.request, resClone); }).catch(function () {});
       }
