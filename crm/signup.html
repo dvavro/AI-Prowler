@@ -47,6 +47,8 @@
   .more { grid-column: 1 / -1; display: none; }
   .more h2 { font-size: 22px; margin: 8px 0 14px; }
   .more video { width: 100%; border-radius: 14px; border: 1px solid #243045; background: #000; }
+  .top-video { margin-top: 18px; }
+  .top-video video { display: block; aspect-ratio: 16 / 9; box-shadow: 0 16px 40px rgba(0, 0, 0, .4); }
   .pics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
   .pics figure { margin: 0; background: #121826; border: 1px solid #243045; border-radius: 14px; overflow: hidden; }
   .pics img { width: 100%; display: block; }
@@ -67,6 +69,7 @@
     <h1 id="title">Loading…</h1>
     <div id="intro"></div>
     <div class="site" id="site"></div>
+    <div class="more top-video" id="videoBox"><video id="video" controls preload="metadata" playsinline></video></div>
   </section>
   <div class="card" id="card">
     <h2 id="formTitle">Your details</h2>
@@ -89,7 +92,6 @@
       <div class="note">We only use your details to contact you about this. No spam.</div>
     </form>
   </div>
-  <section class="more" id="videoBox"><h2>See it in action</h2><video id="video" controls preload="metadata" playsinline></video></section>
   <section class="more" id="picsBox"><h2>A look inside</h2><div class="pics" id="pics"></div></section>
   <section class="more" id="whoBox"><h2>Who it's for</h2><ul class="who" id="who"></ul></section>
   <section class="more" id="faqBox"><h2>Questions</h2><div id="faq"></div></section>
