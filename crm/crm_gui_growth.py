@@ -793,7 +793,21 @@ class GrowthPages:
         fill(data["drafts"])
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(6, 0))
+        def open_email():
+            x = picked()
+            if not x:
+                self.tab.status.set("Pick a person first.")
+            elif x["status"] == "blocked":
+                self.tab.status.set(f"{x['who']} is left out: {x.get('blocked_reason') or 'do not contact'}.")
+            elif x["channel"] != "email" or not x.get("to_addr"):
+                self.tab.status.set(f"{x['who']} gets a text: Copy it and send it from your phone.")
+            else:
+                import crm_lead_drafts
+                crm_lead_drafts.open_in_email(x["to_addr"], x.get("subject") or "", x.get("body") or "")
+                self.tab.status.set(f"Opened {x['who']}'s email. Send it there, then tap Mark sent.")
+
         ttk.Button(bar, text="Copy", command=copy).pack(side="left")
+        ttk.Button(bar, text="✉ Open in Email", command=open_email).pack(side="left", padx=(4, 0))
         ttk.Button(bar, text="✓ Mark sent", command=lambda: mark("sent")).pack(side="left", padx=4)
         ttk.Button(bar, text="Skip", command=lambda: mark("skipped")).pack(side="left")
         ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")

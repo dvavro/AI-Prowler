@@ -51,7 +51,30 @@ MARKETING_TEMPLATES = {
     "trial_check_in": ("email", "How is your AI Prowler trial going?",
         "Hi {first_name}, you're a few days into your AI Prowler trial. Want a quick walkthrough "
         "of jobs, routes and invoices on your phone? Reply with a good time. - {business_name}"),
+    # Ready-made AI Prowler sales messages (2026-12-06, Jamie: "make this easy").
+    "trial_welcome": ("any", "Welcome to your AI Prowler free trial",
+        "Hi {first_name}, welcome to AI Prowler! Your free trial is ready. A good first step: add one "
+        "customer and one job, then open the Jobs app on your phone. Want a free 15-minute walkthrough? "
+        "Just reply with a good time. - {business_name}"),
+    "trial_ending": ("any", "Your AI Prowler trial ends soon",
+        "Hi {first_name}, your AI Prowler trial ends in a few days. To keep your customers, jobs and "
+        "invoices, reply and we'll help you pick a plan. Questions? We're happy to help. - {business_name}"),
+    "setup_check_in": ("any", "How is AI Prowler working for you?",
+        "Hi {first_name}, you've been on AI Prowler for a couple of weeks. Is everything set up the way "
+        "you want? If anything is confusing, reply and we'll sort it out together. - {business_name}"),
+    "renewal_coming": ("any", "Your AI Prowler renewal is coming up",
+        "Hi {first_name}, your AI Prowler plan renews next month. Nothing to do if you're happy. If you'd "
+        "like to change your plan or add people, just reply. Thank you for being a customer! - {business_name}"),
+    "new_feature": ("any", "New in AI Prowler",
+        "Hi {first_name}, we've added something new to AI Prowler: a built-in CRM to keep track of your "
+        "customers, sales and marketing in one place. Reply if you'd like a quick tour. - {business_name}"),
+    "we_miss_you": ("any", "We'd love to have you back",
+        "Hi {first_name}, it's been a while! AI Prowler has improved a lot since you tried it. Would you "
+        "like a fresh free trial or a quick look at what's new? Just reply. - {business_name}"),
 }
+# Shown first in the template lists when the CRM is set up for Software sales.
+SOFTWARE_TEMPLATES = ("trial_welcome", "trial_check_in", "trial_ending", "setup_check_in", "renewal_coming",
+                      "new_feature", "we_miss_you")
 
 # Ready-made plans. Steps: (day offset from start, kind, title, list preset or None, template or None).
 LIST_PRESETS = {

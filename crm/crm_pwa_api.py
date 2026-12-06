@@ -116,6 +116,8 @@ def requests(db: str, status="", include_closed=False, **_) -> dict:
 
 
 def settings(db: str, **_) -> dict:
+    import crm_marketing
+    crm_marketing.seed_templates(db)          # so the ready-made marketing / AI Prowler messages are listed
     return {
         "response_targets": crm_service.get_response_targets(db),
         "health": crm_insights.get_settings(db),
@@ -215,6 +217,14 @@ ACTIONS = {
 # Sales and Marketing screens (crm_pwa_growth.py).
 import crm_pwa_growth  # noqa: E402
 ACTIONS.update(crm_pwa_growth.ACTIONS)
+
+# "Get started" guide on Home (2026-12-06).
+import crm_getstarted  # noqa: E402
+ACTIONS.update(crm_getstarted.ACTIONS)
+crm_pwa_growth.MANAGER_ACTIONS = crm_pwa_growth.MANAGER_ACTIONS | crm_getstarted.MANAGER_ACTIONS
+# Ready-made messages for leads, e.g. free trials (2026-12-06).
+import crm_lead_drafts  # noqa: E402
+ACTIONS.update(crm_lead_drafts.ACTIONS)
 
 
 def crm_app(action: str = "dashboard", params: Optional[dict] = None, user: str = "", role: str = "") -> str:

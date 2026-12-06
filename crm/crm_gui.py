@@ -267,6 +267,12 @@ class CRMTab:
                   foreground=GREY).pack(side="left")
         ttk.Button(row, text="Close", command=win.destroy).pack(side="right", padx=4)
         ttk.Button(row, text="Copy", command=copy).pack(side="right")
+        if draft.get("can_send") and draft.get("channel") == "email" and draft.get("to"):
+            def open_email():
+                import crm_lead_drafts
+                crm_lead_drafts.open_in_email(draft["to"], draft.get("subject") or "", text.get("1.0", "end").strip())
+                self.status.set("Opened in your email program. Check it, then press Send there.")
+            ttk.Button(row, text="✉ Open in Email", command=open_email).pack(side="right", padx=4)
 
     # ------------------------------------------------------------------ Home
 

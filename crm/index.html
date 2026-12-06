@@ -1074,7 +1074,8 @@ async function crmLoad() {
     if (typeof _CRG_VIEWS !== 'undefined' && _CRG_VIEWS.indexOf(v) >= 0) { await crmGrowthLoad(v); return; }
     if (v === 'home') {
       CRM.data.home = await crmApi('dashboard');
-      if (CRM.view === v) _crmRender(_crmHome(CRM.data.home));
+      try { CRM.data.gs = await crmApi('getstarted'); } catch (gsErr) { CRM.data.gs = null; }
+      if (CRM.view === v) _crmRender(_crmGetStarted(CRM.data.gs) + _crmHome(CRM.data.home));
     } else if (v === 'today') {
       var t = await crmApi('today');
       if (CRM.view === v) _crmRender(_crmToday(t));
@@ -1124,6 +1125,84 @@ function _crmHome(d) {
   h += '<div class="crm-card"><div class="crm-hd"><b>Today</b><button type="button" onclick="crmShow(\'today\')">View all ›</button></div>';
   h += items.length ? items.slice(0, 3).map(_crmItem).join('') : '<div class="crm-empty">Nothing due today.</div>';
   return h + '</div>';
+}
+
+// ── Get started guide on Home (2026-12-06) ──
+var _CRM_GS_IN = 'width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:11px;margin:4px 0 8px;' +
+  'border-radius:10px;border:1px solid var(--border);background:transparent;color:inherit';
+function _crmGetStarted(g) {
+  if (!g || !g.show) return '';
+  var st = {}; (g.steps || []).forEach(function (s) { st[s.key] = s; });
+  var tick = function (s) { return s && s.done ? '<span style="color:var(--green,#22c55e)">✓</span> ' : '<span style="color:var(--muted)">○</span> '; };
+  var typeLabel = ''; (g.types || []).forEach(function (t) { if (t.key === g.business_type) typeLabel = t.label; });
+  var h = '<div class="crm-card" data-testid="crm-getstarted"><div class="crm-hd"><b>Get started · ' + (g.done_count || 0) +
+    ' of 3 done</b><button type="button" onclick="crmGsHide()">Hide this</button></div>' +
+    '<p class="crm-sub" style="margin:0 0 10px">Three quick steps and the CRM is ready to use.</p>';
+  var b = st.business || {};
+  h += '<div style="padding:8px 0;border-top:1px solid var(--border)"><b>' + tick(b) + '1. Your business</b>';
+  if (b.done) h += '<div class="crm-sub">' + _crmEsc(g.business_name) + ' · ' + _crmEsc(typeLabel) + '</div>';
+  else h += '<label for="crmGsName" style="display:block;margin-top:6px">Business name</label>' +
+    '<input id="crmGsName" style="' + _CRM_GS_IN + '" maxlength="120" value="' + _crmEsc(g.business_name || '') + '" placeholder="e.g. Sunny Window Cleaning">' +
+    '<label style="display:block">What do you sell?</label><div class="crm-quick" id="crmGsType">' +
+    (g.types || []).map(function (t) {
+      return '<button type="button" aria-pressed="' + (t.key === g.business_type) + '" data-w="' + t.key + '" onclick="crmQuick(this)">' + _crmEsc(t.label) + '</button>';
+    }).join('') + '</div><div class="crm-row"><button type="button" class="crm-go" data-testid="crm-gs-save-business" onclick="crmGsSave()">Save</button></div>';
+  h += '</div>';
+  var c = st.customers || {};
+  h += '<div style="padding:8px 0;border-top:1px solid var(--border)"><b>' + tick(c) + '2. Your customers</b>';
+  if (c.done) h += '<div class="crm-sub">' + (c.customers || 0) + ' customer(s) and ' + (c.leads || 0) + ' lead(s) are here.</div>';
+  else h += '<div class="crm-sub">Customers you add in the Jobs app show up here by themselves. People who are interested but haven\'t bought yet are "leads".</div>' +
+    '<div class="crm-row"><button type="button" onclick="crmGrowthForm(\'lead\')">Add a lead</button>' +
+    '<button type="button" onclick="crmShow(\'sales\')">Bring in a list</button></div>';
+  h += '</div>';
+  var r = st.review || {};
+  h += '<div style="padding:8px 0;border-top:1px solid var(--border)"><b>' + tick(r) + '3. Your review link</b>';
+  if (r.done) h += '<div class="crm-sub" style="word-break:break-all">' + _crmEsc(g.review_link) + '</div>';
+  else h += '<div class="crm-sub">Your Google (or other) review page. "Ask for reviews" puts it in the message.</div>' +
+    '<input id="crmGsReview" style="' + _CRM_GS_IN + '" type="url" inputmode="url" placeholder="https://g.page/r/..." value="' + _crmEsc(g.review_link || '') + '">' +
+    '<div class="crm-row"><button type="button" class="crm-go" data-testid="crm-gs-save-review" onclick="crmGsSave()">Save</button></div>';
+  return h + '</div></div>';
+}
+async function crmGsSave() {
+  var p = {};
+  var n = document.getElementById('crmGsName'); if (n && n.value.trim()) p.business_name = n.value.trim();
+  var t = _crmQuickVal('crmGsType'); if (t) p.business_type = t;
+  var r = document.getElementById('crmGsReview'); if (r && r.value.trim()) p.review_link = r.value.trim();
+  try {
+    var out = await crmApi('getstarted_save', p);
+    showToast(out.message, 'success');
+    crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crmGsHide() {
+  try { var out = await crmApi('getstarted_hide', {}); showToast(out.message, 'success'); crmLoad(); }
+  catch (e) { showToast(e.message, 'error'); }
+}
+
+// ── Ready-made messages for a lead, e.g. a free trial (2026-12-06) ──
+async function crgLeadMsg(id) {
+  var d = await crmApi('lead_templates', {}).catch(function (e) { showToast(e.message, 'error'); return null; });
+  if (!d) return;
+  CRM._msgLead = id;
+  var l = (typeof CRG !== 'undefined' && CRG.lead) || {};
+  _crmSheet('<h3>Write a message</h3><p class="crm-sub">To ' + _crmEsc(l.name || 'this person') + '. The CRM writes it; you send it.</p>' +
+    '<label for="crgMsgTpl">Ready-made message</label><select id="crgMsgTpl" data-testid="crg-msg-tpl"><option value="">My own words</option>' +
+    (d.templates || []).map(function (t) { return '<option value="' + _crmEsc(t.name) + '">' + _crmEsc(_crmKind(t.name)) + '</option>'; }).join('') +
+    '</select><label for="crgMsgText">Or write your own</label><textarea id="crgMsgText" placeholder="Hi {first_name}, …"></textarea>' +
+    '<label>Send by</label><div class="crm-quick" id="crgMsgHow">' +
+    (l.email ? '<button type="button" aria-pressed="true" data-w="email" onclick="crmQuick(this)">Email</button>' : '') +
+    (l.phone ? '<button type="button" aria-pressed="' + (!l.email) + '" data-w="sms" onclick="crmQuick(this)">Text</button>' : '') +
+    '</div><div class="crm-row"><button type="button" onclick="crgLeadSheet(' + Number(id) + ')">Back</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-msg-make" onclick="crgLeadMsgMake()">Write it</button></div>');
+}
+async function crgLeadMsgMake() {
+  var tpl = (document.getElementById('crgMsgTpl') || {}).value || '';
+  var txt = (document.getElementById('crgMsgText') || {}).value || '';
+  if (!tpl && !txt.trim()) { showToast('Pick a ready-made message or write your own.', 'error'); return; }
+  try {
+    var r = await crmApi('lead_draft', { lead_id: CRM._msgLead, template: tpl, text: txt, channel: _crmQuickVal('crgMsgHow') });
+    crmShowDraft(r.draft);
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
 // ── Today ──
@@ -1675,6 +1754,8 @@ async function crgLeadSheet(id) {
   var h = '<h3>' + _crmEsc(l.name) + '</h3><p class="crm-sub">' + _crmEsc([l.company, l.interest, l.source ? 'from ' + l.source : ''].filter(Boolean).join(' · ')) + '</p>' +
     '<div class="crm-row">' + (l.phone ? '<a href="tel:' + _crmEsc(_crgTel(l.phone)) + '">Call</a><a href="' + _crmEsc(_crgSms(l.phone)) + '">Text</a>' : '') +
     (l.email ? '<a href="mailto:' + _crmEsc(l.email) + '">Email</a>' : '') + '</div>';
+  if (l.email || l.phone)
+    h += '<div class="crm-row"><button type="button" class="crm-go" data-testid="crg-lead-msg" onclick="crgLeadMsg(' + l.lead_id + ')">✉ Write a message</button></div>';
   if (l.status === 'open') {
     h += '<label for="crgNote">What happened? (optional)</label><textarea id="crgNote" placeholder="e.g. Left a voicemail"></textarea>' +
       '<div class="crm-quick" id="crgHow">' + [['call', 'Called'], ['sms', 'Texted'], ['email', 'Emailed'], ['visit', 'Met in person'], ['note', 'Just a note']].map(function (o, i) {
