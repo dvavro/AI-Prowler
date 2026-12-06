@@ -1075,7 +1075,8 @@ async function crmLoad() {
     if (v === 'home') {
       CRM.data.home = await crmApi('dashboard');
       try { CRM.data.gs = await crmApi('getstarted'); } catch (gsErr) { CRM.data.gs = null; }
-      if (CRM.view === v) _crmRender(_crmGetStarted(CRM.data.gs) + _crmHome(CRM.data.home));
+      try { CRM.data.am = await crmApi('morning'); } catch (amErr) { CRM.data.am = null; }
+      if (CRM.view === v) _crmRender(_crmMorning(CRM.data.am) + _crmGetStarted(CRM.data.gs) + _crmHome(CRM.data.home));
     } else if (v === 'today') {
       var t = await crmApi('today');
       if (CRM.view === v) _crmRender(_crmToday(t));
@@ -1098,7 +1099,9 @@ async function crmLoad() {
       var s = await crmApi('settings');
       var cn = null;
       try { cn = await crmApi('connections'); } catch (cnErr) { cn = null; }
-      if (CRM.view === v) _crmRender(_crmConnections(cn) + _crmSettings(s));
+      var dm = null;
+      try { dm = await crmApi('demo'); } catch (dmErr) { dm = null; }
+      if (CRM.view === v) _crmRender(_crmConnections(cn) + _crmDemoCard(dm) + _crmSettings(s));
     }
   } catch (e) {
     _crmRender('<div class="crm-empty">' + _crmEsc(e.message) + '</div>' +
@@ -1117,7 +1120,7 @@ function _crmHome(d) {
     '<button class="crm-stat" type="button" data-testid="crm-stat-today" onclick="crmShow(\'today\')"><b>' + (c.today || 0) + '</b><span>To do today</span></button>' +
     '<button class="crm-stat" type="button" onclick="document.getElementById(\'crmAttention\').scrollIntoView({behavior:\'smooth\'})"><b style="color:' + (c.at_risk ? 'var(--red)' : 'inherit') + '">' + (c.at_risk || 0) + '</b><span>Customers at risk</span></button>' +
     '<button class="crm-stat" type="button" onclick="crmShow(\'requests\')"><b>' + (c.open_requests || 0) + '</b><span>Open requests</span></button>' +
-    '<button class="crm-stat" type="button" onclick="crmShow(\'today\')"><b>' + (c.unmatched || 0) + '</b><span>Messages from unknown senders</span></button></div>';
+    '<button class="crm-stat" type="button" onclick="crmShow(\'messages\')"><b>' + (c.unmatched || 0) + '</b><span>Messages from unknown senders</span></button></div>';
   h += '<div class="crm-card" id="crmAttention"><div class="crm-hd"><b>Needs attention</b><button type="button" onclick="crmShow(\'customers\')">All customers ›</button></div>';
   if (!att.length) h += '<div class="crm-empty">Nobody needs attention right now.</div>';
   else h += '<div class="crm-grid">' + att.slice(0, 6).map(function (a) {
@@ -1406,6 +1409,91 @@ function _crmConnections(c) {
   return h + '</div>';
 }
 
+// ── Morning summary on Home (2026-12-06) ──
+function _crmMorning(m) {
+  if (!m) return '';
+  CRM._morningText = m.text || '';
+  var h = '<div class="crm-card" data-testid="crm-morning"><div class="crm-hd"><b>☀️ Your day, ' + _crmEsc(m.day) + '</b>' +
+    '<button type="button" onclick="crmMorningCopy()">Copy</button></div>';
+  if (m.all_clear) return h + '<div class="crm-empty">All caught up. Nothing needs you right now.</div></div>';
+  return h + '<div class="crm-list">' + m.lines.map(function (l) {
+    return '<button class="crm-li" type="button" onclick="crmShow(' + _crmJs(l.go) + ')">' + _crmI(l.icon) + '<span>' + _crmEsc(l.text) + '</span>›</button>';
+  }).join('') + '</div></div>';
+}
+function crmMorningCopy() {
+  var t = CRM._morningText || '';
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(function () { showToast('Copied. Paste it in a text or email.', 'success'); },
+      function () { showToast('Could not copy on this phone.', 'error'); });
+  } else { showToast('Could not copy on this phone.', 'error'); }
+}
+
+// ── Income and renewals (Sales, 2026-12-06) ──
+function _crmIncomeCard(m) {
+  if (!m || !m.show) return '';
+  var money = typeof _crmMoney === 'function' ? _crmMoney : function (v) { return '$' + Number(v || 0).toFixed(2); };
+  var h = '<div class="crm-card" data-testid="crm-income"><div class="crm-hd"><b>Money coming in</b></div>' +
+    '<div class="crm-stats">' +
+    '<div class="crm-stat"><b>' + money(m.monthly) + '</b><span>Every month (' + Number(m.paying) + ' paying)</span></div>' +
+    '<div class="crm-stat"><b>' + money(m.won_this_month) + '</b><span>Won this month (' + Number(m.won_this_month_count) + ')</span></div></div>';
+  if ((m.renewals || []).length) {
+    h += '<div class="crm-hd" style="margin-top:10px"><b>Renewals in the next ' + Number(m.renewal_days) + ' days</b></div>' + m.renewals.map(function (r) {
+      return '<div class="crm-li" style="cursor:default">' + _crmI('star') + '<span>' + _crmEsc(r.who) + '<small>' + _crmEsc(r.plan || r.title) + ' · ' + money(r.value) + '</small></span><em>' + _crmEsc(_crmWhen(r.renewal_date)) + '</em></div>';
+    }).join('');
+  } else {
+    h += '<p class="crm-note" style="text-align:left;margin:8px 0 0">No renewals in the next ' + Number(m.renewal_days) + ' days.</p>';
+  }
+  return h + '<p class="crm-note" style="text-align:left;margin:8px 0 0">Monthly money counts won sales with a monthly or yearly product (a yearly one counts as 1/12 each month).</p></div>';
+}
+
+// ── Import leads from a spreadsheet (Sales, owners and managers, 2026-12-06) ──
+function _crmImportCard() {
+  return '<div class="crm-card" data-testid="crm-import"><div class="crm-hd"><b>Bring in a list of leads</b></div>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 8px">Save your spreadsheet as CSV (in Excel: File, Save As, CSV). It needs an Email or a Phone column. Name, Company, Source and Notes columns are used too. People already here are skipped.</p>' +
+    '<div class="crm-btns"><label class="crm-go" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:10px 14px;border-radius:12px">📄 Pick a CSV file' +
+    '<input type="file" accept=".csv,text/csv" style="display:none" onchange="crmImportFile(this)"></label></div></div>';
+}
+function crmImportFile(input) {
+  var f = input.files && input.files[0];
+  if (!f) return;
+  if (f.size > 2000000) { showToast('That file is too big. Split it into smaller files.', 'error'); return; }
+  var rd = new FileReader();
+  rd.onload = async function () {
+    try {
+      var r = await crmApi('lead_import', { text: String(rd.result || '') });
+      var extra = (r.problems || []).slice(0, 5).map(function (p) { return 'Row ' + p.row + ': ' + p.why; }).join(' ');
+      showToast(r.message + (extra ? ' ' + extra : ''), 'success');
+      crmLoad();
+    } catch (e) { showToast(e.message, 'error'); }
+  };
+  rd.onerror = function () { showToast('Could not read that file.', 'error'); };
+  rd.readAsText(f);
+  input.value = '';
+}
+
+// ── Demo mode: sample leads and sales to try things out (Settings, 2026-12-06) ──
+function _crmDemoCard(d) {
+  if (!d) return '';
+  var can = typeof crgCanManage !== 'function' || crgCanManage();
+  var h = '<div class="crm-card" data-testid="crm-demo"><div class="crm-hd"><b>Try it with sample data</b>' +
+    (d.on ? '<span class="crm-chip">On</span>' : '') + '</div>';
+  h += '<p class="crm-note" style="text-align:left;margin:0 0 8px">' + (d.on
+    ? 'Sample leads and sales are in (marked "(sample)"). Put them away when you are done. Your own data is not touched.'
+    : 'Adds 5 sample leads and 4 sample sales so you can see how Sales works. You can put them away with one tap.') + '</p>';
+  if (can) {
+    h += '<div class="crm-btns"><button type="button" class="' + (d.on ? '' : 'crm-go') + '" data-testid="crm-demo-btn" onclick="crmDemo(' + (d.on ? 'false' : 'true') + ')">' +
+      (d.on ? 'Remove sample data' : 'Add sample data') + '</button></div>';
+  }
+  return h + '</div>';
+}
+async function crmDemo(on) {
+  try {
+    var r = await crmApi('demo_set', { on: !!on });
+    showToast(r.message, 'success');
+  } catch (e) { showToast(e.message, 'error'); }
+  crmLoad();
+}
+
 // ── Settings (read here, changed on the desktop CRM tab) ──
 function _crmSettings(s) {
   var t = s.response_targets || {}, hl = s.health || {};
@@ -1692,6 +1780,7 @@ async function _crgDo(action, params, after) {
 async function crmGrowthLoad(v) {
   if (v === 'sales') {
     CRG.sales = await crmApi('sales_home');
+    try { CRG.sales.income = await crmApi('income'); } catch (incErr) { CRG.sales.income = null; }
     if (CRM.view === v) _crmRender(_crgSales(CRG.sales));
   } else if (v === 'leads') {
     var l = await crmApi('leads', { status: CRG.leadFilter, search: CRG.leadSearch });
@@ -1752,6 +1841,8 @@ function _crgSales(d) {
   h += '</div>';
   if (typeof _crgProductsCard === 'function') h += _crgProductsCard(d);
   if (typeof _crgTrialCard === 'function') h += _crgTrialCard(d);
+  if (typeof _crmIncomeCard === 'function') h += _crmIncomeCard(d.income);
+  if (typeof _crmImportCard === 'function' && crgCanManage()) h += _crmImportCard();
   h += '<button class="crg-wide alt" type="button" data-testid="crg-sales-results" onclick="crgSalesResults()">📊 How sales are going</button>';
   return h;
 }

@@ -228,6 +228,10 @@ ACTIONS.update(crm_lead_drafts.ACTIONS)
 # Messages inbox + Connections page (2026-12-06).
 import crm_inbox  # noqa: E402
 ACTIONS.update(crm_inbox.ACTIONS)
+# Morning summary, lead import, demo mode, income card (2026-12-06).
+import crm_helpers  # noqa: E402
+ACTIONS.update(crm_helpers.ACTIONS)
+crm_pwa_growth.MANAGER_ACTIONS = crm_pwa_growth.MANAGER_ACTIONS | crm_helpers.MANAGER_ACTIONS
 
 
 def crm_app(action: str = "dashboard", params: Optional[dict] = None, user: str = "", role: str = "") -> str:
