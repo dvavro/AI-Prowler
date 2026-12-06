@@ -629,6 +629,7 @@ MANIFEST_FILES = [
     "crm/crm_lead_drafts.py",
     "crm/crm_inbox.py",
     "crm/crm_helpers.py",
+    "crm/crm_calendar.py",
     "crm/index.html",
     "crm/manifest.json",
     "crm/sw.js",

@@ -923,6 +923,48 @@ function _refreshForUpdate() { window.location.reload(); }
 #screen-crm .crm-note{color:var(--muted);font-size:12px;text-align:center;margin:6px 0 12px}
 #crmFab{position:fixed;right:18px;bottom:92px;width:54px;height:54px;border-radius:50%;background:var(--cyan);color:#07080f;border:0;font-size:30px;font-weight:600;line-height:1;box-shadow:0 0 0 4px rgba(0,212,255,.15),0 8px 22px rgba(0,212,255,.45);cursor:pointer;z-index:900;display:none}
 #crmSheetBg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:950;display:none}
+/* 2026-12-06: room under the last row so the + button never covers a switch or button */
+#screen-crm #crmBody{padding-bottom:120px}
+/* Calendar */
+#screen-crm .cal-bar{display:flex;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+#screen-crm .cal-bar b{flex:1;min-width:140px;font-size:15px}
+#screen-crm .cal-bar button{background:var(--card);border:1px solid var(--border);color:inherit;border-radius:10px;padding:8px 12px;font:inherit;cursor:pointer}
+#screen-crm .cal-bar button[aria-pressed="true"]{background:var(--cyan);color:#07080f;border-color:var(--cyan);font-weight:700}
+#screen-crm .cal-day{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+#screen-crm .cal-day.today{border-color:var(--cyan)}
+#screen-crm .cal-day h4{margin:0 0 6px;font-size:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#screen-crm .cal-hol{background:rgba(255,190,60,.15);color:#ffcf70;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
+#screen-crm .cal-it{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border)}
+#screen-crm .cal-it:first-of-type{border-top:0}
+#screen-crm .cal-t{min-width:52px;font-weight:700;color:var(--cyan);font-size:13px}
+#screen-crm .cal-it span{flex:1;font-size:14px}
+#screen-crm .cal-it small{display:block;color:var(--muted);font-size:12px}
+#screen-crm .cal-it.done span{opacity:.55;text-decoration:line-through}
+#screen-crm .cal-it button{background:none;border:1px solid var(--border);color:inherit;border-radius:8px;padding:6px 8px;cursor:pointer;font-size:13px}
+#screen-crm .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:12px}
+#screen-crm .cal-grid i{font-style:normal;text-align:center;color:var(--muted);font-size:11px;padding:2px 0}
+#screen-crm .cal-grid button{aspect-ratio:1;background:var(--card);border:1px solid var(--border);border-radius:10px;color:inherit;cursor:pointer;font:inherit;font-size:13px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+#screen-crm .cal-grid button.out{opacity:.35}
+#screen-crm .cal-grid button.today{border-color:var(--cyan);color:var(--cyan);font-weight:700}
+#screen-crm .cal-grid em{font-style:normal;font-size:10px;background:var(--cyan);color:#07080f;border-radius:999px;padding:0 6px;font-weight:700}
+#screen-crm .cal-grid u{text-decoration:none;font-size:9px;color:#ffcf70}
+/* Pipeline board (drag and drop) */
+#screen-crm .brd{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x proximity}
+#screen-crm .brd-col{flex:0 0 78%;max-width:300px;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:14px;padding:8px;scroll-snap-align:start;min-height:220px}
+@media(min-width:760px){#screen-crm .brd-col{flex-basis:240px}}
+#screen-crm .brd-col.won{border-color:rgba(60,220,140,.5)}
+#screen-crm .brd-col.over,#screen-crm .brd-lost.over{outline:2px dashed var(--cyan);outline-offset:2px;background:rgba(0,212,255,.08)}
+#screen-crm .brd-col h4{margin:2px 4px 8px;font-size:14px;display:flex;justify-content:space-between;gap:6px}
+#screen-crm .brd-col h4 small{color:var(--muted);font-weight:500}
+#screen-crm .brd-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;gap:8px;align-items:flex-start;user-select:none}
+#screen-crm .brd-card.lift{opacity:.35}
+#screen-crm .brd-grip{touch-action:none;cursor:grab;color:var(--muted);font-size:20px;line-height:1;padding:2px 4px;border-radius:6px}
+#screen-crm .brd-card div{flex:1;min-width:0;cursor:pointer}
+#screen-crm .brd-card b{display:block;font-size:14px}
+#screen-crm .brd-card small{display:block;color:var(--muted);font-size:12px}
+#screen-crm .brd-card .brd-mv{background:none;border:1px solid var(--border);color:inherit;border-radius:8px;padding:4px 8px;cursor:pointer;font-size:12px}
+#screen-crm .brd-lost{margin-top:4px;border:1px dashed rgba(255,110,110,.6);color:#ff9a9a;border-radius:14px;padding:16px;text-align:center}
+.brd-ghost{position:fixed;z-index:1000;pointer-events:none;width:220px;background:#121826;border:1px solid #00d4ff;border-radius:12px;padding:10px;color:#e6edf6;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px;transform:rotate(2deg)}
 #crmSheet{position:fixed;left:0;right:0;bottom:0;max-height:86vh;overflow-y:auto;background:var(--surface);border-top:1px solid var(--border);border-radius:22px 22px 0 0;padding:16px 16px calc(22px + env(safe-area-inset-bottom));z-index:960;transform:translateY(110%);transition:transform .22s;color:var(--text);font-family:Inter,system-ui,sans-serif}
 #crmSheet.on{transform:none}
 #crmSheet h3{margin:0 0 4px;font-size:17px}
@@ -1037,7 +1079,7 @@ function crmShow(view, opts) {
   opts = opts || {};
   CRM.view = view;
   CRM.opts = opts;
-  if (['home', 'today', 'messages', 'customers', 'sales', 'marketing', 'requests', 'settings'].indexOf(view) >= 0) { CRM.tab = view; CRM.cust = null; }
+  if (['home', 'today', 'messages', 'calendar', 'customers', 'sales', 'marketing', 'requests', 'settings'].indexOf(view) >= 0) { CRM.tab = view; CRM.cust = null; }
   if (view === 'customer') { CRM.cust = opts.id; CRM.custName = opts.name || ''; }
   crmLoad();
   var el = document.getElementById('screen-crm');
@@ -1048,7 +1090,7 @@ function _crmFrame(inner) {
   var name = (state.userName || state.ownerName || '').trim();
   var first = name ? name.split(/\s+/)[0] : '';
   var bell = (CRM.data.home && CRM.data.home.counts) ? CRM.data.home.counts.today : 0;
-  var tabs = [['home', 'Home'], ['today', 'Today'], ['messages', 'Messages'], ['customers', 'Customers'], ['sales', 'Sales'], ['marketing', 'Marketing'], ['requests', 'Requests'], ['settings', 'Settings']];
+  var tabs = [['home', 'Home'], ['today', 'Today'], ['messages', 'Messages'], ['calendar', 'Calendar'], ['customers', 'Customers'], ['sales', 'Sales'], ['marketing', 'Marketing'], ['requests', 'Requests'], ['settings', 'Settings']];
   return '<div class="crm-top"><div class="crm-hi"><small>' + (first ? 'Welcome back, ' + _crmEsc(first) + '!' : 'Welcome back!') +
     '</small><b>' + _crmEsc(CRM.view === 'customer' ? 'Customer' : ((tabs.filter(function (t) { return t[0] === CRM.tab; })[0] || [0, 'Customers'])[1])) + '</b></div>' +
     '<button class="crm-ib" type="button" aria-label="Search customers" onclick="crmShow(\'customers\');setTimeout(function(){var i=document.getElementById(\'crmSearch\');if(i)i.focus()},60)">' + _crmI('search') + '</button>' +
@@ -1092,6 +1134,13 @@ async function crmLoad() {
       var f = CRM.reqFilter;
       var r = await crmApi('requests', f === 'All' ? { include_closed: true } : f === 'Open' ? {} : { status: f });
       if (CRM.view === v) _crmRender(_crmRequests(r.requests));
+    } else if (v === 'calendar') {
+      var cr = _crmCalRange();
+      var cd = await crmApi('calendar', { start: cr.start, days: cr.days });
+      if (CRM.view === v) _crmRender(_crmCalendar(cd));
+    } else if (v === 'board') {
+      var bd = await crmApi('board');
+      if (CRM.view === v) { _crmRender(_crmBoard(bd)); _brdWire(); }
     } else if (v === 'messages') {
       var mb = await crmApi('inbox', { only: CRM.msgOnly || '' });
       if (CRM.view === v) _crmRender(_crmMessages(mb));
@@ -1494,6 +1543,275 @@ async function crmDemo(on) {
   crmLoad();
 }
 
+// ── Calendar (2026-12-06): day, week and month, with holidays ──
+var CAL = { mode: 'week', day: null };
+function _calISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _calParse(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function _calBase() { var b = CAL.day ? _calParse(CAL.day) : new Date(); b.setHours(0, 0, 0, 0); return b; }
+function _crmCalRange() {
+  var base = _calBase();
+  if (CAL.mode === 'day') return { start: _calISO(base), days: 1 };
+  if (CAL.mode === 'week') { var s = new Date(base); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); return { start: _calISO(s), days: 7 }; }
+  var first = new Date(base.getFullYear(), base.getMonth(), 1), g = new Date(first);
+  g.setDate(g.getDate() - ((g.getDay() + 6) % 7));
+  var last = new Date(base.getFullYear(), base.getMonth() + 1, 0), e = new Date(last);
+  e.setDate(e.getDate() + (6 - ((e.getDay() + 6) % 7)));
+  return { start: _calISO(g), days: Math.round((e - g) / 86400000) + 1 };
+}
+function crmCalMode(m) { CAL.mode = m; crmLoad(); }
+function crmCalToday() { CAL.day = null; crmLoad(); }
+function crmCalDay(iso) { CAL.mode = 'day'; CAL.day = iso; crmLoad(); }
+function crmCalNav(step) {
+  var b = _calBase();
+  if (CAL.mode === 'day') b.setDate(b.getDate() + step);
+  else if (CAL.mode === 'week') b.setDate(b.getDate() + 7 * step);
+  else b = new Date(b.getFullYear(), b.getMonth() + step, 1);
+  CAL.day = _calISO(b); crmLoad();
+}
+function _calLabel() {
+  var b = _calBase();
+  if (CAL.mode === 'day') return b.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  if (CAL.mode === 'month') return b.toLocaleDateString([], { month: 'long', year: 'numeric' });
+  var r = _crmCalRange(), s = _calParse(r.start), e = new Date(s); e.setDate(e.getDate() + 6);
+  return s.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' – ' + e.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+function _calItem(it) {
+  CRM._calItems = CRM._calItems || [];
+  var n = CRM._calItems.push(it) - 1;
+  var open = it.open && it.open.type ? '<button type="button" onclick="crmCalOpen(' + n + ')">Open</button>' : '';
+  return '<div class="cal-it' + (it.done ? ' done' : '') + '"><div class="cal-t">' + _crmEsc(it.time || 'All day') + '</div>' +
+    '<span><b>' + _crmEsc(it.label) + (it.title ? ': ' + _crmEsc(it.title) : '') + '</b><small>' + _crmEsc(it.who || '') + '</small></span>' +
+    open + '<button type="button" title="Add to my calendar" aria-label="Add to my calendar" onclick="crmCalIcs(' + n + ')">📅</button></div>';
+}
+function _calDayBox(day, todayIso, showEmpty) {
+  var dt = _calParse(day.date);
+  if (!showEmpty && !day.items.length && !day.holidays.length) return '';
+  return '<div class="cal-day' + (day.date === todayIso ? ' today' : '') + '"><h4>' +
+    _crmEsc(dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })) + (day.date === todayIso ? ' · Today' : '') +
+    day.holidays.map(function (h) { return '<span class="cal-hol">🎉 ' + _crmEsc(h) + '</span>'; }).join('') + '</h4>' +
+    (day.items.length ? day.items.map(_calItem).join('') : '<small style="color:var(--muted)">Nothing planned.</small>') + '</div>';
+}
+function _crmCalendar(d) {
+  CRM._calItems = [];
+  var h = '<div class="cal-bar"><button type="button" aria-label="Back" onclick="crmCalNav(-1)">‹</button><b>' + _crmEsc(_calLabel()) +
+    '</b><button type="button" aria-label="Next" onclick="crmCalNav(1)">›</button><button type="button" onclick="crmCalToday()">Today</button></div>' +
+    '<div class="cal-bar">' + [['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(function (m) {
+      return '<button type="button" data-testid="cal-' + m[0] + '" aria-pressed="' + (CAL.mode === m[0]) + '" onclick="crmCalMode(\'' + m[0] + '\')">' + m[1] + '</button>';
+    }).join('') + '<button type="button" data-testid="cal-add" onclick="crmMeetingSheet()">+ Meeting</button></div>';
+  if ((d.overdue || []).length) {
+    h += '<div class="cal-day" style="border-color:var(--red)"><h4>Past due</h4>' + d.overdue.map(_calItem).join('') + '</div>';
+  }
+  if (CAL.mode === 'month') {
+    var month = _calBase().getMonth();
+    h += '<div class="cal-grid">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (w) { return '<i>' + w + '</i>'; }).join('') +
+      d.days.map(function (day) {
+        var dt = _calParse(day.date), cls = (dt.getMonth() !== month ? 'out' : '') + (day.date === d.today ? ' today' : '');
+        return '<button type="button" class="' + cls + '" onclick="crmCalDay(\'' + day.date + '\')" aria-label="' + _crmEsc(day.date) + '">' + dt.getDate() +
+          (day.items.length ? '<em>' + day.items.length + '</em>' : '') + (day.holidays.length ? '<u>🎉</u>' : '') + '</button>';
+      }).join('') + '</div>';
+    h += d.days.filter(function (day) { return _calParse(day.date).getMonth() === month; })
+      .map(function (day) { return _calDayBox(day, d.today, false); }).join('');
+  } else {
+    h += d.days.map(function (day) { return _calDayBox(day, d.today, true); }).join('');
+  }
+  if ((d.upcoming_holidays || []).length) {
+    h += '<div class="crm-card"><div class="crm-hd"><b>Upcoming holidays</b></div>' + d.upcoming_holidays.map(function (x) {
+      return '<div class="crm-li" style="cursor:pointer" onclick="crmCalDay(\'' + x.date + '\')">🎉<span>' + _crmEsc(x.name) + '<small>' +
+        _crmEsc(_calParse(x.date).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })) + '</small></span><em>' +
+        (x.in_days === 0 ? 'Today' : x.in_days === 1 ? 'Tomorrow' : 'in ' + x.in_days + ' days') + '</em></div>';
+    }).join('') + '<p class="crm-note" style="text-align:left;margin:6px 0 0">Good days to plan a greeting or a sale in Marketing.</p></div>';
+  }
+  return h + '<p class="crm-note">Meetings, calls, demos, next steps, trial and renewal reminders, and booked jobs. Tap 📅 to add one to your phone\'s calendar.</p>';
+}
+function crmCalOpen(n) {
+  var it = (CRM._calItems || [])[n];
+  if (!it) return;
+  if (it.open.type === 'deal') crgDealSheet(it.open.id);
+  else if (it.open.type === 'customer') crmShow('customer', { id: it.open.id });
+}
+function crmCalIcs(n) {
+  var it = (CRM._calItems || [])[n];
+  if (!it) return;
+  function esc(s) { return String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n'); }
+  function pad(x) { return String(x).padStart(2, '0'); }
+  var d = _calParse(it.date), when;
+  if (it.time) {
+    var p = it.time.split(':'), s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), +p[0], +p[1]), e = new Date(s.getTime() + 30 * 60000);
+    var z = function (t) { return t.getUTCFullYear() + pad(t.getUTCMonth() + 1) + pad(t.getUTCDate()) + 'T' + pad(t.getUTCHours()) + pad(t.getUTCMinutes()) + '00Z'; };
+    when = 'DTSTART:' + z(s) + '\r\nDTEND:' + z(e);
+  } else {
+    var nx = new Date(d); nx.setDate(nx.getDate() + 1);
+    var y = function (t) { return t.getFullYear() + pad(t.getMonth() + 1) + pad(t.getDate()); };
+    when = 'DTSTART;VALUE=DATE:' + y(d) + '\r\nDTEND;VALUE=DATE:' + y(nx);
+  }
+  var title = it.label + (it.title ? ': ' + it.title : '') + (it.who ? ' (' + it.who + ')' : '');
+  var text = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//AI Prowler//CRM//EN\r\nBEGIN:VEVENT\r\nUID:' + Date.now() + '-' + n + '@ai-prowler-crm\r\n' +
+    'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z\r\n' + when + '\r\nSUMMARY:' + esc(title) + '\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }));
+  a.download = 'meeting.ics';
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  showToast('Opening it in your calendar app…', 'success');
+}
+function crmMeetingSheet(ctx) {
+  ctx = ctx || CRM._mtg || {};
+  CRM._mtg = ctx;
+  var who = ctx.deal_id ? 'Sale: ' + (ctx.title || '') : ctx.customer_id ? 'Customer: ' + (ctx.name || ctx.customer_id) : '';
+  _crmSheet('<h3>New meeting or call</h3>' +
+    '<label class="crm-lab">Who</label><div class="crm-row" style="margin:0"><button type="button" onclick="crmMeetingPick()">' + (who ? _crmEsc(who) + ' ✎' : 'Pick a customer') + '</button></div>' +
+    '<label class="crm-lab" for="mtgDay">Day</label><input id="mtgDay" type="date" value="' + _crmEsc(ctx.when || CAL.day || _calISO(new Date())) + '">' +
+    '<label class="crm-lab" for="mtgTime">Time (optional)</label><input id="mtgTime" type="time" value="' + _crmEsc(ctx.time || '') + '">' +
+    '<label class="crm-lab" for="mtgNote">What is it about?</label><input id="mtgNote" maxlength="200" placeholder="For example: demo, quote visit, check-in call" value="' + _crmEsc(ctx.note || '') + '">' +
+    '<div class="crm-row"><button type="button" onclick="CRM._mtg=null;crmCloseSheet()">Cancel</button><button type="button" class="crm-go" onclick="crmMeetingSave()">Save</button></div>');
+}
+function _mtgKeep() {
+  var m = CRM._mtg || {};
+  ['Day', 'Time', 'Note'].forEach(function (k) { var el = document.getElementById('mtg' + k); if (el) m[k === 'Day' ? 'when' : k.toLowerCase()] = el.value; });
+  CRM._mtg = m;
+}
+function crmMeetingPick() {
+  _mtgKeep();
+  crmPickCustomer('Who is the meeting with?', function (c) {
+    CRM._mtg.customer_id = c.id; CRM._mtg.name = c.name || c.id; delete CRM._mtg.deal_id; crmMeetingSheet(CRM._mtg);
+  });
+}
+async function crmMeetingSave() {
+  _mtgKeep();
+  var m = CRM._mtg || {};
+  if (!m.customer_id && !m.deal_id) { showToast('Pick who the meeting is with.', 'error'); return; }
+  if (!m.when) { showToast('Pick a day.', 'error'); return; }
+  try {
+    var r = await crmApi('meeting_add', { when: m.when, time: m.time || '', note: m.note || '', customer_id: m.customer_id || '', deal_id: m.deal_id || 0 });
+    showToast(r.message, 'success');
+    CRM._mtg = null; crmCloseSheet();
+    if (CRM.view === 'calendar' || CRM.view === 'board') crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+// ── Pipeline board (2026-12-06): drag a sale to another step. Works with a mouse and with a finger (hold ⠿). ──
+var BRD = null;
+function _crmBoard(b) {
+  CRM._board = b;
+  var cols = b.columns || [];
+  var h = '<div class="cal-bar"><button type="button" onclick="crmShow(\'sales\')">‹ Sales</button><b>Sales board</b>' +
+    '<button type="button" onclick="crmGrowthForm(\'deal\')">+ Sale</button></div>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 8px">Drag a sale to another step (on a phone, hold ⠿ and drag). Or tap Move.</p>';
+  if (!cols.length) return h + '<div class="crm-empty">Set up Sales first (Sales tab).</div>';
+  h += '<div class="brd" data-testid="crm-board">' + cols.map(function (c) {
+    return '<div class="brd-col' + (c.kind === 'won' ? ' won' : '') + '" data-drop="' + c.stage_id + '"><h4><span>' + (c.kind === 'won' ? '🏆 ' : '') + _crmEsc(c.name) +
+      ' · ' + c.count + '</span><small>' + _crmMoney(c.total) + '</small></h4>' +
+      (c.deals.length ? c.deals.map(function (dl) {
+        return '<div class="brd-card" data-deal="' + dl.deal_id + '" data-stage="' + c.stage_id + '" data-testid="crm-board-card">' +
+          '<span class="brd-grip" aria-hidden="true">⠿</span><div onclick="crmBoardOpen(' + dl.deal_id + ')"><b>' + _crmEsc(dl.title) + '</b><small>' +
+          _crmEsc(dl.who || '') + ' · ' + _crmMoney(dl.value) + '</small>' +
+          (dl.next_step ? '<small>Next: ' + _crmEsc(dl.next_step) + '</small>' : '') + '</div>' +
+          '<button type="button" class="brd-mv" onclick="crmBoardMoveSheet(' + dl.deal_id + ',' + c.stage_id + ')">Move</button></div>';
+      }).join('') : '<small style="color:var(--muted);display:block;padding:8px 4px">Drop a sale here.</small>') + '</div>';
+  }).join('') + '</div>';
+  if (b.lost_stage_id) h += '<div class="brd-lost" data-drop="' + b.lost_stage_id + '" data-lost="1">Drop here if you lost the sale</div>';
+  return h;
+}
+function _brdWire() {
+  document.querySelectorAll('#crmBody .brd-card').forEach(function (c) { c.addEventListener('pointerdown', _brdDown); });
+}
+function _brdDown(e) {
+  if (e.target.closest('.brd-mv')) return;
+  var grip = e.target.closest('.brd-grip');
+  if (e.pointerType !== 'mouse' && !grip) return;     // fingers drag by ⠿ so the board can still scroll sideways
+  if (e.button) return;
+  var card = e.currentTarget;
+  BRD = { card: card, id: +card.dataset.deal, from: +card.dataset.stage, x: e.clientX, y: e.clientY, on: false, target: null };
+  if (grip) { e.preventDefault(); _brdStart(); }
+  document.addEventListener('pointermove', _brdMove, { passive: false });
+  document.addEventListener('pointerup', _brdUp);
+  document.addEventListener('pointercancel', _brdEnd);
+}
+function _brdStart() {
+  BRD.on = true;
+  BRD.card.classList.add('lift');
+  var g = document.createElement('div');
+  g.className = 'brd-ghost';
+  g.textContent = (BRD.card.querySelector('b') || {}).textContent || 'Sale';
+  g.style.left = (BRD.x - 110) + 'px'; g.style.top = (BRD.y - 20) + 'px';
+  document.body.appendChild(g);
+  BRD.ghost = g;
+}
+function _brdMove(e) {
+  if (!BRD) return;
+  if (!BRD.on) {
+    if (Math.abs(e.clientX - BRD.x) + Math.abs(e.clientY - BRD.y) < 8) return;
+    _brdStart();
+  }
+  e.preventDefault();
+  BRD.ghost.style.left = (e.clientX - 110) + 'px';
+  BRD.ghost.style.top = (e.clientY - 20) + 'px';
+  var el = document.elementFromPoint(e.clientX, e.clientY);
+  var col = el && el.closest ? el.closest('[data-drop]') : null;
+  document.querySelectorAll('#crmBody .over').forEach(function (o) { if (o !== col) o.classList.remove('over'); });
+  if (col) col.classList.add('over');
+  BRD.target = col;
+  var brd = document.querySelector('#crmBody .brd');
+  if (brd) {
+    var r = brd.getBoundingClientRect();
+    if (e.clientX > r.right - 40) brd.scrollLeft += 14; else if (e.clientX < r.left + 40) brd.scrollLeft -= 14;
+  }
+  if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 12); else if (e.clientY < 60) window.scrollBy(0, -12);
+}
+function _brdEnd() {
+  document.removeEventListener('pointermove', _brdMove);
+  document.removeEventListener('pointerup', _brdUp);
+  document.removeEventListener('pointercancel', _brdEnd);
+  if (BRD) {
+    if (BRD.ghost) BRD.ghost.remove();
+    if (BRD.card) BRD.card.classList.remove('lift');
+  }
+  document.querySelectorAll('#crmBody .over').forEach(function (o) { o.classList.remove('over'); });
+  var b = BRD; BRD = null;
+  return b;
+}
+function _brdUp() {
+  var b = _brdEnd();
+  if (!b || !b.on) return;
+  CRM._brdDragged = Date.now();
+  if (!b.target) return;
+  var st = +b.target.dataset.drop;
+  if (b.target.dataset.lost) crmBoardLost(b.id, st);
+  else if (st !== b.from) crmBoardMove(b.id, st);
+}
+function crmBoardOpen(id) {
+  if (CRM._brdDragged && Date.now() - CRM._brdDragged < 400) return;   // the end of a drag is not a tap
+  crgDealSheet(id);
+}
+function crmBoardMoveSheet(id, from) {
+  var b = CRM._board || {}, cols = b.columns || [];
+  var card = null;
+  cols.forEach(function (c) { c.deals.forEach(function (d) { if (d.deal_id === id) card = d; }); });
+  _crmSheet('<h3>Move "' + _crmEsc(card ? card.title : 'sale') + '"</h3><p class="crm-sub">Pick the step it is at now.</p>' +
+    cols.map(function (c) {
+      return '<button class="crm-li" type="button"' + (c.stage_id === from ? ' disabled style="opacity:.5"' : '') +
+        ' onclick="crmCloseSheet();crmBoardMove(' + id + ',' + c.stage_id + ')">' + (c.kind === 'won' ? '🏆' : '➜') + '<span>' + _crmEsc(c.name) + '</span>›</button>';
+    }).join('') +
+    (b.lost_stage_id ? '<button class="crm-li" type="button" onclick="crmBoardLost(' + id + ',' + b.lost_stage_id + ')">✖<span>Lost it</span>›</button>' : '') +
+    '<button class="crm-li" type="button" onclick="crmMeetingSheet({deal_id:' + id + ',title:' + _crmJs(card ? card.title : '') + '})">📅<span>Plan a meeting or call</span>›</button>' +
+    '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button></div>');
+}
+async function crmBoardMove(id, stageId, reason) {
+  try {
+    var r = await crmApi('board_move', { deal_id: id, stage_id: stageId, lost_reason: reason || '' });
+    showToast(r.message, 'success');
+  } catch (e) { showToast(e.message, 'error'); }
+  crmCloseSheet();
+  crmLoad();
+}
+function crmBoardLost(id, stageId) {
+  _crmSheet('<h3>Lost it</h3><p class="crm-sub">Why? This helps you see what to change.</p>' +
+    '<div class="crm-quick" id="brdWhy">' + ['Price', 'Went with someone else', 'No answer', 'Not ready yet', 'Other'].map(function (w, i) {
+      return '<button type="button" aria-pressed="' + (i === 0) + '" data-w="' + w + '" onclick="crmQuick(this)">' + w + '</button>';
+    }).join('') + '</div><div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" onclick="crmBoardMove(' + id + ',' + stageId + ',_crmQuickVal(\'brdWhy\'))">Save</button></div>');
+}
+
 // ── Settings (read here, changed on the desktop CRM tab) ──
 function _crmSettings(s) {
   var t = s.response_targets || {}, hl = s.health || {};
@@ -1841,6 +2159,7 @@ function _crgSales(d) {
   h += '</div>';
   if (typeof _crgProductsCard === 'function') h += _crgProductsCard(d);
   if (typeof _crgTrialCard === 'function') h += _crgTrialCard(d);
+  if (d.setup) h = '<button class="crg-wide" type="button" data-testid="crm-board-open" onclick="crmShow(\'board\')">🗂 Open the board (drag sales between steps)</button>' + h;
   if (typeof _crmIncomeCard === 'function') h += _crmIncomeCard(d.income);
   if (typeof _crmImportCard === 'function' && crgCanManage()) h += _crmImportCard();
   h += '<button class="crg-wide alt" type="button" data-testid="crg-sales-results" onclick="crgSalesResults()">📊 How sales are going</button>';
