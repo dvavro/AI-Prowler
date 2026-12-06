@@ -339,6 +339,8 @@ Source: "crm\crm_lead_drafts.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_inbox.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_helpers.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_calendar.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_settings_phone.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_reminders.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\index.html"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\manifest.json"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\sw.js"; DestDir: "{app}\crm"; Flags: ignoreversion

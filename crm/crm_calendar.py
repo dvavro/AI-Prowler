@@ -19,7 +19,7 @@ from crm_db import CRMError, customer_display_name, reading
 
 KIND_LABELS = {"meeting": "Meeting", "call_back": "Call back", "send_quote": "Send quote", "check_in": "Check in",
                "demo": "Demo", "next_step": "Next step", "trial_ending": "Trial ends", "renewal": "Renewal",
-               "after_demo": "After demo", "after_live": "Check in", "job": "Job"}
+               "after_demo": "After demo", "after_live": "Check in", "job": "Job", "reminder": "Reminder"}
 MAX_DAYS = 62
 
 
@@ -162,6 +162,10 @@ def events(db: str, start: str = "", days: int = 7) -> dict:
                 add(d, t, "job", j["service_type"] or "Job", customer_display_name(j) if j["customer_id"] else "",
                     "customer" if j["customer_id"] else "", j["customer_id"] or "",
                     (j["job_status"] or "").lower() in ("completed", "done"), f"job:{j['job_id']}")
+    import crm_reminders
+    for r in crm_reminders.between(db, first.isoformat(), last.isoformat()):
+        add(r["due_date"], r["due_time"], "reminder", r["note"], r["who"], "customer" if r["customer_id"] else "",
+            r["customer_id"] or "", r["status"] == "done", f"reminder:{r['reminder_id']}")
     items.sort(key=lambda i: (i["date"], i["time"] or "99", i["label"]))
     overdue.sort(key=lambda i: (i["date"], i["time"] or "99"))
     hols = holidays_between(first, last)

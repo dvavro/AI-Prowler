@@ -930,9 +930,9 @@ function _refreshForUpdate() { window.location.reload(); }
 #screen-crm .cal-bar b{flex:1;min-width:140px;font-size:15px}
 #screen-crm .cal-bar button{background:var(--card);border:1px solid var(--border);color:inherit;border-radius:10px;padding:8px 12px;font:inherit;cursor:pointer}
 #screen-crm .cal-bar button[aria-pressed="true"]{background:var(--cyan);color:#07080f;border-color:var(--cyan);font-weight:700}
-#screen-crm .cal-day{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px 12px;margin-bottom:10px}
-#screen-crm .cal-day.today{border-color:var(--cyan)}
-#screen-crm .cal-day h4{margin:0 0 6px;font-size:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#screen-crm .crmcal-box{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+#screen-crm .crmcal-box.today{border-color:var(--cyan)}
+#screen-crm .crmcal-box h4{margin:0 0 6px;font-size:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #screen-crm .cal-hol{background:rgba(255,190,60,.15);color:#ffcf70;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
 #screen-crm .cal-it{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border)}
 #screen-crm .cal-it:first-of-type{border-top:0}
@@ -941,13 +941,18 @@ function _refreshForUpdate() { window.location.reload(); }
 #screen-crm .cal-it small{display:block;color:var(--muted);font-size:12px}
 #screen-crm .cal-it.done span{opacity:.55;text-decoration:line-through}
 #screen-crm .cal-it button{background:none;border:1px solid var(--border);color:inherit;border-radius:8px;padding:6px 8px;cursor:pointer;font-size:13px}
-#screen-crm .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:12px}
-#screen-crm .cal-grid i{font-style:normal;text-align:center;color:var(--muted);font-size:11px;padding:2px 0}
-#screen-crm .cal-grid button{aspect-ratio:1;background:var(--card);border:1px solid var(--border);border-radius:10px;color:inherit;cursor:pointer;font:inherit;font-size:13px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-#screen-crm .cal-grid button.out{opacity:.35}
-#screen-crm .cal-grid button.today{border-color:var(--cyan);color:var(--cyan);font-weight:700}
-#screen-crm .cal-grid em{font-style:normal;font-size:10px;background:var(--cyan);color:#07080f;border-radius:999px;padding:0 6px;font-weight:700}
-#screen-crm .cal-grid u{text-decoration:none;font-size:9px;color:#ffcf70}
+/* Month view uses the Jobs app's own calendar look (.cal-month/.cal-grid/.cal-day/.devent); only holiday and done lines are added */
+#screen-crm .cal-day .devent.hol{color:#ffcf70;font-weight:600}
+#screen-crm .cal-day .devent.done{color:var(--green)}
+#screen-crm .cal-day .devent.rem{color:#c9a6ff}
+#screen-crm .rem-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--border)}
+#screen-crm .rem-row:first-of-type{border-top:0}
+#screen-crm .rem-row span{flex:1;min-width:0;font-size:15px}
+#screen-crm .rem-row small{display:block;color:var(--muted);font-size:12px}
+#screen-crm .rem-row.late small{color:var(--red)}
+#screen-crm .rem-row button{background:none;border:1px solid var(--border);color:inherit;border-radius:10px;padding:8px 10px;cursor:pointer;font:inherit;font-size:13px}
+#screen-crm .rem-row button.ok{border-color:var(--green);color:var(--green)}
+#screen-crm .cal-day.has-hol{border-color:rgba(255,190,60,.45)}
 /* Pipeline board (drag and drop) */
 #screen-crm .brd{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x proximity}
 #screen-crm .brd-col{flex:0 0 78%;max-width:300px;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:14px;padding:8px;scroll-snap-align:start;min-height:220px}
@@ -1134,6 +1139,9 @@ async function crmLoad() {
       var f = CRM.reqFilter;
       var r = await crmApi('requests', f === 'All' ? { include_closed: true } : f === 'Open' ? {} : { status: f });
       if (CRM.view === v) _crmRender(_crmRequests(r.requests));
+    } else if (v === 'calendar' && CAL.mode === 'reminders') {
+      var rm = await crmApi('reminders', { show: CAL.remShow || 'open' });
+      if (CRM.view === v) _crmRender(_crmReminders(rm));
     } else if (v === 'calendar') {
       var cr = _crmCalRange();
       var cd = await crmApi('calendar', { start: cr.start, days: cr.days });
@@ -1446,16 +1454,108 @@ async function crmUnknownLead(id) {
 function _crmConnections(c) {
   if (!c || !c.tiles) return '';
   var h = '<div class="crm-card" data-testid="crm-connections"><div class="crm-hd"><b>Connections</b><span class="crm-chip">' + Number(c.connected) + ' of ' + Number(c.total) + ' working</span></div>';
-  h += c.tiles.map(function (t) {
+  CRM._connTiles = c.tiles;
+  h += c.tiles.map(function (t, i) {
     var on = t.status === 'connected';
-    return '<div class="crm-li" style="cursor:default">' + _crmI(on ? 'check' : 'gear') + '<span>' + _crmEsc(t.name) +
+    return '<button type="button" class="crm-li" data-testid="crm-conn-' + _crmEsc(t.key) + '" onclick="crmConnOpen(' + i + ')">' + _crmI(on ? 'check' : 'gear') + '<span>' + _crmEsc(t.name) +
       '<small>' + _crmEsc(t.what) + '. ' + _crmEsc(t.detail) + '</small></span>' +
-      '<em><span class="crm-tag ' + (on ? 'green' : 'amber') + '" style="margin:0">' + (on ? 'Working' : 'Not set up') + '</span></em></div>';
+      '<em><span class="crm-tag ' + (on ? 'green' : 'amber') + '" style="margin:0">' + (on ? 'Working' : 'Set up ›') + '</span></em></button>';
   }).join('');
+  h += '<p class="crm-note" style="margin:8px 0 0">Tap any line for step-by-step help.</p>';
   if ((c.later || []).length) {
     h += '<p class="crm-note" style="margin:8px 0 0">Coming later: ' + c.later.map(function (t) { return _crmEsc(t.name); }).join(', ') + '.</p>';
   }
   return h + '</div>';
+}
+
+// Tap a Connections tile: step-by-step help, and for the safe ones a box to set it right here (2026-12-06).
+// Passwords and account keys (email, Twilio) are only typed on the computer, never in this app.
+function crmConnOpen(i) {
+  var t = (CRM._connTiles || [])[i];
+  if (!t) return;
+  var on = t.status === 'connected', mg = crgCanManage();
+  var h = '<h3>' + _crmEsc(t.name) + '</h3><p class="crm-sub">' + (on ? 'Working. ' : 'Not set up yet. ') + _crmEsc(t.detail) + '</p>';
+  if ((t.steps || []).length) {
+    h += '<ol style="margin:6px 0 10px 18px;padding:0;line-height:1.45">' + t.steps.map(function (s) { return '<li style="margin:0 0 6px">' + _crmEsc(s) + '</li>'; }).join('') + '</ol>';
+  }
+  if (t.fix === 'review') {
+    h += mg ? '<label class="crm-lab" for="setReview">Your review link</label><input id="setReview" type="url" inputmode="url" placeholder="https://g.page/r/..." value="' + _crmEsc(on ? t.detail : '') + '">' +
+      '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Close</button><button type="button" class="crm-go" onclick="crmSetSave({review_link: document.getElementById(\'setReview\').value})">Save</button></div>'
+      : '<p class="crm-note">Only owners and managers can change this.</p><div class="crm-row"><button type="button" onclick="crmCloseSheet()">Close</button></div>';
+  } else if (t.fix === 'signup') {
+    h += mg ? '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Close</button><button type="button" class="crm-go" data-testid="crm-signup-toggle" onclick="crmSignupSet(' + (on ? 'false' : 'true') + ')">' + (on ? 'Turn it off' : 'Turn it on') + '</button></div>'
+      : '<p class="crm-note">Only owners and managers can change this.</p><div class="crm-row"><button type="button" onclick="crmCloseSheet()">Close</button></div>';
+  } else {
+    h += '<p class="crm-note">For safety, passwords and account keys are only typed in AI-Prowler on your computer, never in this app.</p>' +
+      '<div class="crm-row"><button type="button" onclick="crmConnCopy(' + i + ')">Copy these steps</button><button type="button" class="crm-go" onclick="crmCloseSheet()">Got it</button></div>';
+  }
+  _crmSheet(h);
+}
+function crmConnCopy(i) {
+  var t = (CRM._connTiles || [])[i];
+  if (!t) return;
+  var txt = 'Set up ' + t.name + ' in AI-Prowler:\n' + (t.steps || []).map(function (s, n) { return (n + 1) + '. ' + s; }).join('\n');
+  try { navigator.clipboard.writeText(txt).then(function () { showToast('Steps copied.', 'success'); }); } catch (e) { showToast('Could not copy.', 'error'); }
+}
+async function crmSetSave(params) {
+  try {
+    var r = await crmApi('settings_save', params);
+    showToast(r.message, 'success'); crmCloseSheet();
+    if (CRM.view === 'settings') crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crmSignupSet(on) {
+  try {
+    var r = await crmApi('signup_set', { on: on });
+    showToast(r.message, 'success'); crmCloseSheet();
+    if (CRM.view === 'settings') crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+// Settings sheets (owners and managers)
+function crmSetEdit(kind) {
+  var s = CRM._settings || {};
+  if (!crgCanManage()) { showToast('Only owners and managers can change settings.', 'error'); return; }
+  var close = '<button type="button" onclick="crmCloseSheet()">Cancel</button>';
+  if (kind === 'name') {
+    _crmSheet('<h3>Business name</h3><p class="crm-sub">Used in your messages, for example "- Sunny Windows".</p>' +
+      '<input id="setName" maxlength="120" value="' + _crmEsc(s.business_name || '') + '">' +
+      '<div class="crm-row">' + close + '<button type="button" class="crm-go" onclick="crmSetSave({business_name: document.getElementById(\'setName\').value})">Save</button></div>');
+  } else if (kind === 'targets' || kind === 'health') {
+    var vals = kind === 'targets' ? (s.response_targets || {}) : (s.health || {});
+    var names = kind === 'targets' ? { Urgent: 'Urgent (hours)', High: 'High (hours)', Normal: 'Normal (hours)', Low: 'Low (hours)' }
+      : { no_contact_days: 'Days without contact before "Watch"', overdue_invoice_days: 'Days an invoice is late before "At risk"', low_rating_days: 'Days a 1 or 2 star rating counts', winback_months: 'Months without a job before win-back' };
+    var h = '<h3>' + (kind === 'targets' ? 'Reply-time targets' : 'Customer health') + '</h3>';
+    Object.keys(names).forEach(function (k) {
+      h += '<label class="crm-lab" for="set_' + k + '">' + _crmEsc(names[k]) + '</label><input id="set_' + k + '" type="number" inputmode="decimal" min="1" value="' + _crmEsc(vals[k] != null ? vals[k] : '') + '">';
+    });
+    _crmSheet(h + '<div class="crm-row">' + close + '<button type="button" class="crm-go" onclick="crmSetNums(\'' + kind + '\')">Save</button></div>');
+    CRM._setKeys = Object.keys(names);
+  }
+}
+function crmSetNums(kind) {
+  var out = {};
+  (CRM._setKeys || []).forEach(function (k) { var el = document.getElementById('set_' + k); if (el && el.value !== '') out[k] = el.value; });
+  var p = {}; p[kind] = out;
+  crmSetSave(p);
+}
+function crmRuleEdit(i) {
+  var r = ((CRM._settings || {}).rules || [])[i];
+  if (!r) return;
+  if (!crgCanManage()) { showToast('Only owners and managers can change settings.', 'error'); return; }
+  _crmSheet('<h3>' + _crmEsc(r.name) + '</h3><p class="crm-sub">The CRM makes a follow-up reminder this many days later. It never sends anything by itself.</p>' +
+    '<label class="crm-lab" for="ruleDays">Days after</label><input id="ruleDays" type="number" inputmode="numeric" min="0" value="' + Number(r.delay_days) + '">' +
+    '<div class="crm-row"><button type="button" onclick="crmRuleSave(' + r.rule_id + ',' + (r.enabled ? 'false' : 'true') + ', true)">' + (r.enabled ? 'Turn off' : 'Turn on') + '</button>' +
+    '<button type="button" class="crm-go" onclick="crmRuleSave(' + r.rule_id + ', null, false)">Save days</button></div>' +
+    '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button></div>');
+}
+async function crmRuleSave(id, enabled, toggleOnly) {
+  var p = { rule_id: id };
+  if (enabled !== null) p.enabled = enabled;
+  if (!toggleOnly) { var d = document.getElementById('ruleDays'); p.delay_days = d ? d.value : ''; }
+  try {
+    var r = await crmApi('rule_set', p);
+    showToast(r.message, 'success'); crmCloseSheet(); crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
 // ── Morning summary on Home (2026-12-06) ──
@@ -1551,12 +1651,12 @@ function _calBase() { var b = CAL.day ? _calParse(CAL.day) : new Date(); b.setHo
 function _crmCalRange() {
   var base = _calBase();
   if (CAL.mode === 'day') return { start: _calISO(base), days: 1 };
-  if (CAL.mode === 'week') { var s = new Date(base); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); return { start: _calISO(s), days: 7 }; }
-  var first = new Date(base.getFullYear(), base.getMonth(), 1), g = new Date(first);
-  g.setDate(g.getDate() - ((g.getDay() + 6) % 7));
-  var last = new Date(base.getFullYear(), base.getMonth() + 1, 0), e = new Date(last);
-  e.setDate(e.getDate() + (6 - ((e.getDay() + 6) % 7)));
-  return { start: _calISO(g), days: Math.round((e - g) / 86400000) + 1 };
+  if (CAL.mode === 'agenda') return { start: _calISO(base), days: 14 };   // the next 2 weeks
+  // Weeks start on Sunday, like the Jobs app calendar.
+  if (CAL.mode === 'week') { var s = new Date(base); s.setDate(s.getDate() - s.getDay()); return { start: _calISO(s), days: 7 }; }
+  var first = new Date(base.getFullYear(), base.getMonth(), 1);
+  var last = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  return { start: _calISO(first), days: last.getDate() };
 }
 function crmCalMode(m) { CAL.mode = m; crmLoad(); }
 function crmCalToday() { CAL.day = null; crmLoad(); }
@@ -1565,6 +1665,7 @@ function crmCalNav(step) {
   var b = _calBase();
   if (CAL.mode === 'day') b.setDate(b.getDate() + step);
   else if (CAL.mode === 'week') b.setDate(b.getDate() + 7 * step);
+  else if (CAL.mode === 'agenda') b.setDate(b.getDate() + 14 * step);
   else b = new Date(b.getFullYear(), b.getMonth() + step, 1);
   CAL.day = _calISO(b); crmLoad();
 }
@@ -1572,13 +1673,16 @@ function _calLabel() {
   var b = _calBase();
   if (CAL.mode === 'day') return b.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   if (CAL.mode === 'month') return b.toLocaleDateString([], { month: 'long', year: 'numeric' });
-  var r = _crmCalRange(), s = _calParse(r.start), e = new Date(s); e.setDate(e.getDate() + 6);
+  var r = _crmCalRange(), s = _calParse(r.start), e = new Date(s); e.setDate(e.getDate() + r.days - 1);
+  if (CAL.mode === 'agenda' && !CAL.day) return 'Next 2 weeks';
   return s.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' – ' + e.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 function _calItem(it) {
   CRM._calItems = CRM._calItems || [];
   var n = CRM._calItems.push(it) - 1;
   var open = it.open && it.open.type ? '<button type="button" onclick="crmCalOpen(' + n + ')">Open</button>' : '';
+  var rid = /^reminder:(\d+)$/.exec(it.ref || '');
+  if (rid && !it.done) open += '<button type="button" title="Mark done" onclick="crmReminderSet(' + rid[1] + ',\'done\')">✓ Done</button>';
   return '<div class="cal-it' + (it.done ? ' done' : '') + '"><div class="cal-t">' + _crmEsc(it.time || 'All day') + '</div>' +
     '<span><b>' + _crmEsc(it.label) + (it.title ? ': ' + _crmEsc(it.title) : '') + '</b><small>' + _crmEsc(it.who || '') + '</small></span>' +
     open + '<button type="button" title="Add to my calendar" aria-label="Add to my calendar" onclick="crmCalIcs(' + n + ')">📅</button></div>';
@@ -1586,31 +1690,87 @@ function _calItem(it) {
 function _calDayBox(day, todayIso, showEmpty) {
   var dt = _calParse(day.date);
   if (!showEmpty && !day.items.length && !day.holidays.length) return '';
-  return '<div class="cal-day' + (day.date === todayIso ? ' today' : '') + '"><h4>' +
+  return '<div class="crmcal-box' + (day.date === todayIso ? ' today' : '') + '"><h4>' +
     _crmEsc(dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })) + (day.date === todayIso ? ' · Today' : '') +
     day.holidays.map(function (h) { return '<span class="cal-hol">🎉 ' + _crmEsc(h) + '</span>'; }).join('') + '</h4>' +
     (day.items.length ? day.items.map(_calItem).join('') : '<small style="color:var(--muted)">Nothing planned.</small>') + '</div>';
 }
+// "Show" filter (2026-12-06): pick what appears on the calendar; remembered on this phone/computer.
+var CAL_GROUPS = [['meetings', 'Meetings, calls and follow-ups'], ['reminders', 'Reminders'], ['jobs', 'Booked jobs'],
+                  ['sales', 'Sales steps, demos, trials and renewals'], ['holidays', 'Holidays']];
+function _calHidden() {
+  try { return JSON.parse(localStorage.getItem('crmCalHide') || '[]') || []; } catch (e) { return []; }
+}
+function _calGroup(it) {
+  if (it.kind === 'reminder') return 'reminders';
+  if (it.kind === 'job') return 'jobs';
+  if (it.open && it.open.type === 'deal') return 'sales';
+  return 'meetings';
+}
+function _calFilter(d) {
+  var hide = _calHidden();
+  if (!hide.length) return d;
+  function keep(it) { return hide.indexOf(_calGroup(it)) < 0; }
+  d.days = (d.days || []).map(function (day) {
+    return { date: day.date, items: day.items.filter(keep), holidays: hide.indexOf('holidays') < 0 ? day.holidays : [] };
+  });
+  d.overdue = (d.overdue || []).filter(keep);
+  if (hide.indexOf('holidays') >= 0) d.upcoming_holidays = [];
+  return d;
+}
+function crmCalShowSheet() {
+  var hide = _calHidden();
+  _crmSheet('<h3>Show on the calendar</h3><p class="crm-sub">Tap to turn each one on or off. This phone or computer remembers your choice.</p>' +
+    CAL_GROUPS.map(function (g) {
+      var on = hide.indexOf(g[0]) < 0;
+      return '<button type="button" class="crm-li" data-testid="cal-show-' + g[0] + '" onclick="crmCalShowToggle(\'' + g[0] + '\')">' +
+        '<span>' + _crmEsc(g[1]) + '</span><em><span class="crm-tag ' + (on ? 'green' : '') + '" style="margin:0">' + (on ? 'Shown' : 'Hidden') + '</span></em></button>';
+    }).join('') +
+    '<div class="crm-row"><button type="button" onclick="crmCalShowAll()">Show everything</button><button type="button" class="crm-go" onclick="crmCloseSheet();crmLoad()">Done</button></div>');
+}
+function crmCalShowToggle(k) {
+  var hide = _calHidden(), i = hide.indexOf(k);
+  if (i >= 0) hide.splice(i, 1); else hide.push(k);
+  try { localStorage.setItem('crmCalHide', JSON.stringify(hide)); } catch (e) { }
+  crmCalShowSheet();
+}
+function crmCalShowAll() {
+  try { localStorage.removeItem('crmCalHide'); } catch (e) { }
+  crmCalShowSheet();
+}
 function _crmCalendar(d) {
   CRM._calItems = [];
+  d = _calFilter(d);
   var h = '<div class="cal-bar"><button type="button" aria-label="Back" onclick="crmCalNav(-1)">‹</button><b>' + _crmEsc(_calLabel()) +
     '</b><button type="button" aria-label="Next" onclick="crmCalNav(1)">›</button><button type="button" onclick="crmCalToday()">Today</button></div>' +
-    '<div class="cal-bar">' + [['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(function (m) {
-      return '<button type="button" data-testid="cal-' + m[0] + '" aria-pressed="' + (CAL.mode === m[0]) + '" onclick="crmCalMode(\'' + m[0] + '\')">' + m[1] + '</button>';
-    }).join('') + '<button type="button" data-testid="cal-add" onclick="crmMeetingSheet()">+ Meeting</button></div>';
+    _calModeBar();
   if ((d.overdue || []).length) {
-    h += '<div class="cal-day" style="border-color:var(--red)"><h4>Past due</h4>' + d.overdue.map(_calItem).join('') + '</div>';
+    h += '<div class="crmcal-box" style="border-color:var(--red)"><h4>Past due</h4>' + d.overdue.map(_calItem).join('') + '</div>';
   }
   if (CAL.mode === 'month') {
-    var month = _calBase().getMonth();
-    h += '<div class="cal-grid">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (w) { return '<i>' + w + '</i>'; }).join('') +
-      d.days.map(function (day) {
-        var dt = _calParse(day.date), cls = (dt.getMonth() !== month ? 'out' : '') + (day.date === d.today ? ' today' : '');
-        return '<button type="button" class="' + cls + '" onclick="crmCalDay(\'' + day.date + '\')" aria-label="' + _crmEsc(day.date) + '">' + dt.getDate() +
-          (day.items.length ? '<em>' + day.items.length + '</em>' : '') + (day.holidays.length ? '<u>🎉</u>' : '') + '</button>';
-      }).join('') + '</div>';
-    h += d.days.filter(function (day) { return _calParse(day.date).getMonth() === month; })
-      .map(function (day) { return _calDayBox(day, d.today, false); }).join('');
+    // Same month grid as the Jobs app: Sunday first, day number top-left, up to 3 lines per day, "+N more".
+    var MAX = 3, startDow = _calParse(d.start).getDay(), cells = '';
+    for (var b = 0; b < startDow; b++) cells += '<div class="cal-day blank"></div>';
+    d.days.forEach(function (day) {
+      var dt = _calParse(day.date), lines = [];
+      day.holidays.forEach(function (x) { lines.push('<div class="devent hol">🎉 ' + _crmEsc(x) + '</div>'); });
+      day.items.forEach(function (it) {
+        lines.push('<div class="devent' + (it.done ? ' done' : it.kind === 'reminder' ? ' rem' : '') + '">' + (it.kind === 'reminder' ? '🔔 ' : '') + _crmEsc((it.time ? it.time + ' ' : '') + (it.title || it.label) + (it.who ? ' · ' + it.who : '')) + '</div>');
+      });
+      var extra = lines.length - MAX, cls = ['cal-day'];
+      if (day.items.length) cls.push('has-jobs');
+      if (day.holidays.length) cls.push('has-hol');
+      if (day.date === d.today) cls.push('today');
+      cells += '<div class="' + cls.join(' ') + '" onclick="crmCalDay(\'' + day.date + '\')" role="button" tabindex="0" aria-label="' + _crmEsc(dt.toDateString()) + '">' +
+        '<span class="dnum">' + dt.getDate() + '</span><div class="devents">' + lines.slice(0, MAX).join('') +
+        (extra > 0 ? '<div class="dmore">+' + extra + ' more</div>' : '') + '</div></div>';
+    });
+    h += '<div class="cal-month-wrap"><div class="cal-month"><div class="cal-grid">' +
+      ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(function (l) { return '<div class="cal-dow">' + l + '</div>'; }).join('') + cells + '</div></div></div>';
+  } else if (CAL.mode === 'agenda') {
+    // Agenda: one scrolling list of the next 2 weeks, only days that have something.
+    var ag = d.days.map(function (day) { return _calDayBox(day, d.today, false); }).join('');
+    h += ag || '<div class="crmcal-box" style="color:var(--muted);text-align:center">Nothing coming up in these 2 weeks.</div>';
   } else {
     h += d.days.map(function (day) { return _calDayBox(day, d.today, true); }).join('');
   }
@@ -1622,6 +1782,80 @@ function _crmCalendar(d) {
     }).join('') + '<p class="crm-note" style="text-align:left;margin:6px 0 0">Good days to plan a greeting or a sale in Marketing.</p></div>';
   }
   return h + '<p class="crm-note">Meetings, calls, demos, next steps, trial and renewal reminders, and booked jobs. Tap 📅 to add one to your phone\'s calendar.</p>';
+}
+// Day / Week / Month / + Meeting / 🔔 Reminders / + Reminder (2026-12-06, Jamie: "add in more tab called reminders")
+function _calModeBar() {
+  var nHide = _calHidden().length;
+  return '<div class="cal-bar">' + [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['agenda', 'Agenda']].map(function (m) {
+      return '<button type="button" data-testid="cal-' + m[0] + '" aria-pressed="' + (CAL.mode === m[0]) + '" onclick="crmCalMode(\'' + m[0] + '\')">' + m[1] + '</button>';
+    }).join('') + '<button type="button" data-testid="cal-add" onclick="crmMeetingSheet()">+ Meeting</button>' +
+    '<button type="button" data-testid="cal-reminders" aria-pressed="' + (CAL.mode === 'reminders') + '" onclick="crmCalMode(\'reminders\')">🔔 Reminders</button>' +
+    '<button type="button" data-testid="cal-show" onclick="crmCalShowSheet()">👁 Show' + (nHide ? ' (' + nHide + ' hidden)' : '') + '</button></div>';
+}
+function _crmReminders(d) {
+  var rows = d.reminders || [], done = CAL.remShow === 'done';
+  var h = '<div class="cal-bar"><b>' + (done ? 'Done reminders' : 'Reminders') + '</b>' +
+    (!done && d.past_due ? '<span class="crm-tag" style="margin:0;background:rgba(255,90,106,.15);color:var(--red)">' + Number(d.past_due) + ' past due</span>' : '') + '</div>' + _calModeBar();
+  h += '<div class="crm-card">';
+  h += rows.length ? rows.map(function (r) {
+    var dt = _calParse(r.due_date), when = dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + (r.due_time ? ' · ' + r.due_time : '');
+    if (r.due_date === d.today) when = 'Today' + (r.due_time ? ' · ' + r.due_time : '');
+    var btns = done
+      ? '<button type="button" onclick="crmReminderSet(' + r.reminder_id + ',\'open\')">Undo</button>'
+      : '<button type="button" class="ok" onclick="crmReminderSet(' + r.reminder_id + ',\'done\')">✓ Done</button>' +
+        '<button type="button" title="Put away" aria-label="Put away" onclick="crmReminderSet(' + r.reminder_id + ',\'archived\')">✕</button>';
+    return '<div class="rem-row' + (r.past_due ? ' late' : '') + '">🔔<span>' + _crmEsc(r.note) + '<small>' + _crmEsc(when) + (r.past_due ? ' · past due' : '') +
+      (r.who ? ' · ' + _crmEsc(r.who) : '') + '</small></span>' + btns + '</div>';
+  }).join('') : '<div style="color:var(--muted);text-align:center;padding:16px">' + (done ? 'Nothing done in the last 60 days.' : 'No reminders yet. Tap "+ Add a reminder" below.') + '</div>';
+  h += '</div><div class="crm-btns"><button type="button" class="crm-go" onclick="crmReminderSheet()">+ Add a reminder</button>' +
+    '<button type="button" onclick="crmRemShow(\'' + (done ? 'open' : 'done') + '\')">' + (done ? 'Show open reminders' : 'Show done') + '</button></div>';
+  return h + '<p class="crm-note">Reminders also show on the calendar in purple. Nothing is sent to anyone.</p>';
+}
+function crmRemShow(s) { CAL.remShow = s; crmLoad(); }
+function crmReminderSheet(ctx) {
+  ctx = ctx || CRM._rem || {};
+  CRM._rem = ctx;
+  _crmSheet('<h3>New reminder</h3>' +
+    '<label class="crm-lab" for="remNote">Remind me to...</label><input id="remNote" maxlength="300" placeholder="For example: order flyers, call the bank" value="' + _crmEsc(ctx.note || '') + '">' +
+    '<label class="crm-lab" for="remDay">Day</label><input id="remDay" type="date" value="' + _crmEsc(ctx.when || (CAL.mode === 'day' && CAL.day) || _calISO(new Date())) + '">' +
+    '<div class="crm-row" style="margin:6px 0 0">' + [['Today', 0], ['Tomorrow', 1], ['Next week', 7]].map(function (q) {
+      return '<button type="button" onclick="crmRemQuick(' + q[1] + ')">' + q[0] + '</button>';
+    }).join('') + '</div>' +
+    '<label class="crm-lab" for="remTime">Time (optional)</label><input id="remTime" type="time" value="' + _crmEsc(ctx.time || '') + '">' +
+    '<label class="crm-lab">About a customer? (optional)</label><div class="crm-row" style="margin:0"><button type="button" onclick="crmRemPick()">' +
+    (ctx.customer_id ? _crmEsc(ctx.name || ctx.customer_id) + ' ✎' : 'Pick a customer') + '</button></div>' +
+    '<div class="crm-row"><button type="button" onclick="CRM._rem=null;crmCloseSheet()">Cancel</button><button type="button" class="crm-go" data-testid="rem-save" onclick="crmReminderSave()">Save</button></div>');
+  setTimeout(function () { var i = document.getElementById('remNote'); if (i && !ctx.note) i.focus(); }, 250);
+}
+function _remKeep() {
+  var m = CRM._rem || {};
+  [['remNote', 'note'], ['remDay', 'when'], ['remTime', 'time']].forEach(function (k) { var el = document.getElementById(k[0]); if (el) m[k[1]] = el.value; });
+  CRM._rem = m;
+}
+function crmRemQuick(days) {
+  var d = new Date(); d.setDate(d.getDate() + days);
+  var el = document.getElementById('remDay'); if (el) el.value = _calISO(d);
+}
+function crmRemPick() {
+  _remKeep();
+  crmPickCustomer('Who is it about?', function (c) { CRM._rem.customer_id = c.id; CRM._rem.name = c.name || c.id; crmReminderSheet(CRM._rem); });
+}
+async function crmReminderSave() {
+  _remKeep();
+  var m = CRM._rem || {};
+  if (!(m.note || '').trim()) { showToast('Type what to remind you about.', 'error'); return; }
+  if (!m.when) { showToast('Pick a day.', 'error'); return; }
+  try {
+    var r = await crmApi('reminder_add', { when: m.when, time: m.time || '', note: m.note, customer_id: m.customer_id || '' });
+    showToast(r.message, 'success'); CRM._rem = null; crmCloseSheet();
+    if (CRM.view === 'calendar') crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crmReminderSet(id, status) {
+  try {
+    var r = await crmApi('reminder_set', { reminder_id: id, status: status });
+    showToast(r.message, 'success'); crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
 }
 function crmCalOpen(n) {
   var it = (CRM._calItems || [])[n];
@@ -1814,22 +2048,24 @@ function crmBoardLost(id, stageId) {
 
 // ── Settings (read here, changed on the desktop CRM tab) ──
 function _crmSettings(s) {
-  var t = s.response_targets || {}, hl = s.health || {};
+  CRM._settings = s;
+  var t = s.response_targets || {}, hl = s.health || {}, mg = crgCanManage();
   var rows = [
-    ['store', 'Business name in messages', s.business_name],
-    ['clock', 'Reply-time targets', Object.keys(t).map(function (k) { return k + ' ' + t[k] + 'h'; }).join(' · ')],
-    ['heart', 'Customer health', 'Watch after ' + (hl.no_contact_days || '?') + ' days without contact'],
-    ['rule', 'Automatic follow-ups', (s.rules || []).filter(function (r) { return r.enabled; }).length + ' on'],
-    ['msg', 'Message templates', String((s.templates || []).length)]
+    ['store', 'Business name in messages', s.business_name || 'Not set. Tap to add it.', "crmSetEdit('name')"],
+    ['clock', 'Reply-time targets', Object.keys(t).map(function (k) { return k + ' ' + t[k] + 'h'; }).join(' · '), "crmSetEdit('targets')"],
+    ['heart', 'Customer health', 'Watch after ' + (hl.no_contact_days || '?') + ' days without contact', "crmSetEdit('health')"],
+    ['msg', 'Message templates', String((s.templates || []).length) + ' ready to use', '']
   ];
-  var h = '<div class="crm-list">' + rows.map(function (r) {
-    return '<div class="crm-li" style="cursor:default">' + _crmI(r[0]) + '<span>' + _crmEsc(r[1]) + '<small>' + _crmEsc(r[2]) + '</small></span></div>';
+  var h = '<div class="crm-list" data-testid="crm-settings-list">' + rows.map(function (r) {
+    return r[3] && mg ? '<button type="button" class="crm-li" onclick="' + r[3] + '">' + _crmI(r[0]) + '<span>' + _crmEsc(r[1]) + '<small>' + _crmEsc(r[2]) + '</small></span>›</button>'
+      : '<div class="crm-li" style="cursor:default">' + _crmI(r[0]) + '<span>' + _crmEsc(r[1]) + '<small>' + _crmEsc(r[2]) + '</small></span></div>';
   }).join('') + '</div>';
-  h += '<div class="crm-card"><div class="crm-hd"><b>Automatic follow-ups</b></div>' + (s.rules || []).map(function (r) {
-    return '<div class="crm-li" style="cursor:default">' + _crmI('rule') + '<span>' + _crmEsc(r.name) + '<small>' + r.delay_days + ' day(s)</small></span>' +
-      '<em><span class="crm-tag ' + (r.enabled ? 'green' : '') + '" style="margin:0">' + (r.enabled ? 'On' : 'Off') + '</span></em></div>';
+  h += '<div class="crm-card"><div class="crm-hd"><b>Automatic follow-ups</b></div>' + (s.rules || []).map(function (r, i) {
+    var inner = _crmI('rule') + '<span>' + _crmEsc(r.name) + '<small>' + r.delay_days + ' day(s)</small></span>' +
+      '<em><span class="crm-tag ' + (r.enabled ? 'green' : '') + '" style="margin:0">' + (r.enabled ? 'On' : 'Off') + '</span></em>';
+    return mg ? '<button type="button" class="crm-li" onclick="crmRuleEdit(' + i + ')">' + inner + '</button>' : '<div class="crm-li" style="cursor:default">' + inner + '</div>';
   }).join('') + '</div>';
-  return h + '<p class="crm-note">Change these in AI Prowler on your computer: CRM tab, Settings.</p>';
+  return h + '<p class="crm-note">' + (mg ? 'Tap a setting to change it.' : 'Only owners and managers can change settings.') + '</p>';
 }
 
 // ── Sheet: + menu, forms, drafts ──

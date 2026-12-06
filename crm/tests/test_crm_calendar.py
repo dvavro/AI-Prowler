@@ -70,6 +70,37 @@ def test_board_columns_and_drag_to_won_and_lost(db_path):
     assert b["columns"][-1]["count"] == 1 and all(c["count"] == 0 for c in b["columns"] if c["kind"] == "open")
 
 
+def test_reminders_on_calendar_done_and_put_away(db_path):
+    import crm_reminders as rm
+    today = datetime.date.today()
+    soon = (today + datetime.timedelta(days=1)).isoformat()
+    late = (today - datetime.timedelta(days=3)).isoformat()
+    a = rm.add(db_path, soon, "Order flyers", time="8:15")
+    b = rm.add(db_path, late, "Call the bank", customer_id="CUST-0001")
+    out = cal.events(db_path, today.isoformat(), 7)
+    items = [i for d in out["days"] for i in d["items"] if i["kind"] == "reminder"]
+    assert [(i["title"], i["time"], i["label"]) for i in items] == [("Order flyers", "08:15", "Reminder")]
+    assert [i["title"] for i in out["overdue"]] == ["Call the bank"]
+    lst = rm.list_reminders(db_path)
+    assert lst["past_due"] == 1 and [r["note"] for r in lst["reminders"]] == ["Call the bank", "Order flyers"]
+    assert lst["reminders"][0]["who"]
+    rm.set_status(db_path, b["reminder_id"], "done")
+    rm.set_status(db_path, a["reminder_id"], "archived")
+    assert rm.list_reminders(db_path)["reminders"] == []
+    assert [r["note"] for r in rm.list_reminders(db_path, "done")["reminders"]] == ["Call the bank"]
+    assert cal.events(db_path, today.isoformat(), 7)["overdue"] == []
+    for bad in (("", "x"), (soon, "  "), ("2026-13-40", "x")):
+        try:
+            rm.add(db_path, *bad)
+        except Exception:
+            pass
+        else:
+            raise AssertionError(bad)
+    out = json.loads(crm_pwa_api.crm_app("reminder_add", {"when": soon, "note": "Staff note"}, role="staff"))
+    assert out["ok"], out
+    assert json.loads(crm_pwa_api.crm_app("reminders", {}, role="staff"))["data"]["reminders"][0]["note"] == "Staff note"
+
+
 def test_phone_actions_for_staff(db_path):
     crm_sales.apply_setup(db_path, "home_services")
     for action, params in (("calendar", {"days": 31}), ("board", {})):

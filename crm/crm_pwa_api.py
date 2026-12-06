@@ -235,6 +235,13 @@ crm_pwa_growth.MANAGER_ACTIONS = crm_pwa_growth.MANAGER_ACTIONS | crm_helpers.MA
 # Calendar (with holidays) and the drag-and-drop pipeline board (2026-12-06).
 import crm_calendar  # noqa: E402
 ACTIONS.update(crm_calendar.ACTIONS)
+# Reminders on the calendar (2026-12-06).
+import crm_reminders  # noqa: E402
+ACTIONS.update(crm_reminders.ACTIONS)
+# Change settings from the app; owners and managers only (2026-12-06).
+import crm_settings_phone  # noqa: E402
+ACTIONS.update(crm_settings_phone.ACTIONS)
+crm_pwa_growth.MANAGER_ACTIONS = crm_pwa_growth.MANAGER_ACTIONS | crm_settings_phone.MANAGER_ACTIONS
 
 
 def crm_app(action: str = "dashboard", params: Optional[dict] = None, user: str = "", role: str = "") -> str:

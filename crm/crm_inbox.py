@@ -127,6 +127,63 @@ def _tickets_has(table: str) -> bool:
         conn.close()
 
 
+# Plain step-by-step directions shown when a Connections tile is tapped (2026-12-06).
+# Passwords and account keys are only ever typed on the computer, never in the app.
+SETUP_STEPS = {
+    "email": [
+        "On your computer, open AI-Prowler and go to the ⚙️ Settings tab.",
+        "Find \"📧 Email Configuration\" and type your business email address.",
+        "Tick \"SMTP / App Password\", then press \"🔑 Get App Password\". Make an app password on that "
+        "page and paste it into \"App password\".",
+        "Press Save, then \"Send Test Email\" to check it works.",
+        "Go to the 🏢 Small Business tab, open \"🤖 Service Desk Agent & settings\", then ⚙ General.",
+        "Tick \"Read our email account for ticket replies\" and save. Customer emails then show up here "
+        "within a few minutes.",
+        "Note: Outlook alone can send email but can't be read here. Use the app password.",
+    ],
+    "sms": [
+        "Make a Twilio account at twilio.com and get a phone number (Twilio gives trial credit).",
+        "On your computer, open AI-Prowler, go to ⚙️ Settings, then \"MCP Tool Configuration\", and turn on "
+        "\"SMS & WhatsApp\".",
+        "In the same tab find \"📱 SMS / Text Messaging\". Tick \"Enable SMS Messaging\" and pick Twilio.",
+        "Copy your Account SID, Auth Token and Twilio phone number from twilio.com into the boxes.",
+        "Press \"📱 Send Test SMS\" to check it works.",
+        "So customer replies show up here: copy the reply (webhook) address shown in that section into your "
+        "Twilio number's \"A message comes in\" box on twilio.com.",
+    ],
+    "whatsapp": [
+        "Set up text messages first (the Text messages tile).",
+        "In AI-Prowler on your computer: ⚙️ Settings, \"📱 SMS / Text Messaging\", tick \"Enable WhatsApp\".",
+        "On twilio.com, turn on WhatsApp for your number. Twilio walks you through WhatsApp's approval.",
+        "Send yourself a WhatsApp message to check it works.",
+    ],
+    "phone": [
+        "On your computer, open AI-Prowler and go to the 🏢 Small Business tab.",
+        "Open \"🤖 Service Desk Agent & settings\", then the \"📞 AI Phone\" tab.",
+        "Follow the steps there and press \"Save phone settings\".",
+        "Calls and voicemails show up here after the first call comes in.",
+    ],
+    "portal": [
+        "On your computer, open AI-Prowler and go to the 🏢 Small Business tab.",
+        "Open \"🤖 Service Desk Agent & settings\". If it says not enabled, turn Service Desk on first "
+        "(⚙️ Settings, \"MCP Tool Configuration\").",
+        "In ⚙ General, tick \"Customers can request service online\" and save.",
+        "Share the link from \"🎫 Service Desk — Mobile URL for Tickets\" on your website or in emails.",
+    ],
+    "signup": [
+        "Owners and managers: tap \"Turn it on\" below.",
+        "To put it on your website, use the Copy or Website code buttons in AI-Prowler's 🏢 Small Business "
+        "tab, CRM section.",
+    ],
+    "reviews": [
+        "Find your Google review link: search your business on Google, press \"Ask for reviews\" or "
+        "\"Share review form\", and copy the link.",
+        "Owners and managers: paste it below and press Save.",
+    ],
+}
+FIX_HERE = {"signup": "signup", "reviews": "review"}
+
+
 def connections(db: str) -> dict:
     import crm_marketing
     import crm_signup
@@ -158,14 +215,17 @@ def connections(db: str) -> dict:
     tiles.append({"key": "signup", "name": "Website sign-up form", "what": "People sign up from your web pages",
                   "status": "connected" if form_on else "not_set_up",
                   "detail": "On. New sign-ups show up in Sales." if form_on else
-                            "Off. Tick \"Form is on\" in the Business tab's CRM section."})
+                            "Off. Tap to turn it on."})
     review = crm_marketing.get_review_link(db)
     tiles.append({"key": "reviews", "name": "Review page", "what": "Your Google (or other) review link",
                   "status": "connected" if review else "not_set_up",
-                  "detail": review or "Not set. Add it in Settings or the Get started guide."})
+                  "detail": review or "Not set. Tap to add it."})
     later = [{"key": k, "name": n, "what": w, "status": "later", "detail": "Coming later"} for k, n, w in (
         ("stripe", "Stripe", "Card payments"), ("google_forms", "Google Forms", "Sign-up forms"),
         ("typeform", "Typeform", "Sign-up forms"), ("calendly", "Calendly", "Booking links"))]
+    for t in tiles:
+        t["steps"] = SETUP_STEPS.get(t["key"], [])
+        t["fix"] = FIX_HERE.get(t["key"], "")
     return {"tiles": tiles, "later": later,
             "connected": sum(1 for t in tiles if t["status"] == "connected"), "total": len(tiles)}
 
