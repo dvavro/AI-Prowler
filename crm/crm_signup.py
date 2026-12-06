@@ -79,19 +79,59 @@ def set_on(db: str, on: bool) -> str:
             if on else "The website sign-up form is OFF. The link shows \"not taking sign-ups\".")
 
 
+# What the form is for, and its words (2026-12-06, Jamie: "a page for customers to sign up for AI Prowler").
+META_KIND = "signup_kind"              # "" = follow the Sales setup, "trial" = free-trial sign-up, "lead" = contact form
+META_TITLE = "signup_title"            # headline ("" = the default for the kind)
+META_INTRO = "signup_intro"            # a short paragraph; lines starting with "-" show as a list
+KINDS = {"": "Follow my Sales setup", "trial": "Free-trial sign-up (software, like AI Prowler)",
+         "lead": "Contact form (quotes and questions)"}
+TEXT_LIMITS = {"title": 80, "intro": 600}
+DEFAULTS = {
+    "trial": ("Start your free trial", "Tell us how to reach you and we will set up your free trial.",
+              "Start my free trial"),
+    "lead": ("Get in touch", "Leave your details and we will get back to you.", "Send"),
+}
+
+
 def mode(db: str) -> str:
+    import crm_marketing
     import crm_sales
+    kind = crm_marketing._meta(db, META_KIND)
+    if kind in ("trial", "lead"):
+        return kind
     return "trial" if crm_sales.get_setup(db) == "software" else "lead"
 
 
+def settings(db: str) -> dict:
+    import crm_marketing
+    return {"on": is_on(db), "kind": crm_marketing._meta(db, META_KIND), "title": crm_marketing._meta(db, META_TITLE),
+            "intro": crm_marketing._meta(db, META_INTRO), "kinds": KINDS}
+
+
+def save_settings(db: str, kind: str = "", title: str = "", intro: str = "") -> str:
+    import crm_marketing
+    kind = (kind or "").strip()
+    if kind not in KINDS:
+        raise CRMError("The form type must be trial, lead or empty.")
+    title, intro = (title or "").strip(), (intro or "").strip().replace("\r\n", "\n")
+    if len(title) > TEXT_LIMITS["title"] or len(intro) > TEXT_LIMITS["intro"]:
+        raise CRMError(f"Keep the headline under {TEXT_LIMITS['title']} and the text under "
+                       f"{TEXT_LIMITS['intro']} characters.")
+    for key, value in ((META_KIND, kind), (META_TITLE, title), (META_INTRO, intro)):
+        crm_marketing._set_meta(db, key, value)
+    return "Sign-up page saved."
+
+
 def page_info(db: str) -> dict:
-    """The only things the public page is told: on/off, the business name and which form to show."""
+    """The only things the public page is told: on/off, the business name, which form to show and its words."""
     import crm_marketing
     m = mode(db)
+    title, intro, button = DEFAULTS[m]
     name = crm_marketing._meta(db, "business_name") or ""
     return {"on": is_on(db), "business": name, "mode": m,
-            "title": "Start your free trial" if m == "trial" else "Get in touch",
-            "button": "Start my free trial" if m == "trial" else "Send"}
+            "title": crm_marketing._meta(db, META_TITLE) or title,
+            "intro": crm_marketing._meta(db, META_INTRO) or intro,
+            "button": button}
 
 
 def link(base: str) -> str:

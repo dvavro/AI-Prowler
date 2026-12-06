@@ -291,8 +291,63 @@ def build_section(app, parent, db: str | None = None) -> dict:
             return
         _status("🤝  " + text, 5000)
 
-    ttk.Checkbutton(srow, text="Form is on", variable=form_on, command=_form_toggle).pack(side="left")
+    # Second row (2026-12-06): the on/off switch where it's easy to see, the page's words, and a preview.
+    srow2 = ttk.Frame(lf)
+    srow2.pack(fill="x", pady=(2, 2))
+    ttk.Label(srow2, text="", width=17).pack(side="left")
+    ttk.Checkbutton(srow2, text="Form is on (anyone with the link can sign up)", variable=form_on,
+                    command=_form_toggle).pack(side="left", padx=(0, 8))
     out["signup_toggle"] = _form_toggle
+
+    def _s_open():
+        u = _s_url()
+        if u:
+            import webbrowser
+            webbrowser.open(u)
+
+    def _s_page():
+        try:
+            if "db" not in out:
+                out["db"] = db_path(db)
+            cur = crm_signup.settings(out["db"])
+        except Exception as e:
+            messagebox.showerror("Sign-up page", f"Couldn't open the settings:\n{e}")
+            return
+        win = tk.Toplevel(app.root)
+        win.title("Sign-up page")
+        win.transient(app.root)
+        body = ttk.Frame(win, padding=12)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="What is the form for?").pack(anchor="w")
+        labels = list(crm_signup.KINDS.values())
+        keys = list(crm_signup.KINDS)
+        kind_var = tk.StringVar(value=crm_signup.KINDS.get(cur["kind"], labels[0]))
+        ttk.Combobox(body, textvariable=kind_var, values=labels, state="readonly", width=52).pack(anchor="w", pady=(2, 8))
+        ttk.Label(body, text="Headline (leave empty for the usual one)").pack(anchor="w")
+        title_var = tk.StringVar(value=cur["title"])
+        ttk.Entry(body, textvariable=title_var, width=55).pack(anchor="w", pady=(2, 8))
+        ttk.Label(body, text="A few words about you. Start a line with - to make a list.").pack(anchor="w")
+        txt = tk.Text(body, width=60, height=8, wrap="word")
+        txt.insert("1.0", cur["intro"])
+        txt.pack(anchor="w", pady=(2, 8))
+
+        def _save():
+            try:
+                kind = keys[labels.index(kind_var.get())] if kind_var.get() in labels else ""
+                msg = crm_signup.save_settings(out["db"], kind, title_var.get(), txt.get("1.0", "end"))
+            except Exception as e:
+                messagebox.showerror("Sign-up page", str(e), parent=win)
+                return
+            _status("🤝  " + msg, 4000)
+            win.destroy()
+
+        brow = ttk.Frame(body)
+        brow.pack(fill="x")
+        ttk.Button(brow, text="💾 Save", command=_save).pack(side="left")
+        ttk.Button(brow, text="Cancel", command=win.destroy).pack(side="left", padx=(6, 0))
+
+    ttk.Button(srow2, text="✏ Page words...", command=_s_page).pack(side="left", padx=(0, 4))
+    ttk.Button(srow2, text="👁 Open the page", command=_s_open).pack(side="left")
     try:
         import crm_schema
         if db or os.path.isfile(crm_schema.default_db_path()):

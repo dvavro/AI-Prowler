@@ -88,8 +88,8 @@ say(f["status"] == 200 and b"/crm/signup-send" in f.get("body", b"") and b"crm_a
     "/crm/signup serves the sign-up page (no CRM code in it)")
 i = fetch("/crm/signup-info")
 info = json.loads(i.get("body", b"{}") or b"{}")
-say(i["status"] == 200 and set(info) == {"on", "business", "mode", "title", "button"},
-    "/crm/signup-info tells only on/off, business name and form type")
+say(i["status"] == 200 and set(info) == {"on", "business", "mode", "title", "intro", "button"},
+    "/crm/signup-info tells only on/off, business name, form type and the page's words")
 say(fetch("/crm/signup-send")["status"] == 405, "sign-up needs a POST")
 say(fetch("/crm/signup-send", "POST", b"not json")["status"] == 400, "a broken sign-up is refused")
 print("     sign-up form is " + ("ON" if info.get("on") else "OFF (turn it on in the Business tab)"))

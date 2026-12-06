@@ -28,7 +28,7 @@ def leads(db):
 def test_off_until_turned_on(db_path):
     assert not su.is_on(db_path)
     info = su.page_info(db_path)
-    assert info["on"] is False and set(info) == {"on", "business", "mode", "title", "button"}
+    assert info["on"] is False and set(info) == {"on", "business", "mode", "title", "intro", "button"}
     out = su.submit(db_path, form(), "1.1.1.1")
     assert not out["ok"] and leads(db_path) == []
     assert "ON" in su.set_on(db_path, True) and su.is_on(db_path)
@@ -53,6 +53,27 @@ def test_software_sales_gets_a_trial(db_path):
     assert su.submit(db_path, form(), "1.1.1.1")["ok"]
     ls = leads(db_path)
     assert len(ls) == 1 and ls[0]["source"] == "trial"
+
+
+def test_page_words_and_trial_form_on_a_service_setup(db_path):
+    crm_sales.apply_setup(db_path, "home_services")
+    assert su.page_info(db_path)["mode"] == "lead"
+    su.save_settings(db_path, "trial", "Try AI Prowler free", "Your AI helper.\n- Jobs and quotes\n- A CRM")
+    info = su.page_info(db_path)
+    assert info["mode"] == "trial" and info["title"] == "Try AI Prowler free" and "- A CRM" in info["intro"]
+    assert su.settings(db_path)["kind"] == "trial"
+    su.set_on(db_path, True)
+    assert su.submit(db_path, form(), "1.1.1.1")["ok"]
+    assert leads(db_path)[0]["source"] == "trial"
+    su.save_settings(db_path, "", "", "")                      # back to the usual words
+    assert su.page_info(db_path)["title"] == "Get in touch"
+    for bad in (("nope", "", ""), ("", "x" * 81, ""), ("", "", "x" * 601)):
+        try:
+            su.save_settings(db_path, *bad)
+        except Exception as e:
+            assert "form type" in str(e) or "Keep the headline" in str(e)
+        else:
+            raise AssertionError(bad)
 
 
 def test_robots_are_thanked_but_not_saved(db_path):
