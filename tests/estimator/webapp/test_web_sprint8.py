@@ -132,10 +132,13 @@ def test_use_measurements_refusals(call, roof, session_for):                    
     e = roof["id"]
     none = call("POST", f"{API}/estimates/{e}/use-measurements", {"module_id": "concrete", "rev": roof["rev"]})
     assert none.status == 400 and "no approved measurements" in none.json()["message"]
-    for role in ("reviewer", "office"):
+    for role in ("field",):
         r = call("POST", f"{API}/estimates/{e}/use-measurements", {"module_id": "roofing", "rev": roof["rev"]},
                  headers=session_for(role))
         assert r.status == 403
+    mgr = call("POST", f"{API}/estimates/{e}/use-measurements", {"module_id": "roofing", "rev": roof["rev"]},
+               headers=session_for("manager"))
+    assert mgr.status == 200 and mgr.json()["needs_confirmation"] is True  # the fixture HAS approved roofing measurements
     assert call("POST", f"{API}/estimates/{e}/use-measurements", {"module_id": "nope", "rev": roof["rev"]}).status == 400
     assert call("POST", f"{API}/estimates/{e}/use-measurements", {"module_id": "roofing"}).status == 400        # no rev
 
@@ -196,7 +199,7 @@ def test_new_version(call, db, roof):                                           
 
 def test_roles_and_errors(call, roof, session_for):                                 # C2S8-E07
     e = roof["id"]
-    for role in ("owner", "estimator", "reviewer", "office", "field"):
+    for role in ("owner", "manager", "staff", "field"):
         assert call("GET", f"{API}/estimates/{e}/detail", headers=session_for(role)).status == 200
     assert call("GET", f"{API}/estimates/{e}/detail", headers=session_for("owner", company="acme")).status == 404
     assert call("GET", f"{API}/estimates/999999/detail").status == 404
@@ -227,7 +230,7 @@ def test_screen_pages_and_scripts():                                            
     for needed in ("SCREENS.estimates = renderEstimates", "PAGES.estimate = renderEstimate", "/detail", "/validate",
                    "/history", "/options", "/options/choose", "/lines", "/calculate", "/revision", "/use-measurements",
                    "?line=", "?m=", "askThen(", "/lines/", "/price-book", "/quick", "edit-answers-", "line-pick",
-                   "line-edit-pick-", "Back to the module default", "stays on this line when this trade is priced again",
+                   "line-edit-pick-", "Back to the trade's own item", "stays on this line when this trade is priced again",
                    "Price book item", "editAnswers", "lineEditRow", "lineDeleteRow"):
         assert needed in js, needed
     for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", 'style="', "eval(", "document.write"):
@@ -363,7 +366,9 @@ def test_edit_a_line_swaps_its_price_book_item(call, roof):                     
     path = f"{API}/estimates/{e}/lines/{line['id']}"
     ask, done = _yes(call, path, {"rev": rev, "price_key": "rf_3tab_sq", "description": "3-tab shingles",
                                   "reason": "customer picked 3-tab"})
-    assert "rf_arch_sq → rf_3tab_sq" in ask["question"] and "keeps the price book item you picked" in ask["question"]
+    # the change in words, not price keys (2026-12-05)
+    assert "price book item " in ask["question"] and "rf_arch_sq" not in ask["question"]
+    assert "keeps the price book item you picked" in ask["question"]
     after = next(ln for s in done["sections"] if s["module_id"] == "roofing" for ln in s["lines"] if ln["id"] == line["id"])
     assert after["price_key"] == "rf_3tab_sq" and after["unit_cost_cents"] == 9500
     assert after["description"] == "3-tab shingles" and after["override"]["reason"] == "customer picked 3-tab"

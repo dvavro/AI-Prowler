@@ -282,6 +282,12 @@ def create_measurements(conn, ctx: RequestContext, run: dict, reading: dict, qua
                 ).lastrowid
             service._log(conn, ctx, run["estimate_id"], "measurement_proposed",
                          {"measurement_id": mid, "qty": str(qty), "unit": unit, "feeds": feeds})
+            # 2026-12-03 takeoff parity F4: a slope the AI read off the plan (roofing: the printed pitch symbol)
+            # rides on the proposal; a person checks it with the rest before approving.
+            slope = (quantities.get("slopes") or {}).get(feeds)
+            if slope:
+                conn.execute("UPDATE measurements SET slope_rise = ?, slope_run = ? WHERE id = ?",
+                             (float(slope[0]), float(slope[1]), mid))
             made.append(mid)
     return made
 
@@ -308,7 +314,7 @@ def run_llm_quantities(conn, ctx: RequestContext, run: dict, spec: dict, on_step
 
     cfg = roles.get_role(conn, ctx.company_id, lt.ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
-        raise lt.LlmTakeoffError(f"AI measuring is off - turn it on in \U0001f916 AI agents (Setup) to let the AI"
+        raise lt.LlmTakeoffError(f"AI measuring is off - turn it on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget to let the AI"
                                  f" read the {label} plan")
     ok_budget, why = roles.budget_left(conn, ctx.company_id)
     if not ok_budget:

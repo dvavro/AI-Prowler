@@ -1,7 +1,7 @@
 """Example pictures for price book material items and trade choices (2026-11-30, David).
 
 "It would be great for showing the type of shutter or window": a picture can belong to
-  - a price book MATERIAL item          ref "price:<price_key>"
+  - a price book item (any kind since 2026-12-04; materials only before)   ref "price:<price_key>"
   - a choice of a trade's question       ref "choice:<module>/<question>/<column>/<value>"
     (a list question's column, e.g. windows_doors/openings/style/casement; for a plain choice question the column is
     the question again: <module>/<question>/<question>/<value>)
@@ -10,7 +10,7 @@ Which picture shows: the company's own upload (table item_pictures, migration 32
 drawing (the manifest's choice `picture` / `price_pictures`, a file in the module's pictures/ folder), else none.
 
 Uploads are JPEG, PNG or WebP only (never SVG - a script could hide in one), at most MAX_BYTES; the browser shrinks
-photos to 800 px before sending. Adding or removing a picture is for the Price Book's roles (owner, estimator); seeing
+photos to 800 px before sending. Adding or removing a picture is for the Price Book's roles (owner, manager, staff); seeing
 them is for anyone signed in to the company (the quote shows them to the customer).
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from estimator.errors import InvalidInput, NotFound, PermissionDenied
 MAX_BYTES = 600_000          # sent as base64 in a JSON body, which the web API caps at 1 MB
 UPLOAD_TYPES = {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "image/webp": b"RIFF"}
 BUILTIN_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
-EDIT_ROLES = ("owner", "estimator")
+EDIT_ROLES = ("owner", "manager", "staff")
 API_URL = "/estimator-api/pictures"
 _REF = re.compile(r"^(price:[A-Za-z0-9_.-]{1,80}|choice:[a-z0-9_]{1,64}/[a-z0-9_]{1,64}/[a-z0-9_]{1,64}/[A-Za-z0-9_.-]{1,64})$")
 
@@ -74,8 +74,7 @@ def check_ref(conn, company_id: str, ref: str, registry=None) -> dict:
         kind = price.kind if price is not None else (owner.sample_prices[key].kind if owner else None)
         if kind is None:
             raise NotFound(f"there's no price book item '{key}'", price_key=key)
-        if kind != "material":
-            raise InvalidInput(f"'{key}' is {kind}, not a material - pictures are for material items", price_key=key)
+        # 2026-12-04 (David: "allow pictures for the price book"): any price book item, not only materials
         desc = price.description if price is not None else owner.sample_prices[key].description
         return {"kind": "price", "module": owner, "label": desc,
                 "builtin": _builtin(owner, owner.price_pictures.get(key)) if owner else None}
@@ -201,7 +200,8 @@ def add_to_questions(conn, company_id: str, mod, payload: dict) -> dict:
 
 
 def add_to_prices(conn, company_id: str, prices: list[dict], registry=None) -> list[dict]:
-    """Put picture info on each material price book row: picture_ref and picture ({url, source}) when there is one."""
+    """Put picture info on each price book row (every kind since 2026-12-04): picture_ref, and picture ({url, source})
+    when there is one."""
     reg = _registry(registry)
     uploads = uploaded_refs(conn, company_id)
     owners = {}
@@ -209,8 +209,6 @@ def add_to_prices(conn, company_id: str, prices: list[dict], registry=None) -> l
         for k in m.sample_prices:
             owners.setdefault(k, m)
     for p in prices:
-        if p.get("kind") != "material":
-            continue
         key = p.get("price_key") or p.get("key")
         if not key:
             continue
@@ -241,14 +239,17 @@ def choice_lists(mod) -> list[dict]:
 def line_ref(conn, company_id: str, mod, line: dict, answers: dict | None, uploads: dict | None = None) -> str | None:
     """Which picture a quote line shows, or None. Material lines only: the price item's own upload, else the picture
     of the row's choice (a list line: the row's first choice column that has pictures - window style, shutter type),
-    else the price item's built-in drawing."""
-    if mod is None or line.get("kind") != "material":
+    else the price item's built-in drawing. Since 2026-12-04 any line whose price item has the company's own picture
+    shows it (equipment, a dumpster...): the company chose to add it."""
+    if mod is None:
         return None
     uploads = uploaded_refs(conn, company_id) if uploads is None else uploads
     key = line.get("price_key")
     pref = price_ref(key) if key else None
     if pref and pref in uploads:
         return pref
+    if line.get("kind") != "material":
+        return None
     calc = line.get("calc") or {}
     per_row, row = calc.get("per_row"), calc.get("row")
     if per_row and row and not calc.get("override"):

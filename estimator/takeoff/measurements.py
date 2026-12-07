@@ -24,10 +24,9 @@ from estimator.drawing_model import geometry as geo
 from estimator.errors import ConfirmationRequired, InvalidInput, NotEditable, NotFound, PermissionDenied
 from estimator.estimating import service
 
-PROPOSE_ROLES = service.EDIT_ROLES               # owner, estimator (and agents acting as estimator)
-# owner, estimator, reviewer and office (the Jobs app's managers and staff, David 2026-11-09), and never an agent.
-# Approving a whole estimate stays service.APPROVE_ROLES.
-APPROVE_ROLES = service.APPROVE_ROLES + ("office",)
+PROPOSE_ROLES = service.EDIT_ROLES               # owner, manager, staff (and agents acting for them)
+# The same people who approve a whole estimate (service.APPROVE_ROLES); never an agent.
+APPROVE_ROLES = service.APPROVE_ROLES
 KINDS = ("area", "length", "perimeter", "count", "volume", "other")
 KIND_UNITS = {"area": "sqft", "length": "lf", "perimeter": "lf", "count": "ea"}
 SOURCE_METHODS = {"cad": "cad", "vector": "vector", "raster": "raster", "ai": "ai", "manual": "manual"}
@@ -133,7 +132,71 @@ def _in_question_unit(qty: Decimal, unit: str, question) -> Decimal:
                            field="unit") from None
 
 
+SLOPED_KINDS = ("area", "length", "perimeter")
+# A module that applies the pitch itself (roofing: "roof area seen from above" x its Roof pitch question) has a number
+# question with this id. Its measurements feed their plan quantity, and the measured planes' pitch goes here instead,
+# so the slope is never counted twice.
+PITCH_FACTOR_QUESTION = "measured_pitch_factor"
+
+
+def parse_slope(text) -> tuple[float, float] | None:
+    """A slope as (rise, run): "6/12", "6:12", "6 in 12", "26.57°", "26.57 deg", "flat" (0/12). None for "none" /
+    "" (no slope: the plan quantity is the true one)."""
+    import math
+    import re
+    raw = str(text or "").strip().lower().replace("in 12", "/12").replace(":", "/")
+    if raw in ("", "none", "clear", "no slope", "-"):
+        return None
+    if raw in ("flat", "level", "0"):
+        return 0.0, 12.0
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", raw)
+    if m:
+        rise, run = float(m.group(1)), float(m.group(2))
+    else:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:°|deg|degrees?)", raw)
+        if not m:
+            raise InvalidInput('give the slope as rise/run ("6/12"), degrees ("26.6°"), "flat" or "none"', field="slope")
+        deg = float(m.group(1))
+        if deg >= 80:
+            raise InvalidInput("a slope that steep isn't measured from a plan; measure it on an elevation", field="slope")
+        rise, run = round(math.tan(math.radians(deg)) * 12, 4), 12.0
+    if run <= 0 or rise < 0 or rise / run > 5.7:
+        raise InvalidInput("the slope's rise and run must be positive, and no steeper than 80°", field="slope")
+    return rise, run
+
+
+def slope_factor(rise, run) -> Decimal:
+    """True length (or area) per unit seen from above: sqrt(rise^2 + run^2) / run. 1 with no slope."""
+    if rise is None or not run:
+        return Decimal(1)
+    return (Decimal(str(float(rise))) ** 2 + Decimal(str(float(run))) ** 2).sqrt() / Decimal(str(float(run)))
+
+
+def slope_text(rise, run) -> str | None:
+    if rise is None or not run:
+        return None
+    if float(rise) == 0:
+        return "flat"
+    r = float(rise) * 12 / float(run)
+    return (f"{r:g}" if abs(r - round(r, 2)) < 1e-9 else f"{r:.2f}") + "/12"
+
+
+def _slope_of(m: dict) -> tuple:
+    return (m.get("slope_rise") if "slope_rise" in m.keys() else None,
+            m.get("slope_run") if "slope_run" in m.keys() else None)
+
+
 def _out(m: dict) -> dict:
+    m = dict(m)
+    rise, run = _slope_of(m)
+    factor = slope_factor(rise, run)
+    sloped = rise is not None and run and m.get("kind") in SLOPED_KINDS
+    return {**_out_base(m), "slope": slope_text(rise, run) if sloped else None,
+            "slope_factor": str(factor.quantize(Decimal("0.0001"))) if sloped else None,
+            "true_qty": str(_q(Decimal(m["qty"]) * factor)) if sloped and m.get("qty") is not None else None}
+
+
+def _out_base(m: dict) -> dict:
     return {"id": m["id"], "estimate_id": m["estimate_id"], "module_id": m["module_id"], "feeds": m["feeds"],
             "kind": m["kind"], "label": m["label"], "room": m["room"], "qty": m["qty"], "unit": m["unit"],
             "status": m["status"], "locked": bool(m["locked"]), "method": m["method"],
@@ -230,8 +293,9 @@ def propose(conn, ctx: RequestContext, estimate_id: int, module_id: str, object_
     if conf is not None and not (0 <= conf <= 1):
         raise InvalidInput("confidence must be between 0 and 1", field="confidence")
     total = sum((p[1] for p in planned), Decimal(0))
+    q_label = next((q.label for q in mod.questions if q.id == feeds), (feeds or "").replace("_", " "))
     _confirm(confirm, f"Propose {len(planned)} {kind} measurement(s) for {mod.name}"
-             + (f" ({feeds})" if feeds else "") + f": {_q(total)} {planned[0][2]} in all?",
+             + (f" ({q_label})" if feeds else "") + f": {_q(total)} {planned[0][2]} in all?",
              count=len(planned), total=_q(total), unit=planned[0][2])
     made = []
     now = _now()
@@ -316,7 +380,9 @@ def manual(conn, ctx: RequestContext, estimate_id: int, module_id: str, *, feeds
     _in_question_unit(value, unit, question)
     if approve:
         _person(ctx, "approve measurements")
-    _confirm(confirm, f"Add {_q(value)} {unit} ({kind}) for {mod.name}" + (f" → {feeds}" if feeds else "")
+    # 2026-12-05 (human-style step 5): the question by its label ("Wall length"), not its id ("wall_lf")
+    asked = getattr(question, "label", None) or (feeds or "").replace("_", " ")
+    _confirm(confirm, f"Add {_q(value)} {unit} ({kind}) for {mod.name}" + (f": {asked}" if feeds else "")
              + (" and approve it" if approve else "") + "?", qty=_q(value), unit=unit)
     now = _now()
     with service.transaction(conn):
@@ -405,11 +471,13 @@ def confirm_measurements(conn, ctx: RequestContext, measurement_ids: list | None
 
 
 def edit(conn, ctx: RequestContext, measurement_id: int, *, qty=None, label: str | None = None,
-         room: str | None = None, feeds: str | None = None, confirm: bool = False, registry=None) -> dict:
+         room: str | None = None, feeds: str | None = None, confirm: bool = False, registry=None,
+         slope: str | None = None) -> dict:
     """Change a measurement. Agents can only change proposed ones; an approved one is changed only by a person
-    (it stays approved, and the change is logged)."""
+    (it stays approved, and the change is logged). slope (2026-12-03, takeoff parity F4): a length or area's roof
+    pitch or ramp slope - "6/12", "26.6°", "flat", or "none" to take it off."""
     m = _load(conn, ctx, measurement_id)
-    _role(ctx, PROPOSE_ROLES + ("reviewer",), "edit measurements")
+    _role(ctx, PROPOSE_ROLES, "edit measurements")
     if m["status"] == "rejected":
         # A person can change a rejected one (then approve it again); an agent can't bring it back.
         if ctx.agent:
@@ -434,14 +502,38 @@ def edit(conn, ctx: RequestContext, measurement_id: int, *, qty=None, label: str
     for k, v in (("label", label), ("room", room), ("feeds", feeds)):
         if v is not None:
             changes[k] = v
-    if not changes:
-        raise InvalidInput("give what to change: qty, label, room or feeds")
+    slope_change = None
+    if slope is not None:
+        if m["kind"] not in SLOPED_KINDS:
+            raise InvalidInput(f"a {m['kind']} has no slope; only lengths and areas do", field="slope")
+        new = parse_slope(slope)
+        old = _slope_of(dict(m))
+        if (new or (None, None)) != (old if old[0] is not None else (None, None)):
+            slope_change = new or (None, None)
+    if not changes and slope_change is None:
+        raise InvalidInput("give what to change: qty, label, room, feeds or slope")
     if "qty" in changes or "feeds" in changes:
         _in_question_unit(Decimal(changes.get("qty", m["qty"])), m["unit"], question)
-    _confirm(confirm, f"Change measurement {m['id']}: " + ", ".join(f"{k} {m[k]} → {v}" for k, v in changes.items())
+    said = [f"{k} {m[k]} → {v}" for k, v in changes.items()]
+    if slope_change is not None:
+        was = slope_text(*_slope_of(dict(m))) or "none"
+        now = slope_text(*slope_change) or "none"
+        qty_now = Decimal(changes.get("qty", m["qty"]))
+        said.append(f"slope {was} → {now}" + (f" ({qty_now} {m['unit']} on the plan = "
+                                              f"{_q(qty_now * slope_factor(*slope_change))} {m['unit']} along the slope)"
+                                              if slope_change[0] else ""))
+    _confirm(confirm, f"Change measurement {m['id']}: " + ", ".join(said)
              + ("; it's approved, so this is a person's correction" if m["locked"] else "") + "?",
-             measurement_id=m["id"], changes=changes)
+             measurement_id=m["id"], changes={**changes, **({"slope": slope_text(*slope_change) or "none"}
+                                                            if slope_change is not None else {})})
     with service.transaction(conn):
+        if slope_change is not None:
+            conn.execute("UPDATE measurements SET slope_rise = ?, slope_run = ?, updated_at = ? WHERE id = ?",
+                         (slope_change[0], slope_change[1], _now(), m["id"]))
+            _log(conn, ctx, m, "measurement_slope_set", {"slope": slope_text(*slope_change) or "none"},
+                 before={"slope": slope_text(*_slope_of(dict(m))) or "none"})
+            if not changes:
+                return {"ok": True, "measurement": _out(_load(conn, ctx, m["id"]))}
         sets = ", ".join(f"{k} = ?" for k in changes)
         extra = ", calc_json = ?, method = CASE WHEN method = 'typed' THEN 'typed' ELSE 'manual' END" \
             if "qty" in changes else ""
@@ -460,7 +552,7 @@ def reject(conn, ctx: RequestContext, measurement_id: int, reason: str = "", con
     """takeoff_delete: reject a measurement. It's kept with the reason (history is never rewritten) and never priced.
     An approved one can only be rejected by a person."""
     m = _load(conn, ctx, measurement_id)
-    _role(ctx, PROPOSE_ROLES + ("reviewer",), "reject measurements")
+    _role(ctx, PROPOSE_ROLES, "reject measurements")
     if m["status"] == "rejected":
         return {"ok": True, "measurement": _out(m), "note": "already rejected"}
     if m["locked"]:
@@ -482,7 +574,7 @@ def suggest_change(conn, ctx: RequestContext, measurement_id: int, qty, reason: 
     """Propose a new value for an approved (locked) measurement. It is stored beside the approved value and never
     replaces it; a person accepts it with takeoff_confirm(accept_suggestion=true) or edits the measurement."""
     m = _load(conn, ctx, measurement_id)
-    _role(ctx, PROPOSE_ROLES + ("reviewer",), "suggest changes")
+    _role(ctx, PROPOSE_ROLES, "suggest changes")
     if m["status"] != "approved":
         raise InvalidInput("only approved measurements take suggestions; change a proposed one with takeoff_edit",
                            measurement_id=m["id"], status=m["status"])
@@ -587,19 +679,34 @@ def approved_answers(conn, ctx: RequestContext, estimate_id: int, module_id: str
     """{module_id: {question: total}} from approved measurements, in each question's unit. (A new plan revision removes
     the old plans and their measurements - drawing_model.store.upload - so every approved measurement counts.)"""
     reg = _registry(registry)
-    sql = ("SELECT module_id, feeds, qty, unit FROM measurements WHERE company_id = ? AND estimate_id = ?"
-           " AND status = 'approved' AND feeds IS NOT NULL")
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(measurements)")}
+    slope_cols = ", slope_rise, slope_run" if "slope_rise" in cols else ", NULL AS slope_rise, NULL AS slope_run"
+    sql = (f"SELECT module_id, feeds, kind, qty, unit{slope_cols} FROM measurements WHERE company_id = ?"
+           " AND estimate_id = ? AND status = 'approved' AND feeds IS NOT NULL")
     args = [ctx.company_id, int(estimate_id)]
     if module_id:
         sql += " AND module_id = ?"
         args.append(module_id)
     out: dict[str, dict] = {}
+    # Slope (takeoff parity F4): a length or area feeds its true quantity along the slope - unless its trade applies
+    # the pitch itself (a PITCH_FACTOR_QUESTION), which gets the plan quantity and the planes' pitch factor instead.
+    pitch: dict[str, dict] = {}
     for r in conn.execute(sql, args):
         try:
-            _, q = _feed(reg, r["module_id"], r["feeds"])
+            mod, q = _feed(reg, r["module_id"], r["feeds"])
         except InvalidInput:
             continue                                  # the module changed; the measurement no longer fits
         value = _in_question_unit(Decimal(r["qty"]), r["unit"], q)
+        sloped = r["kind"] in SLOPED_KINDS and r["slope_rise"] is not None and r["slope_run"]
+        factor = slope_factor(r["slope_rise"], r["slope_run"]) if sloped else Decimal(1)
+        own_pitch = any(x.id == PITCH_FACTOR_QUESTION for x in mod.questions)
+        if own_pitch and r["kind"] == "area":
+            p = pitch.setdefault(r["module_id"], {"plan": Decimal(0), "true": Decimal(0), "all": True})
+            p["plan"] += value
+            p["true"] += value * factor
+            p["all"] = p["all"] and bool(sloped)
+        elif not own_pitch:
+            value = value * factor
         bucket = out.setdefault(r["module_id"], {})
         bucket[r["feeds"]] = bucket.get(r["feeds"], Decimal(0)) + value
     result = {}
@@ -609,6 +716,11 @@ def approved_answers(conn, ctx: RequestContext, estimate_id: int, module_id: str
         for qid, total in answers.items():
             q = mod.question(qid)
             result[mid][qid] = int(total.to_integral_value()) if q.type == "integer" else float(_q(total))
+        # Every roof plane measured with its pitch: the planes' area-weighted pitch factor replaces the Roof pitch
+        # question. If any plane has no pitch, the question still decides (a guessed pitch would be worse).
+        p = pitch.get(mid)
+        if p and p["all"] and p["plan"] > 0:
+            result[mid][PITCH_FACTOR_QUESTION] = float((p["true"] / p["plan"]).quantize(Decimal("0.0001")))
     return result
 
 

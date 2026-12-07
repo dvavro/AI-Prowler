@@ -1,0 +1,23 @@
+{
+  "feature": "autorun",
+  "trade": "roofing",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "5ff91bbc9bc72b410507cdac94a884e1e1a0f041981627ece85e1249d6e0fd9b",
+  "source": "plans.DESIGN roof (plan_sqft 1408, pitch 6/12, ridge_lf 12, eaves_lf 152) + expected.json A-301 totals (polygon 1408.00); template estimator/takeoff/llm_roofing.py:read_prompt lines 115-138",
+  "reply": {
+    "roofing_sheet_id": 1,
+    "roof_width_ft": "44'-0\"",
+    "roof_length_ft": "32'-0\"",
+    "ridge_ft": "12'-0\"",
+    "pitch": "6/12",
+    "confidence": 0.9,
+    "notes": "Roof plan A-301: 44 ft x 32 ft with 2 ft overhangs (house 40 x 28), ridge 12'-0\" printed, pitch 6/12 printed. Roof area 1,408 sq ft; edges 152 lf; ridge 12 lf.",
+    "evidence": {
+      "roof_area_sqft": "Overall roof 44'-0\" x 32'-0\" on A-301 (2 ft overhangs)",
+      "edges_lf": "Perimeter of the 44 x 32 roof, 152 lf",
+      "ridge_lf": "RIDGE 12'-0\" printed on A-301"
+    }
+  },
+  "sheet": "A-301 ROOF PLAN"
+}

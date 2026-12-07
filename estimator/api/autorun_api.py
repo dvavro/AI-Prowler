@@ -28,7 +28,7 @@ and the measurements are proposed as "llm-takeoff" for a person to approve.
   POST /measurements/<id>/retarget {candidate_id, confirm?}   recompute a proposed agent measurement
                                                               from another candidate (asks first)
   POST /measurements/<id>/mark-agent {auto_run_id, candidate_id}   stamp a measurement the agent just
-                                                              saved in the page (owner, estimator)
+                                                              saved in the page (owner, manager, staff)
 
 The agent runs as a detached subprocess (sys.executable -m
 estimator.agents.concrete_autorun --base <server base URL> --db <db path>
@@ -543,7 +543,8 @@ STRATEGIES = {
         "results": concrete_results,
         "geometric": True,            # the drawing-only agent is the fallback when the AI can't run
         "llm_off": ("No slab outline found on this sheet — the AI did not run because AI measuring is off. "
-                    "Turn it on in 🤖 AI agents (Setup) to let the AI read the plan, or measure the slab manually."),
+                    "Turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (AI measuring) to let the AI"
+                    " read the plan, or measure the slab manually."),
     },
     "electrical": {
         "label": "Electrical",
@@ -553,7 +554,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": electrical_results,
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("electrical auto-run reads the plan with the AI — turn AI measuring on in 🤖 AI agents (Setup)"
+        "llm_off": ("electrical auto-run reads the plan with the AI — turn AI measuring on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget"
                     " to let it count the devices, or count them manually."),
     },
 
@@ -565,7 +566,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "plumbing"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("plumbing auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("plumbing auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it count the fixtures, or count them manually."),
     },
     "hvac": {
@@ -576,7 +577,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "hvac"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("HVAC auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("HVAC auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the mechanical plan, or measure it manually."),
     },
     "flooring": {
@@ -587,7 +588,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "flooring"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("flooring auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("flooring auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the floor areas, or measure them manually."),
     },
     "roofing": {
@@ -598,7 +599,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "roofing"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("roofing auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("roofing auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the roof plan, or measure it manually."),
     },
     "framing": {
@@ -609,7 +610,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "framing"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("framing auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("framing auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the framing plan, or measure it manually."),
     },
     "windows_doors": {
@@ -620,7 +621,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "windows_doors"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("windows and doors auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("windows and doors auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it count the windows and doors, or count them manually."),
     },
     "insulation": {
@@ -631,7 +632,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "insulation"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("insulation auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("insulation auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the insulated areas, or measure them manually."),
     },
     "demolition": {
@@ -642,7 +643,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "demolition"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("demolition auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("demolition auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the demolition plan, or measure it manually."),
     },
     "drywall": {
@@ -653,7 +654,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "drywall"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("drywall auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("drywall auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the wall and ceiling areas, or measure them manually."),
     },
     "siding": {
@@ -664,7 +665,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "siding"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("siding auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("siding auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the outside walls, or measure them manually."),
     },
     "fencing": {
@@ -675,8 +676,52 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "fencing"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("fencing auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("fencing auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the fence line, or measure it manually."),
+    },
+    "masonry": {                      # 2026-12-04 (takeoff parity F8)
+        "label": "Masonry",
+        "sheet_phrase": "the elevations sheet",
+        "pick_sheet": lambda conn, ctx, estimate_id: pick_run_sheet(conn, ctx, estimate_id, "masonry"),
+        "pick_viewport": _first_viewport,
+        "find_candidates": _no_candidates,
+        "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "masonry"),
+        "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
+        "llm_off": ("masonry auto-run reads the plan with the AI — turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
+                    " to let it read the brick, stone and block walls, or measure them manually."),
+    },
+    "asphalt": {                      # 2026-12-04 (takeoff parity F8)
+        "label": "Asphalt Paving",
+        "sheet_phrase": "the site plan sheet",
+        "pick_sheet": lambda conn, ctx, estimate_id: pick_run_sheet(conn, ctx, estimate_id, "asphalt"),
+        "pick_viewport": _first_viewport,
+        "find_candidates": _no_candidates,
+        "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "asphalt"),
+        "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
+        "llm_off": ("asphalt auto-run reads the plan with the AI — turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
+                    " to let it read the paved areas and parking lines, or measure them manually."),
+    },
+    "excavation": {                   # 2026-12-04 (takeoff parity F8)
+        "label": "Excavation and Sitework",
+        "sheet_phrase": "the grading plan sheet",
+        "pick_sheet": lambda conn, ctx, estimate_id: pick_run_sheet(conn, ctx, estimate_id, "excavation"),
+        "pick_viewport": _first_viewport,
+        "find_candidates": _no_candidates,
+        "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "excavation"),
+        "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
+        "llm_off": ("excavation auto-run reads the plan with the AI — turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents"
+                    " and budget to let it read the digs, fills, trenches and silt fence, or measure them manually."),
+    },
+    "steel": {                        # 2026-12-04 (takeoff parity F8)
+        "label": "Structural Steel",
+        "sheet_phrase": "the structural framing sheet",
+        "pick_sheet": lambda conn, ctx, estimate_id: pick_run_sheet(conn, ctx, estimate_id, "steel"),
+        "pick_viewport": _first_viewport,
+        "find_candidates": _no_candidates,
+        "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "steel"),
+        "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
+        "llm_off": ("steel auto-run reads the plan with the AI — turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
+                    " to let it read the beams, columns and deck, or measure them manually."),
     },
     "landscaping": {
         "label": "Landscaping",
@@ -686,7 +731,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "landscaping"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("landscaping auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("landscaping auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the landscape plan, or measure it manually."),
     },
     "painting": {
@@ -697,7 +742,7 @@ STRATEGIES = {
         "find_candidates": _no_candidates,
         "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "painting"),
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
-        "llm_off": ("painting auto-run reads the plan with the AI \u2014 turn AI measuring on in \U0001f916 AI agents (Setup)"
+        "llm_off": ("painting auto-run reads the plan with the AI \u2014 turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the areas to paint, or measure them manually."),
     },
 }
@@ -1350,7 +1395,7 @@ def route(m: str, sub: str, req, ctx, conn):
     if mm and m == "POST":
         b, mid, act = _body(req), int(mm.group(1)), mm.group(2)
         if act == "retarget":
-            _role(ctx, ms.PROPOSE_ROLES + ("reviewer",), "retarget measurements")
+            _role(ctx, ms.PROPOSE_ROLES, "retarget measurements")
             candidate_id = b.get("candidate_id")
             if not isinstance(candidate_id, str) or not candidate_id.strip():
                 raise _refuse("say which candidate to retarget to (candidate_id)")

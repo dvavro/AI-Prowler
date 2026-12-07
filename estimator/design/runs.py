@@ -37,7 +37,7 @@ from estimator.errors import InvalidInput, NotFound, PermissionDenied
 ROLE = "llm_takeoff"                  # the AI measuring role: the owner turned it on with the agent API key
 FLOW = "ai_design"                    # its steps in providers.STEP_GROUPS (read, design: both complex)
 RUN_INLINE = False                    # tests: run the job in the caller's thread
-WORK_ROLES = ("owner", "estimator")
+WORK_ROLES = ("owner", "manager", "staff")
 MAX_REQUEST = 3000
 MAX_REVISIONS = 30
 # The trades that can be designed. Electrical first (David, 2026-11-21); the others are on the way.
@@ -273,7 +273,8 @@ def options(conn, ctx: RequestContext, estimate_id: int) -> dict:
             "project_trades": [{"id": t, "name": n} for t, n in zip(quoted, names)], "default_trade": default,
             "plan_sets": plan_sets(conn, ctx, estimate_id), "ai_on": on,
             "ai_label": providers.PROVIDER_LABELS.get(cfg["provider"]) if on else None,
-            "why_off": "" if on else "AI measuring is off - turn it on in 🤖 AI agents (Setup) with the agent API key",
+            "why_off": "" if on else ("AI measuring is off - turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents"
+                                     " and budget (AI measuring), with the agent API key"),
             "can_run": ctx.role in WORK_ROLES,
             # 2026-11-27: what ✨ Run AI design does unless the person changes it (no drawing for a demolition-only job)
             "do_default": {"draw": draw_by_default(quoted), "price": True, "permits": False}}
@@ -286,8 +287,8 @@ def _ask(conn, ctx: RequestContext, state: dict, system: str, prompt: str, image
     from estimator.agents import ai_log, providers, roles
     cfg = roles.get_role(conn, ctx.company_id, ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
-        raise DesignJobError("AI measuring is off - turn it on in 🤖 AI agents (Setup) with the agent API key, so the AI"
-                             " can design")
+        raise DesignJobError("AI measuring is off - turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and"
+                             " budget (AI measuring), with the agent API key, so the AI can design")
     ok, why = roles.budget_left(conn, ctx.company_id)
     if not ok:
         raise DesignJobError(f"the AI design can't run: {why}")

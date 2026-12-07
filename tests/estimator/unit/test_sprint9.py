@@ -98,10 +98,10 @@ def test_auto_expire_can_be_turned_off(db, fake_host):  # S9-W05
 
 def test_review_reminder_repeats_each_period(db):  # S9-W06
     r = engine.start(db, CTX, "replace the roof", answers=ROOF, registry=REG)
-    assert r["job"]["waiting_on"] == "reviewer"
+    assert r["job"]["waiting_on"] == "review"
     assert "review_reminder" not in kinds(watch.tick(db, CTX, at(1)))
     first = watch.tick(db, CTX, at(2))
-    assert "review_reminder" in kinds(first) and "waited 2 days for a reviewer" in first["new_notices"][0]["message"]
+    assert "review_reminder" in kinds(first) and "waited 2 days for a second check" in first["new_notices"][0]["message"]
     assert "review_reminder" not in kinds(watch.tick(db, CTX, at(3)))
     assert "review_reminder" in kinds(watch.tick(db, CTX, at(4)))           # reminded again after another period
 

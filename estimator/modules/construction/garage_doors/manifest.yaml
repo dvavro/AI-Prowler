@@ -52,11 +52,11 @@ questions:
       - {value: torsion_one, label: "One torsion spring", factor: "1"}
       - {value: torsion_pair, label: "Pair of torsion springs", factor: "2"}
       - {value: extension_pair, label: "Pair of extension springs", factor: "3"}
-  - {id: cables, label: "Replace lift cables?", type: boolean, default: false, help: "Frayed or broken cables on both sides of the door."}
-  - {id: rollers, label: "Replace rollers?", type: boolean, default: false, help: "A full set of new rollers for a quieter, smoother door."}
-  - {id: off_track, label: "Door off track?", type: boolean, default: false, help: "Put the door back on its tracks and straighten bent track."}
-  - {id: panels, label: "Panels to replace", type: integer, default: 0, min: 0, max: 20, help: "Dented or cracked door sections to replace."}
-  - {id: weatherstrip, label: "New bottom seal and weatherstripping?", type: boolean, default: false, help: "Keeps out water, dust and bugs."}
+  - {id: cables, more: true, label: "Replace lift cables?", type: boolean, default: false, help: "Frayed or broken cables on both sides of the door."}
+  - {id: rollers, more: true, label: "Replace rollers?", type: boolean, default: false, help: "A full set of new rollers for a quieter, smoother door."}
+  - {id: off_track, more: true, label: "Door off track?", type: boolean, default: false, help: "Put the door back on its tracks and straighten bent track."}
+  - {id: panels, more: true, label: "Panels to replace", type: integer, default: 0, min: 0, max: 20, help: "Dented or cracked door sections to replace."}
+  - {id: weatherstrip, more: true, label: "New bottom seal and weatherstripping?", type: boolean, default: false, help: "Keeps out water, dust and bugs."}
   - id: opener
     help: "Fix the opener the customer has, or put in a new one. Belt drives are quieter; wall-mount openers save ceiling space."
     label: "Opener"
@@ -69,9 +69,9 @@ questions:
       - {value: chain, label: "New chain-drive opener (installed)", factor: "2"}
       - {value: belt, label: "New belt-drive opener (installed)", factor: "3"}
       - {value: wall_mount, label: "New wall-mount opener (installed)", factor: "4"}
-  - {id: after_hours, label: "After hours or weekend?", type: boolean, default: false, help: "One extra fee for emergency, evening or weekend visits."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Some places need a permit for a new garage door. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: after_hours, more: true, label: "After hours or weekend?", type: boolean, default: false, help: "One extra fee for emergency, evening or weekend visits."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Some places need a permit for a new garage door. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 lines:
   - {id: service_call, description: "Service call and diagnosis", kind: other, unit: ea, quantity: "1",

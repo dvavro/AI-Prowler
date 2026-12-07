@@ -1,0 +1,180 @@
+{
+  "feature": "ai_design",
+  "trade": "plans",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "179c177eb0ada40b99b55b6b0260672184ffcb091e94c99f1f71c5a5051ee403",
+  "source": "plans.DESIGN site (lot 80x120, driveway 20x30) + plans.py set_cl() (house x20-60, y30-58; driveway x30-50, y90-120; sod zone 60x25 = 1,500 sq ft); fence 244 lf in 3 runs (82 + 80 + 82); template estimator/design/describe.py:design_prompt lines 129-138 + SHAPE lines 54-96 + RULES lines 98-122",
+  "reply": {
+    "summary": "Back yard fence for the Smith residence lot (80 x 120 ft): 6 ft wood privacy fence on three sides from the house's back corners, a 4 ft walk gate on the left side and a 12 ft double drive gate across the driveway at the back, with St. Augustine sod (1,500 sq ft) in the back yard.",
+    "assumptions": [
+      "Fence posts 8 ft on center",
+      "House sits 20 ft from each side lot line and 30 ft from the street, as drawn on C-101",
+      "Drive gate is centred on the 20 ft driveway at the back of the lot"
+    ],
+    "lot": {
+      "width_ft": 80,
+      "depth_ft": 120
+    },
+    "building": null,
+    "doors": [],
+    "windows": [],
+    "fixtures": [],
+    "fences": [
+      {
+        "points": [
+          [
+            20,
+            58
+          ],
+          [
+            0,
+            58
+          ],
+          [
+            0,
+            120
+          ]
+        ],
+        "material": "wood",
+        "style": "privacy",
+        "height_ft": 6,
+        "remove_existing": false,
+        "product": {
+          "manufacturer": "",
+          "model": "",
+          "panel": "",
+          "color": "",
+          "details": ""
+        }
+      },
+      {
+        "points": [
+          [
+            0,
+            120
+          ],
+          [
+            80,
+            120
+          ]
+        ],
+        "material": "wood",
+        "style": "privacy",
+        "height_ft": 6,
+        "remove_existing": false,
+        "product": {
+          "manufacturer": "",
+          "model": "",
+          "panel": "",
+          "color": "",
+          "details": ""
+        }
+      },
+      {
+        "points": [
+          [
+            80,
+            120
+          ],
+          [
+            80,
+            58
+          ],
+          [
+            60,
+            58
+          ]
+        ],
+        "material": "wood",
+        "style": "privacy",
+        "height_ft": 6,
+        "remove_existing": false,
+        "product": {
+          "manufacturer": "",
+          "model": "",
+          "panel": "",
+          "color": "",
+          "details": ""
+        }
+      }
+    ],
+    "gates": [
+      {
+        "at": [
+          0,
+          90
+        ],
+        "kind": "walk",
+        "width_ft": 4,
+        "latch_at": [
+          0,
+          86
+        ],
+        "opens_toward": [
+          4,
+          90
+        ],
+        "product": {
+          "manufacturer": "",
+          "model": "",
+          "color": "",
+          "hinges": "",
+          "latch": ""
+        }
+      },
+      {
+        "at": [
+          44,
+          120
+        ],
+        "kind": "drive",
+        "width_ft": 12,
+        "latch_at": null,
+        "opens_toward": [
+          44,
+          112
+        ],
+        "product": {
+          "manufacturer": "",
+          "model": "",
+          "color": "",
+          "hinges": "",
+          "latch": ""
+        }
+      }
+    ],
+    "zones": [
+      {
+        "kind": "sod",
+        "points": [
+          [
+            10,
+            64
+          ],
+          [
+            70,
+            64
+          ],
+          [
+            70,
+            89
+          ],
+          [
+            10,
+            89
+          ]
+        ],
+        "description": "St. Augustine sod",
+        "depth_in": 3
+      }
+    ],
+    "flatwork": [],
+    "demolition": [],
+    "notes": [
+      "Fence total 244 lf in 3 runs; posts 8 ft on center max",
+      "Confirm the fence height and setback with the building department before ordering"
+    ],
+    "changes": []
+  }
+}

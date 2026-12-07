@@ -11,6 +11,7 @@ the pricing stack, and the approval threshold is a company setting.
 """
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -30,11 +31,17 @@ from estimator.estimating import scenarios as _scenarios
 from estimator.agent_manager import list_configs
 from estimator.runner import runner
 
-FULL_APPROVE_ROLES = ("owner", "reviewer")
-REVIEW_ROLES = ("owner", "reviewer")
+FULL_APPROVE_ROLES = ("owner", "manager", "staff")
+REVIEW_ROLES = ("owner", "manager", "staff")
 LANE_NAMES = {"quick_quote": "quick quote", "standard_estimate": "standard estimate",
               "full_takeoff": "Measure from plans", "project": "project"}
-CUSTOMER_FACING_ROLES = ("office", "field")
+CUSTOMER_FACING_ROLES = ("manager", "staff", "field")
+# Estimate-check findings that show a cost or the margin: shown only to roles that may see margins (2026-12-04)
+# 2026-12-07 (David): every approval ask says the AI can make mistakes, so the person checks before approving.
+AI_APPROVAL_WARNING = "AI can make mistakes \u2014 check the numbers before you approve."
+AI_SEND_WARNING = "AI can make mistakes \u2014 check the quote before sending it."
+AI_CONVERT_WARNING = "AI can make mistakes \u2014 check the details before making it a job."
+COST_FINDINGS = ("low_margin", "zero_cost", "unit_cost_outlier")
 
 
 def _registry(registry=None):
@@ -117,10 +124,11 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
               customer: dict | None = None, send: bool = False, send_to: str | None = None,
               outcome: str | None = None, convert: bool = False, service_date: str | None = None,
               revise: bool = False, change_summary: str | None = None, reprice: bool = False,
+              change_order: bool = False,
               reviewed: bool = False, scenarios: bool = False, choose_scenario: str | None = None,
               scenario_module: str | None = None, checklist_done: bool = False, trades=None,
               confirm: bool = False, ready: bool = False, without_scope: bool = False, skip_audit: bool = False,
-              registry=None) -> dict:
+              replace_answers: bool = False, registry=None) -> dict:
     """Give the Director what it asked for (answers, a module choice, the trades in a plan takeoff, an approval, a
     send, the customer's answer) and get the next step. send=true and convert=true reach outside the Estimator
     (an email to the customer; a customer, quote and job in AI-Prowler), so they ask first: without confirm=true
@@ -131,6 +139,26 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
     job = jobstore.load_job(conn, ctx, int(job_id))
     if rev is not None and int(rev) != int(job["rev"]):
         jobstore.save_job(conn, ctx, job, expected_rev=rev)   # raises StaleRevision
+    if change_order:
+        # The customer wants more work after acceptance (2026-12-06, David: the Director must fully support
+        # the Change Order Flow): a change order, priced and quoted on its own. Asks first, like the web
+        # flow (change_orders.create raises ConfirmationRequired without confirm=true); the change order
+        # gets its own Director job, and this job is done either way. Works on a finished job too: the
+        # accepted quote is done, and more work hangs off it.
+        from estimator.estimating import change_orders
+        made = change_orders.create(conn, ctx, job["estimate_id"], change_summary or "", confirm=confirm)
+        new_job = project_job_for(conn, ctx, made["id"])
+        co = made.get("change_order") or {}
+        out = _result(conn, ctx, new_job, reg) if new_job is not None else _result(conn, ctx, job, reg)
+        out["change_order"] = co
+        if new_job is None:
+            out["change_order_estimate_id"] = made["id"]
+        out["notes"] = [f"Change order {co.get('n')} made: {made['title']} (estimate {made['id']}). Price the "
+                        f"extra work on it - its Director job (job {new_job['id'] if new_job else '?'}) runs the "
+                        f"normal lanes - and when the customer accepts it, convert adds it to job "
+                        f"{co.get('job_id')} instead of making a new one."]
+        return out
+
     if job["state"] in ("done", "cancelled"):
         return _result(conn, ctx, job, reg)
     if (send or convert) and not confirm:
@@ -222,7 +250,10 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
                               "(and a change_summary) to make a new version", estimate_id=est["id"],
                               status=est["status"])
         job = jobstore.load_job(conn, ctx, job["id"])
-        job["answers"].update(answers)
+        if replace_answers:                        # the whole form again (Price it a second time): a cleared answer goes
+            job["answers"] = dict(answers)
+        else:
+            job["answers"].update(answers)
         first = get_playbooks()[job["playbook_id"]].stages[0].id if job["playbook_id"] else job["stage"]
         if job["lane"] in ("quick_quote", "standard_estimate") and job["stage"] != first:
             job["stage"] = first                   # re-price (and re-check) with the new answers
@@ -250,9 +281,13 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
               "checklist_done": checklist_done, "ready": ready, "without_scope": without_scope,
               "skip_audit": skip_audit,
               "send_to": send_to, "outcome": outcome, "convert": convert, "service_date": service_date}
-    out = _run(conn, ctx, job["id"], reg, inputs=inputs)
+    priced = None
     if scenarios:
-        priced = _scenarios.price_options(conn, ctx, out["job"]["estimate_id"], module_id=scenario_module, registry=reg)
+        # priced before the next step is worked out, so the step no longer offers them (UX review U1, 2026-12-04)
+        est_id = jobstore.load_job(conn, ctx, job["id"])["estimate_id"]
+        priced = _scenarios.price_options(conn, ctx, est_id, module_id=scenario_module, registry=reg)
+    out = _run(conn, ctx, job["id"], reg, inputs=inputs)
+    if priced is not None:
         out["scenarios"] = priced["options"]
         out.setdefault("notes", []).append(
             f"{priced['trade']} options: {priced['summary']}. Pick one with choose_scenario=<id>, or keep the quote as it "
@@ -275,6 +310,22 @@ def _ask_before_sending(conn, ctx, job, *, send, send_to, customer, convert, out
         if bid is not None and (bid["job_id"] or (bid["status"] != "won" and outcome != "won")):
             convert = False          # already a job, or not won: the step does nothing, so there's nothing to ask
     if convert:
+        co = (bid["snapshot"].get("change_order") or {}) if bid else {}
+        if co.get("job_id"):
+            # A change order adds to the job the accepted quote already made (2026-12-06): no second job -
+            # an approved quote for it, and the job's amount goes up by it.
+            from estimator.estimating import change_orders
+            total = ((change_orders.quote_info(conn, ctx, est, bid["total_cents"]) or {}).get("job_total_cents")
+                     if est else None)
+            if not total:
+                total = int(co.get("of_total_cents") or 0) + int(bid["total_cents"])
+            raise ConfirmationRequired(
+                f"The customer accepted change order {co.get('n')} ({bid['number']}, "
+                f"{format_cents(bid['total_cents'])})? This adds an approved quote in AI-Prowler and sets "
+                f"job {co['job_id']} to {format_cents(total)}. Call again with confirm=true once the user "
+                "says yes.",
+                job_id=job["id"], action="convert", total_cents=bid["total_cents"] if bid else None,
+                service_date=service_date)
         name = cust.get("name") or (bid["customer"].get("name") if bid else "")
         when = f" with service on {service_date}" if service_date else ""
         who = (f"existing customer {name} ({cust['customer_id']})" if isinstance(customer, dict) and customer.get("customer_id")
@@ -315,7 +366,7 @@ def board(conn, ctx: RequestContext, mine: bool = False, include_done: bool = Fa
 def change_lane(conn, ctx: RequestContext, job_id: int, lane: str, *, module_id: str | None = None,
                 reason: str | None = None, registry=None) -> dict:
     """Move a job to another lane (e.g. a quick quote that turns out bigger becomes a standard estimate with a
-    Reviewer check). The estimate, the answers and the customer are kept."""
+    second check). The estimate, the answers and the customer are kept."""
     reg = _registry(registry)
     pbs = {pb.lane: pb for pb in get_playbooks().values()}
     if lane not in pbs:
@@ -386,7 +437,7 @@ def add_trade(conn, ctx: RequestContext, job_id: int, module_id: str, answers: d
         if job["lane"] == "quick_quote" and mod.category == "construction":
             pb = playbook_for_lane("standard_estimate")
             job.update(lane=pb.lane, playbook_id=pb.id, playbook_version=pb.version)
-            summary += " (now a standard estimate, because construction work gets a Reviewer check)"
+            summary += " (now a standard estimate, because construction work gets a second check)"
     job["stage"] = get_playbooks()[job["playbook_id"]].stages[0].id
     job["state"] = "active"
     _tx(conn, lambda: (jobstore.log_step(conn, ctx, job["id"], "add_trade", "director", "done", summary,
@@ -697,10 +748,10 @@ def _approve(conn, ctx, job, reg, stage, notes, inputs, **_):
             if one_tap:
                 msg = f"role '{ctx.role}' can't approve quotes"
             elif job["lane"] == "quick_quote":
-                msg = (f"this {money} quote is over the one-tap limit of {format_cents(limit)}; an owner or reviewer"
+                msg = (f"this {money} quote is over the one-tap limit of {format_cents(limit)}; the owner, a manager or a staff member"
                        " must approve it")
             else:
-                msg = f"an owner or reviewer must approve this {money} estimate"
+                msg = f"the owner, a manager or a staff member must approve this {money} estimate"
             raise PermissionDenied(msg, role=ctx.role)
         qa = validate.validate(conn, ctx, est["id"], registry=reg) if job["lane"] == "project" else None
         if qa is not None and not qa["passed"]:
@@ -722,14 +773,14 @@ def _approve(conn, ctx, job, reg, stage, notes, inputs, **_):
             return True
 
     if one_tap:
-        say = (f"The quote is {money}. Send this {money} quote? (one tap, once they say yes: approve=true, send=true, confirm=true)"
+        say = (f"The quote is {money}. Send this {money} quote? (one tap, once they say yes: approve=true, send=true, confirm=true) " + AI_APPROVAL_WARNING
                if _voice(ctx) == "estimator" else
-               f"Tell the customer the price is {money}. If they're happy, approve it (approve=true).")
+               f"Tell the customer the price is {money}. If they're happy, approve it (approve=true). " + AI_APPROVAL_WARNING)
     elif job["lane"] == "quick_quote":
         say = (f"The estimate is {money}, over the one-tap limit of {format_cents(limit)}. "
-               "An owner or reviewer needs to check and approve it.")
+               "The owner, a manager or a staff member needs to check and approve it. " + AI_APPROVAL_WARNING)
     else:
-        say = f"The {money} estimate is checked and ready. An owner or reviewer approves it (approve=true)."
+        say = f"The {money} estimate is checked and ready. The owner, a manager or a staff member approves it (approve=true). " + AI_APPROVAL_WARNING
     # Reopened after an approval: the approver only needs to check what changed since (2026-11-16, David).
     from estimator.estimating import reopen as _reopen
     since = _reopen.changes_since_approval(conn, ctx, est["id"], registry=reg)
@@ -744,13 +795,34 @@ def _approve(conn, ctx, job, reg, stage, notes, inputs, **_):
     if checklist:
         say += " Before approving, confirm: " + "; ".join(checklist) + " (checklist_done=true)."
     mods_with_options = [m for m in mods if m in reg.modules and reg.modules[m].scenarios]
-    if mods_with_options and not _scenarios.list_options(conn, ctx, est["id"]):
+    offer_options = mods_with_options if mods_with_options and not _scenarios.list_options(conn, ctx, est["id"]) else []
+    if offer_options:
         say += " Want good/better/best options on the bid? (scenarios=true)"
     if samples:
         say += (" Warning: it uses sample prices, not yours (" + ", ".join(sorted(set(samples)))
                 + "). Set your own in the price book, or approve with confirm_sample_prices=true.")
+    # 2026-12-04 (David, UX review U2/U3/U5/U6): `say` above is for the AI (tool arguments). A person reads `show`:
+    # one line naming the buttons, written for someone who can approve (`show_waiting` for someone who can't), and
+    # the rest as separate notices. Sample prices are named by their line, not the price-book key.
+    sample_items = sorted({ln["description"] for sec in est["sections"] for ln in sec["lines"]
+                           if ln["calc"].get("sample_price")})
+    ticks = (["tick Checked"] if checklist else []) + (["tick Use the sample prices anyway"] if samples else [])
+    show = "Check the lines" + "".join(", " + t for t in ticks) + ", then press ✓ Approve. " + AI_APPROVAL_WARNING
+    show_waiting = f"Waiting for {' or '.join(roles)} to approve this {money} " + ("quote." if one_tap else "estimate.")
+    notices = []
+    if job["lane"] == "quick_quote" and not one_tap:
+        notices.append(f"{money} is over the one-tap limit of {format_cents(limit)}, so it needs an approval.")
+    if since:
+        notices.append(since["summary"] + "." + (" Check only these: " + "; ".join(items[:12])
+                                                 + ("; …" if len(items) > 12 else "") + "." if items else ""))
+    if checklist:
+        notices.append("Before approving, confirm: " + "; ".join(checklist) + ".")
+    if samples:
+        notices.append("It uses sample prices, not yours: " + ", ".join(sample_items) + ".")
     _wait(conn, ctx, job, "waiting_on_user", "approver" if not one_tap else "user", {
         "stage": stage.id, "agent": stage.agent, "say": say, "total_cents": total,
+        "show": show, "show_waiting": show_waiting, "notices": notices, "sample_items": sample_items,
+        "offer_options": offer_options,          # U1: the page shows a "good / better / best" button for these
         "approval": "one_tap" if one_tap else "full", "approver_roles": list(roles),
         "sample_prices": sorted(set(samples)), "checklist": checklist, "since_approval": since,
         "tools": ["est_director_next(job_id, approve=true)", "est_get_estimate(estimate_id)"],
@@ -759,7 +831,7 @@ def _approve(conn, ctx, job, reg, stage, notes, inputs, **_):
 
 
 def _review(conn, ctx, job, reg, stage, notes, inputs, **_):
-    """Reviewer QA. Small jobs are checked automatically; over the review limit a reviewer signs off."""
+    """Second-check QA. Small jobs are checked automatically; over the review limit a manager or staff member signs off."""
     reviewed = inputs.pop("reviewed", False)
     est = service.get_estimate(conn, ctx, job["estimate_id"])
     if est["status"] not in service.EDITABLE_STATUSES:
@@ -778,24 +850,53 @@ def _review(conn, ctx, job, reg, stage, notes, inputs, **_):
             "findings": qa["findings"], "tools": ["est_director_next(job_id, answers={...})", "est_validate(estimate_id)"]})
         return False
     needs_person = total > limit
-    # An owner or reviewer who approves also signs off the review in the same step.
+    # The owner, a manager or a staff member who approves also signs off the review in the same step.
     signed = reviewed or (needs_person and inputs.get("approve") and ctx.role in REVIEW_ROLES)
     if needs_person and not signed:
         if est["status"] == "draft":
             service.set_status(conn, ctx, est["id"], est["rev"], "in_review", roles=service.QUICK_ROLES)
-        say = (f"The {money} estimate is over the review limit of {format_cents(limit)}, so a reviewer checks it. "
+        say = (f"The {money} estimate is over the review limit of {format_cents(limit)}, so a manager or staff member checks it. "
                + (f"Things to look at: {' '.join(problems)} " if problems else "No problems found. ")
                + (f"Reminders: {' '.join(reminders)} " if reminders else "")
-               + "When it's checked, say reviewed=true (an owner can review and approve together).")
-        _wait(conn, ctx, job, "waiting_on_user", "reviewer", {
+               + "When it's checked, say reviewed=true (the owner, a manager or a staff member can review and approve together). " + AI_APPROVAL_WARNING)
+        # 2026-12-04 (David approved UX review T1/T2/T4): what a person reads - one line with the button (the owner,
+        # a manager or a staff member signs off and approves in one step), then the total, the things to look at and
+        # each trade's reminders as separate notices. The sample prices go with it so the page can offer the tick box.
+        samples = _uses_samples(est)
+        sample_items = sorted({ln["description"] for sec in est["sections"] for ln in sec["lines"]
+                               if ln["calc"].get("sample_price")})
+        show = ("Check the lines and the notes below" + (", tick Use the sample prices anyway" if samples else "")
+                + ", then press ✓ Sign off and approve. " + AI_APPROVAL_WARNING)
+        notices = [f"{money} is over the review limit of {format_cents(limit)}, so it gets a second look before it goes out."]
+        # 2026-12-04 (human-style test, field role): the margin and cost warnings go in their own key - its name has
+        # "cost" in it, so the web API drops it for roles that may not see margins (router.redact, MARGIN_WORDS)
+        cost_findings = [f["message"] for f in qa["findings"] if f["level"] == "warning" and f.get("code") in COST_FINDINGS]
+        notices += [p for p in problems if p not in cost_findings]
+        by_trade: dict[str, list[str]] = {}
+        names = {m.name for m in reg.list()}
+        for r in reminders:
+            head, _, rest = r.partition(": ")
+            key, text = (head, rest) if head in names and rest else ("", r)
+            by_trade.setdefault(key, []).append(text)
+        notices += [(f"Reminders for {k}: " if k else "Reminders: ") + " ".join(v) for k, v in by_trade.items()]
+        # U1 at this step too: an owner can now send from here (T1), so the good / better / best button comes along
+        mods = ([s["module_id"] for s in est["sections"] if s["module_id"] != service.CUSTOM_MODULE]
+                if job["lane"] == "project" else [job["module_id"], *job["trades"]])
+        offer = [m for m in mods if m in reg.modules and reg.modules[m].scenarios]
+        offer = offer if offer and not _scenarios.list_options(conn, ctx, est["id"]) else []
+        _wait(conn, ctx, job, "waiting_on_user", "review", {
             "stage": stage.id, "agent": stage.agent, "say": say, "total_cents": total, "findings": qa["findings"],
+            "show": show, "show_waiting": f"Waiting for {' or '.join(REVIEW_ROLES)} to check this {money} estimate.",
+            "notices": notices, "cost_notices": cost_findings,
+            "sample_prices": sorted(set(samples)), "sample_items": sample_items,
+            "offer_options": offer,
             "reviewer_roles": list(REVIEW_ROLES),
             "tools": ["est_director_next(job_id, reviewed=true)", "est_director_next(job_id, reviewed=true, approve=true)",
                       "est_validate(estimate_id)", "est_get_estimate(estimate_id)"],
             "why": "bigger estimates get a second look before a price goes out"})
         return False
     if needs_person and ctx.role not in REVIEW_ROLES:
-        raise PermissionDenied(f"role '{ctx.role}' can't sign off a review; an owner or reviewer does", role=ctx.role)
+        raise PermissionDenied(f"role '{ctx.role}' can't sign off a review; the owner, a manager or a staff member does", role=ctx.role)
     notes.extend(reminders)
     if problems and not needs_person:
         notes.extend(problems)
@@ -894,7 +995,7 @@ def _run_takeoff(conn, ctx, job, reg, stage, notes, **_):
             parts.append("Waiting on framing first: " + ", ".join(later) + ".")
         if stuck:
             parts.append("Couldn't be done (retry if you can): " + ", ".join(stuck) + ".")
-        _wait(conn, ctx, job, "waiting_on_user", "takeoff" if measure else "reviewer", {
+        _wait(conn, ctx, job, "waiting_on_user", "takeoff" if measure else "review", {
             "stage": stage.id, "agent": stage.agent, "run_id": st["run"]["id"],
             "say": f"Measure run {st['run']['id']} ({st['run']['progress']}% done). " + " ".join(parts),
             "tasks": [{k: t[k] for k in ("task_id", "module_id", "state", "next")} for t in tasks],
@@ -941,7 +1042,7 @@ def _write_bid(conn, ctx, job, reg, stage, notes, inputs, **_):
     if ctx.role not in service.QUICK_ROLES:
         _wait(conn, ctx, job, "waiting_on_user", "staff", {
             "stage": stage.id, "agent": stage.agent,
-            "say": "Approved. An owner, estimator or office person can now make and send the quote.",
+            "say": "Approved. The owner, a manager or a staff member can now make and send the quote.",
             "tools": ["est_director_next(job_id, send=true, confirm=true)"]})
         return False
     if bid is None:
@@ -994,12 +1095,17 @@ def _write_bid(conn, ctx, job, reg, stage, notes, inputs, **_):
     money = format_cents(bid["total_cents"])
     files = "PDF and HTML" if bid["pdf_path"] else "HTML"
     if to:
-        say = f"Quote {bid['number']} ({money}) is ready as {files}. Send it to {to}? (send=true, confirm=true once they say yes)"
+        say = (f"Quote {bid['number']} ({money}) is ready as {files}. Send it to {to}? (send=true, confirm=true once they say yes) "
+               + AI_SEND_WARNING)
     else:
         say = (f"Quote {bid['number']} ({money}) is ready as {files}. What's the customer's email so I can send "
-               "it? (customer={email: ...}, then send=true, confirm=true)")
+               "it? (customer={email: ...}, then send=true, confirm=true) " + AI_SEND_WARNING)
+    # 2026-12-04 (David, UX review U7): what a person reads - the buttons, no file formats or tool arguments
+    show = ((f"Quote {bid['number']} ({money}) is ready. Check the email, then press 📨 Send the quote." if to else
+            f"Quote {bid['number']} ({money}) is ready. Enter the customer's email and press 📨 Send the quote. ") + AI_SEND_WARNING)
     _wait(conn, ctx, job, "waiting_on_user", "user", {
-        "stage": stage.id, "agent": stage.agent, "say": say, "bid_id": bid["id"], "bid_number": bid["number"],
+        "stage": stage.id, "agent": stage.agent, "say": say, "show": show,
+        "bid_id": bid["id"], "bid_number": bid["number"],
         "pdf_path": bid["pdf_path"], "html_path": bid["html_path"], "send_to": to or None,
         "tools": ["est_director_next(job_id, send=true, confirm=true)", "bid_preview(bid_id)"],
         "why": "sending reaches the customer, so a person says when"})
@@ -1021,6 +1127,11 @@ def _follow_up(conn, ctx, job, reg, stage, notes, inputs, **_):
         bid = bids._load(conn, ctx, bid["id"])
     if bid["status"] == "won":
         if bid["job_id"]:
+            # The job is made and this job is done - but more work after acceptance is a change order, not a
+            # revision (2026-12-06): say so, so the agent offers it instead of going quiet.
+            notes.append(f"Job {bid['job_id']} is made. If the customer wants more work, make a change order "
+                         "(est_director_next(job_id, change_order=true, change_summary='what they want added') - "
+                         "it asks first, then prices the extra work on its own).")
             return True
         if convert:
             done = bids.convert_to_job(conn, ctx, bid["id"], confirm=True, customer=job["customer"],
@@ -1037,7 +1148,7 @@ def _follow_up(conn, ctx, job, reg, stage, notes, inputs, **_):
                     f"{format_cents(bid['total_cents'])}). Add it to job {co['job_id']} in AI-Prowler? (convert=true, "
                     "confirm=true once they say yes)") if co.get("job_id") else
                    (f"The customer accepted {bid['number']} ({format_cents(bid['total_cents'])}). Make it a job in "
-                    "AI-Prowler? (convert=true, confirm=true once they say yes, optionally service_date=YYYY-MM-DD)"),
+                    "AI-Prowler? (convert=true, confirm=true once they say yes, optionally service_date=YYYY-MM-DD)") + " " + AI_CONVERT_WARNING,
             "tools": ["est_director_next(job_id, convert=true, confirm=true, service_date=...)"],
             "why": "creating customers, quotes and jobs needs a person's OK"})
         return False
@@ -1233,9 +1344,12 @@ def set_project_trades(conn, ctx: RequestContext, estimate_id: int, trades, regi
 
 def intake(conn, ctx: RequestContext, request: str, *, has_plans: bool | None = None, customer: dict | None = None,
            address: str | None = None, due_date: str | None = None, module_id: str | None = None,
-           preview: bool = False, registry=None) -> dict:
+           preview: bool = False, assembly_key: str | None = None, registry=None) -> dict:
     """The Dashboard's "Start a new quote or estimate": the Director asks what the job is, who it's for and whether
     there are plans, then starts the right job and says which page to go to next (2026-11-12, David).
+
+    2026-12-05 (A3): the preview also lists the company's own assemblies that fit the request (assembly_offers);
+    assembly_key = one of them starts a project and goes to its estimate with that assembly open.
 
     preview=true only reads the request (what kind of job, whether to ask about plans) and changes nothing.
     A service with no plans is a quick quote (the job page asks its questions); anything else is a project with
@@ -1258,10 +1372,23 @@ def intake(conn, ctx: RequestContext, request: str, *, has_plans: bool | None = 
             say = f"That sounds like {name} work. Do you have plans or drawings for it?"
         else:
             say = "Do you have plans or drawings for this job? If not, I'll help you pick the trades and type the measurements."
+        offers = []
+        if ctx.role in service.EDIT_ROLES:
+            from estimator.estimating import company_assemblies as ca
+            offers = ca.matching(conn, ctx, text)
+        if offers:
+            say += (f" You also have your own assembly for this: {offers[0]['name']}." if len(offers) == 1 else
+                    " You also have your own assemblies that fit: " + ", ".join(a["name"] for a in offers) + ".")
         return {"ok": True, "kind": kind, "module_id": tri.module_id, "name": name, "ask_plans": kind != "service",
-                "say": say, "candidates": tri.candidates if kind == "unknown" else []}
+                "say": say, "candidates": tri.candidates if kind == "unknown" else [], "assembly_offers": offers}
     cust = bids.clean_customer(customer) if customer else {}
-    if kind == "service" and not has_plans:
+    asm = None
+    if assembly_key:
+        from estimator.estimating import company_assemblies as ca
+        if ctx.role not in service.EDIT_ROLES:
+            raise PermissionDenied(f"role '{ctx.role}' can't add company assemblies", role=ctx.role)
+        asm = ca._row_out(ca._latest(conn, ctx, str(assembly_key)), with_spec=False)     # NotFound if it isn't there
+    if kind == "service" and not has_plans and asm is None:
         out = start(conn, ctx, text, module_id=tri.module_id, address=address, due_date=due_date, customer=cust,
                     registry=reg)
         return {**out, "route": f"#/jobs/{out['job']['id']}",
@@ -1275,7 +1402,7 @@ def intake(conn, ctx: RequestContext, request: str, *, has_plans: bool | None = 
     job = jobstore.load_job(conn, ctx, out["job"]["id"])
     job["customer"].update(cust)
     job["request_text"] = text or title
-    if mod is not None and mod.category == "construction":
+    if mod is not None and mod.category == "construction" and asm is None:    # an assembly is the job's scope (A3)
         job["answers"]["_trade"] = mod.id
         # Every construction trade the request names, e.g. "framing and drywall" (2026-11-14).
         named = [t for t in trades_mentioned(text, reg) if t in reg.modules and reg.modules[t].category == "construction"]
@@ -1286,7 +1413,11 @@ def intake(conn, ctx: RequestContext, request: str, *, has_plans: bool | None = 
                                          "plans: " + ("yes" if has_plans else "no") + (f", trade: {mod.id}" if mod else ""),
                                          {"has_plans": bool(has_plans), "module_id": tri.module_id})))
     out = _run(conn, ctx, job["id"], reg)
-    if has_plans:
+    if asm is not None:
+        route = f"#/estimates/{est['id']}?assembly={asm['key']}"
+        say = (f"Project created with your {asm['name']} assembly open: check its answers and press Price it… "
+               "Upload plans from the project page if a measured answer should come from them.")
+    elif has_plans:
         route = f"#/projects/{est['id']}"
         say = "Project created. Upload the plans here (PDF, DWG or photos); I'll tell you each next step."
     elif mod is not None and mod.category == "construction" and mod.path in ("quick_estimate", "both"):
@@ -1317,6 +1448,11 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         return True                                   # approved (or further) on the Estimates screen already
     st = _project_state(conn, ctx, job, est)
     eid, total = est["id"], st["total"]
+    # A change order is priced like any project, but the person pricing it has to know what it adds to
+    # (2026-12-06, David: the Director must fully support the Change Order Flow): which accepted quote,
+    # and what the job comes to with it.
+    from estimator.estimating import change_orders as _change_orders
+    co = _change_orders.quote_info(conn, ctx, est, total)
     plans, sym, tk = st["plans"], st["symbols"], st["takeoff"]
     have_plans = bool(plans.get("plan_sets"))
     trades = [s["module_id"] for s in st["priced"]]
@@ -1513,8 +1649,15 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         if since:
             say = ("Reopened for changes. " + since["summary"] + ". To change the work, use the Change links below - "
                    "each opens a trade's answers on the estimate. " + say)
+    if co:
+        # The job total only means something once the extra work has a price.
+        say = (f"Change order {co['n']} for job {co['job_id']}: {co['summary']}. It adds to accepted quote "
+               f"{co['of_number']} ({format_cents(co['of_total_cents'])})"
+               + (f"; with this the job comes to {format_cents(co['job_total_cents'])}" if total > 0 else "")
+               + ". " + say)
     _wait(conn, ctx, job, "waiting_on_user", "user", {
         "stage": stage.id, "agent": stage.agent, "say": say, "why": why, "todo": todo, "estimate_id": eid,
+        **({"change_order": co} if co else {}),
         **({"choices": choices} if choices else {}),
         "total_cents": total, "ready_ok": total > 0 and not still, "needs_customer": not has_customer,
         "trades_wanted": want, "trades_priced": trades, "pick_trades": not (want or trades),
@@ -1574,4 +1717,19 @@ def _result(conn, ctx, job, reg) -> dict:
         "next_step": next_step,
         "estimate": {"id": est["id"], "rev": est["rev"], "status": est["status"],
                      "total_cents": (est["totals"] or {}).get("total_cents", 0)} if est else None,
+        "assembly_offers": _assembly_offers(conn, ctx, job, est),
     }
+
+
+def _assembly_offers(conn, ctx, job, est) -> list[dict]:
+    """2026-12-05 (A3): the company's own assemblies that fit the request, while the job's estimate can still change -
+    the job page offers them ("🧩 Your AC pad assembly fits this job") before or beside the trade's questions."""
+    if not est or job["state"] in ("done", "cancelled") or est["status"] not in service.EDITABLE_STATUSES \
+            or ctx.role not in service.EDIT_ROLES or not (job.get("request_text") or "").strip():
+        return []
+    from estimator.estimating import company_assemblies as ca
+    used = {(json.loads(r["calc_json"] or "{}").get("company_assembly") or {}).get("key") for r in conn.execute(
+        "SELECT li.calc_json FROM line_items li JOIN trade_sections ts ON ts.id = li.trade_section_id"
+        " WHERE ts.estimate_id = ? AND ts.module_id = ?", (est["id"], service.CUSTOM_MODULE))}
+    return [dict(a, route=f"#/estimates/{est['id']}?assembly={a['key']}", added=a["key"] in used)
+            for a in ca.matching(conn, ctx, job["request_text"])]

@@ -383,7 +383,7 @@ def test_delete_missing_ids_raise_not_found(db, seeded):
 
 
 def test_delete_refuses_non_edit_roles(db, seeded):
-    for role in ("reviewer", "office", "field"):
+    for role in ("field",):
         ctx = RequestContext(company_id=COMPANY, user_id=role, role=role, mode="server")
         with pytest.raises(PermissionDenied):
             plan_delete.delete_plan_set(db, ctx, seeded["plan_set_id"], confirm=True)

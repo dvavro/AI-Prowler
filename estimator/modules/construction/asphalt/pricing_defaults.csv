@@ -1,0 +1,13 @@
+price_key,description,kind,unit,cost
+ap_remove_sqft,Tear out and haul old asphalt per sq ft (sample),labor,sqft,1.50
+ap_grade_sqft,Grade and compact subgrade per sq ft (sample),labor,sqft,1.00
+ap_base_ton,Crushed stone base per ton delivered (sample),material,ton,35.00
+ap_mill_sqft,Mill old asphalt per sq ft (sample),labor,sqft,0.75
+ap_tack_sqft,Tack coat per sq ft (sample),material,sqft,0.15
+ap_hma_ton,Hot-mix asphalt per ton delivered (sample),material,ton,110.00
+ap_pave_sqft,Paving crew and equipment per sq ft (sample),labor,sqft,3.00
+ap_seal_sqft,Clean and sealcoat per sq ft (sample),labor,sqft,0.25
+ap_crack_lf,Clean and fill cracks per linear ft (sample),labor,lf,1.50
+ap_stripe_lf,Parking line striping per linear ft (sample),labor,lf,0.40
+ap_permit_ea,Paving or driveway apron permit (sample),other,ea,100.00
+ap_inspect_ea,Paving inspection fee (sample),other,ea,100.00

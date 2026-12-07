@@ -341,7 +341,7 @@ def test_who_and_when(db, fake, shed):                                          
     with pytest.raises(InvalidInput, match="coming"):
         runs.start(db, CTX, shed["est"], "plumbing", ASK, shed["ps"])
     with pytest.raises(PermissionDenied):
-        runs.start(db, RequestContext(user_id="o", role="office"), shed["est"], "electrical", ASK, shed["ps"])
+        runs.start(db, RequestContext(user_id="o", role="field"), shed["est"], "electrical", ASK, shed["ps"])
     job = runs.start(db, CTX, shed["est"], "electrical", ASK, shed["ps"])            # the AI role is off
     assert job["status"] == "failed" and "AI measuring is off" in job["error"]
     assert runs.options(db, CTX, shed["est"])["ai_on"] is False

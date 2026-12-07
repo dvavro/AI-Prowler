@@ -417,8 +417,8 @@ questions:
       - {value: fiberglass, label: "Fiberglass, dual pane low-E", factor: "2"}
   - {id: casing, label: "New interior casing (trim)?", type: boolean, default: true, help: "New trim around the inside of each window or door."}
   - {id: remove_old, label: "Remove the old units?", type: boolean, default: true, help: "Take out and haul away the old windows and doors."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: true, help: "Window, door and shutter work often needs a permit. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: true, help: "Window, door and shutter work often needs a permit. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 scenarios:
   - {id: good, label: "Good: vinyl windows", answers: {window_grade: vinyl}}

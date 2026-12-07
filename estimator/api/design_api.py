@@ -14,7 +14,7 @@ add electricity to it, design me the lighting and receptacles").
                                                    foundation, roof, demolition - as DXF; .../svg as a picture
   (trade "plans": POST start needs no plan_set_id - the description is the plans)
 
-Who: anyone who can open the Measure screen sees it; owners and estimators design.
+Who: anyone who can open the Measure screen sees it; the owner, a manager or a staff member designs.
 """
 from __future__ import annotations
 

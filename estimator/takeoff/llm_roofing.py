@@ -15,7 +15,10 @@ plan doesn't dimension the ridges, the ridge length is 0.00 and the pricing
 falls back to its estimate from the roof area.
 
 The choices (pitch, shape, roofing, stories) stay user-answered - the auto-run
-fills quantities only. Layers and decking sheets stay user-answered too: a plan
+fills quantities only. (2026-12-03, takeoff parity F4: when the plan prints the
+pitch - "6/12" in its triangle - the AI reads it and the proposed roof area
+carries that slope; once a person approves it, the measured pitch replaces the
+Roof pitch answer. No printed pitch: the answer decides, never a guess.) Layers and decking sheets stay user-answered too: a plan
 can't say how many layers are on the roof or how much decking is rotten - that
 is a site check. Permit and inspections are the person's call. There is no
 calibration: the AI reads printed dimensions, and the app does the maths from
@@ -84,6 +87,15 @@ def parse_roofing_reading(text: str, sheet_id: int) -> dict:
     width = _text("roof_width_ft")
     length = _text("roof_length_ft")
     ridge = _text("ridge_ft")
+    # 2026-12-03 takeoff parity F4: the pitch printed on the plan ("6/12" in its triangle), or None. One the app
+    # can't read is dropped, not guessed - the person's Roof pitch answer is used then.
+    pitch = obj.get("pitch") if isinstance(obj.get("pitch"), str) else None
+    if pitch is not None:
+        from estimator.takeoff import measurements as ms
+        try:
+            pitch = ms.slope_text(*ms.parse_slope(pitch)) if ms.parse_slope(pitch) else None
+        except Exception:  # noqa: BLE001 - an unreadable pitch is no pitch
+            pitch = None
     # the dimensions must parse now - a bad one rejects the whole answer
     if width is not None:
         lq.dimension_inches(width, "roof width")
@@ -97,7 +109,7 @@ def parse_roofing_reading(text: str, sheet_id: int) -> dict:
     conf, notes = lq.parse_confidence_notes(obj)
     sheet_id, notes = lq.parse_sheet_id(obj, "roofing_sheet_id", sheet_id, notes)
     return {"roofing_sheet_id": sheet_id, "roof_width_ft": width, "roof_length_ft": length,
-            "ridge_ft": ridge, "evidence": ev, "confidence": conf, "notes": notes}
+            "ridge_ft": ridge, "pitch": pitch, "evidence": ev, "confidence": conf, "notes": notes}
 
 
 def read_prompt(sheet: dict) -> str:
@@ -105,7 +117,7 @@ def read_prompt(sheet: dict) -> str:
     the ridge lengths when the plan prints them, with the evidence for each number,
     so a person can check every number against the drawing."""
     example = {"roofing_sheet_id": sheet["id"], "roof_width_ft": "40'-0\"",
-               "roof_length_ft": "50'-0\"", "ridge_ft": "24'-0\"",
+               "roof_length_ft": "50'-0\"", "ridge_ft": "24'-0\"", "pitch": "6/12",
                "confidence": 0.9, "notes": "one line",
                "evidence": {"roof_area_sqft": "which overall dimensions were read",
                             "edges_lf": "which overall dimensions were read",
@@ -120,7 +132,9 @@ def read_prompt(sheet: dict) -> str:
         " Reply with ONLY this JSON: " + json.dumps(example) + "."
         " Rules: roof_width_ft and roof_length_ft are the overall printed dimensions - both are required,"
         " never null. ridge_ft is the printed ridge length, or null when the plan doesn't dimension the"
-        " ridges. evidence says what was read for each number, so a person can check it; confidence is"
+        " ridges. pitch is the roof pitch printed on the plan as rise/12 (the number in the pitch triangle, e.g."
+        " \"6/12\"), or null when the plan doesn't print one - never estimate it from the drawing."
+        " evidence says what was read for each number, so a person can check it; confidence is"
         " 0-1, how sure you are about the dimensions.")
 
 
@@ -147,8 +161,12 @@ def quantities_from_reading(reading: dict) -> dict:
                  / Decimal(12)).quantize(Decimal("0.01"))
     else:
         ridge = Decimal("0.00")
-    return {"values": {"roof_area_sqft": str(area), "edges_lf": str(edges),
-                       "ridge_lf": str(ridge)}}
+    out = {"values": {"roof_area_sqft": str(area), "edges_lf": str(edges),
+                      "ridge_lf": str(ridge)}}
+    if reading.get("pitch") and reading["pitch"] != "flat":
+        from estimator.takeoff import measurements as ms
+        out["slopes"] = {"roof_area_sqft": ms.parse_slope(reading["pitch"])}   # the plan area, at the printed pitch
+    return out
 
 
 def roofing_candidate(reading: dict, quantities: dict, provider: str, model: str) -> dict:

@@ -48,8 +48,8 @@ questions:
       - {value: "2", label: "2 in", factor: "2"}
       - {value: "3", label: "3 in", factor: "3"}
       - {value: "5.5", label: "5.5 in (full 2x6)", factor: "5.5"}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Some cities require a permit for insulation work. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Some cities require a permit for insulation work. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 scenarios:
   - {id: good, label: "Good: R-30 attic", answers: {attic_r: "30"}}

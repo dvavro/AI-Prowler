@@ -251,7 +251,8 @@ def _note_transcript(db: str, settings: dict, call: dict, ticket_id: str, editio
     store.update(db, call["call_sid"], state=st)
 
 
-def callback_ticket(db: str, settings: dict, call: dict, *, edition: str, reason: str, keep_words: bool = True) -> dict:
+def callback_ticket(db: str, settings: dict, call: dict, *, edition: str, reason: str, keep_words: bool = True,
+                    title_note: str = "") -> dict:
     """A ticket asking a person to call back. 2026-11-28 (David): assigned to the Default person
     (personal: the owner) and texted once — not left unassigned for the general alerts, which
     texted twice. An employee's call-back is internal: they're not a customer contact."""
@@ -267,7 +268,7 @@ def callback_ticket(db: str, settings: dict, call: dict, *, edition: str, reason
         if tx:
             desc += "\n\nTranscript so far:\n" + tx
     r = vm.route(settings, "", edition)
-    t = desk_db.create_ticket(db, title=f"Call back {who}"[:120], kind=rules.EXTERNAL if c else rules.INTERNAL,
+    t = desk_db.create_ticket(db, title=f"Call back {who}{title_note}"[:120], kind=rules.EXTERNAL if c else rules.INTERNAL,
                               actor=_agent_actor(settings), edition=edition, description=desc[:5000],
                               source="phone", contact_id=(c or {}).get("contact_id"), assignee=r["assignee"],
                               queue_id=r["queue_id"], sms_fallback=False)
@@ -490,7 +491,9 @@ def system_prompt(db: str, settings: dict, edition: str, caller: dict, business:
         + ", ".join(ACTIONS) + ">\", \"args\": {}}.\n"
         "Actions: none (keep talking) · propose_ticket {title, details, topic} · add_note {text} (adds to their open "
         "request) · status (their open request's status; a code is texted first) · transfer · voicemail · "
-        "callback {reason} · end · quote {service, answers{}, plan} · offer_times {service, date, part} · "
+        "callback {reason} · end · quote {service, answers{}, plan} · offer_times {service, date, part} "
+        "(add street and zip if the caller already said where the visit is; otherwise offer_times asks for the "
+        "address itself and checks it's in our service area - never offer or promise a time yourself) · "
         "pick_time {choice} · "
         "counter {amount} · agree.\n"
         + topics_line(settings) + "\n"

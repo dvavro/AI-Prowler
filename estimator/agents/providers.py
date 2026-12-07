@@ -91,6 +91,7 @@ STEP_GROUPS: dict[str, dict[str, str]] = {
     "ai_design": {"read": "complex", "design": "complex"},      # 2026-11-21: AI design (estimator/design/runs.py)
     "photo_fill": {"read": "complex"},     # 2026-11-27: Quick estimate from a drawing (estimator/estimating/photo_fill.py)
     "inspector": {"review": "complex"},
+    "tax_collector": {"review": "complex"},
     "auto_calibrate": {"find": "complex", "pinpoint": "complex"},
     "plan_reader": {"classify": "simple"},
     "takeoff": {"measure": "complex"},

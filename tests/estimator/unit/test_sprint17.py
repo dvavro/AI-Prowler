@@ -19,7 +19,7 @@ CTX = personal_context()
 REG = ModuleRegistry().load()
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
 FIELD = RequestContext(user_id="fred", role="field")
-REVIEWER = RequestContext(user_id="rita", role="reviewer")
+STAFF = RequestContext(user_id="rita", role="staff")
 
 
 def _roof(db, status="won", answers=ROOF):
@@ -90,8 +90,7 @@ def test_actuals_need_a_sold_job_and_the_right_role(db):  # S17-A04
     won = _roof(db)
     with pytest.raises(PermissionDenied):
         history.record_actuals(db, FIELD, won["id"], [{"total": "100"}])
-    with pytest.raises(PermissionDenied):
-        history.record_actuals(db, REVIEWER, won["id"], [{"total": "100"}])
+    history.record_actuals(db, STAFF, won["id"], [{"total": "100"}])  # a staff member can record costs
 
 
 # ---------------------------------------------------------------- comparing

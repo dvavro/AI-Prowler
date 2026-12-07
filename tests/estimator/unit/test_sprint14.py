@@ -15,8 +15,9 @@ from estimator.runner import runner
 
 CTX = personal_context()
 REG = ModuleRegistry().load()
-REVIEWER = RequestContext(user_id="rita", role="reviewer")
-OFFICE = RequestContext(user_id="olga", role="office")
+STAFF = RequestContext(user_id="rita", role="staff")
+MANAGER = RequestContext(user_id="olga", role="manager")
+FIELD = RequestContext(user_id="fred", role="field")
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
 FRAME = {"wall_lf": 100}
 DRY = {"wall_lf": 100, "ceiling_sqft": 400}
@@ -116,21 +117,21 @@ def test_send_back_and_correct(db):  # S14-R06
     out = runner.review_task(db, CTX, tid, note="1,000 ft is too much; check sheet A2", registry=REG)
     assert out["task"]["state"] == "running" and "sheet A2" in out["task"]["next"]
     runner.submit_takeoff(db, CTX, tid, {"wall_lf": 1000}, registry=REG)
-    out = runner.review_task(db, REVIEWER, tid, approve=True, answers={"wall_lf": 100}, registry=REG)
+    out = runner.review_task(db, STAFF, tid, approve=True, answers={"wall_lf": 100}, registry=REG)
     assert out["task"]["answers"]["wall_lf"] == 100 and out["estimate_total_cents"] == 159624
     assert out["task"]["reviewed_by"] == "rita"
 
 
 def test_roles_and_scoping(db):  # S14-R07
     with pytest.raises(PermissionDenied):
-        _start(db, ["framing"], ctx=REVIEWER)
+        _start(db, ["framing"], ctx=FIELD)
     out = _start(db, ["framing"])
     tid = _task(out, "framing")["task_id"]
     with pytest.raises(PermissionDenied):
-        runner.submit_takeoff(db, REVIEWER, tid, FRAME, registry=REG)
+        runner.submit_takeoff(db, FIELD, tid, FRAME, registry=REG)
     runner.submit_takeoff(db, CTX, tid, FRAME, registry=REG)
     with pytest.raises(PermissionDenied):
-        runner.review_task(db, OFFICE, tid, approve=True, registry=REG)
+        runner.review_task(db, FIELD, tid, approve=True, registry=REG)
     other = RequestContext(company_id="acme", user_id="z")
     with pytest.raises(NotFound):
         runner.run_status(db, other, run_id=out["run"]["id"])
@@ -180,7 +181,7 @@ def test_audit_trail(db):  # S14-P02
 
 def test_agent_config_defaults_and_confirm(db):  # S14-A01
     cfgs = agent_manager.list_configs(db, "default", REG)
-    assert len(cfgs["agents"]) == 16 and cfgs["turned_off"] == []        # + garage_doors (2026-11-27)
+    assert len(cfgs["agents"]) == 20 and cfgs["turned_off"] == []        # + garage_doors (2026-11-27)
     roof = agent_manager.get_config(db, "default", "roofing", REG)
     assert roof["enabled"] and roof["confidence_threshold"] == 85 and not roof["auto_advance"]
     assert "roof plan" in roof["sheet_rules"]["titles"]
@@ -190,7 +191,7 @@ def test_agent_config_defaults_and_confirm(db):  # S14-A01
     agent_manager.update_config(db, CTX, "roofing", {"enabled": False}, confirm=True, registry=REG)
     assert agent_manager.list_configs(db, "default", REG)["turned_off"] == ["roofing"]
     with pytest.raises(PermissionDenied):
-        agent_manager.update_config(db, REVIEWER, "framing", {"enabled": False}, confirm=True, registry=REG)
+        agent_manager.update_config(db, FIELD, "framing", {"enabled": False}, confirm=True, registry=REG)
     for bad in ({"confidence_threshold": 120}, {"sheet_rules": {"pages": []}}, {"defaults": {"height": "9"}},
                 {"defaults": {"colour": 1}}, {"speed": 1}):
         with pytest.raises(InvalidInput):
@@ -238,7 +239,7 @@ def test_director_plan_job_end_to_end(db):  # S14-D01
         runner.submit_takeoff(db, CTX, tasks[m], ans, registry=REG)
     r = engine.next_step(db, CTX, r["job"]["id"], registry=REG)
     assert r["job"]["stage"] == "takeoff" and "Check and approve" in r["next_step"]["say"]
-    assert r["job"]["waiting_on"] == "reviewer"
+    assert r["job"]["waiting_on"] == "review"
     for m in ("framing", "roofing"):
         runner.review_task(db, CTX, tasks[m], approve=True, registry=REG)
     out = runner.submit_takeoff(db, CTX, tasks["drywall"], DRY, registry=REG)
@@ -246,7 +247,7 @@ def test_director_plan_job_end_to_end(db):  # S14-D01
     assert "est_director_next(job_id=" in out["warnings"][-1]
     r = engine.next_step(db, CTX, r["job"]["id"], registry=REG)
     est = service.get_estimate(db, CTX, r["estimate"]["id"])
-    assert r["job"]["stage"] == "review" and r["job"]["waiting_on"] == "reviewer"
+    assert r["job"]["stage"] == "review" and r["job"]["waiting_on"] == "review"
     assert r["estimate"]["total_cents"] == sum(s["subtotal_cents"] for s in est["sections"]) > 0
     assert r["job"]["module_id"] == "framing" and set(r["job"]["trades"]) == {"roofing", "drywall"}
     r = engine.next_step(db, CTX, r["job"]["id"], reviewed=True, approve=True, confirm_sample_prices=True, registry=REG)
@@ -319,7 +320,7 @@ def test_runner_tools(db):  # S14-T01
 
 
 def test_agent_config_tools(db):  # S14-T02
-    assert len(j(t.agent_config_get())["agents"]) == 16
+    assert len(j(t.agent_config_get())["agents"]) == 20          # + the 4 F8 trades (2026-12-04)
     assert j(t.agent_config_get("fencing"))["agent"]["sheet_rules"]["prefixes"] == ["C", "L", "A"]
     assert j(t.agent_config_update("fencing", {"auto_advance": True}))["confirmed"] is False
     assert j(t.agent_config_update("fencing", '{"auto_advance": true}', confirm=True))["config"]["auto_advance"]

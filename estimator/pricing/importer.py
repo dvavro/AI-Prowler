@@ -176,7 +176,7 @@ def import_prices(conn, ctx, *, file_path: str | None = None, csv_text: str | No
                   module_id: str | None = None, confirm: bool = False, registry=None) -> dict:
     from estimator.estimating import service
     from estimator.pricing.price_book import _module_defaults, get_price, set_price
-    if ctx.role not in ("owner", "estimator"):
+    if ctx.role not in ("owner", "manager", "staff"):
         raise PermissionDenied(f"role '{ctx.role}' can't change prices", role=ctx.role)
     if effective_date:
         try:

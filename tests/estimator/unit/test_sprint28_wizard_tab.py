@@ -67,7 +67,7 @@ def test_web_app_access(monkeypatch):  # S28-T03
     a = model.web_app_access()
     assert a["url"] == "http://localhost:8770/estimator/"
     text = " ".join(a["lines"])
-    assert "Estimating scope" in text and "field crew" in text
+    assert "four roles" in text and "field crew" in text
     monkeypatch.setenv("ESTIMATOR_WEB_PORT", "9999")
     assert model.web_app_access()["url"] == "http://localhost:9999/estimator/"
 
@@ -107,21 +107,25 @@ def test_cad_section_has_copy_download_link_button():  # S28-T08
 def test_modules_match_screenshot():  # S28-T09
     mods = model.modules()
     assert [(m["name"], m["category"], m["how"], m["version"]) for m in mods] == [
+        ("Asphalt Paving", "construction", "quick or plans", "0.1.0"),  # 2026-12-04 (takeoff parity F8)
         ("Concrete", "construction", "quick or plans", "0.3.0"),       # 2026-11-15: footing cross-section below the slab
         ("Demolition", "construction", "quick or plans", "0.1.0"),
         ("Drywall", "construction", "quick or plans", "0.1.0"),
         ("Electrical", "construction", "quick or plans", "0.1.0"),
+        ("Excavation and Sitework", "construction", "quick or plans", "0.1.0"),   # 2026-12-04 (takeoff parity F8)
         ("Fencing", "construction", "quick or plans", "0.1.0"),
         ("Flooring", "construction", "quick or plans", "0.1.0"),
         ("Framing", "construction", "quick or plans", "0.1.0"),
         ("Garage Doors", "construction", "quick or plans", "0.1.0"),    # 2026-11-27
-        ("HVAC", "construction", "quick or plans", "0.1.0"),
+        ("HVAC", "construction", "quick or plans", "0.2.0"),            # 2026-12-03: brands and system sizes
         ("Insulation", "construction", "quick or plans", "0.1.0"),
         ("Landscaping", "construction", "quick or plans", "0.1.0"),
+        ("Masonry", "construction", "quick or plans", "0.1.0"),         # 2026-12-04 (takeoff parity F8)
         ("Painting", "construction", "quick or plans", "0.1.0"),
         ("Plumbing", "construction", "quick or plans", "0.1.0"),
-        ("Roofing", "construction", "quick or plans", "0.1.0"),
+        ("Roofing", "construction", "quick or plans", "0.2.0"),
         ("Siding", "construction", "quick or plans", "0.1.0"),
+        ("Structural Steel", "construction", "quick or plans", "0.1.0"),          # 2026-12-04 (takeoff parity F8)
         ("Windows and Doors", "construction", "quick or plans", "0.3.0"),      # 0.2.0 2026-11-29: lists + shutters; 0.3.0 2026-11-30: interior shutters
         ("Car Detailing", "service", "quick quote", "0.1.2"),          # 2026-11-14; 0.1.1-0.1.2 2026-11-15
         ("Carpet Cleaning", "service", "quick quote", "0.1.0"),        # 2026-11-27

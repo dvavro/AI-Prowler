@@ -9038,6 +9038,52 @@ def voice_calls(limit: int = 20, outcome: str = "", number: str = "", since: str
 
 
 @mcp.tool()
+def twilio_setup(action: str = "status", step: str = "", account_sid: str = "", kind: str = "toll_free",
+                 area_code: str = "", number: str = "", details: str = "", amount: str = "", fix: str = "",
+                 confirm: bool = False, practice: bool = False, ctx: "Context | None" = None) -> str:
+    """
+    The 🧙 Twilio setup wizard as a tool: sets up the business's OWN Twilio account (billed by Twilio) for the
+    Service Desk's texts and phone assistant — the same nine checked steps as Settings → 📱 SMS / Text Messaging →
+    🧙 Twilio setup wizard. A step is done only when AI-Prowler has checked it with Twilio, never because you say so.
+
+    Actions (start with "status" and follow its "Next"):
+      status · guide (step=account|keys|upgrade|number|wiring|texting|voice|alert|desk) · check (re-check all)
+      account_sid (account_sid="AC…")  — the Auth Token is NEVER taken here: the owner types it into the wizard's
+                                         masked box (step 2). Never ask for it or repeat it.
+      find_numbers (kind=toll_free|local, area_code for local) · buy_number (number="+1…", kind)
+      connect (point calls, texts and call status at AI-Prowler)
+      details (show the business details and what's missing) · save_details (details='{"ein": "12-3456789"}')
+      submit_texting (toll-free verification; for a LOCAL number the 10DLC registration — first the business
+                      (brand), then, once approved, the texting campaign) · check_texting
+      voice_box_ticked · check_voice (natural voice / Twilio's AI terms)
+      set_alert (amount="50") · desk_check (what the Service Desk still needs) · fix (fix=<name from desk_check>)
+
+    Money and changes: buy_number, submit_texting and some fixes answer "needs the owner's yes" with the price.
+    Read that to the owner; call again with confirm=true ONLY after they say yes.
+    practice=true runs everything against a pretend Twilio — nothing charged or saved.
+    Owner and managers only on AI-Prowler Server.
+
+    Voice examples:
+        "Set up my phone number"
+        "Where is my Twilio setup at?"
+        "Get me a local 386 number for texting"
+        "Is my texting registration approved yet?"
+        "What does the Service Desk still need for calls?"
+    """
+    user = _current_user(ctx)
+    if user is not None and (user.get("role") or "").strip().lower() not in ("owner", "manager"):
+        return "❌ Twilio setup is for the owner and managers only. Nothing was changed."
+    import desk_twilio_wizard as _dtw
+    try:
+        return _dtw.chat_action(action, step=step, account_sid=account_sid, kind=kind, area_code=area_code,
+                                number=number, details=details, amount=amount, fix=fix, confirm=bool(confirm),
+                                practice=bool(practice), db=_desk_db_path())
+    except Exception as _e:  # noqa: BLE001 — a plain sentence, never a traceback
+        _log.exception("twilio_setup failed")
+        return f"⚠ Twilio setup couldn't finish that: {_e}"
+
+
+@mcp.tool()
 def get_call_transcript(call_sid: str, ctx: "Context | None" = None) -> str:
     """
     The word-for-word transcript of one phone-assistant call or voicemail — caller and assistant
@@ -9238,7 +9284,9 @@ def _desk_twiml(reply: str) -> str:
 # desk_voice / desk_voicemail / desk_voice_relay. Both routers (server and personal)
 # send /voice-* here; /voice-relay is the ConversationRelay WebSocket (Phase 4).
 _VOICE_PATHS = ("/voice-webhook", "/voice-gather", "/voice-dial-done", "/voice-status", "/voice-recording",
-                "/voice-recording-done", "/voice-connect-action")
+                "/voice-recording-done", "/voice-connect-action",
+                # 2026-12-03: the Twilio setup wizard's spending alert (signed by Twilio, same check)
+                "/twilio-usage-alert")
 
 
 def _voice_ctx() -> dict:
@@ -9795,9 +9843,14 @@ _ESTIMATOR_GUIDE = (
     "    Estimates and projects: est_create_estimate, est_get_estimate, est_list_estimates, est_project_status,\n"
     "      est_add_trade, est_remove_trade, est_quick_questions, est_quick_answer, est_add_line_item,\n"
     "      est_update_line_item, est_get_assemblies, est_apply_assembly, est_calculate, est_validate,\n"
-    "      est_scenarios, est_choose_scenario (good/better/best), est_create_revision, est_assign, est_my_work,\n"
+    "      company assemblies (the company's own priced recipes and starter kits): assembly_list, assembly_draft\n"
+    "      (price items and rules to draft one; nothing saved), assembly_save (asks first), assembly_apply,\n"
+    "      est_scenarios, est_choose_scenario (good/better/best), est_create_revision, est_create_change_order\n"
+     "      (a change order on an accepted quote, for more work after the customer said yes), est_list_change_orders,\n"
+     "      est_get_change_order, est_assign, est_my_work,\n"
     "      est_bom (the materials to order per construction trade, waste included, with supplier and what's\n"
-    "      already ordered), est_inspection_review (the Inspector agent's code-checklist review for the job's zip).\n"
+    "      already ordered), est_inspection_review (the Inspector agent's code-checklist review for the job's zip),\n"
+    "      est_tax_review (the Tax collector agent's review of the tax collected per trade for the job's zip).\n"
     "    Prices and history: pricebook_get, pricebook_update, pricebook_import, est_record_actuals,\n"
     "      est_compare_history.\n"
     "    Quotes (bids): bid_generate, bid_preview, bid_send, bid_set_status, bid_list, bid_convert_to_job\n"
@@ -9806,18 +9859,22 @@ _ESTIMATOR_GUIDE = (
     "    Plans: plan_upload, plan_process, plan_status, plan_get_sheets, plan_get_sheet_image,\n"
     "      plan_get_viewports, plan_set_scale, plan_get_objects, plan_get_schedules, plan_update_schedule_row,\n"
     "      plan_get_legends, plan_get_crop, plan_get_rooms_walls, plan_trade_answers, plan_compare_revisions,\n"
-    "      plan_processing_queue, plan_publish_to_server, plan_set_design_firm, est_server_compute.\n"
+    "      plan_processing_queue, plan_publish_to_server, plan_set_design_firm, est_server_compute,\n"
+    "      plan_rename_sheets (fix a sheet's number/title/discipline), plan_scale_from_dimension (scale from the\n"
+    "      written dimension nearest a clicked point).\n"
     "    Symbols: symbol_detections_list, symbol_detection_review, symbol_find_similar, symbol_library_list,\n"
     "      symbol_define.\n"
     "    Takeoffs and reviews (only approved measurements are priced): takeoff_propose, takeoff_manual,\n"
     "      takeoff_list, takeoff_detail, takeoff_confirm, takeoff_edit, takeoff_delete, takeoff_suggest_change,\n"
+    "      takeoff_import (Bluebeam markups read from the PDF, or a PlanSwift/zzTakeoff export, as proposed\n"
+    "      measurements; preview first, map item names to trade questions, then confirm),\n"
     "      review_start, review_save, review_approve, review_history, review_highlight,\n"
     "      review_require_before_send.\n"
     "    Runner and agents: runner_start, runner_status, runner_submit_takeoff, runner_review_task,\n"
     "      runner_retry_task, agent_config_get, agent_config_update, agent_roles_get, agent_roles_update,\n"
     "      agent_budget_update, est_agent_tasks, est_agent_next, est_agent_submit, est_agent_apply,\n"
     "      est_agent_run_now.\n"
-    "    Data and privacy: est_export, est_data_export, est_data_import, est_ai_privacy.\n"
+    "    Data: est_export, est_data_export, est_data_import.\n"
     "      Single tools can be switched off in Settings → MCP Tool Configuration (Estimator group); the\n"
     "      whole Estimator in Setup AI-Prowler. Switched-off tools are listed in THIS CONNECTION below.\n\n"
 )

@@ -1,0 +1,136 @@
+{
+  "feature": "inspector",
+  "trade": "insulation",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with local amendments",
+        "code_ref": "Florida Building Code 8th Edition (2023): Building, Residential, Energy Conservation (state adoption)",
+        "status": "flag",
+        "note": "Florida adopts the FBC statewide. The 8th Edition (2023) Energy Conservation volume is based on the 2021 IECC with Florida amendments. The edition that governs is set by the permit application date. New Smyrna Beach and Volusia County may have local amendments or administrative rules. Confirm the edition and any local amendments with the building department (verify with the AHJ).",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_climate_zone",
+        "description": "Energy code climate zone for the county",
+        "code_ref": "IECC Table R301.1 (as adopted in the FBC Energy Conservation volume)",
+        "status": "pass",
+        "note": "Volusia County is in climate zone 2A (hot-humid). The ceiling, wall and floor values below use zone 2.",
+        "suggested_action": null
+      },
+      {
+        "id": "ceiling_r_value",
+        "description": "Ceiling insulation R-value for the climate zone",
+        "code_ref": "IECC Table R402.1.2 / R402.1.3",
+        "status": "pass",
+        "note": "The estimate specifies R-38 for 1,500 sqft of attic, which matches the R-38 zone 2 value in the reference. The value depends on the adopted edition, so confirm with the AHJ. The old insulation stays in place, so check that existing depth plus new blown-in material reaches a total of R-38. Also confirm that the 40 bags cover 1,500 sqft at R-38 using the manufacturer's coverage chart.",
+        "suggested_action": null
+      },
+      {
+        "id": "wall_r_value",
+        "description": "Wood-frame wall insulation R-value for the climate zone",
+        "code_ref": "IECC Table R402.1.2 / R402.1.3",
+        "status": "pass",
+        "note": "Wall batt area is 0, so no wall insulation is part of this scope. R-13 (2x4) is the zone 2 reference value if walls are added later.",
+        "suggested_action": null
+      },
+      {
+        "id": "floor_r_value",
+        "description": "Floor insulation over unconditioned space for the climate zone",
+        "code_ref": "IECC Table R402.1.2 / R402.1.3",
+        "status": "pass",
+        "note": "No floor insulation is in this scope. Not applicable unless the home has a raised floor over unconditioned space (R-13 in zone 2). Confirm on site.",
+        "suggested_action": null
+      },
+      {
+        "id": "air_leakage",
+        "description": "Envelope air-sealed and blower-door tested to the code limit (Florida 7 ACH50)",
+        "code_ref": "IECC R402.4.1.2",
+        "status": "flag",
+        "note": "The estimate answers 'no' to air-sealing the attic floor and has no air-sealing or blower-door test line. Attic bypasses (top plates, penetrations, chases) should be sealed before blowing insulation. Whether a blower-door test is required for this retrofit depends on the permit and the AHJ's interpretation (verify with the AHJ).",
+        "suggested_action": {
+          "price_key": "in_air_seal_sqft",
+          "quantity": 1500,
+          "unit": "sqft",
+          "description": "Attic air sealing before blowing insulation, 1,500 sqft"
+        }
+      },
+      {
+        "id": "eave_baffle",
+        "description": "Baffles keep attic insulation clear of soffit vents",
+        "code_ref": "IECC R402.2.3",
+        "status": "missing",
+        "note": "The estimate has no eave or soffit baffle line. Baffles are needed at each soffit vent bay so the blown-in insulation does not block ventilation. No baffle item is in the price book, so one must be added. The quantity depends on the number of rafter or truss bays at the soffits.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Add a price-book item for attic eave/soffit baffles (per baffle, one per vented rafter/truss bay). Set the quantity from the on-site bay count."
+        }
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building Department, since the address is given as New Smyrna Beach. Zip 32168 may include unincorporated Volusia County, which would use the Volusia County permitting office. Confirm that 1500 Shadow Pines Dr is inside city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before the work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "flag",
+        "note": "'Pull a permit?' is no and the estimate has no permit line. Whether adding attic insulation needs a permit depends on the AHJ's interpretation of FBC-B 105. Confirm with the New Smyrna Beach building department (verify with the AHJ) before the work starts. If a permit is required, add the permit line.",
+        "suggested_action": {
+          "price_key": "in_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Insulation permit, if the building department requires one"
+        }
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "The state exempt list and any local exemption adopted by the city or county control this. Ask the building department whether attic blown-in insulation with no structural, electrical or mechanical work is exempt. Do not assume an exemption.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "The estimate has no permit fee line. The price-book permit item is only a sample price. The actual fee comes from the permitting office's fee schedule, so ask the office. If no permit is required, no fee is needed.",
+        "suggested_action": {
+          "price_key": "in_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Insulation permit fee (sample price; replace with the jurisdiction's actual fee)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "Confirm the contractor's Florida license (and local registration, if required) covers insulation work and is on file with the permitting office. Alternatively the homeowner may pull the permit as an owner-builder under F.S. 489.103 and its conditions.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The estimate shows no contract total, so it cannot be compared to the statutory threshold. If the contract is over the threshold, a Notice of Commencement must be recorded with the Volusia County Clerk of Court (Official Records) and posted on site before the first inspection. Confirm the current threshold and process with the permitting office or the Clerk.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

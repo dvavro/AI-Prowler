@@ -25,7 +25,7 @@ from estimator.estimating import service
 from estimator.takeoff import measurements as meas
 
 TARGETS = ("count", "measurement", "detection_set", "schedule")
-WORK_ROLES = service.EDIT_ROLES + ("reviewer",)     # who can open and save reviews (agents may draft)
+WORK_ROLES = service.EDIT_ROLES                      # who can open and save reviews (agents may draft)
 MAX_CHANGE = 5000
 
 

@@ -73,8 +73,8 @@ def test_start_a_job_from_words(call):
     assert bad.status == 400 and "what the job is" in bad.json()["message"]
 
 
-def test_reviewer_cant_start_jobs_but_can_see_the_board(call, session_for):
-    rv = session_for("reviewer")
+def test_field_cant_start_jobs_but_can_see_the_board(call, session_for):
+    rv = session_for("field")
     assert call("POST", f"{API}/jobs", {"module_id": "pressure_washing"}, headers=rv).status == 403
     b = call("GET", f"{API}/jobs", headers=rv)
     assert b.status == 200 and b.json()["can_start"] is False
@@ -194,8 +194,8 @@ def test_bids_list_and_preview(call, fake_host):
     assert "html_path" not in json.dumps(p)
 
 
-@pytest.mark.parametrize("role, status", [("owner", 200), ("estimator", 200), ("office", 200),
-                                          ("reviewer", 403), ("field", 200)])
+@pytest.mark.parametrize("role, status", [("owner", 200), ("manager", 200), ("staff", 200),
+                                          ("field", 403)])
 def test_bids_screen_roles(call, session_for, role, status):
     assert call("GET", f"{API}/bids", headers=session_for(role)).status == status
 
@@ -260,19 +260,20 @@ def test_bid_status_and_convert_from_the_bids_screen(call, fake_host):
     assert again["already_converted"] is True and len(fake_host.named("create_job")) == 1
 
 
-def test_office_and_field_send_quotes_but_reviewer_cannot(call, session_for, fake_host):
-    """David 2026-11-08: field staff send quotes too (the same roles as bid_send); they never see costs."""
+def test_manager_and_staff_send_quotes_but_field_cannot(call, session_for, fake_host):
+    """David 2026-12-07: only owner, manager and staff send quotes; field crew never opens a bid
+    or sends it, and never sees costs."""
     jid, r = _approved(call)
     bid_id = r["next_step"]["bid_id"]
-    for role in ("office", "field"):
+    for role in ("manager", "staff"):
         ask = call("POST", f"{API}/bids/{bid_id}/send", {"to": "jane@example.com"}, headers=session_for(role))
         assert ask.status == 200 and ask.json()["needs_confirmation"] is True, role
-    field = session_for("field")
-    p = call("GET", f"{API}/bids/{bid_id}", headers=field)
-    assert p.status == 200 and p.json()["total_cents"] > 0 and "cost" not in p.body.decode().lower()
-    done = call("POST", f"{API}/bids/{bid_id}/send", {"to": "jane@example.com", "confirm": True}, headers=field)
+    done = call("POST", f"{API}/bids/{bid_id}/send", {"to": "jane@example.com", "confirm": True},
+                headers=session_for("staff"))
     assert done.status == 200 and done.json()["status"] == "sent" and len(fake_host.named("send_email")) == 1
-    assert call("POST", f"{API}/bids/{bid_id}/send", {}, headers=session_for("reviewer")).status == 403
+    field = session_for("field")
+    assert call("GET", f"{API}/bids/{bid_id}", headers=field).status == 403
+    assert call("POST", f"{API}/bids/{bid_id}/send", {"to": "jane@example.com"}, headers=field).status == 403
     other = call("GET", f"{API}/bids/{bid_id}", headers=session_for("owner", company="acme"))
     assert other.status == 404                                         # another company never sees it
 

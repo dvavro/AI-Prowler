@@ -1,0 +1,40 @@
+{
+  "feature": "photo_fill",
+  "trade": "roofing",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "dcd3b6b82f3ec0870208e0f076c84a045fba0f3461f32afe9022d6bd07b5d88f",
+  "source": "Photo fill is services-only, so this is a pressure_washing fill from the A-301 roof plan PNG; values from plans.DESIGN roof (plan_sqft 1408, pitch 6/12) + plans.py set_a() (ARCHITECTURAL SHINGLES) + house floor_sqft 1120; template estimator/estimating/photo_fill.py SYSTEM lines 31-34 + SHAPE lines 36-40 + RULES lines 42-48 + prompt_for lines 105-110",
+  "reply": {
+    "summary": "Roof plan for the Smith residence: a 44 by 32 ft hip roof, architectural shingles, 6/12 pitch.",
+    "answers": {
+      "roof_sqft": {
+        "value": 1408,
+        "why": "roof plan is 44 ft by 32 ft including overhangs"
+      },
+      "roof_type": {
+        "value": "shingle",
+        "why": "plan says ARCHITECTURAL SHINGLES"
+      },
+      "house_size": {
+        "value": "small",
+        "why": "house is 40 by 28 ft, 1,120 sq ft, under 1,500 sq ft"
+      }
+    },
+    "not_shown": [
+      "driveway_sqft",
+      "house_siding_sqft",
+      "deck_sqft",
+      "fence_lf",
+      "fence_type",
+      "stories",
+      "condition",
+      "oil_stains",
+      "seal_driveway",
+      "gutters_lf",
+      "windows",
+      "solar_panels"
+    ]
+  },
+  "module_id": "pressure_washing"
+}

@@ -50,26 +50,27 @@ questions:
       - {value: broom, label: "Broom finish", factor: "1"}
       - {value: stamped, label: "Stamped and coloured", factor: "2"}
       - {value: exposed, label: "Exposed aggregate", factor: "3"}
-  - {id: fill_loads, label: "Fill dirt, truck loads delivered", type: number, unit: ea, default: 0, min: 0, max: 500,
+  - {id: fill_loads, more: true, label: "Fill dirt, truck loads delivered", type: number, unit: ea, default: 0, min: 0, max: 500,
      help: "Site work before the slab. A dump truck load is about 15 to 18 cu yd. Leave 0 if no fill is needed."}
   # 2026-11-14 (David): leveling is on by default - nearly every slab needs the pad leveled and compacted.
-  - {id: grade_pad, label: "Spread, level and compact the pad?", type: boolean, default: true,
+  - {id: grade_pad, more: true, label: "Spread, level and compact the pad?", type: boolean, default: true,
      help: "Grading of the slab area before forms go in, priced per sq ft of slab. Untick it if the pad is already level."}
-  - {id: excavate_depth_in, label: "Dig down (excavate) to grade", type: number, unit: in, default: 0, min: 0, max: 60,
+  - {id: excavate_depth_in, more: true, label: "Dig down (excavate) to grade", type: number, unit: in, default: 0, min: 0, max: 60,
      help: "Inches of soil to dig out and haul away over the slab area; priced per cubic yard. Leave 0 if none."}
-  - {id: excavation_lump, label: "Excavation, lump sum ($)", type: number, default: 0, min: 0, max: 500000,
+  - {id: excavation_lump, more: true, label: "Excavation, lump sum ($)", type: number, default: 0, min: 0, max: 500000,
      help: "Or a set price for the dig (a sub's quote, a bobcat day). Added as one line; leave 0 if none."}
   - {id: base, label: "Gravel base (4 in ABC)?", type: boolean, default: true, help: "A compacted gravel layer under the slab for drainage and support. Recommended on soft or clay soil."}
-  - {id: vapor_barrier, label: "Vapor barrier (10 mil poly) under the slab?", type: boolean, default: false,
+  - {id: vapor_barrier, more: true, label: "Vapor barrier (10 mil poly) under the slab?", type: boolean, default: false,
      help: "For slabs under a building (house, garage, shed with a floor)."}
   - {id: remove_existing, label: "Remove existing concrete?", type: boolean, default: false, help: "Break up and haul away old concrete in the same area before pouring the new slab."}
-  - {id: footing_lf, label: "Thickened edge / footing length", type: number, unit: lf, default: 0, min: 0, max: 5000,
+  - {id: footing_lf, more: true, label: "Thickened edge / footing length", type: number, unit: lf, default: 0, min: 0, max: 5000,
      help: "Along the footer's middle (the slab perimeter less 4 x the footer width)."}
   # 2026-11-15 (David): the footer's own cross-section below the slab, instead of a fixed 12 x 12 in. 1.0 = 12 x 12 in.
   # From the footer detail: width x (depth - slab thickness) - any ledge notch, / 144. AI Auto Run fills it in.
-  - {id: footing_section_sqft, label: "Footing cross-section below the slab (sq ft per foot)", type: number, default: 1,
+  - {id: footing_section_sqft, more: true, label: "Footing cross-section below the slab (sq ft per foot)", type: number, default: 1,
      min: 0, max: 20, help: "12 x 12 in = 1.0. Width x depth below the slab, less any ledge, in sq in / 144 - e.g. 12 x 18 = 1.5."}
   - id: footing_rebar_size
+    more: true
     label: "Footing rebar size"
     type: choice
     default: "4"
@@ -79,9 +80,9 @@ questions:
       - {value: "5", label: "#5 bar", factor: "5"}
   - {id: pump, label: "Pump truck needed?", type: boolean, default: false,
      help: "When the truck can't reach the pour."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Many cities require a permit for driveways, structural slabs or work near the street. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
-  - {id: survey, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Many cities require a permit for driveways, structural slabs or work near the street. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: survey, more: true, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
 
 lines:
   - {id: removal, description: "Break out and haul away existing concrete", kind: labor, unit: sqft,

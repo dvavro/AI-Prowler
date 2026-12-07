@@ -62,6 +62,9 @@ class Question:
     help: str = ""
     columns: tuple = ()               # list questions: (Question for each column, ...); choice vars in choices[i]["vars"]
     totals: tuple = ()                # list questions: ((variable name, formula summed over the rows), ...)
+    more: bool | str = False          # rarely changed: shown under a collapsed "More options" (2026-12-04, UX review T5);
+    #                                   a text names its own collapsed group instead, e.g. "Wiring takeoff (from plans)" (B3)
+    show_if: tuple = ()               # ((question id, (values...)), ...): shown only when that choice is one of them (B3)
 
     def row_vars(self) -> set:
         """Names a per-row formula of a list question can use: its numeric and choice columns and the choices' vars."""
@@ -79,6 +82,10 @@ class Question:
              "default": self.default, "help": self.help}
         if self.unit:
             d["unit"] = self.unit
+        if self.more:
+            d["more"] = self.more if isinstance(self.more, str) else True
+        if self.show_if:
+            d["show_if"] = {qid: list(vals) for qid, vals in self.show_if}
         if self.min is not None:
             d["min"] = str(self.min)
         if self.max is not None:
@@ -279,10 +286,23 @@ def _parse_question(raw: dict, where: str, column: bool = False) -> Question:
     help_text = raw.get("help", "")
     if not help_text and any(c.get("help") for c in choices):      # one line per choice, for the hover pop-up
         help_text = "\n".join(f"{c['label']}: {c['help']}" for c in choices if c.get("help"))
+    if raw.get("more") and raw.get("required"):
+        raise ManifestError(f"{where} '{qid}': a required question can't be hidden under More options (more: true)")
+    more = raw.get("more", False)
+    if not isinstance(more, (bool, str)) or (isinstance(more, str) and not more.strip()):
+        raise ManifestError(f"{where} '{qid}': more is true, or the name of its collapsed group")
+    more = more.strip() if isinstance(more, str) else more
+    show_if = raw.get("show_if") or {}
+    if not isinstance(show_if, dict) or not all(isinstance(v, list) and v and all(isinstance(x, str) for x in v)
+                                                for v in show_if.values()):
+        raise ManifestError(f"{where} '{qid}': show_if is {{question: [choice values]}}")
+    if show_if and raw.get("required"):
+        raise ManifestError(f"{where} '{qid}': a required question can't be hidden by show_if")
     return Question(
         id=qid, label=raw.get("label", qid), type=qtype, unit=unit, required=bool(raw.get("required", False)),
         default=raw.get("default"), min=lo, max=hi, choices=choices, help=help_text,
-        columns=columns, totals=totals,
+        columns=columns, totals=totals, more=more,
+        show_if=tuple((str(k), tuple(v)) for k, v in show_if.items()),
     )
 
 
@@ -379,6 +399,15 @@ def load_module(folder: Path) -> TradeModule:
     qids = [q.id for q in questions]
     if len(qids) != len(set(qids)):
         raise ManifestError(f"{where}: duplicate question ids")
+    by_id = {q.id: q for q in questions}
+    for q in questions:                       # show_if names a choice question of this module and its real values
+        for other, vals in q.show_if:
+            o = by_id.get(other)
+            if o is None or o.type != "choice":
+                raise ManifestError(f"{where} question '{q.id}': show_if names '{other}', which isn't a choice question")
+            bad = sorted(set(vals) - {str(c["value"]) for c in o.choices})
+            if bad:
+                raise ManifestError(f"{where} question '{q.id}': show_if values {bad} aren't choices of '{other}'")
     lists = {q.id: q for q in questions if q.type == "list"}
     # a list itself isn't a number; its totals are (e.g. openings_count = the rows' qty added up)
     known_vars = {q.id for q in questions if q.type != "list"}

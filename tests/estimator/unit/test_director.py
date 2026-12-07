@@ -15,8 +15,9 @@ from estimator.pricing.price_book import get_price, set_price
 
 CTX = personal_context()
 REG = ModuleRegistry().load()
-OFFICE = RequestContext(role="office", user_id="sue", mode="server")
-REVIEWER = RequestContext(role="reviewer", user_id="rita", mode="server")
+MANAGER = RequestContext(role="manager", user_id="sue", mode="server")
+STAFF = RequestContext(role="staff", user_id="rita", mode="server")
+FIELD = RequestContext(role="field", user_id="pat", mode="server")
 
 
 # ---------------------------------------------------------------- playbooks
@@ -163,9 +164,10 @@ def test_bad_settings_rejected(db, changes):  # S3-D07
         update_settings(db, CTX, changes)
 
 
-def test_only_owner_changes_settings(db):  # S3-D08
+def test_field_crew_cannot_change_settings(db):  # S3-D08
     with pytest.raises(PermissionDenied):
-        update_settings(db, OFFICE, {"quick_send_limit_cents": 0})
+        update_settings(db, FIELD, {"quick_send_limit_cents": 0})
+    update_settings(db, MANAGER, {"quick_send_limit_cents": 0})  # a manager can
 
 
 # ---------------------------------------------------------------- quick-quote lane
@@ -191,22 +193,22 @@ def test_director_required_questions(db):  # S3-D10
 def test_full_quick_flow_under_limit_one_tap_by_office(db):  # S3-D11
     set_price(db, "default", "gs_labor_hr", description="mine", kind="labor", unit="hr", cost_cents=4000)
     set_price(db, "default", "gs_trip_ea", description="mine", kind="other", unit="ea", cost_cents=3000)
-    r = _start(db, "handyman service call to fix a door", OFFICE, answers={"hours": "1.5"})
+    r = _start(db, "handyman service call to fix a door", MANAGER, answers={"hours": "1.5"})
     # 1.5 x $40 + $30 trip = $90, raised to the module's $100 minimum -> at the $100 one-tap limit
     assert r["job"]["stage"] == "approve" and r["estimate"]["total_cents"] == 10000
     assert r["next_step"]["approval"] == "one_tap" and "Tell the customer" in r["next_step"]["say"]
-    r = engine.next_step(db, OFFICE, r["job"]["id"], approve=True, registry=REG)
+    r = engine.next_step(db, MANAGER, r["job"]["id"], approve=True, registry=REG)
     assert r["estimate"]["status"] == "approved" and r["job"]["stage"] == "write_bid"
     assert r["job"]["state"] == "waiting_on_user" and "email" in r["next_step"]["say"]   # Sprint 4: bid made
 
 
-def test_over_limit_needs_owner_or_reviewer(db):  # S3-D12
-    r = _start(db, "clean a house", OFFICE,
+def test_over_limit_needs_owner_manager_or_staff(db):  # S3-D12
+    r = _start(db, "clean a house", MANAGER,
                answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800})
     assert r["estimate"]["total_cents"] == 26750 and r["next_step"]["approval"] == "full"
     with pytest.raises(PermissionDenied):
-        engine.next_step(db, OFFICE, r["job"]["id"], approve=True, registry=REG)
-    r = engine.next_step(db, REVIEWER, r["job"]["id"], approve=True, confirm_sample_prices=True, registry=REG)
+        engine.next_step(db, FIELD, r["job"]["id"], approve=True, registry=REG)
+    r = engine.next_step(db, MANAGER, r["job"]["id"], approve=True, confirm_sample_prices=True, registry=REG)
     assert r["estimate"]["status"] == "approved"
 
 
@@ -221,10 +223,10 @@ def test_sample_prices_block_approval_until_confirmed(db):  # S3-D13
 
 def test_limit_setting_changes_the_checkpoint(db):  # S3-D14
     update_settings(db, CTX, {"quick_send_limit_cents": 50000})
-    r = _start(db, "clean a house", OFFICE, answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800})
+    r = _start(db, "clean a house", MANAGER, answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800})
     assert r["next_step"]["approval"] == "one_tap"
     update_settings(db, CTX, {"quick_send_limit_cents": 0})
-    r = _start(db, "clean a house", OFFICE, answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800})
+    r = _start(db, "clean a house", MANAGER, answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800})
     assert r["next_step"]["approval"] == "full"
 
 
@@ -285,11 +287,11 @@ def test_trades_without_modules_and_full_lane_wait_for_feature(db):  # S3-D18 (u
 
 def test_job_status_board_scoping_and_audit(db):  # S3-D19
     a = _start(db, "pressure wash", answers={"driveway_sqft": 900})
-    _start(db, "clean a house", OFFICE)
+    _start(db, "clean a house", MANAGER)
     st = engine.status(db, CTX, a["job"]["id"])
     assert [s["stage"] for s in st["steps"]][:2] == ["triage", "collect_answers"]
     assert engine.board(db, CTX)["count"] == 2
-    assert engine.board(db, OFFICE, mine=True)["count"] == 1
+    assert engine.board(db, MANAGER, mine=True)["count"] == 1
     other = RequestContext(company_id="acme", user_id="z", mode="server")
     with pytest.raises(NotFound):
         engine.status(db, other, a["job"]["id"])
@@ -306,9 +308,10 @@ def test_stale_job_rev_rejected(db):  # S3-D20
         engine.next_step(db, CTX, r["job"]["id"], answers={"bathrooms": 1}, rev=old, registry=REG)
 
 
-def test_reviewer_cannot_start_jobs(db):  # S3-D21
+def test_field_crew_cannot_start_jobs(db):  # S3-D21
     with pytest.raises(PermissionDenied):
-        _start(db, "clean a house", REVIEWER)
+        _start(db, "clean a house", FIELD)
+    _start(db, "clean a house", STAFF)  # a staff member can
 
 
 def test_director_never_prices_on_its_own(db, monkeypatch):  # S3-D22
@@ -324,16 +327,16 @@ def test_director_never_prices_on_its_own(db, monkeypatch):  # S3-D22
 def test_quick_lane_end_to_end_one_tap_send_win_convert(db, fake_host):  # S4-D01
     set_price(db, "default", "gs_labor_hr", description="mine", kind="labor", unit="hr", cost_cents=4000)
     set_price(db, "default", "gs_trip_ea", description="mine", kind="other", unit="ea", cost_cents=3000)
-    r = _start(db, "handyman to fix a door", OFFICE, answers={"hours": "1.5"},
+    r = _start(db, "handyman to fix a door", MANAGER, answers={"hours": "1.5"},
                customer={"name": "Bo Diaz", "email": "bo@example.com"})
     assert r["next_step"]["approval"] == "one_tap"
-    r = engine.next_step(db, OFFICE, r["job"]["id"], approve=True, send=True, confirm=True, registry=REG)   # one tap
+    r = engine.next_step(db, MANAGER, r["job"]["id"], approve=True, send=True, confirm=True, registry=REG)   # one tap
     assert fake_host.named("send_email")[0]["to"] == "bo@example.com"
     assert r["job"]["stage"] == "follow_up" and r["job"]["state"] == "waiting_on_customer"
     assert r["next_step"]["follow_up_on"]
-    r = engine.next_step(db, OFFICE, r["job"]["id"], outcome="won", registry=REG)
+    r = engine.next_step(db, MANAGER, r["job"]["id"], outcome="won", registry=REG)
     assert r["job"]["state"] == "waiting_on_user" and "Make it a job" in r["next_step"]["say"]
-    r = engine.next_step(db, OFFICE, r["job"]["id"], convert=True, confirm=True, service_date="2026-11-21", registry=REG)
+    r = engine.next_step(db, MANAGER, r["job"]["id"], convert=True, confirm=True, service_date="2026-11-21", registry=REG)
     assert r["job"]["state"] == "done" and r["estimate"]["status"] == "won"
     assert fake_host.named("create_job")[0]["updates"]["Service Date"] == "2026-11-21"
     assert any("JOB-0001" in n for n in r["notes"])
@@ -360,12 +363,12 @@ def test_lost_quote_closes_job(db, fake_host):  # S4-D03
         engine.next_step(db, CTX, r["job"]["id"], outcome="maybe", registry=REG)
 
 
-def test_reviewer_approves_then_staff_sends(db, fake_host):  # S4-D04
-    r = _start(db, "clean a house", OFFICE, answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800},
+def test_staff_approves_then_manager_sends(db, fake_host):  # S4-D04
+    r = _start(db, "clean a house", MANAGER, answers={"bedrooms": 3, "bathrooms": 2, "sqft": 1800},
                customer={"email": "kim@example.com"})
-    r = engine.next_step(db, REVIEWER, r["job"]["id"], approve=True, confirm_sample_prices=True, registry=REG)
-    assert r["job"]["waiting_on"] == "staff"
-    r = engine.next_step(db, OFFICE, r["job"]["id"], send=True, confirm=True, registry=REG)
+    r = engine.next_step(db, STAFF, r["job"]["id"], approve=True, confirm_sample_prices=True, registry=REG)
+    assert r["job"]["stage"] == "write_bid" and r["job"]["waiting_on"] == "user"
+    r = engine.next_step(db, MANAGER, r["job"]["id"], send=True, confirm=True, registry=REG)
     assert r["job"]["stage"] == "follow_up"
 
 

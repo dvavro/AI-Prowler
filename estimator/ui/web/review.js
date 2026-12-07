@@ -27,6 +27,10 @@ const TOOLS = [
   ["calibrate", "📐", "Calibrate", "Click both ends of a distance you know, then type its real length."],
   ["symbol", "✳", "Add symbol", "Click a symbol the plan engine missed, then say what it is."],
 ];
+// Keyboard shortcuts (2026-12-03, takeoff parity F3 - PlanSwift / zzTakeoff users work from the keyboard). A letter picks
+// a tool; F fits the sheet; C counts all like the symbol picked (this sheet); Esc cancels; Enter finishes a shape.
+// Never while typing in a box, and never with Ctrl / Cmd / Alt held (the browser's own shortcuts stay).
+const TOOL_KEYS = { s: "select", p: "pan", z: "zoomwin", l: "length", a: "area", r: "rect", k: "calibrate", y: "symbol" };
 const RV = { estimateId: null, data: null, sheetId: null, sheet: null, viewports: [], tiles: null, objects: [],
              inactiveTrades: [], groups: [], byId: new Map(), selected: new Set(), measurementId: null,
              tool: "select", draft: [], draftTool: null, view: {}, viewer: null, sheetGen: 0 };
@@ -82,7 +86,7 @@ async function renderReview(main, estimateId) {
   RV.data = await api("GET", "/estimates/" + estimateId + "/takeoff");
   const d = RV.data;
   RV.draft = []; RV.draftTool = null;
-  // A reviewer only looks, approves and adds missed symbols.
+  // A person who can approve but not measure only looks, approves and adds missed symbols.
   if (!d.can_measure && !["select", "pan"].concat(d.can_approve ? ["symbol"] : []).includes(RV.tool)) RV.tool = "select";
   if (q.get("m")) RV.measurementId = +q.get("m") || null;
   // Sprint 8: ?line=<id> (from the Estimates screen) highlights every measurement behind that priced line.
@@ -107,7 +111,7 @@ async function renderReview(main, estimateId) {
       el("a", { id: "bp-quantities", href: "#/quantities/" + estimateId }, "📐 Plan quantities")),
     el("div", { class: "page-head" }, el("h2", {}, "📏 Measure from plans (takeoff)"), helpLink("takeoffs"))];
   // The Director comes along to Measure (2026-11-21, David: "my director list did not follow me").
-  if (!d.estimate.practice && typeof directorGuide === "function") head.push(directorGuide(estimateId));
+  if (!d.estimate.practice && typeof directorGuide === "function") head.push(directorGuide(estimateId, "measure"));   // folded here: the plan comes first
   const msg = el("div", { id: "review-message", role: "status" });
   if (!d.sheets.length) {
     main.replaceChildren(...head, el("div", { class: "card empty", id: "review-no-sheets" },
@@ -297,7 +301,17 @@ function showSymbolPos() {
     el("strong", {}, s.label || (s.item_type ? words(s.item_type) : "Unidentified symbol")),
     el("div", { class: "small" }, el("span", { class: "status" }, words(s.status === "proposed" ? "to check" : s.status === "rejected" ? "taken out" : s.status)),
       " · " + pct(s.confidence) + (s.origin && s.origin !== "engine" ? " · " + words(s.origin) : "")),
-    RV.sheet && RV.sheet.plan_set_id ? el("a", { class: "small", href: "#/reviews/" + RV.sheet.plan_set_id + "?type=" + symbolKey(o) }, "check it in Reviews") : null));
+    RV.sheet && RV.sheet.plan_set_id ? el("a", { class: "small", href: "#/reviews/" + RV.sheet.plan_set_id + "?type=" + symbolKey(o) }, "check it in Reviews") : null,
+    canCountAll() ? countAllButtons(o) : null));
+}
+function countAllButtons(o) {
+  const here = el("button", { class: "button small", type: "button", id: "bp-count-all-sheet", title: "Find more of this shape on this sheet (C)" },
+    "🔁 Count all like this — this sheet");
+  const all = el("button", { class: "button small", type: "button", id: "bp-count-all-sets", title: "Find more of this shape on every sheet of the plan set" },
+    "all sheets");
+  here.addEventListener("click", () => countAllLike(o, true, here));
+  all.addEventListener("click", () => countAllLike(o, false, all));
+  return el("div", { class: "row" }, here, all);
 }
 
 function addSymbolForm(p, msg) {
@@ -390,8 +404,11 @@ function toolPalette(msg) {
   for (const [id, icon, label, help] of TOOLS) {
     if (["length", "area", "rect"].includes(id) && !RV.data.can_measure) continue;
     if (id === "calibrate" && !RV.data.can_measure) continue;
-    if (id === "symbol" && !RV.data.can_approve) continue;          // adding a symbol is a reviewer's decision
-    const b = el("button", { class: "bp-tool" + (id === RV.tool ? " active" : ""), type: "button", "data-tool": id, title: label + " — " + help }, icon + " " + label);
+    if (id === "symbol" && !RV.data.can_approve) continue;          // adding a symbol is an approver's decision
+    const key = Object.keys(TOOL_KEYS).find(k => TOOL_KEYS[k] === id);
+    const b = el("button", { class: "bp-tool" + (id === RV.tool ? " active" : ""), type: "button", "data-tool": id,
+      "aria-keyshortcuts": key ? key.toUpperCase() : null,
+      title: label + (key ? " (" + key.toUpperCase() + ")" : "") + " — " + help }, icon + " " + label);
     b.addEventListener("click", () => setTool(id, msg));
     box.append(b);
   }
@@ -557,6 +574,135 @@ document.addEventListener("keydown", e => {
   const v = $("bp-viewer");
   if (e.key === "Escape" && v && v.classList.contains("pseudo-full")) setBpPseudoFull(v, false);
 });
+document.addEventListener("keydown", e => reviewShortcut(e));
+function reviewShortcut(e) {
+  if (!RV.viewer || !$("bp-tools") || !RV.viewer.box.isConnected) return false;        // only on the Measure screen
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return false;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false;
+  if (document.querySelector("[role=dialog]:not([hidden]) input:focus")) return false;
+  const menu = $("bp-count-menu");
+  if (e.key === "Escape" && menu) { menu.remove(); e.preventDefault(); return true; }
+  const k = (e.key || "").toLowerCase();
+  // The viewer's own keys (Esc, Enter, + − 0) are handled by the viewer. 2026-12-05 (human-style step 5): the tool
+  // letters work there too - a person clicks the plan, then presses L; that used to do nothing.
+  if (RV.viewer.box.contains(t) && !TOOL_KEYS[k] && k !== "f" && k !== "c") return false;
+  const msg = $("review-message");
+  if (TOOL_KEYS[k]) {
+    if (!$("bp-tools").querySelector('[data-tool="' + TOOL_KEYS[k] + '"]')) return false;   // a tool this role doesn't have
+    setTool(TOOL_KEYS[k], msg);
+  } else if (k === "f") RV.viewer.fit();
+  else if (k === "c") {
+    const o = currentSymbol();
+    if (!o) { toast("Pick a symbol first (Symbols tab, or right-click one on the plan), then press C to count all like it."); }
+    else countAllLike(o, true, null);
+  } else if (e.key === "Escape" || e.key === "Enter") RV.viewer.key(e);
+  else return false;
+  e.preventDefault();
+  return true;
+}
+
+// ------------------------------------------------------------------ Count all like this (takeoff parity F3)
+// The symbol picked: the one shown in the Symbols tab, else a single selected symbol on the plan.
+function currentSymbol() {
+  const list = RV.symbolList || [];
+  if (RV.symbolPos >= 0 && list[RV.symbolPos] && list[RV.symbolPos].symbol) return list[RV.symbolPos];
+  if (RV.selected && RV.selected.size === 1) {
+    const o = RV.byId.get([...RV.selected][0]);
+    if (o && o.symbol) return o;
+  }
+  return null;
+}
+function canCountAll() {
+  const ft = String((RV.sheet && (RV.sheet.file_type || RV.sheet.source)) || "").toLowerCase();
+  return !!(RV.data && RV.data.can_approve) && !isCadSheet() && ft !== "dxf" && ft !== "dwg";
+}
+// Find more of the symbol's shape (the engine's Find similar), on this sheet or every sheet of the set. Asks first;
+// the new ones come in as "to check" and the Reviews grid opens on them, best match first.
+async function countAllLike(o, thisSheet, btn) {
+  const s = o && o.symbol;
+  const msg = $("review-message");
+  if (!s || !s.detection_id) { toast("That's a plan label, not a symbol — there's nothing to match."); return; }
+  if (!canCountAll()) { toast(isCadSheet() ? "On a CAD drawing every block is already counted — open Symbols to see them." : "Only the owner, a manager or a staff member can count symbols."); return; }
+  const menu = $("bp-count-menu"); if (menu) menu.remove();
+  const path = "/symbol-detections/similar";
+  const body = { detection_id: s.detection_id, this_sheet_only: !!thisSheet };
+  if (btn) btn.disabled = true;
+  if (msg) msg.replaceChildren(el("p", { class: "muted", id: "bp-count-all-busy" }, "🔎 Looking for more " +
+    (s.item_type ? words(s.item_type) : "of this symbol") + (thisSheet ? " on this sheet…" : " on every sheet…")));
+  try {
+    const r = await api("POST", path, body);
+    if (!r.needs_confirmation) { countAllDone(r, msg); return; }
+    if (!r.found) { msg.replaceChildren(el("p", { class: "note", id: "bp-count-all-none" }, "No more like it were found" +
+      (thisSheet ? " on this sheet. Try all sheets." : ".") )); return; }
+    const yes = el("button", { class: "primary", type: "button", id: "bp-count-all-confirm" }, "Add " + r.found + " to check");
+    const no = el("button", { class: "button", type: "button", id: "bp-count-all-cancel" }, "Cancel");
+    msg.replaceChildren(el("div", { class: "confirm", id: "bp-count-all-box" }, el("p", {}, el("strong", {}, r.question)),
+      el("div", { class: "row" }, yes, no)));
+    yes.focus();
+    no.addEventListener("click", () => msg.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing added.")));
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = true;
+      try { countAllDone(await api("POST", path, { ...body, confirm: true }), msg); }
+      catch (e) { yes.disabled = no.disabled = false; if (e.status !== 401) msg.append(errorBox(e)); }
+    });
+  } catch (e) { if (e.status !== 401 && msg) msg.replaceChildren(errorBox(e)); }
+  finally { if (btn) btn.disabled = false; }
+}
+function countAllDone(r, msg) {
+  const ps = r.plan_set_id || (RV.sheet && RV.sheet.plan_set_id);
+  toast(r.added + " more found — waiting to be checked.");
+  const href = "#/reviews/" + ps + "?" + (r.item_type ? "type=" + encodeURIComponent(r.item_type) + "&" : "") + "status=proposed&sort=best";
+  msg.replaceChildren(el("div", { class: "note", id: "bp-count-all-done" }, "✅ " + r.added + " more found and added to check. ",
+    ps ? el("a", { class: "button", id: "bp-count-all-review", href }, "✅ Check them now (best match first)") : null));
+  reloadSheetObjects();
+}
+async function reloadSheetObjects() {
+  if (!RV.sheetId) return;
+  try {
+    const o = await api("GET", "/sheets/" + RV.sheetId + "/objects");
+    RV.objects = o.objects; RV.groups = o.layers; RV.byId = new Map(o.objects.map(x => [x.id, x]));
+    drawOverlay(RV.viewer.overlay); drawMeasurements(); drawLayersPanel(); drawSymbolsPanel($("review-message"));
+  } catch (e) { /* the sheet still shows what it had; Reload brings the new ones */ }
+}
+// Right-click a symbol on the plan: pick it and offer Count all like this.
+function symbolNear(sx, sy, radius) {
+  let best = null, bd = radius;
+  for (const o of sheetSymbols()) {
+    const p = o.geometry && o.geometry.points && o.geometry.points[0];
+    if (!p) continue;
+    const d = Math.hypot(p[0] - sx, p[1] - sy);
+    if (d <= bd) { bd = d; best = o; }
+  }
+  return best;
+}
+function countMenu(ev) {
+  const old = $("bp-count-menu"); if (old) old.remove();
+  if (!RV.viewer || !RV.sheet) return;
+  const [sx, sy] = RV.viewer.toSheet(ev.clientX, ev.clientY);
+  const o = symbolNear(sx, sy, 14 / RV.viewer.z);                         // within ~14 screen pixels
+  if (!o) return;                                                         // not on a symbol: the browser's own menu
+  ev.preventDefault();
+  highlightSymbols([o], symbolKey(o));
+  const name = o.symbol.item_type ? words(o.symbol.item_type) : "this symbol";
+  const item = (id, text, fn, off) => {
+    const b = el("button", { type: "button", role: "menuitem", id, class: "bp-menu-item", disabled: !!off }, text);
+    b.addEventListener("click", () => { menu.remove(); fn(); });
+    return b;
+  };
+  const can = canCountAll();
+  const menu = el("div", { class: "bp-count-menu", id: "bp-count-menu", role: "menu", "aria-label": "Symbol" },
+    el("div", { class: "small muted" }, name + " · " + pct(o.symbol.confidence)),
+    item("bp-count-sheet", "🔁 Count all like this — this sheet (C)", () => countAllLike(o, true, null), !can),
+    item("bp-count-all", "🔁 Count all like this — all sheets", () => countAllLike(o, false, null), !can),
+    item("bp-count-review", "✅ Check it in Reviews", () => go("#/reviews/" + RV.sheet.plan_set_id + "?type=" + symbolKey(o))));
+  menu.style.left = Math.min(ev.clientX, window.innerWidth - 280) + "px";
+  menu.style.top = Math.min(ev.clientY, window.innerHeight - 160) + "px";
+  document.body.append(menu);
+  const away = e2 => { if (!menu.contains(e2.target)) { menu.remove(); document.removeEventListener("pointerdown", away, true); } };
+  setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
+  const first = menu.querySelector("button:not([disabled])"); if (first) first.focus();
+}
 window.addEventListener("hashchange", () => {
   const v = $("bp-viewer");
   document.documentElement.classList.remove("pseudo-full-on");
@@ -640,6 +786,7 @@ class Viewer {
     box.addEventListener("dragstart", ev => ev.preventDefault());
     box.addEventListener("dblclick", ev => { ev.preventDefault(); finishDraft(this.msg); });
     box.addEventListener("keydown", ev => this.key(ev));
+    box.addEventListener("contextmenu", ev => countMenu(ev));       // right-click a symbol: Count all like this (F3)
   }
   get W() { return parseFloat(RV.sheet.width) || 1; }
   get H() { return parseFloat(RV.sheet.height) || 1; }
@@ -1729,6 +1876,11 @@ function drawAutoRunStatus() {
     const cal = AUTO.calibration && autoCalText(AUTO.calibration);
     if (cal) parts.push(el("p", { class: cal[0], id: "bp-auto-calibration-result", role: cal[0] === "error" ? "alert" : null },
       (AUTO.calibration.view || "the view") + ": " + cal[1]));
+  } else if (runHere && AUTO.status === "failed" && /AI measuring is off|turn AI measuring on/.test(AUTO.error || "")) {
+    // 2026-12-05 (Au1, human walk): with AI measuring switched off, an AI-only trade's run stops at once - that's a
+    // switch, not a breakdown, so it reads as a plain note (what's off, where to turn it on, or measure by hand).
+    parts.push(el("p", { class: "note warn", id: "bp-auto-status", role: "status", "data-ai-off": "1" },
+      "🤖 AI measuring is off, so nothing was measured. " + AUTO.error.charAt(0).toUpperCase() + AUTO.error.slice(1)));
   } else if (runHere && AUTO.status === "failed") {
     parts.push(el("p", { class: "error", id: "bp-auto-status", role: "alert" },
       "AI Auto Measure/Count failed — " + (AUTO.error || "unknown error")));
@@ -1756,7 +1908,7 @@ function drawAutoRunStatus() {
     if (!list.length && llm && !llm.enabled) {
       parts.push(el("p", { class: "muted small", id: "bp-auto-candidates" },
         "Agent found no slab outline on this sheet — the AI didn't run because AI measuring is off. ",
-        "Turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents (AI measuring → Suggest) to let the AI read the plan, or measure it manually."));
+        "Turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (AI measuring → Suggest) to let the AI read the plan, or measure it manually."));
     } else {
       parts.push(el("p", { class: "muted small", id: "bp-auto-candidates" }, text));
     }
@@ -3258,7 +3410,7 @@ function designForm(d, j) {
     disabled: d.ai_on && sets.length ? null : "" }, "✨ Design it");
   go.addEventListener("click", () => designStart(go, req, specs, ps, trade));
   // 2026-11-25 (David: "the design it button does not allow to be clicked"): say why it can't be clicked
-  const why = !d.ai_on ? "AI measuring is off — turn it on in 🤖 AI agents (Setup)."
+  const why = !d.ai_on ? "AI measuring is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (AI measuring)."
     : !sets.length ? "There are no drawings to add the electrical to yet." : "";
   const cancel = RV.designNew ? el("button", { class: "button", type: "button", id: "bp-design-cancel" }, "Back to the design") : null;
   if (cancel) cancel.addEventListener("click", () => { RV.designNew = false; renderDesign(); });
@@ -3663,7 +3815,7 @@ async function openWiringOptions(btn) {
   catch (e) { if (e.status !== 401) toast("Couldn't open the wiring options — " + (e.message || "error")); return; }
   if (!w.can_run) {
     const src = w.sources || {};
-    toast("The wiring can't run yet: " + (src.plan ? "only owners and estimators can run it."
+    toast("The wiring can't run yet: " + (src.plan ? "only the owner, a manager or a staff member can run it."
       : "upload the electrical floor plan as a DXF (CAD) file on the Plans screen (the panel drawing is used when there is one)."));
     return;
   }
@@ -4411,7 +4563,8 @@ function measurementRow(m, msg) {
   const llm = m.proposed_by === LLM_AGENT;
   const li = el("li", { class: "bp-row " + m.status + (RV.measurementId === m.id ? " active" : ""), "data-mid": m.id, tabindex: "0" },
     el("span", { class: "bp-row-name" }, agent ? el("span", { class: "bp-agent", title: llm ? "Read from the plan by the AI" : "Proposed by the Concrete agent" }, "🤖 ") : null, measurementName(m)),
-    el("span", { class: "bp-row-qty" }, num(m.qty) + " " + m.unit),
+    el("span", { class: "bp-row-qty" }, num(m.qty) + " " + m.unit + (m.slope && m.slope !== "flat" && m.true_qty
+      ? " plan → " + num(m.true_qty) + " " + m.unit + " at " + m.slope : "")),
     el("span", { class: "status " + (m.status === "approved" ? "" : "sample") }, m.status === "proposed" ? "to review" : words(m.status)),
     el("span", { class: "muted small" }, pct(m.confidence) + " · " + words(m.method) + (flags ? " · " + flags : "") + (agent ? " · " + agentSourceText(m) : "")));
   if (m.proposed_by === AGENT) {   // LLM measurements have no outline to show
@@ -4855,16 +5008,27 @@ function correctForm(x, out) {
   const qty = el("input", { id: "bp-edit-qty", value: x.qty, inputmode: "decimal", maxlength: 20, "aria-label": "Quantity" });
   const label = el("input", { id: "bp-edit-label", value: x.label || "", maxlength: 200, "aria-label": "Label" });
   const room = el("input", { id: "bp-edit-room", value: x.room || "", maxlength: 200, "aria-label": "Room" });
+  // Slope (takeoff parity F4): a roof pitch or ramp on a length or area measured from above.
+  const sloped = ["area", "length", "perimeter"].includes(x.kind);
+  const slopes = el("datalist", { id: "bp-slope-list" }, ["flat", "3/12", "4/12", "5/12", "6/12", "7/12", "8/12", "9/12",
+    "10/12", "12/12", "none"].map(v => el("option", { value: v })));
+  const slope = sloped ? el("input", { id: "bp-edit-slope", value: x.slope || "", maxlength: 20, list: "bp-slope-list",
+    placeholder: "e.g. 6/12 or 26.6°", "aria-label": "Slope or roof pitch" }) : null;
   const save = el("button", { class: "primary", type: "button", id: "bp-edit-save" }, "Save…");
   const ask = el("div", {});
   out.replaceChildren(el("div", { class: "card section" }, x.locked ? el("p", { class: "muted small" }, "It's approved: your correction is a person's change and is logged.") : null,
-    el("div", { class: "form-grid" }, el("label", {}, "Quantity (" + x.unit + ")", qty), el("label", {}, "Label", label), el("label", {}, "Room", room)),
+    el("div", { class: "form-grid" }, el("label", {}, "Quantity (" + x.unit + ")", qty), el("label", {}, "Label", label), el("label", {}, "Room", room),
+      sloped ? el("label", {}, "Slope / pitch", slope, slopes) : null),
+    sloped ? el("p", { class: "muted small" }, "Measured from above? Give the slope (a roof pitch like 6/12, or degrees) and the true " +
+      (x.kind === "area" ? "area" : "length") + " along the slope is priced. \"none\" takes it off.") : null,
     el("div", { class: "row" }, save), ask));
   save.addEventListener("click", () => {
     const body = {};
     if (qty.value.trim() !== String(x.qty)) body.qty = qty.value.trim();
     if (label.value.trim() !== (x.label || "")) body.label = label.value.trim();
     if (room.value.trim() !== (x.room || "")) body.room = room.value.trim();
+    if (slope && slope.value.trim() !== (x.slope || "") && !(slope.value.trim().toLowerCase() === "none" && !x.slope))
+      body.slope = slope.value.trim() || "none";
     if (!Object.keys(body).length) { ask.replaceChildren(el("p", { class: "muted" }, "Nothing changed.")); return; }
     reviewAsk(ask, save, "/measurements/" + x.id + "/edit", body, () => "Measurement corrected", "bp-edit");
   });
@@ -4913,7 +5077,13 @@ function drawLayersPanel() {
     lock.addEventListener("change", change);
     // Measurements isn't a CAD group (the server sends 0 for it): count the measurements on this sheet instead.
     const n = g.id === "measurements" ? sheetMeasurements().length : g.count;
-    return el("tr", { "data-group": g.id }, el("td", {}, swatch, " " + g.label), el("td", {}, n), el("td", {}, show), el("td", {}, lock));
+    // Count badges (takeoff parity F3): the layer's items, and how many of its symbols still need a person.
+    const toCheck = g.id === "measurements" ? sheetMeasurements().filter(m => m.status === "proposed").length
+      : RV.objects.filter(o => o.group === g.id && o.symbol && o.symbol.status === "proposed").length;
+    return el("tr", { "data-group": g.id }, el("td", {}, swatch, " " + g.label),
+      el("td", {}, el("span", { class: "bp-layer-badge", "data-count": n }, String(n)),
+        toCheck ? el("span", { class: "bp-layer-badge check", title: toCheck + " to check" }, toCheck + " to check") : null),
+      el("td", {}, show), el("td", {}, lock));
   });
   pane.replaceChildren(el("table", { class: "list", id: "bp-layers" },
     el("thead", {}, el("tr", {}, el("th", {}, "Layer"), el("th", {}, "Items"), el("th", {}, "Show"), el("th", {}, "Lock"))), el("tbody", {}, rows)),
@@ -4950,7 +5120,7 @@ async function quickRunWiring(btn) {
     const w = await api("GET", "/wiring/" + RV.estimateId);
     if (!w.can_run) {
       const src = w.sources || {};
-      toast("The wiring can't run yet: " + (src.plan ? "only owners and estimators can run it."
+      toast("The wiring can't run yet: " + (src.plan ? "only the owner, a manager or a staff member can run it."
         : "upload the electrical floor plan as a DXF (CAD) file on the Plans screen (the panel drawing is used when there is one)."));
       return;
     }

@@ -14,7 +14,7 @@ from estimator.context import RequestContext
 from estimator.errors import InvalidInput, NotFound, PermissionDenied
 from estimator.estimating import service
 
-ASSIGN_ROLES = ("owner", "estimator", "office")
+ASSIGN_ROLES = ("owner", "manager", "staff")
 EDITING_MINUTES = 10
 OPEN_STATUSES = ("draft", "in_review", "approved", "sent")
 USER_RE = re.compile(r"[A-Za-z0-9_.@-]{1,64}")
@@ -70,8 +70,8 @@ def assign(conn, ctx: RequestContext, user_id: str, *, estimate_id: int | None =
 def my_work(conn, ctx: RequestContext, user_id: str | None = None) -> dict:
     """Open estimates and Director jobs assigned to a person (default: the caller), and their unread notices."""
     user = (user_id or ctx.user_id).strip()
-    if user != ctx.user_id and ctx.role not in ("owner", "office"):
-        raise PermissionDenied("only the owner or office can look at someone else's work", role=ctx.role)
+    if user != ctx.user_id and ctx.role not in ("owner", "manager", "staff"):
+        raise PermissionDenied("only the owner, a manager or a staff member can look at someone else's work", role=ctx.role)
     marks = ",".join("?" for _ in OPEN_STATUSES)
     rows = [dict(r) for r in conn.execute(
         f"SELECT id, title, status, due_date, updated_at, is_practice FROM estimates WHERE company_id = ?"

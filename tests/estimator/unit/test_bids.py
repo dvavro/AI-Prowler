@@ -194,7 +194,7 @@ def test_customer_validation_and_roles(db):  # S4-B14
     with pytest.raises(InvalidInput):
         bids.generate(db, CTX, e["id"], customer={"shoe_size": 9})
     with pytest.raises(PermissionDenied):
-        bids.generate(db, RequestContext(role="reviewer", user_id="r", mode="server"), e["id"])
+        bids.generate(db, RequestContext(role="field", user_id="r", mode="server"), e["id"])
 
 
 def test_dollars_and_list(db):  # S4-B15

@@ -45,8 +45,14 @@ ZONES = (
     ("sod", re.compile(r"\bSOD\b|\bLAWN\b|\bTURF\b|\bGRASS\b|\bBERMUDA\b|\bZOYSIA\b|\bST\.?\s*AUGUSTINE\b|\bBAHIA\b"
                        r"|\bFESCUE\b", re.I)),
     ("bed", re.compile(r"\b(PLANTING|PLANT|SHRUB|FLOWER)\s+BEDS?\b|\bGROUND\s*COVER\b", re.I)),
+    # 2026-12-04 (human-style fixtures F2): a site plan's hard surfaces and the house footprint, so a driveway or a walk
+    # drawn on the site plan is measured (pavers and rock above win: "PAVER DRIVEWAY" is pavers, "GRAVEL DRIVE" rock)
+    ("asphalt", re.compile(r"\bASPHALT\b|\bBLACKTOP\b|\bA\.?C\.?\s+PAVING\b", re.I)),
+    ("concrete", re.compile(r"\bCONC(RETE)?\b|\bDRIVEWAY\b|\bSIDEWALKS?\b|\bWALKWAYS?\b", re.I)),
+    ("building", re.compile(r"\bHOUSE\b|\bRESIDENCE\b|\bDWELLING\b|\bBUILDING\b|\bFOOTPRINT\b", re.I)),
 )
 ZONE_KINDS = tuple(k for k, _ in ZONES)
+HARDSCAPE_KINDS = ("asphalt", "concrete", "building")      # site work, not the landscaper's zones
 LAYER_ZONES = (("turf", re.compile(r"ARTIF|SYNTH", re.I)), ("pavers", re.compile(r"PAVER|PAVR", re.I)),
                ("rock", re.compile(r"ROCK|GRAV|GRVL|STONE|(^|[-_ ])DG($|[-_ ])", re.I)),
                ("mulch", re.compile(r"MULCH|MLCH", re.I)), ("sod", re.compile(r"SOD|LAWN|TURF|GRASS|GRSS", re.I)),
@@ -98,8 +104,15 @@ def zone_kind(text: str | None) -> str | None:
         return None
     for kind, rx in ZONES:
         if rx.search(t):
+            if kind in HARDSCAPE_KINDS and NOT_AN_AREA_RE.search(t):
+                return None
             return kind
     return None
+
+
+# "25' BUILDING SETBACK", "CONC. CURB", "EDGE OF DRIVEWAY": a line or an edge, not an area (2026-12-04)
+NOT_AN_AREA_RE = re.compile(r"\bSETBACKS?\b|\bLINES?\b|\bEASEMENTS?\b|\bCURBS?\b|\bEDGE\b|\bJOINTS?\b|\bAPRON\s+FLARE\b"
+                            r"|\bPERMIT\b|\bCODE\b|\bHEIGHT\b", re.I)
 
 
 def layer_zone(layer: str | None, pattern: str | None = None) -> str | None:

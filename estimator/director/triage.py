@@ -28,6 +28,14 @@ TRADE_WORDS = {
     "electrical": ["electrical", "rewire", "panel upgrade", "outlets", "lighting install"],
     "hvac": ["hvac", "air conditioner", "ac unit", "furnace", "ductwork", "heat pump"],
     "fencing": ["fence install", "new fence", "fencing"],
+    # "block wall" stays fencing's (a garden/privacy block wall); masonry is veneer, CMU and repointing
+    "masonry": ["masonry", "brick veneer", "stone veneer", "cultured stone", "cmu", "tuckpoint", "repoint", "mason"],
+    # 2026-12-04 (takeoff parity F8): asphalt driveways and lots; "pavers" stays landscaping's, a slab driveway concrete's
+    "asphalt": ["asphalt", "blacktop", "sealcoat", "seal coat", "sealcoating", "repave", "parking lot"],
+    "excavation": ["excavation", "excavate", "excavating", "grading", "regrade", "land clearing", "lot clearing",
+                   "site work", "sitework", "fill dirt", "trenching", "silt fence"],
+    "steel": ["structural steel", "steel beam", "steel beams", "i-beam", "i beam", "steel column", "steel columns",
+              "metal deck", "steel erection", "lally column"],
     "siding": ["siding install", "new siding", "re-side"],
     "windows_doors": ["window install", "replace windows", "replace the windows", "new windows", "replacement windows",
                       "window replacement", "door install", "replace doors", "replace the doors", "new doors"],
@@ -61,7 +69,10 @@ INTENT_PAIRS = [
     ("car_detailing", _CLEAN + ("detail", "detailed", "ceramic", "ceramic coat", "wax", "polish"),
      ("car", "cars", "truck", "suv", "van", "jeep", "vehicle", "vehicles", "minivan"),
      ("clean out", "cleanout", "half a truck", "truck load", "truckload", "a truck", "junk", "haul")),
-    ("concrete", _BUILD, ("slab", "driveway", "patio", "sidewalk", "footing", "footings")),
+    ("concrete", _BUILD, ("slab", "driveway", "patio", "sidewalk", "footing", "footings"),
+     ("asphalt", "blacktop")),                                     # 2026-12-04: an asphalt driveway isn't concrete
+    ("asphalt", _BUILD + ("pave", "paved", "repave", "resurface", "seal", "sealcoat", "overlay"),
+     ("asphalt", "blacktop", "parking lot")),
     ("flooring", _BUILD, ("carpet", "floor", "floors", "flooring", "tile", "lvp", "laminate", "hardwood"),
      ("clean", "cleaned", "cleaning", "shampoo", "steam clean")),   # 2026-11-27: cleaning carpet isn't new flooring
     ("painting", ("paint", "painted", "painting", "repaint"),

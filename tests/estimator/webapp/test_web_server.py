@@ -45,7 +45,7 @@ def test_same_pc_round_trip_over_http(web):
 
 
 def test_login_cookie_round_trip(web, monkeypatch):
-    auth.configure(mode="server", verifier=lambda u, p: {"user_id": u, "role": "estimator"} if p == "pw" else None)
+    auth.configure(mode="server", verifier=lambda u, p: {"user_id": u, "role": "manager"} if p == "pw" else None)
     assert _req(web, "GET", "/estimator-api/me")[0] == 401
     st, h, _ = _req(web, "POST", "/estimator-api/auth/login", {"username": "maria", "password": "pw"})
     cookie = h["Set-Cookie"].split(";")[0]

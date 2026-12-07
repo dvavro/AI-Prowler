@@ -290,6 +290,73 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
                                              " is blocked while closing",
          "code_ref": "16 CFR 1211"},
     ),
+    # 2026-12-04 (takeoff parity F8): masonry - anchored brick veneer, adhered stone veneer, block walls
+    "masonry": (
+        {"id": "veneer_ties", "description": "Anchored veneer tied to the backing: at least one tie per 2.67 sq ft,"
+                                             " spaced no more than 32 in across and 24 in up",
+         "code_ref": "R703.8.4", "note": "only for anchored (brick) veneer"},
+        {"id": "veneer_flashing", "description": "Flashing under the first course above grade and over every"
+                                                 " opening, turned up behind the veneer",
+         "code_ref": "R703.8.5", "note": "only for anchored (brick) veneer"},
+        {"id": "weep_holes", "description": "Weep holes at least 3/16 in across, no more than 33 in apart, right"
+                                            " above the flashing",
+         "code_ref": "R703.8.6", "note": "only for anchored (brick) veneer"},
+        {"id": "lintels", "description": "Veneer over openings carried by a noncombustible lintel sized for the span",
+         "code_ref": "R703.8.3"},
+        {"id": "adhered_veneer", "description": "Adhered stone veneer over a water-resistive barrier and lath, with a"
+                                               " scratch coat, installed to the manufacturer's instructions",
+         "code_ref": "R703.12", "note": "only for adhered (stone) veneer"},
+        {"id": "masonry_footing", "description": "Masonry walls on a footing sized for the wall and the soil, below"
+                                                 " the frost depth",
+         "code_ref": "R403.1", "note": "only for new block walls"},
+    ),
+    # 2026-12-04 (takeoff parity F8): asphalt - the residential code doesn't cover paving; parking lots fall under the
+    # 2010 ADA Standards, driveway aprons under the local right-of-way rules
+    "asphalt": (
+        {"id": "accessible_count", "description": "Enough accessible parking spaces for the lot's total, with at least"
+                                                  " one van space for every six accessible spaces",
+         "code_ref": "2010 ADA Standards 208.2, 208.2.4", "note": "only for a public or commercial parking lot"},
+        {"id": "accessible_size", "description": "Accessible spaces at least 96 in wide (van 132 in, or 96 in with a"
+                                                 " 96 in aisle), with a marked access aisle at least 60 in wide",
+         "code_ref": "2010 ADA Standards 502.2, 502.3", "note": "only for a public or commercial parking lot"},
+        {"id": "accessible_slope", "description": "Accessible spaces and aisles no steeper than 1:48 in any direction",
+         "code_ref": "2010 ADA Standards 502.4", "note": "only for a public or commercial parking lot"},
+        {"id": "right_of_way", "description": "Driveway apron or curb cut onto a public road permitted by the city,"
+                                              " county or state road department",
+         "code_ref": "Local ordinance", "note": "apron width, flare and setback rules vary - verify with the AHJ"},
+    ),
+    # 2026-12-04 (takeoff parity F8): excavation and sitework
+    "excavation": (
+        {"id": "utility_locate", "description": "Utilities located and marked through the state one-call (811) center"
+                                                " before digging",
+         "code_ref": "State one-call law", "note": "notice period varies by state - usually 2 to 3 working days"},
+        {"id": "trench_protection", "description": "Trenches 5 ft deep or more protected by sloping, shoring or a"
+                                                   " trench box",
+         "code_ref": "OSHA 29 CFR 1926.652", "note": "only where a trench reaches 5 ft"},
+        {"id": "grade_away", "description": "Finished grade falls at least 6 in in the first 10 ft away from the"
+                                            " foundation",
+         "code_ref": "R401.3"},
+        {"id": "fill_compaction", "description": "Fill under footings and slabs placed and compacted in lifts to"
+                                                 " engineering practice",
+         "code_ref": "R401.2", "note": "only where fill supports a footing or slab"},
+        {"id": "stormwater_permit", "description": "Construction stormwater permit and erosion control where an acre"
+                                                   " or more is disturbed",
+         "code_ref": "Clean Water Act NPDES (EPA Construction General Permit)",
+         "note": "many states and cities set lower thresholds - verify"},
+    ),
+    # 2026-12-04 (takeoff parity F8): structural steel
+    "steel": (
+        {"id": "engineered_design", "description": "Beam and column sizes, connections and base plates match the"
+                                                   " engineer's sealed drawings",
+         "code_ref": "R301.1.3 / IBC 1603"},
+        {"id": "aisc_design", "description": "Structural steel designed, fabricated and erected to AISC 360",
+         "code_ref": "IBC 2205.1"},
+        {"id": "special_inspection", "description": "Special inspection of high-strength bolting and welding where the"
+                                                    " building code requires it",
+         "code_ref": "IBC 1705.2", "note": "commercial work; most single beams in houses need none"},
+        {"id": "fire_protection", "description": "Steel in a fire-rated assembly protected per the listed design",
+         "code_ref": "IBC 704", "note": "only where the plans call for a rating"},
+    ),
 }
 
 # Construction trades deliberately WITHOUT a reference list: the trade has no
@@ -304,6 +371,7 @@ NO_CHECKLIST = {
 
 # The code each trade is checked against, for the Inspector's system prompt.
 TRADE_CODE = {
+    "asphalt": "local right-of-way ordinances and the 2010 ADA Standards for Accessible Design",
     "concrete": "the Florida Building Code and ACI 318",
     "demolition": "the Florida Building Code and the federal asbestos NESHAP",
     "drywall": "the Florida Building Code",
@@ -314,6 +382,9 @@ TRADE_CODE = {
     "hvac": "the Florida Mechanical Code and the Florida Energy Code",
     "insulation": "the Florida Energy Code",
     "landscaping": "the Florida Building Code and the Florida Plumbing Code",
+    "masonry": "the Florida Building Code",
+    "excavation": "the Florida Building Code, OSHA's excavation rules and Florida's one-call law (Ch. 556, F.S.)",
+    "steel": "the Florida Building Code and AISC 360",
     "plumbing": "the Florida Plumbing Code",
     "roofing": "the Florida Building Code",
     "siding": "the Florida Building Code",
@@ -455,6 +526,7 @@ def permit_requirements(module_id: str, state_abbr: str | None = "FL") -> tuple[
 # The model code each trade is checked against outside Florida, "as adopted" in the job's state - the Inspector names
 # the edition the state (or, where there's no statewide code, the city or county) has adopted, and flags it to verify.
 TRADE_CODE_US = {
+    "asphalt": "local right-of-way ordinances and the 2010 ADA Standards for Accessible Design",
     "concrete": "the International Residential Code (IRC) and ACI 318",
     "demolition": "the International Residential Code (IRC) and the federal asbestos NESHAP",
     "drywall": "the International Residential Code (IRC)",
@@ -466,6 +538,9 @@ TRADE_CODE_US = {
             " and the International Energy Conservation Code (IECC)",
     "insulation": "the International Energy Conservation Code (IECC)",
     "landscaping": "the International Residential Code (IRC) and the plumbing code",
+    "masonry": "the International Residential Code (IRC)",
+    "excavation": "the International Residential Code (IRC), OSHA's excavation rules and the state one-call law",
+    "steel": "the International Building Code (IBC) or IRC and AISC 360",
     "plumbing": "the plumbing code (the International Plumbing Code, IPC, or in some states the Uniform Plumbing"
                 " Code, UPC - the section numbers here are the IPC's; in a UPC state cite the matching UPC section)",
     "roofing": "the International Residential Code (IRC)",
@@ -512,7 +587,8 @@ STATE_EXTRA: dict[str, dict[str, tuple[dict, ...]]] = {
 # (structural and envelope trades). The app has no table of these for every state - the AI names them for this zip
 # and county, and they're always worded to verify.
 ENERGY_TRADES = ("insulation", "hvac", "windows_doors", "roofing")
-LOAD_TRADES = ("concrete", "framing", "roofing", "siding", "windows_doors", "garage_doors")
+LOAD_TRADES = ("concrete", "framing", "roofing", "siding", "windows_doors", "garage_doors", "masonry",
+               "excavation", "steel")
 
 
 def jurisdiction_requirements(module_id: str) -> tuple[dict, ...]:

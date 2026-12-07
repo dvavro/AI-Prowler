@@ -76,8 +76,8 @@ def update_overrides(conn, ctx: RequestContext, playbook_id: str, changes: dict,
                      registry=None) -> dict:
     from estimator.modules import get_registry
     reg = registry or get_registry()
-    if ctx.role != "owner":
-        raise PermissionDenied("only the owner can change playbooks", role=ctx.role)
+    if ctx.role not in ("owner", "manager", "staff"):
+        raise PermissionDenied("only the owner, a manager or a staff member can change playbooks", role=ctx.role)
     books = get_playbooks()
     if playbook_id not in books:
         raise NotFound(f"no playbook '{playbook_id}'", playbook_id=playbook_id, available=sorted(books))

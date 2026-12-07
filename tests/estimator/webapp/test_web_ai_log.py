@@ -160,15 +160,15 @@ def test_image_errors_are_404(call, db, tmp_path):
 # ------------------------------------------------------------------ who can see it
 
 
-def test_only_owner_and_estimators_can_read(call, db, session_for):
+def test_only_owner_manager_and_staff_can_read(call, db, session_for):
     eid = _seed(db)
-    for role in ("reviewer", "office", "field"):
-        h = session_for(role)
-        assert call("GET", f"{API}/ai-log", headers=h).status == 403, role
-        assert call("GET", f"{API}/ai-log/{eid}", headers=h).status == 403, role
-        assert call("GET", f"{API}/ai-log/{eid}/image/0", headers=h).status == 403, role
-    assert call("GET", f"{API}/ai-log", headers=session_for("estimator")).status == 200
-    assert call("GET", f"{API}/ai-log/{eid}", headers=session_for("estimator")).status == 200
+    h = session_for("field")
+    assert call("GET", f"{API}/ai-log", headers=h).status == 403
+    assert call("GET", f"{API}/ai-log/{eid}", headers=h).status == 403
+    assert call("GET", f"{API}/ai-log/{eid}/image/0", headers=h).status == 403
+    for role in ("manager", "staff"):
+        assert call("GET", f"{API}/ai-log", headers=session_for(role)).status == 200, role
+        assert call("GET", f"{API}/ai-log/{eid}", headers=session_for(role)).status == 200, role
 
 
 # ------------------------------------------------------------------ the page and its links

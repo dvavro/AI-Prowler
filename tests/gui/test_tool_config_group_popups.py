@@ -352,14 +352,15 @@ def test_setup_center_change_shows_here_and_save_keeps_it(state_dir, gui, monkey
 
 def test_estimator_group_row_popup_and_save(state_dir, gui, dialogs, monkeypatch):
     """2026-11-12 (David): the Estimator group shows in the panel with all
-    111 tools (108 before est_project_trades, 2026-11-14; +est_bom and est_inspection_review, 2026-11-18 — the same
+    121 tools (108 before est_project_trades, 2026-11-14; +est_bom and est_inspection_review, 2026-11-18;
+    +est_tax_review, 2026-12-06; +3 change-order tools, 2026-12-06 — the same
     count as tests/unit/test_estimator_tool_catalog.py), one tool can be switched off from its popup, and Save writes
     exactly that tool to tool_config.json (merge: nothing else touched)."""
     dialogs.set_response("askyesno", True)   # accept any live-feature warning
     panel = _panel(gui)
     mode = _mode(panel)
     tools = [n for n in tc.tools_in_category("estimator") if mode in tc.modes_of(n)]
-    assert len(tools) == 111
+    assert len(tools) == 121          # -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +3 takeoff parity tools, +4 company assemblies (2026-12-03)
     cat = next(c for c, _t in _categories(mode) if c.key == "estimator")
     cb, count, btn = _row_widgets(panel, cat.label)
     assert btn.cget("text") == "Configure\u2026"

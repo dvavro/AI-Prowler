@@ -1,0 +1,20 @@
+{
+  "feature": "autorun",
+  "trade": "asphalt",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "4b5405faffe63705f41ce49e932388fdf4956a068bfe44c841356d4c64e71ea8",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "asphalt_sheet_id": 1,
+    "areas": [],
+    "lines": [],
+    "confidence": 0.93,
+    "notes": "The only paved area is a 20' x 30' concrete driveway, which is excluded. No asphalt paving or parking stall lines are shown.",
+    "evidence": {
+      "area_sqft": "The driveway is labeled '20' X 30' CONC. DRIVEWAY', so it is concrete and not asphalt. The lot (80'-0\" x 120'-0\") and the house are not asphalt. No asphalt rectangles are shown.",
+      "stripe_lf": "No parking stalls or stall lines are shown on the sheet."
+    }
+  },
+  "sheet": "C-101 SITE PLAN"
+}

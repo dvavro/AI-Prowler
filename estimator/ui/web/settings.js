@@ -1,14 +1,14 @@
 /* Settings screen (Coder 2 Sprint 17). Owner only.
  *
  * Loaded after app.js and reports.js (el, api, money, dollars, words, when, helpLink, errorBox, toast, route, askConfirm).
- * Route: #/settings?section=<id>   sections: company, money (tax, markups, labor rates), bids, approvals, ai, people, data, audit
+ * Route: #/settings?section=<id>   sections: company, money (tax, markups, labor rates), bids, approvals, people, data, audit
  * Every change asks first: the server lists each change (old → new), then saves on Yes through the same calls the AI
- * uses (est_setup_step, Director settings, est_ai_privacy, pricebook_update).
+ * uses (est_setup_step, Director settings, pricebook_update).
  */
 "use strict";
 
 const SETTINGS_SECTIONS = [["company", "🏢 Company"], ["money", "💲 Tax, markups and labor"], ["bids", "📨 Bid template"],
-                           ["approvals", "✅ Approval rules"], ["ai", "🤖 AI and privacy"], ["people", "👥 Users and roles"],
+                           ["approvals", "✅ Approval rules"], ["people", "👥 Users and roles"],
                            ["data", "💾 Data and backups"], ["audit", "📜 Audit log"]];
 
 function field(label, input, hint) {
@@ -55,7 +55,7 @@ async function renderSettings(main, screen) {
     if (section === "audit") { await settingsAudit(body); return; }
     const s = await api("GET", "/settings");
     const draw = { company: settingsCompany, money: settingsMoney, bids: settingsBids, approvals: settingsApprovals,
-                   ai: settingsAi, people: settingsPeople, data: settingsData }[section];
+                   people: settingsPeople, data: settingsData }[section];
     body.replaceChildren(...draw(s));
   } catch (e) { if (e.status !== 401) body.replaceChildren(errorBox(e)); }
 }
@@ -94,16 +94,46 @@ function settingsMoney(s) {
                  ["25", "25 cents"], ["50", "50 cents"]].map(([v, l]) => el("option", { value: v, selected: String(m.round_to_cents || "") === v }, l))) };
   const cur = { ...m, minimum_charge: m.minimum_charge_cents === null ? "" : dollars(m.minimum_charge_cents),
                 round_to_cents: m.round_to_cents || "" };
-  const mkForm = settingsForm("set-markups", "markups", "Overhead, profit and minimum charge", [field("Overhead (%)", mk.overhead_pct),
-      field("Profit (%)", mk.profit_pct), field("Labor burden (%)", mk.labor_burden_pct, "Payroll taxes and insurance on labor"),
-      field("Minimum charge ($)", mk.minimum_charge, "Blank: none"), field("Round totals to", mk.round_to_cents)],
+  // 2026-12-06 (Item B): each markup field's label is a hover pop-up (the app's hoverLabel, as the question
+  // explanations use) saying how to price it, from the pricing stack (estimator/pricing/stack.py): overhead is a
+  // % of the line's cost, profit a % of cost + overhead, burden a % of labor cost only, and the estimate total is
+  // rounded to a step and then raised to the minimum charge.
+  const MARKUP_HELP = {
+    overhead_pct: "Overhead is a % of each line's cost - the line's price before overhead and profit (after waste and labor burden). At 10%, $100 of cost carries $10 of overhead.",
+    profit_pct: "Profit is a % of cost + overhead, so it covers the overhead too. At 10%, a line costing $100 with $10 of overhead earns $11 of profit.",
+    labor_burden_pct: "Added to labor lines only: burden is a % of the labor line's cost (its price before overhead and profit, waste included). Material, equipment and other lines never carry burden.",
+    minimum_charge: "The floor for the whole estimate: after the lines are added up and rounded, a total below this is raised to this amount. Blank means no floor.",
+    round_to_cents: "The step the whole estimate total is rounded to, to the nearest step (half up) - whole dollars rounds $123.40 to $123. It rounds the total after the lines are added up, not each line.",
+  };
+  const markupLabel = (key, text) => hoverLabel({ help: MARKUP_HELP[key] }, text);
+  const mkForm = settingsForm("set-markups", "markups", "Overhead, profit and minimum charge", [field(markupLabel("overhead_pct", "Overhead (%)"), mk.overhead_pct),
+      field(markupLabel("profit_pct", "Profit (%)"), mk.profit_pct),
+      field(markupLabel("labor_burden_pct", "Labor burden (%)"), mk.labor_burden_pct, "Payroll taxes and insurance on labor"),
+      field(markupLabel("minimum_charge", "Minimum charge ($)"), mk.minimum_charge, "Blank: none"),
+      field(markupLabel("round_to_cents", "Round totals to"), mk.round_to_cents)],
     () => changed(mk, cur), "Applied to new and re-priced estimates; bids already made keep their numbers.");
+  // 2026-12-06 (Item C): the labor rates are grouped by the trade or service each rate belongs to (the module
+  // its price key comes from, in the settings payload), with a header row per group. A rate with no module goes
+  // under "Other" - never dropped, never guessed. The inputs and the save below are unchanged: every rate still
+  // gets an input in rates[] keyed by price_key.
   const rates = {};
-  const labor = s.labor_rates.length ? el("table", { class: "list", id: "set-labor" }, el("tbody", {}, s.labor_rates.map(p => {
-    rates[p.price_key] = textInput("rate-" + p.price_key, dollars(p.cost_cents), { inputmode: "decimal", class: "cost", "data-key": p.price_key });
-    return el("tr", {}, el("td", {}, p.description, el("div", { class: "muted small" }, p.price_key)), el("td", {}, "$", rates[p.price_key]),
-      el("td", {}, "per " + p.unit), el("td", {}, p.sample ? el("span", { class: "status sample" }, "sample") : "yours"));
-  }))) : el("p", { class: "muted" }, "No labor prices yet.");
+  const modName = new Map((s.modules || []).map(m => [m.id, m.name]));
+  const laborGroups = new Map();
+  for (const p of s.labor_rates) {
+    const name = (p.module_id && modName.get(p.module_id)) || "Other";
+    if (!laborGroups.has(name)) laborGroups.set(name, []);
+    laborGroups.get(name).push(p);
+  }
+  const groupNames = [...laborGroups.keys()].sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b));
+  const laborRows = groupNames.flatMap(name => [el("tr", { class: "labor-group" },
+      el("th", { colspan: 4, "data-group": name }, name))]
+    .concat(laborGroups.get(name).map(p => {
+      rates[p.price_key] = textInput("rate-" + p.price_key, dollars(p.cost_cents), { inputmode: "decimal", class: "cost", "data-key": p.price_key });
+      return el("tr", {}, el("td", {}, p.description, el("div", { class: "muted small" }, p.price_key)), el("td", {}, "$", rates[p.price_key]),
+        el("td", {}, "per " + p.unit), el("td", {}, p.sample ? el("span", { class: "status sample" }, "sample") : "yours"));
+    })));
+  const labor = s.labor_rates.length ? el("table", { class: "list", id: "set-labor" }, el("tbody", {}, laborRows))
+    : el("p", { class: "muted" }, "No labor prices yet.");
   const laborForm = settingsForm("set-rates", "labor_rates", "Labor rates", [labor], () => {
     const prices = {};
     for (const p of s.labor_rates) if (rates[p.price_key].value.trim() !== dollars(p.cost_cents)) prices[p.price_key] = rates[p.price_key].value.trim();
@@ -138,10 +168,10 @@ function settingsApprovals(s) {
                    review_reminder_days: textInput("set-review-remind", cur.review_reminder_days, { inputmode: "numeric" }),
                    auto_expire_bids: el("input", { type: "checkbox", id: "set-expire", checked: !!cur.auto_expire_bids }) };
   return [settingsForm("set-approvals", "approvals", "Approval rules", [
-      field("A reviewer signs off on estimates over ($)", inputs.review_required_over),
+      field("Estimates over ($) need a second check", inputs.review_required_over),
       field("Quick quotes up to this send with one tap ($)", inputs.quick_send_limit),
       field("Follow up on a sent quote after (days)", inputs.follow_up_days),
-      field("Remind a reviewer after (days)", inputs.review_reminder_days),
+      field("Remind after (days) when a second check is waiting", inputs.review_reminder_days),
       el("label", { class: "check" }, inputs.auto_expire_bids, " Mark quotes expired after their valid-until date")],
     () => {
       const out = changed(inputs, cur);
@@ -150,21 +180,6 @@ function settingsApprovals(s) {
     }, "Who may estimate, review, approve and send comes from their role (Users and roles).")];
 }
 
-function settingsAi(s) {
-  const p = s.ai_privacy;
-  const msg = el("div", { role: "status", id: "set-ai-message" });
-  const btn = el("button", { class: p.crop_sending_enabled ? "button" : "primary", type: "button", id: "set-ai-toggle" },
-    p.crop_sending_enabled ? "Turn symbol-crop sending off…" : "Turn symbol-crop sending on…");
-  btn.addEventListener("click", () => askConfirm(msg, btn, "/settings/ai_privacy", { data: { crop_sending: !p.crop_sending_enabled } },
-    () => { toast("AI and privacy saved."); route(); }, "set-ai"));
-  return [el("div", { class: "card section", id: "set-ai" }, el("h3", {}, "AI and privacy"),
-    el("p", {}, "Symbol-crop sending is ", el("strong", { id: "set-ai-state" }, p.crop_sending_enabled ? "on" : "off"), "."),
-    el("p", { class: "muted" }, p.notice || ""),
-    el("ul", { class: "small" }, el("li", {}, "A crop is at most " + Math.round(p.limits.crop_max_share_of_sheet * 100) + "% of a sheet and " + p.limits.crop_max_px + " px."),
-      el("li", {}, "A whole sheet is sent " + p.limits.whole_sheet + "."),
-      el("li", {}, p.sent_so_far + " image(s) sent so far" + (p.last_sent_at ? ", last " + when(p.last_sent_at) : "") + ".")),
-    el("div", { class: "row" }, btn), msg)];
-}
 
 function settingsPeople(s) {
   const perms = ["create_estimate", "edit_estimate", "see_margins", "edit_margins", "approve", "send_bids", "settings"];

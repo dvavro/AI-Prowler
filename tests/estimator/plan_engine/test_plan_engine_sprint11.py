@@ -90,16 +90,16 @@ def test_relabel_all_matches_and_learn(db, plans):                              
 
 
 def test_who_can_review(db, plans):                                                # C2S11-S03
-    # Field crews look only; office (the Jobs app's managers and staff) approve too (David, 2026-11-09).
+    # Field crews look only; managers and staff approve too (David, 2026-12-07).
     with pytest.raises(PermissionDenied):
         review.review(db, replace(CTX, role="field"), plans["recept"], "approve", confirm=True)
-    office = replace(CTX, role="office")
-    assert review.review(db, office, plans["recept"][1:2], "approve", confirm=True)["changed"] == 1
-    agent = replace(CTX, role="estimator", agent="takeoff")
+    manager = replace(CTX, role="manager")
+    assert review.review(db, manager, plans["recept"][1:2], "approve", confirm=True)["changed"] == 1
+    agent = replace(CTX, role="owner", agent="takeoff")
     with pytest.raises(PermissionDenied, match="agent"):
         review.review(db, agent, plans["recept"], "approve", confirm=True)
-    reviewer = replace(CTX, role="reviewer")
-    assert review.review(db, reviewer, plans["recept"][:1], "approve", confirm=True)["changed"] == 1
+    staff = replace(CTX, role="staff")
+    assert review.review(db, staff, plans["recept"][:1], "approve", confirm=True)["changed"] == 1
     with pytest.raises(InvalidInput):
         review.review(db, CTX, plans["recept"], "explode", confirm=True)
     with pytest.raises(InvalidInput):
@@ -145,6 +145,25 @@ def test_find_similar_adds_the_ones_not_found_yet(db, tmp_path):                
     assert again.value.details["found"] == 0
     with pytest.raises(InvalidInput, match="no line work"):
         review.find_similar(db, CTX, sheet_id=sheet["id"], box=[20, 20, 20.3, 20.3], item_type="thermostat")
+
+
+def test_count_all_like_this_on_this_sheet_only(db, tmp_path):                       # takeoff parity F3
+    """2026-12-03: "Count all like this - this sheet" searches only the symbol's own sheet."""
+    lines = shape("tri", 5, 5) + shape("tri", 7, 5, 90) + shape("tri", 9, 6, 200) + shape("recept", 11, 5)
+    _eid, ps = _read(db, tmp_path, [plan([], lines), plan([], shape("tri", 4, 4), sheet_no="E-102", title="POWER 2")])
+    sheet = store.sheets(db, CTX, ps)["sheets"][0]
+    box = [4.85, 4.85, 5.15, 5.15]
+    with pytest.raises(ConfirmationRequired) as ask:
+        review.find_similar(db, CTX, sheet_id=sheet["id"], box=box, item_type="thermostat", this_sheet_only=True)
+    assert ask.value.details["found"] == 3 and ask.value.details["by_page"] == {"1": 3}
+    assert "on this sheet" in ask.value.message
+    out = review.find_similar(db, CTX, sheet_id=sheet["id"], box=box, item_type="thermostat", confirm=True,
+                              this_sheet_only=True)
+    assert out["added"] == 3 and out["plan_set_id"] == ps
+    # then all sheets: only the one on E-102 is new
+    with pytest.raises(ConfirmationRequired) as rest:
+        review.find_similar(db, CTX, sheet_id=sheet["id"], box=box, item_type="thermostat")
+    assert rest.value.details["by_page"] == {"2": 1}
 
 
 # ---------------------------------------------------------------- learning: found on the next plan set   C2S11-S06

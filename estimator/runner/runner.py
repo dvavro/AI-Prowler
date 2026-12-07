@@ -34,9 +34,9 @@ DEPENDS_ON = {"drywall": ("framing",), "painting": ("framing",), "insulation": (
 TASK_STATES = ("queued", "running", "needs_review", "completed", "blocked", "failed")
 OPEN_RUN_STATES = ("running", "needs_review")
 PROGRESS = {"queued": 0, "running": 25, "needs_review": 75, "completed": 100, "blocked": 0, "failed": 0}
-START_ROLES = service.EDIT_ROLES              # owner, estimator
+START_ROLES = service.EDIT_ROLES              # owner, manager, staff
 SUBMIT_ROLES = service.EDIT_ROLES
-REVIEW_ROLES = service.APPROVE_ROLES          # owner, estimator, reviewer
+REVIEW_ROLES = service.APPROVE_ROLES          # owner, manager, staff
 
 
 def plan_trades() -> tuple[str, ...]:
@@ -58,8 +58,8 @@ def _registry(registry=None):
 
 
 def _runner_ctx(ctx: RequestContext) -> RequestContext:
-    """The Runner prices approved quantities itself, so a reviewer's approval can reach the estimate."""
-    return RequestContext(company_id=ctx.company_id, user_id=ctx.user_id, role="estimator", mode=ctx.mode,
+    """The Runner prices approved quantities itself, so an approval can reach the estimate."""
+    return RequestContext(company_id=ctx.company_id, user_id=ctx.user_id, role="owner", mode=ctx.mode,
                           agent="agent:estimate_runner")
 
 

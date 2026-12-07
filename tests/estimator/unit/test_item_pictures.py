@@ -139,8 +139,10 @@ def test_a_quarter_round_is_one_line_its_box_plus_the_shape_premium(db):
     (inc,) = win["calc"]["includes"]
     assert inc["rule"] == "shape_quarter_round" and inc["price_key"] == "wd_shape_quarter_round_sqft"
     assert int(win["unit_cost_cents"]) == base + inc["unit_cost_cents"]        # e.g. $19 + $25 = $44 per sq ft
-    # the shape premium is a sample price until set, so the warning names it
-    assert any("wd_shape_quarter_round_sqft" in w for w in out["warnings"])
+    # the shape premium is a sample price until set, so the warning names it - by its Price Book description (U3)
+    from estimator.pricing.price_book import get_price
+    named = get_price(db, CTX.company_id, "wd_shape_quarter_round_sqft").description
+    assert any(named in w and "wd_shape_quarter_round_sqft" not in w for w in out["warnings"])
     # casing follows the curve: 2 x 52 straight + a quarter of the 52 in circle = 185.7 in, not the box's 208 in
     assert abs(float(lines["casing"]["quantity"]) - 2 * 1.785 * 104 / 12) < 0.1
     assert any("made to order" in w for w in out["warnings"])
@@ -315,7 +317,7 @@ def test_your_photo_replaces_the_built_in_drawing_and_removing_it_brings_it_back
         pictures.remove(db, CTX, CASEMENT)
 
 
-def test_material_items_take_pictures_labor_does_not(db):
+def test_every_price_book_item_takes_a_picture(db):  # labor too since 2026-12-04 (David)
     pictures.save(db, CTX, "price:wd_win_vinyl_impact_sqft", PNG_URL)
     rows = pictures.add_to_prices(db, CTX.company_id, [
         {"price_key": "wd_win_vinyl_impact_sqft", "kind": "material"},
@@ -325,9 +327,15 @@ def test_material_items_take_pictures_labor_does_not(db):
     assert rows[0]["picture"]["source"] == "yours"
     assert rows[1]["picture"]["source"] == "built-in"
     assert rows[2]["picture_ref"] == "price:wd_crank_ea" and "picture" not in rows[2]     # can take one, has none yet
-    assert "picture_ref" not in rows[3]
-    with pytest.raises(InvalidInput, match="not a material"):
-        pictures.save(db, CTX, "price:wd_labor_hr", PNG_URL)
+    assert rows[3]["picture_ref"] == "price:wd_labor_hr" and "picture" not in rows[3]
+    pictures.save(db, CTX, "price:wd_labor_hr", PNG_URL)
+    rows = pictures.add_to_prices(db, CTX.company_id, [{"price_key": "wd_labor_hr", "kind": "labor"}])
+    assert rows[0]["picture"]["source"] == "yours"
+    # a labor line shows the company's own picture on the quote (not a built-in one: labor has none)
+    from estimator.modules import get_registry
+    mod = get_registry().get("windows_doors")
+    assert pictures.line_ref(db, CTX.company_id, mod, {"kind": "labor", "price_key": "wd_labor_hr"}, {}) == "price:wd_labor_hr"
+    assert pictures.line_ref(db, CTX.company_id, mod, {"kind": "labor", "price_key": "wd_other_hr"}, {}) is None
 
 
 @pytest.mark.parametrize("ref, image, words", [

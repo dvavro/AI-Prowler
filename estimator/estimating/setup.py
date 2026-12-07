@@ -24,12 +24,12 @@ STEPS = (
     ("markups", "Overhead, profit and minimum charge"),
     ("price_book_review", "Review sample prices and set your own"),
     ("bid_template", "Bid template and terms"),
-    ("team_approvals", "Team and approvals (who can estimate, review, approve and send)"),
+    ("team_approvals", "Team and approvals (who can do what, and when a second check is needed)"),
     ("ai_check", "AI connection check"),
     ("sample_quote", "Try a sample quote"),
 )
 STEP_IDS = tuple(s for s, _ in STEPS)
-SETUP_ROLES = ("owner",)
+SETUP_ROLES = ("owner", "manager", "staff")
 PROFILE_FIELDS = ("name", "address", "phone", "license_no", "logo_path")
 
 
@@ -138,7 +138,8 @@ def _apply(conn, ctx, step: str, data: dict) -> dict:
         return {"prices_cents": applied}
     if step == "team_approvals":
         # Spec step 8 (Business mode): who can estimate, review, approve and send is set by
-        # the AI-Prowler users and roles (Admin); the Estimator-side setting is the review
+        # the person's AI-Prowler account role (Admin, Users) - owner, manager and staff have
+        # full access, field crew look only. The Estimator-side setting is the review
         # threshold, which lives with the Director settings. Dollars or cents both accepted.
         allowed = ("review_required_over", "review_required_over_cents", "quick_send_limit",
                    "quick_send_limit_cents")
@@ -164,7 +165,7 @@ def _apply(conn, ctx, step: str, data: dict) -> dict:
 
 def setup_step(conn, ctx: RequestContext, step: str, data: dict | None = None, status: str = "done") -> dict:
     if ctx.role not in SETUP_ROLES:
-        raise PermissionDenied("only the owner can run setup", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can run setup", role=ctx.role)
     if step not in STEP_IDS:
         raise InvalidInput(f"step must be one of {STEP_IDS}", field="step")
     if status not in ("done", "skipped"):

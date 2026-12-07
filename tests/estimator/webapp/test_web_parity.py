@@ -57,7 +57,8 @@ def test_pending_list_is_still_pending():
 
 def test_screen_tool_names_follow_the_spec_prefixes():
     prefixes = ("est_", "plan_", "takeoff_", "pricebook_", "bid_", "runner_", "agent_config_", "symbol_",
-                "review_", "how_to_estimate")
+                "review_", "how_to_estimate",
+                "assembly_")          # 2026-12-03: company assemblies (takeoff parity spec F5 names them assembly_*)
     for t in nav.all_tools():
         assert t.startswith(prefixes), t
 

@@ -21,7 +21,6 @@ from estimator.modules.registry import ModuleRegistry
 from estimator.takeoff import llm_takeoff as lt
 
 CTX = personal_context()
-REVIEWER = RequestContext(user_id="rita", role="reviewer")
 NOW = "2026-11-12T10:00:00+00:00"
 REG = ModuleRegistry().load()
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
@@ -225,17 +224,18 @@ def test_set_parsed_and_set_error(db, fake):
     assert got["response_text"] == "not json"                       # the raw reply stays to look at
 
 
-def test_only_owner_and_estimators_can_read(db, fake):
+def test_only_owner_manager_and_staff_can_read(db, fake):
     eid = ai_log.record(db, CTX, provider="claude_api", model="m", role="reviewer",
                         purpose="p", system_prompt="s", user_prompt="u")
-    for ctx in (REVIEWER, RequestContext(user_id="o", role="office"), RequestContext(user_id="f", role="field")):
-        with pytest.raises(PermissionDenied):
-            ai_log.list_entries(db, ctx)
-        with pytest.raises(PermissionDenied):
-            ai_log.get_entry(db, ctx, eid)
-        with pytest.raises(PermissionDenied):
-            ai_log.image_file(db, ctx, eid, 0)
-    assert ai_log.list_entries(db, RequestContext(user_id="e", role="estimator"))["total"] == 1
+    field = RequestContext(user_id="f", role="field")
+    with pytest.raises(PermissionDenied):
+        ai_log.list_entries(db, field)
+    with pytest.raises(PermissionDenied):
+        ai_log.get_entry(db, field, eid)
+    with pytest.raises(PermissionDenied):
+        ai_log.image_file(db, field, eid, 0)
+    for role in ("manager", "staff"):
+        assert ai_log.list_entries(db, RequestContext(user_id="m", role=role))["total"] == 1
 
 
 def test_missing_entry_and_image_raise_not_found(db):

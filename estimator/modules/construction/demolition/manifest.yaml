@@ -44,8 +44,8 @@ questions:
      max: 5000, help: "Footprint of a shed, carport or small outbuilding to tear down and haul away."}
   - {id: protection, label: "Dust walls and floor protection?", type: boolean, default: true, help: "Plastic dust walls and floor covering to protect the rest of the home while work is going on."}
   - {id: hazard_test, label: "Asbestos and lead test first?", type: boolean, default: false, help: "Older homes can have asbestos or lead paint. Testing first keeps the crew and family safe and is often required."}
-  - {id: permit, label: "Pull a demolition permit?", type: boolean, default: false, help: "Many cities require a permit for demolition. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a demolition permit?", type: boolean, default: false, help: "Many cities require a permit for demolition. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 lines:
   - {id: hazard_test, description: "Asbestos and lead testing", kind: other, unit: ea, quantity: "1", price_key: dm_test_ea,

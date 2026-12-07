@@ -307,10 +307,41 @@ def _module_default(conn, ctx, li: dict, calc: dict):
         if sp is None:
             raise InvalidInput(f"no price '{rule.price_key}' in the price book", field="price_default")
         return rule, sp.cost_cents
-    if price.unit != li["unit"]:
+    from estimator.core.units.units import unit_code
+    if unit_code(price.unit) != unit_code(li["unit"]):
         raise InvalidInput(f"your price '{rule.price_key}' is per {price.unit} but this line is per"
                            f" {li['unit']}; fix the price book", field="price_default")
     return rule, price.cost_cents
+
+
+def _change_words(conn, ctx, field: str, old, new) -> str:
+    """One change in the words a person uses (2026-12-05, human-style step 5): "price book item Architectural
+    shingles → 3-tab shingles", "unit cost $98.00 → $95.00", "waste 10% → 15%" - not price keys, cents or fractions."""
+    def money(c):
+        return "—" if c in (None, "") else f"${int(c) / 100:,.2f}"
+
+    def pct(w):
+        try:
+            return f"{float(w) * 100:g}%"
+        except (TypeError, ValueError):
+            return str(w)
+
+    def item(key):
+        if not key:
+            return "none"
+        try:
+            from estimator.estimating.company_assemblies import price_of
+            p = price_of(conn, ctx.company_id, key)
+            return (p or {}).get("description") or str(key).replace("_", " ")
+        except Exception:  # noqa: BLE001 - words only
+            return str(key).replace("_", " ")
+    if field == "price_key":
+        return f"price book item {item(old)} → {item(new)}"
+    if field == "unit_cost_cents":
+        return f"unit cost {money(old)} → {money(new)}"
+    if field == "waste_pct":
+        return f"waste {pct(old)} → {pct(new)}"
+    return f"{field.replace('_', ' ')} {old} → {new}"
 
 
 def update_line_item(conn, ctx: RequestContext, estimate_id: int, rev: int, line_id: int, *, quantity=None,
@@ -356,8 +387,8 @@ def update_line_item(conn, ctx: RequestContext, estimate_id: int, rev: int, line
         if not ov:
             raise InvalidInput(f"line {li['id']} has no hand changes to put back", line_id=li["id"])
         orig = ov["original"]
-        _confirm(confirm, f"Put line {li['id']} back to how it was: " + ", ".join(
-            f"{k} {li[k]} → {orig[k]}" for k in ov["changed"]) + "?", line_id=li["id"], original=orig)
+        _confirm(confirm, f"Put line {li['id']} ({li['description']}) back to how it was priced: " + ", ".join(
+            _change_words(conn, ctx, k, li[k], orig[k]) for k in ov["changed"]) + "?", line_id=li["id"], original=orig)
         calc.pop("override", None)
         with service.transaction(conn):
             conn.execute("UPDATE line_items SET quantity = ?, unit_cost_cents = ?, waste_pct = ?, description = ?,"
@@ -397,15 +428,18 @@ def update_line_item(conn, ctx: RequestContext, estimate_id: int, rev: int, line
     if price_key not in (None, ""):
         key = " ".join(str(price_key).split())
         if key != (li["price_key"] or ""):
-            from estimator.pricing.price_book import get_price
-            price = get_price(conn, ctx.company_id, key)
+            # a trade's sample price can be picked too, as the page offers it (2026-12-05, E3)
+            from estimator.estimating.company_assemblies import price_of
+            price = price_of(conn, ctx.company_id, key)
             if price is None:
                 raise InvalidInput(f"no price '{key}' in the price book", field="price_key")
-            if price.unit != li["unit"]:
-                raise InvalidInput(f"price '{key}' is per {price.unit}, not per {li['unit']}", field="price_key")
+            from estimator.core.units.units import unit_code
+            if unit_code(price["unit"]) != unit_code(li["unit"]):      # "each" fits an "ea" line (2026-12-04)
+                raise InvalidInput(f"that price book item is per {price['unit']}, not per {li['unit']}; add it as its "
+                                   "own line instead", field="price_key")
             changes["price_key"] = key
             if "unit_cost_cents" not in changes:
-                changes["unit_cost_cents"] = price.cost_cents
+                changes["unit_cost_cents"] = price["cost_cents"]
     if price_default:
         rule, cost = _module_default(conn, ctx, li, calc)
         changes["price_key"] = rule.price_key
@@ -429,7 +463,7 @@ def update_line_item(conn, ctx: RequestContext, estimate_id: int, rev: int, line
                 note += "; re-pricing this trade keeps the price book item you picked"
             note += ")"
     _confirm(confirm, f"Change line {li['id']} ({li['description']}): " + ", ".join(
-        f"{k} {li[k]} → {v}" for k, v in changes.items()) + note + "?",
+        _change_words(conn, ctx, k, li[k], v) for k, v in changes.items()) + note + "?",
         line_id=li["id"], changes=changes, override=from_assembly)
     with service.transaction(conn):
         _write_override(conn, ctx, li, changes, reason, now)

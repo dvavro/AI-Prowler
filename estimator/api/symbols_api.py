@@ -4,22 +4,23 @@ The JSON calls behind the three screens, through the same services as the MCP to
 Jamie's agent_manager and runner). Every change asks first (needs_confirmation, then the page sends confirm=true);
 agents never approve symbols; the services check each role again.
 
-  Reviews (owner, estimator, reviewer, field - field looks, owner/estimator/reviewer decide):
+  Reviews (owner, manager, staff, field - field looks, the owner, a manager or a staff member decides):
   GET  /symbol-reviews                       plan sets with symbols found, and how many still need a person
   POST /symbol-detections/review {detection_ids?, action, item_type?, apply_to_matches?, sheet_id?, point?, note?,
                                   confirm?}   approve, reject, relabel, reset or add (symbol_detection_review)
-  POST /symbol-detections/similar {detection_id | sheet_id + box, item_type?, confirm?}   symbol_find_similar
+  POST /symbol-detections/similar {detection_id | sheet_id + box, item_type?, this_sheet_only?, confirm?}
+                                                                                          symbol_find_similar
   GET  /symbol-detections/<id>/crop.png      the detection's thumbnail, cut from its sheet image
   (the detections themselves: GET /plan-sets/<id>/symbols in router.py)
 
-  Symbol Library (owner, estimator, reviewer):
+  Symbol Library (owner, manager, staff):
   GET  /symbol-library?level=&trade=         symbol_library_list
   POST /symbol-library/define {item_type, description?, trade?, code?, assembly_id?, definition_id?,
                                from_detection_ids?, confirm?}                    symbol_define
   GET  /symbol-library/export                the company library as a file (ai-prowler-symbol-library)
   POST /symbol-library/import {data, confirm?}
 
-  Agents (owner, estimator):
+  Agents (owner, manager, staff):
   GET  /agents                               agent_config_get for every trade (read only), recent takeoff runs
   POST /agents/<module_id>                   refused: trade settings are set in AI-Prowler's 🏗 Estimator tab (2026-11-17)
   GET  /runs/<id>                            runner_status
@@ -175,7 +176,7 @@ def route(m: str, sub: str, req, ctx, conn):
         b = _body(req)
         return _ask_first(lambda: review.find_similar(
             conn, ctx, _int(b, "detection_id"), _int(b, "sheet_id"), _nums(b.get("box"), "box", 4),
-            _text(b, "item_type"), b.get("confirm") is True))
+            _text(b, "item_type"), b.get("confirm") is True, this_sheet_only=b.get("this_sheet_only") is True))
 
     mm = _CROP.match(sub)
     if mm and m == "GET":

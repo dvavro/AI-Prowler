@@ -1,0 +1,64 @@
+# Structural steel (2026-12-04, takeoff parity F8): beams and columns priced by the ton (length x weight per foot /
+# 2,000), split into mill steel, shop fabrication (cuts, holes, simple bolted connections, shop primer) and field
+# erection; column base plates, metal deck, fireproofing and crane days on top.
+id: steel
+name: Structural Steel
+version: 0.1.0
+category: construction
+path: both
+description: Structural steel beams and columns priced by the ton - material, fabrication and erection - with column base plates, metal floor or roof deck, fireproofing and crane days.
+minimum_charge: "1500.00"
+keywords: [structural steel, steel beam, steel beams, i-beam, i beam, wide flange, steel column, steel columns, lally column, steel frame, steel erection, metal deck, metal decking, roof deck, fireproofing, ironworker]
+notes:
+  - "Beam sizes, connections and base plates come from the engineer's structural drawings - don't size steel from this estimate."
+  - "A W8x21 is 8 in deep and weighs 21 lb per foot; the second number is the weight per foot this asks for."
+  - "Steel that has to meet a fire rating needs fireproofing or an intumescent coating to the listed assembly."
+
+questions:
+  - {id: beam_lf, label: "Beams (total length)", type: number, unit: lf, default: 0, min: 0, max: 100000,
+     help: "All the beams and girders added up, in linear feet."}
+  - {id: beam_plf, label: "Beam weight per foot in lb (average)", type: number, default: 20, min: 1, max: 1000,
+     help: "The second number of the size: a W10x26 is 26. Use the average when the sizes differ."}
+  - {id: column_lf, label: "Columns (total length)", type: number, unit: lf, default: 0, min: 0, max: 100000,
+     help: "All the columns added up, in linear feet."}
+  - {id: column_plf, label: "Column weight per foot in lb (average)", type: number, default: 25, min: 1, max: 1000,
+     help: "A W8x31 is 31; a 4 in square tube with 1/4 in walls is about 12."}
+  - {id: measured_lb, label: "Steel weight measured from the plans (lb)", type: number, default: 0, min: 0, max: 100000000,
+     help: "Filled in by the plan takeoff: every member's length x its weight per foot, added up. When it's set, it's used instead of the lengths and weights above."}
+  - {id: column_bases, label: "Column base plates", type: integer, default: 0, min: 0, max: 1000,
+     help: "Base plates with anchor bolts, one per column."}
+  - {id: deck_sqft, label: "Metal deck", type: number, unit: sqft, default: 0, min: 0, max: 1000000,
+     help: "Floor or roof deck laid on the steel, in square feet."}
+  - {id: fireproof, label: "Fireproof the steel?", type: boolean, default: false,
+     help: "Spray fireproofing or intumescent paint where the plans call for a fire rating."}
+  - {id: crane_days, label: "Crane days", type: integer, default: 0, min: 0, max: 200,
+     help: "Days of crane and rigging. A basement beam carried in by hand needs none."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Structural work needs a permit almost everywhere. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 50, help: "Special inspections (welds, bolts) or re-inspection fees not already in the permit."}
+
+lines:
+  # tons: the plan takeoff's measured weight when there is one, else the typed lengths x weights per foot
+  - {id: material, description: "Structural steel, mill shapes", kind: material, unit: ton,
+     quantity: "(measured_lb if measured_lb > 0 else beam_lf * beam_plf + column_lf * column_plf) / 2000",
+     price_key: st_steel_ton, when: "measured_lb > 0 or beam_lf * beam_plf + column_lf * column_plf > 0"}
+  - {id: fabrication, description: "Shop fabrication: cuts, holes, simple connections, primer", kind: labor, unit: ton,
+     quantity: "(measured_lb if measured_lb > 0 else beam_lf * beam_plf + column_lf * column_plf) / 2000",
+     price_key: st_fab_ton, when: "measured_lb > 0 or beam_lf * beam_plf + column_lf * column_plf > 0"}
+  - {id: erection, description: "Erect, plumb and bolt up", kind: labor, unit: ton,
+     quantity: "(measured_lb if measured_lb > 0 else beam_lf * beam_plf + column_lf * column_plf) / 2000",
+     price_key: st_erect_ton, when: "measured_lb > 0 or beam_lf * beam_plf + column_lf * column_plf > 0"}
+  - {id: fireproofing, description: "Fireproofing", kind: other, unit: ton,
+     quantity: "(measured_lb if measured_lb > 0 else beam_lf * beam_plf + column_lf * column_plf) / 2000",
+     price_key: st_fireproof_ton,
+     when: "fireproof and (measured_lb > 0 or beam_lf * beam_plf + column_lf * column_plf > 0)"}
+  - {id: bases, description: "Column base plates and anchor bolts", kind: material, unit: ea, quantity: "column_bases",
+     price_key: st_base_ea, when: "column_bases > 0"}
+  - {id: deck, description: "Metal deck", kind: material, unit: sqft, quantity: "deck_sqft",
+     price_key: st_deck_sqft, when: "deck_sqft > 0"}
+  - {id: deck_install, description: "Lay and fasten the deck", kind: labor, unit: sqft, quantity: "deck_sqft",
+     price_key: st_deck_lab_sqft, when: "deck_sqft > 0"}
+  - {id: crane, description: "Crane and rigging", kind: equipment, unit: day, quantity: "crane_days",
+     price_key: st_crane_day, when: "crane_days > 0"}
+  - {id: permit, description: "Structural permit", kind: other, unit: ea, quantity: "1", price_key: st_permit_ea, when: "permit"}
+  - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: st_inspect_ea,
+     when: "inspections > 0"}

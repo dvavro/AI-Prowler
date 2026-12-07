@@ -2,7 +2,7 @@
 
 Rules every write follows:
 - Company scoping: an estimate from another company is reported as not found.
-- Roles: owner and estimator can change estimates; reviewer, office and field can read.
+- Roles: owner, manager and staff can change estimates; field crew can read.
 - Optimistic concurrency: the caller passes the `rev` it last read. If the
   estimate has changed since (another user, chat or agent), StaleRevision is
   raised and nothing is written. Every write bumps `rev`.
@@ -28,9 +28,9 @@ from estimator.pricing.stack import LINE_KINDS, LineInput, Markups, PricingError
 
 EDITABLE_STATUSES = ("draft", "in_review")
 STATUSES = ("draft", "in_review", "approved", "sent", "won", "lost", "expired", "archived")
-EDIT_ROLES = ("owner", "estimator")
-QUICK_ROLES = ("owner", "estimator", "office", "field")   # spec: office and field staff give quick quotes
-APPROVE_ROLES = ("owner", "estimator", "reviewer")
+EDIT_ROLES = ("owner", "manager", "staff")
+QUICK_ROLES = ("owner", "manager", "staff")   # field crew never create or send
+APPROVE_ROLES = ("owner", "manager", "staff")
 CUSTOM_MODULE = "custom"
 
 
@@ -301,14 +301,18 @@ def add_line_item(conn, ctx: RequestContext, estimate_id: int, rev: int, *, kind
         if unit_cost_cents is None:
             if not price_key:
                 raise InvalidInput("give unit_cost_cents or a price_key", field="unit_cost_cents")
-            price = get_price(conn, ctx.company_id, price_key)
+            # 2026-12-05 (human-style step 5, E3): the page's item list offers the trades' sample prices too, and picking
+            # one said "no price ... in the price book"; a trade's sample price is used as the trade itself would
+            from estimator.estimating.company_assemblies import price_of
+            from estimator.core.units.units import unit_code
+            price = price_of(conn, ctx.company_id, price_key)
             if price is None:
                 raise NotFound(f"no price '{price_key}' in the price book", price_key=price_key)
-            if price.unit != unit:
-                raise InvalidInput(f"price '{price_key}' is per {price.unit}, not per {unit}", field="unit")
-            unit_cost_cents = price.cost_cents
-            if price.is_sample:
-                warnings.append(f"'{price_key}' is a sample price; set your own in the price book")
+            if unit_code(price["unit"]) != unit_code(unit):
+                raise InvalidInput(f"that price book item is per {price['unit']}, not per {unit}", field="unit")
+            unit_cost_cents = price["cost_cents"]
+            if price["sample"]:
+                warnings.append(f"“{price['description']}” is a sample price; set your own in the price book")
         if isinstance(unit_cost_cents, bool) or not isinstance(unit_cost_cents, int) or unit_cost_cents < 0:
             raise InvalidInput("unit_cost_cents must be non-negative integer cents", field="unit_cost_cents")
         sid = _section_id(conn, ctx, estimate_id, module_id)

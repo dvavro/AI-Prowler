@@ -29,7 +29,13 @@ def tk_root():
     except tk.TclError:
         pytest.skip("no display")
     root.withdraw()
+    # 2026-12-03 (full regression): an earlier test can leave a Tk root alive, and tk.StringVar() / BooleanVar()
+    # without a master (here and in desk_gui_phone) then attach to that other root's interpreter - the box and
+    # the saved value read two different variables. Make this root the default for the test.
+    old_default = tk._default_root
+    tk._default_root = root
     yield root
+    tk._default_root = old_default
     root.destroy()
 
 

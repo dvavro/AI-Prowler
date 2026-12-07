@@ -207,14 +207,14 @@ def test_edit_project_refuses_an_empty_title_and_a_bad_due_date(call):
 
 def test_edit_project_refuses_roles_that_cannot_edit(call, session_for):
     e = call("POST", f"{API}/estimates", {"title": "Shed slab"}).json()
-    for role in ("reviewer", "office", "field"):
+    for role in ("field",):
         r = call("POST", f"{API}/estimates/{e['id']}/edit", {"title": "Nope"},
                  headers=session_for(role))
         assert r.status == 403 and r.json()["error"] == "permission_denied", role
-    r = call("POST", f"{API}/estimates/{e['id']}/edit", {"title": "Estimator fixed it"},
-             headers=session_for("estimator"))
+    r = call("POST", f"{API}/estimates/{e['id']}/edit", {"title": "Manager fixed it"},
+             headers=session_for("manager"))
     assert r.status == 200, r.body
-    assert call("GET", f"{API}/estimates/{e['id']}").json()["title"] == "Estimator fixed it"
+    assert call("GET", f"{API}/estimates/{e['id']}").json()["title"] == "Manager fixed it"
 
 
 def test_project_page_has_an_edit_button_in_the_page_head():

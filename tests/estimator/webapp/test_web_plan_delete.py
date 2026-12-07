@@ -134,7 +134,7 @@ def test_remove_refuses_roles_that_cannot_edit(call, read_plan_set, session_for)
     ps = read_plan_set["plan_set_id"]
     _read(call, ps)
     a101 = _sheet(call, ps, "A-101")
-    for role in ("reviewer", "office", "field"):
+    for role in ("field",):
         headers = session_for(role)
         r = call("POST", f"{API}/plan-sets/{ps}/remove", {"confirm": True}, headers=headers)
         assert r.status == 403 and r.json()["error"] == "permission_denied", role
@@ -173,9 +173,9 @@ def test_project_endpoint_returns_can_edit(call, read_plan_set, session_for):
     mine = call("GET", f"{API}/estimates/{est}/project").json()
     assert mine["can_edit"] is True          # owner
     assert mine["can_upload"] is True
-    office = call("GET", f"{API}/estimates/{est}/project",
-                  headers=session_for("office")).json()
-    assert office["can_edit"] is False       # office can upload but cannot remove plans
-    assert office["can_upload"] is True
+    staff = call("GET", f"{API}/estimates/{est}/project",
+                 headers=session_for("staff")).json()
+    assert staff["can_edit"] is True       # staff can edit and remove plans
+    assert staff["can_upload"] is True
     plans = call("GET", f"{API}/plans").json()
     assert plans["can_edit"] is True

@@ -1,6 +1,7 @@
 """The Estimates screen (Coder 2 Sprint 8): one estimate's trades and lines, linked both ways to the measurements
 behind them, plus the estimate tools the screen mirrors (est_get_estimate, est_add_line_item, est_calculate,
-est_validate, est_scenarios / est_choose_scenario, est_compare_history, est_create_revision).
+est_validate, est_scenarios / est_choose_scenario, est_compare_history, est_create_revision,
+    est_create_change_order).
 
   GET  /estimates/<id>/detail               the estimate (costs hidden for roles that can't see margins), the links
                                             (estimator/api/links.py), saved options, and what I may do
@@ -15,11 +16,14 @@ est_validate, est_scenarios / est_choose_scenario, est_compare_history, est_crea
                                                                     est_update_line_item (change, revert or remove; asks first)
   POST /estimates/<id>/calculate {rev}                              est_calculate
   POST /estimates/<id>/revision {change_summary, confirm?}          est_create_revision (asks first)
+  POST /estimates/<id>/change-order {change_summary, confirm?}     est_create_change_order (asks first)
   POST /estimates/<id>/use-measurements {module_id, rev, confirm?}  re-price a trade with its approved measurements
                                                                     (est_quick_answer with takeoff_list's totals; asks)
    GET  /estimates/<id>/inspection-review                              the latest Inspector code review per trade, if any
    POST /estimates/<id>/inspection-review {zip_code?, module_id?}     run the Inspector's code review (one trade, or all construction trades on the estimate)
    POST /estimates/<id>/inspection-review/<review_id>/apply {item_id, rev}   add a suggested item as a line
+   GET  /estimates/<id>/tax-review                                    the latest Tax collector review, if any
+   POST /estimates/<id>/tax-review {zip_code?, building_type?}        run the Tax collector's tax review (one LLM call for the whole estimate; read-only)
    GET  /estimates/<id>/bom                                   the bill of materials: material lines per construction trade
    POST /estimates/<id>/bom/ordered {section_id, item_key, ordered}   tick a BOM item ordered (or untick it)
   POST /estimates/<id>/update-from-plans {rev, confirm?}           every trade re-priced with its approved measurements
@@ -39,11 +43,12 @@ _ACTION = re.compile(r"^/estimates/(\d+)/(options|options/choose|lines|calculate
 _LINE = re.compile(r"^/estimates/(\d+)/lines/(\d+)$")
 _BOM = re.compile(r"^/estimates/(\d+)/bom(?:/(ordered))?$")
 _INSPECTION = re.compile(r"^/estimates/(\d+)/inspection-review(?:/(\d+)/apply)?$")
+_TAX = re.compile(r"^/estimates/(\d+)/tax-review$")
 
 
 def handles(sub: str) -> bool:
     return bool(_DETAIL.match(sub) or _ACTION.match(sub) or _LINE.match(sub) or _BOM.match(sub)
-                or _INSPECTION.match(sub))
+                or _INSPECTION.match(sub) or _TAX.match(sub))
 
 
 def _refuse(message: str, status: int = 400, error: str = "invalid_input"):
@@ -124,7 +129,7 @@ def _update_from_plans(conn, ctx, eid: int, b: dict, confirm: bool, see: bool):
     from estimator.estimating import quick, reopen, service
     from estimator.modules import get_registry
     if ctx.role not in service.EDIT_ROLES:
-        raise _refuse("only owners and estimators re-price trades", 403, "permission_denied")
+        raise _refuse("only the owner, a manager or a staff member can re-price trades", 403, "permission_denied")
     rev = _rev(b)
     reg = get_registry()
     est = service.get_estimate(conn, ctx, eid)
@@ -246,12 +251,26 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                                            price_key=_text(b, "price_key", 100) or None, quantity=qty,
                                            unit_cost_cents=cost)
         return _json(200, redact(out, see))
+    tm = _TAX.match(sub)
+    if tm:
+        from estimator.estimating import tax_review
+        eid = int(tm.group(1))
+        if m == "GET":
+            review = tax_review.latest_review(conn, ctx.company_id, eid)
+            return _ok(review=redact(review, see) if review else None)
+        if m != "POST":
+            return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")
+        b = _body(req)
+        out = tax_review.run_review(
+            conn, ctx, eid, _text(b, "zip_code", 10) or None, _text(b, "building_type", 20) or None)
+        return _json(200, redact(out, see))
     mm = _DETAIL.match(sub) or _ACTION.match(sub)
     eid, what = int(mm.group(1)), mm.group(2)
 
     if what == "detail" and m == "GET":
         from estimator.estimating import reopen
         from estimator.estimating import inspection_review
+        from estimator.estimating import tax_review
         est = service.get_estimate(conn, ctx, eid)
         editable = est["status"] in service.EDITABLE_STATUSES
         since = reopen.changes_since_approval(conn, ctx, eid) if editable else None
@@ -271,7 +290,9 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                    bom=redact(bom.bom_for_estimate(conn, ctx.company_id, eid), see),
                    inspector=inspection_review.inspector_setting(conn, ctx.company_id),
                    inspection_reviews=redact(list(inspection_review.latest_reviews(conn, ctx.company_id, eid).values()), see),
-                   reviewable_trades=inspection_review.reviewable_on(est))
+                   reviewable_trades=inspection_review.reviewable_on(est),
+                   tax_collector=tax_review.tax_collector_setting(conn, ctx.company_id),
+                   tax_review=redact(tax_review.latest_review(conn, ctx.company_id, eid), see))
 
     if what == "validate" and m == "GET":
         return _json(200, redact(validate.validate(conn, ctx, eid), see))
@@ -353,7 +374,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
         if not module_id:
             raise _refuse("say which trade (module_id)")
         if ctx.role not in service.EDIT_ROLES:
-            raise _refuse("only owners and estimators re-price trades", 403, "permission_denied")
+            raise _refuse("only the owner, a manager or a staff member can re-price trades", 403, "permission_denied")
         reg = get_registry()
         try:
             mod = reg.get(module_id)

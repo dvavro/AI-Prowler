@@ -43,9 +43,9 @@ questions:
   - {id: walk_gates, label: "Walk gates", type: integer, default: 0, min: 0, max: 20, help: "Single gates people walk through."}
   - {id: drive_gates, label: "Drive (double) gates", type: integer, default: 0, min: 0, max: 10, help: "Wide double gates for cars, trailers or RVs."}
   - {id: remove_old, label: "Remove the old fence?", type: boolean, default: false, help: "Tear out and haul away the old fence first."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Many cities require a permit for fences or walls, especially taller ones. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
-  - {id: survey, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Many cities require a permit for fences or walls, especially taller ones. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: survey, more: true, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
 
 scenarios:
   - {id: good, label: "Good: wood privacy", answers: {material: wood}}

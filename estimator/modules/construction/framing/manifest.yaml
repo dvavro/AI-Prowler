@@ -25,6 +25,7 @@ questions:
       - {value: "9", label: "9 ft", factor: "9"}
       - {value: "10", label: "10 ft", factor: "10"}
   - id: stud_size
+    more: true
     help: "2x4 is standard for inside walls. 2x6 is used for outside walls and walls with plumbing."
     label: "Studs"
     type: choice
@@ -34,6 +35,7 @@ questions:
       - {value: 2x4, label: "2x4", factor: "1"}
       - {value: 2x6, label: "2x6 (exterior, plumbing walls)", factor: "2"}
   - id: spacing
+    more: true
     help: "Distance between studs. 16 in is standard and stronger; 24 in uses less lumber."
     label: "Stud spacing"
     type: choice
@@ -47,9 +49,9 @@ questions:
   - {id: floor_sqft, label: "Floor to frame (joists and subfloor)", type: number, unit: sqft, default: 0, min: 0,
      max: 100000, help: "Floor area to frame with joists and cover with subfloor."}
   - {id: trusses, label: "Roof trusses to set", type: integer, default: 0, min: 0, max: 500, help: "Number of pre-built roof trusses to set in place."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Framing usually needs a building permit and inspection. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
-  - {id: survey, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Framing usually needs a building permit and inspection. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: survey, more: true, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
 
 lines:
   # stud lumber in linear feet so taller walls cost more: studs x wall height

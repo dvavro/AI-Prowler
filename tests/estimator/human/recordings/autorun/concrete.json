@@ -1,0 +1,19 @@
+{
+  "feature": "autorun",
+  "trade": "concrete",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "352c7a7b2339428dd95b2e080df29ae4b73cdf8462e30203f59661e5983abbee",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "foundation_sheet_id": 1,
+    "slab_width_ft": "28'-0\"",
+    "slab_length_ft": "40'-0\"",
+    "footer_size": null,
+    "footer_bar": null,
+    "slab_thickness": "4\"",
+    "confidence": 0.95,
+    "notes": "Horizontal dimension 40'-0\" and vertical dimension 28'-0\" read from dimension lines; note '4\" SLAB ON GRADE, THICKENED EDGE FOOTING' but no footing size or bar is printed."
+  },
+  "sheet": "S-101 FOUNDATION PLAN"
+}

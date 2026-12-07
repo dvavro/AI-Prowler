@@ -1,4 +1,4 @@
-"""Director settings, per company. Defaults apply until the owner changes them."""
+"""Director settings, per company. Defaults apply until changed in Settings."""
 from __future__ import annotations
 
 import re
@@ -10,7 +10,7 @@ from estimator.estimating import service
 
 DEFAULTS = {
     "quick_send_limit_cents": 10000,     # $100: quotes at or under this can be sent with one tap
-    "review_required_over_cents": 50000,  # $500: standard estimates over this need a Reviewer's sign-off
+    "review_required_over_cents": 50000,  # $500: standard estimates over this need a second check
     "calendar_booking_enabled": False,   # Director may book site visits on AI-Prowler's calendar
     "customer_intake_enabled": False,    # customers talking to the Director directly (later release)
     "follow_up_days": 5,
@@ -27,7 +27,7 @@ DEFAULTS = {
 BOOL_KEYS = ("calendar_booking_enabled", "customer_intake_enabled", "briefing_enabled", "watcher_enabled",
              "auto_expire_bids")
 CHANNELS = ("chat", "pwa", "email")
-SETTINGS_ROLES = ("owner",)
+SETTINGS_ROLES = ("owner", "manager", "staff")
 _COLUMNS = tuple(DEFAULTS)
 
 
@@ -66,7 +66,7 @@ def _bool(value, name):
 
 def update_settings(conn, ctx: RequestContext, changes: dict) -> dict:
     if ctx.role not in SETTINGS_ROLES:
-        raise PermissionDenied("only the owner can change Director settings", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can change Director settings", role=ctx.role)
     unknown = sorted(set(changes) - set(DEFAULTS))
     if unknown:
         raise InvalidInput(f"unknown settings: {unknown}", valid=sorted(DEFAULTS))

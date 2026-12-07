@@ -1,0 +1,126 @@
+{
+  "feature": "inspector",
+  "trade": "siding",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force at this address",
+        "code_ref": "FBC 8th Edition (2023) Residential / Building",
+        "status": "flag",
+        "note": "Florida has a statewide code, so the Florida Building Code, 8th Edition (2023) governs, together with the Florida Residential volume and the state energy code. The permit application date sets the edition. The 9th Edition (2026) takes effect later, so confirm which edition applies. New Smyrna Beach or Volusia County may add local amendments, such as wind-borne debris or coastal rules. Confirm the edition and any amendments with the building department (verify with the AHJ).",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_design_loads",
+        "description": "Design criteria: wind, debris region, snow, frost, seismic",
+        "code_ref": "FBC-R Table R301.2",
+        "status": "flag",
+        "note": "Typical values for coastal Volusia County, to be verified with the AHJ: ultimate design wind speed roughly 130-140 mph (Risk Category II). It is a wind-borne debris region near the coast, but it is not the High-Velocity Hurricane Zone (that is Miami-Dade and Broward). Ground snow load is 0 psf. Frost depth is 0 in. Seismic Design Category is A (negligible). Climate Zone is 2A (hot-humid). The wind speed drives fastener type and spacing and the product approval design pressure for the siding. Confirm the exact wind speed and exposure for 1500 Shadow Pines Dr, since it varies with the distance from the coast.",
+        "suggested_action": null
+      },
+      {
+        "id": "wrb",
+        "description": "Water-resistive barrier behind the siding",
+        "code_ref": "R703.2",
+        "status": "pass",
+        "note": "House wrap is priced for 18.2 sq, the same area as the siding. Confirm the product is rated as a WRB. Lap and seal the seams and integrate it with the window and door flashing.",
+        "suggested_action": null
+      },
+      {
+        "id": "flashing",
+        "description": "Flashing at openings, intersections and penetrations",
+        "code_ref": "R703.4",
+        "status": "missing",
+        "note": "The estimate has 192 lf of J-channel and trim, which is trim and not flashing. It has no line for flashing tape, head flashing or sill pans at the 12 windows and doors. It also has none for roof-to-wall intersections or penetrations such as hose bibs, vents and lights. Add flashing, and install it shingle-fashion, integrated with the WRB.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 12,
+          "unit": "ea",
+          "description": "Flashing kit per opening (flashing tape, head flashing and sill pan) plus penetration flashing. No matching price-book item, so add a custom line."
+        }
+      },
+      {
+        "id": "fastener_penetration",
+        "description": "Siding fasteners penetrate at least 1-1/2 in into framing",
+        "code_ref": "R703.3.4",
+        "status": "flag",
+        "note": "The estimate has no fastener line, so nothing shows the fastener length or type. Confirm that the nails or screws for the fiber cement penetrate at least 1-1/2 in into the framing and are corrosion-resistant (hot-dip galvanized or stainless is advisable at the coast). Also confirm they follow the manufacturer's instructions and the product approval for this wind zone. Check the sheathing thickness when you choose the fastener length.",
+        "suggested_action": null
+      },
+      {
+        "id": "stucco",
+        "description": "Stucco applied per R703.7 with a WRB behind it",
+        "code_ref": "R703.7",
+        "status": "pass",
+        "note": "Not applicable. The material is fiber cement lap siding and no stucco is in the scope. If any stucco is added later, it needs a WRB behind it.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for zip 32168",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building Department if the address is inside city limits. Otherwise it is the Volusia County building and permitting office. Zip 32168 may include unincorporated areas, so confirm whether 1500 Shadow Pines Dr is in or out of city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "missing",
+        "note": "The estimate answers 'Pull a permit: no' and has no permit line. This job removes the old siding and installs new WRB, flashing and fiber cement on the whole house, and that generally needs a permit in Florida. Confirm with the building department, then add a permit line.",
+        "suggested_action": {
+          "price_key": "sd_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Siding permit"
+        }
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether the work is exempt from a permit",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "Full re-siding with a new WRB is generally not covered by the state's exempt list, which covers minor repair and cosmetic work. Any local exemption varies by jurisdiction. Verify with the AHJ, and do not assume this job is exempt.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate",
+        "code_ref": "Local fee schedule",
+        "status": "missing",
+        "note": "There is no permit fee on the estimate. The fee comes from the local fee schedule and may be based on the job value, so ask the permitting office. The 'Inspections to schedule' count is 0, and a job like this normally has inspections, such as a WRB or sheathing inspection and a final. Ask the office whether they are included in the fee. The sample permit price is only a placeholder (see the suggestion under permit_required).",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not show who pulls the permit or the contractor license. The permit must be pulled by a contractor holding the proper state license or registration, plus any local business tax receipt the city or county requires, or by the owner as an owner-builder where the rules allow it. Confirm the license and insurance on file before applying.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "A Notice of Commencement is required when the contract exceeds the statutory amount. A full fiber cement re-side will likely exceed that amount, so confirm the current threshold. The owner records it with the Volusia County Clerk (Official Records), and a copy is posted on site and usually submitted with the permit application. Ask the building department about its timing rules.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_product_approval",
+        "description": "Florida Product Approval for siding and soffit",
+        "code_ref": "Rule 61G20-3, F.A.C.",
+        "status": "flag",
+        "note": "The estimate does not name the fiber cement siding or soffit product. Choose products with a current Florida Product Approval (FL number) or a Miami-Dade NOA that covers the design pressure for this wind zone. Submit the approvals with the permit application. Verify with the AHJ what it needs for the soffit and fascia.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

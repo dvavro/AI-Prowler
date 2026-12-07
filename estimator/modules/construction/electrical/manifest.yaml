@@ -42,25 +42,25 @@ questions:
   # 2026-11-21 merge: help text on every question (Jamie's hover-help change), kept with the per-type counts.
   - {id: outlets, label: "Outlets (standard duplex)", type: integer, default: 0, min: 0, max: 1000,
      help: "Number of standard wall outlets to install."}
-  - {id: usb_outlets, label: "USB outlets", type: integer, default: 0, min: 0, max: 200,
+  - {id: usb_outlets, more: true, label: "USB outlets", type: integer, default: 0, min: 0, max: 200,
      help: "Wall outlets with built-in USB charging ports."}
-  - {id: quad_outlets, label: "Quad outlets (4-plex)", type: integer, default: 0, min: 0, max: 200,
+  - {id: quad_outlets, more: true, label: "Quad outlets (4-plex)", type: integer, default: 0, min: 0, max: 200,
      help: "Four-plug outlets in a two-gang box, e.g. behind a TV or desk."}
-  - {id: floor_boxes, label: "Floor boxes", type: integer, default: 0, min: 0, max: 100,
+  - {id: floor_boxes, more: true, label: "Floor boxes", type: integer, default: 0, min: 0, max: 100,
      help: "Outlets set in the floor, with a floor-rated box and cover."}
-  - {id: wp_outlets, label: "Weatherproof outdoor outlets (GFCI, in-use cover)", type: integer, default: 0, min: 0,
+  - {id: wp_outlets, more: true, label: "Weatherproof outdoor outlets (GFCI, in-use cover)", type: integer, default: 0, min: 0,
      max: 100, help: "Outdoor outlets: GFCI protected, with a cover that stays closed while something is plugged in."}
   # 2026-11-19 (David): switches are counted by type - each is a different part to order (the BOM lists them apart).
   # An older estimate's "switches" count reads as single-pole switches.
   - {id: switches, label: "Single-pole switches", type: integer, default: 0, min: 0, max: 1000,
      help: "Number of ordinary light switches (one switch controls the light)."}
-  - {id: switches_3way, label: "3-way switches", type: integer, default: 0, min: 0, max: 500,
+  - {id: switches_3way, more: true, label: "3-way switches", type: integer, default: 0, min: 0, max: 500,
      help: "Switches that work in pairs, so one light is controlled from two places (stairs, hallways)."}
-  - {id: switches_4way, label: "4-way switches", type: integer, default: 0, min: 0, max: 200,
+  - {id: switches_4way, more: true, label: "4-way switches", type: integer, default: 0, min: 0, max: 200,
      help: "The middle switch when one light is controlled from three or more places."}
-  - {id: dimmers, label: "Dimmer switches", type: integer, default: 0, min: 0, max: 500,
+  - {id: dimmers, more: true, label: "Dimmer switches", type: integer, default: 0, min: 0, max: 500,
      help: "Switches that dim the lights."}
-  - {id: occupancy_switches, label: "Occupancy sensor switches", type: integer, default: 0, min: 0, max: 200,
+  - {id: occupancy_switches, more: true, label: "Occupancy sensor switches", type: integer, default: 0, min: 0, max: 200,
      help: "Switches that turn the light on when someone walks in and off when the room is empty."}
   - {id: gfci, label: "GFCI outlets", type: integer, default: 0, min: 0, max: 500,
      help: "Outlets with built-in shock protection, needed in kitchens, bathrooms, garages and outdoors."}
@@ -70,15 +70,15 @@ questions:
      help: "Light fixtures mounted on the ceiling."}
   - {id: recessed_lights, label: "Recessed lights (cans)", type: integer, default: 0, min: 0, max: 1000,
      help: "Lights set into the ceiling (cans or wafer lights)."}
-  - {id: wall_lights, label: "Wall lights (sconces)", type: integer, default: 0, min: 0, max: 500,
+  - {id: wall_lights, more: true, label: "Wall lights (sconces)", type: integer, default: 0, min: 0, max: 500,
      help: "Light fixtures mounted on a wall."}
-  - {id: pendant_lights, label: "Pendant lights", type: integer, default: 0, min: 0, max: 300,
+  - {id: pendant_lights, more: true, label: "Pendant lights", type: integer, default: 0, min: 0, max: 300,
      help: "Lights that hang down from the ceiling, e.g. over a kitchen island."}
-  - {id: undercabinet_lights, label: "Under-cabinet lights", type: integer, default: 0, min: 0, max: 300,
+  - {id: undercabinet_lights, more: true, label: "Under-cabinet lights", type: integer, default: 0, min: 0, max: 300,
      help: "Lights mounted under the kitchen cabinets."}
-  - {id: exterior_lights, label: "Exterior lights (floods, porch lights)", type: integer, default: 0, min: 0, max: 300,
+  - {id: exterior_lights, more: true, label: "Exterior lights (floods, porch lights)", type: integer, default: 0, min: 0, max: 300,
      help: "Outdoor lights: porch lights, wall packs and flood lights."}
-  - {id: exit_emergency_lights, label: "Exit signs and emergency lights", type: integer, default: 0, min: 0, max: 300,
+  - {id: exit_emergency_lights, more: true, label: "Exit signs and emergency lights", type: integer, default: 0, min: 0, max: 300,
      help: "Lit exit signs and battery-backed emergency lights, mostly in commercial buildings."}
   - {id: fans, label: "Ceiling fans", type: integer, default: 0, min: 0, max: 200,
      help: "Number of ceiling fans to install, including a fan-rated box."}
@@ -100,9 +100,10 @@ questions:
   # 2026-11-20 (David): the smoke detectors and the main panel on the plan are counted too.
   - {id: smoke_detectors, label: "Smoke detectors (hardwired)", type: integer, default: 0, min: 0, max: 200,
      help: "Hardwired and interconnected, with battery backup; each gets a box and goes on a lighting circuit."}
-  - {id: main_panels, label: "Main panels (new service)", type: integer, default: 0, min: 0, max: 10,
+  - {id: main_panels, more: true, label: "Main panels (new service)", type: integer, default: 0, min: 0, max: 10,
      help: "A new main panel and service on a new build. For an existing house use Panel work (subpanel or upgrade) instead - an upgrade and a new main panel aren't priced together."}
   - id: box_material
+    more: true
     help: "Plastic boxes are standard in homes. Metal boxes are needed for some commercial jobs and certain codes."
     label: "Box material"
     type: choice
@@ -120,20 +121,21 @@ questions:
   - {id: circuits_15a, label: "Dedicated 15 Amp circuits (microwave, disposal, fridge)", type: integer, default: 0, min: 0,
      max: 100, help: "Separate 15 Amp circuits for things like a microwave, garbage disposal or fridge."}
   # 2026-11-20 (David): the range and dryer plug into their own 240 V receptacles - a part to order.
-  - {id: range_receptacles, label: "Range receptacles (240 V, NEMA 14-50)", type: integer, default: 0, min: 0, max: 20,
+  - {id: range_receptacles, more: true, label: "Range receptacles (240 V, NEMA 14-50)", type: integer, default: 0, min: 0, max: 20,
      help: "The 240 V outlet an electric range plugs into."}
-  - {id: dryer_receptacles, label: "Dryer receptacles (240 V, NEMA 14-30)", type: integer, default: 0, min: 0, max: 20,
+  - {id: dryer_receptacles, more: true, label: "Dryer receptacles (240 V, NEMA 14-30)", type: integer, default: 0, min: 0, max: 20,
      help: "The 240 V outlet an electric dryer plugs into."}
   # 2026-11-20 (David: "add any new symbols needed"): equipment the code wants a disconnect in sight of - the A/C
   # condenser (NEC 440.14) and, unless its breaker locks off, the water heater (NEC 422.31).
-  - {id: disconnects, label: "Equipment disconnects (A/C, water heater)", type: integer, default: 0, min: 0, max: 50,
+  - {id: disconnects, more: true, label: "Equipment disconnects (A/C, water heater)", type: integer, default: 0, min: 0, max: 50,
      help: "A 60 A non-fused disconnect at each A/C condenser (NEC 440.14), and at the water heater unless its breaker can be locked off (NEC 422.31)."}
   # 2026-11-20 (David): the real number of branch circuits (the panel schedule's C-1, C-2 ...) gives the breaker count;
   # 0 estimates one circuit per 10 devices.
-  - {id: branch_circuits, label: "Branch circuits (from the panel schedule)", type: integer, default: 0, min: 0, max: 200,
+  - {id: branch_circuits, more: true, label: "Branch circuits (from the panel schedule)", type: integer, default: 0, min: 0, max: 200,
      help: "The 15 and 20 Amp circuits on the panel schedule (C-1, C-2 ...), not the 30 Amp ones. 0 = estimate one circuit per 10 devices."}
   # 2026-11-20 (David): the 2020 NEC (210.12) wants AFCI protection on nearly every 15 and 20 Amp circuit in a home.
   - id: breaker_type
+    more: true
     label: "Branch breakers"
     type: choice
     default: afci
@@ -143,70 +145,70 @@ questions:
       - {value: standard, label: "Standard breakers", factor: "1"}
       - {value: afci, label: "AFCI breakers (code for homes)", factor: "2"}
       - {value: dual, label: "Dual-function AFCI/GFCI breakers", factor: "3"}
-  - {id: low_voltage, label: "Data or TV drops", type: integer, default: 0, min: 0, max: 500,
+  - {id: low_voltage, more: true, label: "Data or TV drops", type: integer, default: 0, min: 0, max: 500,
      help: "Network (data) or TV cable outlets to run."}
   # 2026-11-19 (David): cable measured by the wiring takeoff (Measure screen, Wiring run), one question per size.
   # When any is filled in, these lines price the cable and the 'average run per device' lines step aside.
-  - {id: wire_14_2_ft, label: "Measured cable 14/2 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_14_2_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 14/2 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 14/2 cable measured by Run wiring (15 Amp lighting circuits)."}
-  - {id: wire_14_3_ft, label: "Measured cable 14/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_14_3_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 14/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 14/3 cable measured by Run wiring (3-way switch runs on 15 Amp circuits)."}
-  - {id: wire_12_2_ft, label: "Measured cable 12/2 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_12_2_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 12/2 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 12/2 cable measured by Run wiring (20 Amp outlet circuits)."}
-  - {id: wire_12_3_ft, label: "Measured cable 12/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_12_3_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 12/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 12/3 cable measured by Run wiring (3-way runs and shared circuits on 20 Amp)."}
-  - {id: wire_10_2_ft, label: "Measured cable 10/2 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_10_2_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 10/2 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 10/2 cable measured by Run wiring (30 Amp circuits, e.g. a water heater)."}
-  - {id: wire_10_3_ft, label: "Measured cable 10/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_10_3_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 10/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 10/3 cable measured by Run wiring (30 Amp 240 V circuits, e.g. a dryer)."}
-  - {id: wire_8_3_ft, label: "Measured cable 8/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_8_3_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 8/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 8/3 cable measured by Run wiring (40 Amp circuits, e.g. a cooktop)."}
-  - {id: wire_6_3_ft, label: "Measured cable 6/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: wire_6_3_ft, more: "Wiring takeoff (from plans)", label: "Measured cable 6/3 (wiring takeoff)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 6/3 cable measured by Run wiring (50 Amp circuits, e.g. a range or EV charger)."}
   # 2026-11-23 (David: "a metal shed ... mount the conduit on top of the steel ... adding power after a house is built,
   # outside the walls ... include a basic expansion coefficient"): surface conduit measured by Run wiring with the wiring
   # method set to EMT or PVC (estimator/takeoff/conduit.py) - the pipe, its fittings, THHN wire instead of cable.
-  - {id: thhn_14_ft, label: "Measured THHN 14 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
+  - {id: thhn_14_ft, more: "Wiring takeoff (from plans)", label: "Measured THHN 14 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
      help: "Feet of 14 AWG THHN pulled in conduit: each circuit's conductors and ground times its length."}
-  - {id: thhn_12_ft, label: "Measured THHN 12 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
+  - {id: thhn_12_ft, more: "Wiring takeoff (from plans)", label: "Measured THHN 12 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
      help: "Feet of 12 AWG THHN pulled in conduit (20 Amp circuits)."}
-  - {id: thhn_10_ft, label: "Measured THHN 10 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
+  - {id: thhn_10_ft, more: "Wiring takeoff (from plans)", label: "Measured THHN 10 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
      help: "Feet of 10 AWG THHN pulled in conduit (30 Amp circuits)."}
-  - {id: thhn_8_ft, label: "Measured THHN 8 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
+  - {id: thhn_8_ft, more: "Wiring takeoff (from plans)", label: "Measured THHN 8 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
      help: "Feet of 8 AWG THHN pulled in conduit (40 Amp circuits)."}
-  - {id: thhn_6_ft, label: "Measured THHN 6 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
+  - {id: thhn_6_ft, more: "Wiring takeoff (from plans)", label: "Measured THHN 6 AWG (wiring, in conduit)", type: number, unit: ft, default: 0, min: 0, max: 200000,
      help: "Feet of 6 AWG THHN pulled in conduit (50 Amp circuits)."}
-  - {id: emt_050_ft, label: "Measured 1/2 in EMT (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: emt_050_ft, more: "Wiring takeoff (from plans)", label: "Measured 1/2 in EMT (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 1/2 in EMT on the surface, measured by Run wiring."}
-  - {id: emt_075_ft, label: "Measured 3/4 in EMT (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: emt_075_ft, more: "Wiring takeoff (from plans)", label: "Measured 3/4 in EMT (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 3/4 in EMT (home runs carrying several circuits)."}
-  - {id: emt_100_ft, label: "Measured 1 in EMT (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: emt_100_ft, more: "Wiring takeoff (from plans)", label: "Measured 1 in EMT (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 1 in EMT."}
-  - {id: pvc_050_ft, label: "Measured 1/2 in PVC (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: pvc_050_ft, more: "Wiring takeoff (from plans)", label: "Measured 1/2 in PVC (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 1/2 in Schedule 40 PVC (outside, or PVC throughout)."}
-  - {id: pvc_075_ft, label: "Measured 3/4 in PVC (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: pvc_075_ft, more: "Wiring takeoff (from plans)", label: "Measured 3/4 in PVC (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 3/4 in Schedule 40 PVC."}
-  - {id: pvc_100_ft, label: "Measured 1 in PVC (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
+  - {id: pvc_100_ft, more: "Wiring takeoff (from plans)", label: "Measured 1 in PVC (wiring)", type: number, unit: ft, default: 0, min: 0, max: 100000,
      help: "Feet of 1 in Schedule 40 PVC."}
-  - {id: emt_elbows, label: "EMT 90-degree elbows (wiring)", type: integer, default: 0, min: 0, max: 5000}
-  - {id: emt_couplings, label: "EMT couplings (wiring)", type: integer, default: 0, min: 0, max: 5000}
-  - {id: emt_connectors, label: "EMT box connectors (wiring)", type: integer, default: 0, min: 0, max: 5000}
-  - {id: emt_straps, label: "EMT straps (wiring)", type: integer, default: 0, min: 0, max: 20000}
-  - {id: emt_expansion, label: "EMT expansion fittings (wiring)", type: integer, default: 0, min: 0, max: 1000,
+  - {id: emt_elbows, more: "Wiring takeoff (from plans)", label: "EMT 90-degree elbows (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: emt_couplings, more: "Wiring takeoff (from plans)", label: "EMT couplings (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: emt_connectors, more: "Wiring takeoff (from plans)", label: "EMT box connectors (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: emt_straps, more: "Wiring takeoff (from plans)", label: "EMT straps (wiring)", type: integer, default: 0, min: 0, max: 20000}
+  - {id: emt_expansion, more: "Wiring takeoff (from plans)", label: "EMT expansion fittings (wiring)", type: integer, default: 0, min: 0, max: 1000,
      help: "Where a straight EMT run moves 1/4 in or more over the temperature swing (6.5e-6 in/in/F, NEC 300.7(B))."}
-  - {id: pvc_elbows, label: "PVC 90-degree elbows (wiring)", type: integer, default: 0, min: 0, max: 5000}
-  - {id: pvc_couplings, label: "PVC couplings (wiring)", type: integer, default: 0, min: 0, max: 5000}
-  - {id: pvc_connectors, label: "PVC male adapters (wiring)", type: integer, default: 0, min: 0, max: 5000}
-  - {id: pvc_straps, label: "PVC straps (wiring)", type: integer, default: 0, min: 0, max: 20000}
-  - {id: pvc_expansion, label: "PVC expansion couplings (wiring)", type: integer, default: 0, min: 0, max: 1000,
+  - {id: pvc_elbows, more: "Wiring takeoff (from plans)", label: "PVC 90-degree elbows (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: pvc_couplings, more: "Wiring takeoff (from plans)", label: "PVC couplings (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: pvc_connectors, more: "Wiring takeoff (from plans)", label: "PVC male adapters (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: pvc_straps, more: "Wiring takeoff (from plans)", label: "PVC straps (wiring)", type: integer, default: 0, min: 0, max: 20000}
+  - {id: pvc_expansion, more: "Wiring takeoff (from plans)", label: "PVC expansion couplings (wiring)", type: integer, default: 0, min: 0, max: 1000,
      help: "Where a straight PVC run moves 1/4 in or more over the temperature swing (3.38e-5 in/in/F, NEC 352.44)."}
-  - {id: conduit_bodies, label: "Conduit bodies / LBs (wiring)", type: integer, default: 0, min: 0, max: 1000}
-  - {id: surface_boxes, label: "Surface boxes with raised covers (wiring)", type: integer, default: 0, min: 0, max: 5000,
+  - {id: conduit_bodies, more: "Wiring takeoff (from plans)", label: "Conduit bodies / LBs (wiring)", type: integer, default: 0, min: 0, max: 1000}
+  - {id: surface_boxes, more: "Wiring takeoff (from plans)", label: "Surface boxes with raised covers (wiring)", type: integer, default: 0, min: 0, max: 5000,
      help: "Boxes for conduit work, in place of the plastic or metal wall boxes."}
-  - {id: wp_boxes, label: "Weatherproof boxes (wiring)", type: integer, default: 0, min: 0, max: 5000}
+  - {id: wp_boxes, more: "Wiring takeoff (from plans)", label: "Weatherproof boxes (wiring)", type: integer, default: 0, min: 0, max: 5000}
   - {id: avg_run_ft, label: "Average wire run per device", type: number, unit: ft, default: 25, min: 5, max: 200,
      help: "About how far the wire runs from the panel to each device. Longer runs use more wire. Not used when the cable was measured by Run wiring."}
-  - {id: underground_ft, label: "Underground run", type: number, unit: ft, default: 0, min: 0, max: 5000,
+  - {id: underground_ft, more: true, label: "Underground run", type: number, unit: ft, default: 0, min: 0, max: 5000,
      help: "Feet of run buried underground (direct-burial cable in conduit), e.g. to a detached garage or shed."}
   - id: panel
     help: "A subpanel adds more circuit space. A 200 A upgrade replaces the main panel for more power."
@@ -218,6 +220,7 @@ questions:
       - {value: subpanel, label: "Add a subpanel", factor: "1"}
       - {value: upgrade, label: "Upgrade to 200 A service", factor: "2"}
   - id: subpanel_amps
+    more: true
     label: "Subpanel size"
     type: choice
     default: "100"
@@ -226,8 +229,8 @@ questions:
     choices:
       - {value: "100", label: "100 Amp subpanel", factor: "100"}
       - {value: "200", label: "200 Amp subpanel", factor: "200"}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: true, help: "Most electrical work needs a permit and inspection. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: true, help: "Most electrical work needs a permit and inspection. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 lines:
   # hours per device: outlet 0.5 (USB 0.5, quad 0.75, floor box 1.5, weatherproof 1.0), switch 0.5 (3-way, 4-way and occupancy 0.75, dimmer 0.5), GFCI 0.75, smoke detector 0.75; 3-phase labor is 1.25x

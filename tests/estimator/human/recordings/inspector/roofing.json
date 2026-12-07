@@ -1,0 +1,153 @@
+{
+  "feature": "inspector",
+  "trade": "roofing",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force at this address",
+        "code_ref": "FBC-B 101; FBC-Residential",
+        "status": "flag",
+        "note": "Florida has a statewide code. The Florida Building Code, 8th Edition (2023) (Building, Residential, Energy Conservation) is the edition this review uses, and the permit application date decides which edition governs. Local amendments, if any, come through the City of New Smyrna Beach or Volusia County. Confirm the edition and any local roofing amendments with the building department (verify with the AHJ).",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_climate_zone",
+        "description": "Energy code climate zone for the county",
+        "code_ref": "IECC Table R301.1 / FBC-Energy",
+        "status": "pass",
+        "note": "Volusia County is in Climate Zone 2A (hot-humid). Roof work here has no snow or ice-barrier driver. The zone's energy values apply only if the work triggers insulation or ventilation changes.",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_design_loads",
+        "description": "Design criteria: wind speed, debris region, snow, frost depth, seismic",
+        "code_ref": "IRC Table R301.2 / FBC-R R301",
+        "status": "flag",
+        "note": "The site is on the coast, so the design wind speed is high, roughly 140-150 mph ultimate for Risk Category II. The area is a wind-borne debris region. It is not the High-Velocity Hurricane Zone, which covers only Miami-Dade and Broward. Ground snow load is 0 psf and frost depth is effectively 0. Seismic design category is A (negligible). Verify the exact wind speed with the AHJ and the current wind-speed map.",
+        "suggested_action": null
+      },
+      {
+        "id": "underlayment",
+        "description": "Underlayment suitable for high-wind areas; ice barrier only where required",
+        "code_ref": "R905.1.1, R905.1.2",
+        "status": "flag",
+        "note": "Synthetic underlayment is priced for all 21.66 sq. The estimate does not say whether it is a sealed or self-adhering product, or whether a secondary water barrier is included for this high-wind location. Confirm the product and attachment against the product approval and the AHJ. An ice barrier is not applicable in Climate Zone 2A.",
+        "suggested_action": null
+      },
+      {
+        "id": "shingle_slope",
+        "description": "Asphalt shingles only on slopes of 2:12 or greater",
+        "code_ref": "R905.2.2",
+        "status": "pass",
+        "note": "The pitch is 5:12, well above the 2:12 minimum for asphalt shingles. The roof is a simple gable, and 21.66 sq is consistent with 2000 sq ft at a 5:12 pitch factor.",
+        "suggested_action": null
+      },
+      {
+        "id": "sheathing",
+        "description": "Shingles fastened to solidly sheathed deck",
+        "code_ref": "R905.2.1",
+        "status": "flag",
+        "note": "Decking sheets to replace is 0 and no deck replacement is priced. The condition of the existing deck is unknown until tear-off. Inspect it after tear-off and plan for replacement of damaged sheets, since solid sheathing is required. Any deck re-nailing or sealing required locally should be verified with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "wind_resistance",
+        "description": "Shingles rated for the design wind speed",
+        "code_ref": "R905.2.6.1, Table R905.2.6.1",
+        "status": "flag",
+        "note": "Architectural shingles are priced, but no wind rating is stated. Confirm the selected shingle carries a wind classification suitable for this coastal design wind speed (ASTM D7158 or D3161 class per the table) and has a current Florida Product Approval.",
+        "suggested_action": null
+      },
+      {
+        "id": "ventilation",
+        "description": "Attic ventilation of at least 1 sq ft net free area per 150 sq ft of attic",
+        "code_ref": "R806.2",
+        "status": "flag",
+        "note": "The estimate has no ventilation line items, such as ridge or soffit vents. The existing attic ventilation and attic floor area are not documented. Verify the existing net free area meets 1:150 and add vents if it falls short. The price book has no ventilation item.",
+        "suggested_action": null
+      },
+      {
+        "id": "flashing",
+        "description": "Flashing at roof-wall intersections, valleys and penetrations",
+        "code_ref": "R903.2",
+        "status": "missing",
+        "note": "No flashing is on the estimate (wall step flashing, valley metal, pipe boots or vent flashings). Confirm what the roof has (penetrations, any wall intersections) and add flashing materials as needed.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Add flashing allowance: step/wall flashing, valley metal if any, and pipe/vent flashings or boots. There is no flashing item in the price book."
+        }
+      },
+      {
+        "id": "drip_edge",
+        "description": "Drip edge at eaves and rakes",
+        "code_ref": "R905.2.8.5",
+        "status": "pass",
+        "note": "179 lf of drip edge is priced. The eaves and rakes answer reads 0, so check the 179 lf against the actual eave and rake perimeter during field measurement.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for zip 32168",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building Department if the address is inside city limits. Zip 32168 may also include unincorporated Volusia County, which would be handled by the county's building and code administration. Confirm whether 1500 Shadow Pines Dr is inside city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "pass",
+        "note": "The job is marked as permit-required and the estimate has a permit line. Do not start tear-off until the permit is issued.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Possible permit exemption for this work",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "A full re-roof with tear-off is normally permitted. Any exemption, state or locally adopted, varies by jurisdiction, so verify with the AHJ. Do not assume an exemption.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "A permit line (1 ea) is on the estimate, but it is a sample price. The actual fee comes from the permitting office's fee schedule, so confirm it with them. Also confirm whether separate inspection fees apply.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not show who pulls the permit. A Florida-licensed roofing or general contractor must pull it, or the owner can pull it as an owner-builder. Record the license number on the permit application.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract exceeds the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "Check the contract total against the statutory threshold. If it exceeds it, record the Notice of Commencement with the Volusia County Clerk of Court and post a copy on site. The permitting office may require it before issuing the permit or before the first inspection.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_product_approval",
+        "description": "Florida Product Approval for roof covering and underlayment submitted with permit",
+        "code_ref": "Rule 61G20-3, F.A.C.",
+        "status": "flag",
+        "note": "The estimate does not list product approval numbers for the architectural shingles, underlayment or other roofing components. Gather the Florida Product Approval or Miami-Dade NOA documents for each product and submit them with the permit application.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

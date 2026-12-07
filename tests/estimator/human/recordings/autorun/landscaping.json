@@ -1,0 +1,37 @@
+{
+  "feature": "autorun",
+  "trade": "landscaping",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "1933e55684812fca8d4239bc5857b60a37ac4330dfce06c9073c9642d3bc0d13",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "landscaping_sheet_id": 2,
+    "zones": [
+      {
+        "material": "sod",
+        "area_sqft": 1500
+      }
+    ],
+    "shrubs": 8,
+    "trees": 2,
+    "drip_zones": 0,
+    "sprinkler_zones": 0,
+    "edging_runs": [],
+    "confidence": 0.9,
+    "notes": "One sod zone with printed area 1,500 SF; 8 SH and 2 TR symbols counted; no irrigation or edging shown.",
+    "evidence": {
+      "clear_sqft": "none shown",
+      "sod_sqft": "label 'SOD 1,500 SF' inside the rectangle",
+      "turf_sqft": "none shown",
+      "rock_sqft": "none shown",
+      "pavers_sqft": "none shown",
+      "shrubs": "8 SH labels on plan (2 upper, 6 lower); legend SH = shrub, 5 gal",
+      "trees": "2 TR labels at top corners; legend TR = tree, 24\" box",
+      "drip_zones": "no irrigation plan or legend entries",
+      "sprinkler_zones": "no irrigation plan or legend entries",
+      "edging_lf": "no edging or edging dimensions shown"
+    }
+  },
+  "sheet": "L-101 LANDSCAPE PLAN"
+}

@@ -1,8 +1,8 @@
-"""Settings screen - Coder 2 Sprint 17 (spec: Screens and controls, Settings). Owner only.
+"""Settings screen - Coder 2 Sprint 17 (spec: Screens and controls, Settings). Owner, manager and staff.
 
   GET  /settings                          everything the screen shows: company profile, tax, markups, labor rates,
-                                          bid template, approval rules, AI and privacy, users and roles, data folder
-                                          and backups, sample prices still in use
+                                          bid template, approval rules, users and roles, data folder
+                                          and backups, sample prices still in use, module names for the labor groups
   POST /settings/<section> {data, confirm}   change one section; the first call answers needs_confirmation with
                                           each change (old -> new), the second (confirm=true) saves it
       company_profile  name, address, phone, license_no, logo_path        (est_setup_step company_profile)
@@ -11,13 +11,12 @@
       bid_template     valid_days, price_detail lines|trade_totals, terms, inclusions [..], exclusions [..]
       approvals        review_required_over, quick_send_limit (dollars), follow_up_days, review_reminder_days,
                        auto_expire_bids                                   (Director settings)
-      ai_privacy       crop_sending true|false                            (est_ai_privacy)
       labor_rates      prices {price_key: dollars}                        (pricebook_update; labor prices only)
   POST /settings/backup {confirm}         back up estimator.db now (keeps the newest 30)
   GET  /settings/audit?limit=&action=&estimate_id=   the audit log: who changed what, newest first
 
 Everything is saved through the same service calls the AI's tools use (est_setup_step, Director settings,
-est_ai_privacy, pricebook_update), so the web app and chat stay the same. Percentages are typed as percents here and
+pricebook_update), so the web app and chat stay the same. Percentages are typed as percents here and
 stored as fractions ("7" -> "0.07"), as est_setup_step expects.
 """
 from __future__ import annotations
@@ -28,7 +27,7 @@ from decimal import Decimal, InvalidOperation
 
 from estimator.api import nav
 
-SECTIONS = ("company_profile", "tax", "markups", "bid_template", "approvals", "ai_privacy", "labor_rates")
+SECTIONS = ("company_profile", "tax", "markups", "bid_template", "approvals", "labor_rates")
 PROFILE = ("name", "address", "phone", "license_no", "logo_path")
 PCT_KEYS = ("tax_pct", "overhead_pct", "profit_pct", "labor_burden_pct")
 KINDS = ("material", "labor", "equipment", "sub", "other")
@@ -48,7 +47,7 @@ def _refuse(message: str, status: int = 400, error: str = "invalid_input"):
 def route(m: str, sub: str, req, ctx, conn):
     from estimator.api.router import _ask_first, _body, _ok
     if not nav.can_open(ctx.role, "settings"):
-        raise _refuse("only the owner can open Settings", 403, "permission_denied")
+        raise _refuse("only the owner, a manager or a staff member can open Settings", 403, "permission_denied")
     if sub == "/settings" and m == "GET":
         return _ok(**read_all(conn, ctx))
     if sub == "/settings/audit" and m == "GET":
@@ -89,8 +88,8 @@ def read_all(conn, ctx) -> dict:
     from estimator.bids import service as bids
     from estimator.database import backup
     from estimator.director import settings as director
-    from estimator.drawing_model import crops
     from estimator.estimating import setup
+    from estimator.modules import get_registry
     from estimator.pricing import price_book
     prof = conn.execute("SELECT * FROM company_profile WHERE company_id = ?", (ctx.company_id,)).fetchone()
     profile = {f: (prof[f] if prof else None) for f in PROFILE}
@@ -103,6 +102,7 @@ def read_all(conn, ctx) -> dict:
            "taxable_kinds": [k for k in (mk["taxable_kinds"] if mk else "material").split(",") if k],
            "tax_base": mk["tax_base"] if mk else "cost"}
     labor = [p for p in price_book.list_prices(conn, ctx.company_id)["prices"] if p["kind"] == "labor"]
+    modules = [{"id": m.id, "name": m.name} for m in get_registry().list()]
     tpl = _template(conn, ctx.company_id)
     template = {"valid_days": tpl.get("valid_days") or bids.DEFAULT_VALID_DAYS,
                 "price_detail": tpl.get("price_detail") or "lines", "terms": tpl.get("terms") or bids.DEFAULT_TERMS,
@@ -115,11 +115,13 @@ def read_all(conn, ctx) -> dict:
     roles = [{"role": r, **p, "screens": [s["label"] for s in nav.SCREENS if r in s["roles"]]}
              for r, p in nav.PERMISSIONS.items()]
     status = setup.setup_status(conn, ctx)
-    return {"company_profile": profile, "tax": tax, "markups": markups, "labor_rates": labor, "bid_template": template,
-            "approvals": approvals, "ai_privacy": crops.settings(conn, ctx), "roles": roles,
-            "roles_note": ("People and their roles come from AI-Prowler's own accounts (Admin, Users). The owner has "
-                           "everything; managers and staff sign in as office, and as estimators when they have the "
-                           "Estimating scope; field crew can look, but not change or approve."),
+    return {"company_profile": profile, "tax": tax, "markups": markups, "labor_rates": labor, "modules": modules,
+            "bid_template": template,
+            "approvals": approvals, "roles": roles,
+            "roles_note": ("People and their roles come from AI-Prowler's own accounts (Admin, Users). There are four "
+                           "roles: owner, manager, staff and field crew. The owner, managers and staff have full access "
+                           "- create, edit, margins, approve, send bids, settings. Field crew can only look at plans and "
+                           "estimates, without costs or margins, and change nothing. Scopes are data-access groups, not roles."),
             "data_folder": str(config.data_dir()), "mode": ctx.mode,
             "backups": [{"file": f.name, "size": f.stat().st_size} for f in reversed(files[-10:])],
             "backup_count": len(files), "samples_in_use": status["sample_prices_in_use"],
@@ -214,11 +216,6 @@ def save(conn, ctx, section: str, data: dict, confirm: bool) -> dict:
     if ctx.agent:
         raise _refuse("settings are changed by a person", 403, "permission_denied")
     current = read_all(conn, ctx)
-    if section == "ai_privacy":
-        from estimator.drawing_model import crops
-        if not isinstance(data.get("crop_sending"), bool):
-            raise _refuse("crop_sending must be true or false")
-        return {"ai_privacy": crops.set_enabled(conn, ctx, data["crop_sending"], confirm), "section": section}
     if section == "labor_rates":
         from estimator.pricing import price_book
         prices = data.get("prices")

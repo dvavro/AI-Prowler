@@ -1,0 +1,227 @@
+{
+  "feature": "inspector",
+  "trade": "electrical",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force at this address and local amendments",
+        "code_ref": "FBC-B 101 / F.S. 553.73",
+        "status": "flag",
+        "note": "Florida adopts the Florida Building Code statewide. The 8th Edition (2023) is based on the 2020 NEC, which matches the edition named for this job. Edition control is by permit application date. New Smyrna Beach (Volusia County) may have local amendments or administrative rules. Confirm the edition and any amendments with the building department before pricing is final.",
+        "suggested_action": null
+      },
+      {
+        "id": "afci",
+        "description": "AFCI protection on bedroom and living-area circuits",
+        "code_ref": "210.12",
+        "status": "flag",
+        "note": "The estimate has 2 single-pole AFCI breakers, and the branch circuit count is entered as 0. 500 lf of 12/2 serving 10 receptacles and 6 lights will probably need more than 2 circuits. Under the 2020 NEC, 210.12(A) covers all 120 V 15/20 A branch circuits in the dwelling rooms and areas it lists, and kitchens and laundry areas are included. Confirm the circuit count from the panel schedule and that every required circuit has AFCI protection.",
+        "suggested_action": null
+      },
+      {
+        "id": "gfci",
+        "description": "GFCI protection in bathrooms, kitchens, garage, laundry, outdoors, basement/crawl",
+        "code_ref": "210.8",
+        "status": "flag",
+        "note": "The estimate has 0 GFCI outlets and 0 weatherproof GFCI outlets. Room use is not stated. If any of the 10 receptacles are in the listed areas, GFCI protection is needed, either by GFCI receptacles or by dual-function AFCI/GFCI breakers. Confirm the layout.",
+        "suggested_action": null
+      },
+      {
+        "id": "kitchen_circuits",
+        "description": "Two 20A small-appliance circuits in the kitchen",
+        "code_ref": "210.11(C)(1)",
+        "status": "flag",
+        "note": "No kitchen circuits or dedicated 20 A circuits are shown, and the branch circuit count is 0. If the scope includes a kitchen, two 20 A small-appliance circuits (12 AWG) are required. Confirm the scope.",
+        "suggested_action": null
+      },
+      {
+        "id": "laundry_circuit",
+        "description": "Dedicated 20A laundry circuit",
+        "code_ref": "210.11(C)(2)",
+        "status": "flag",
+        "note": "No laundry circuit or laundry receptacle is shown on the estimate. If a laundry area is in scope, one dedicated 20 A circuit is required.",
+        "suggested_action": null
+      },
+      {
+        "id": "bathroom_circuit",
+        "description": "Dedicated 20A bathroom circuit",
+        "code_ref": "210.11(C)(3)",
+        "status": "flag",
+        "note": "No bathroom circuit is shown. If a bathroom is in scope, a 20 A circuit with GFCI protection for the bathroom receptacle(s) is required.",
+        "suggested_action": null
+      },
+      {
+        "id": "receptacle_spacing",
+        "description": "Receptacle within 6 ft of any point along a wall",
+        "code_ref": "210.52(A)",
+        "status": "flag",
+        "note": "The estimate has 10 duplex outlets. This cannot be checked without room dimensions and a floor plan. Confirm the spacing layout for each room.",
+        "suggested_action": null
+      },
+      {
+        "id": "tamper_resistant",
+        "description": "Tamper-resistant receptacles",
+        "code_ref": "406.12",
+        "status": "flag",
+        "note": "The line item reads 'Outlets and plates' and does not say tamper-resistant. Confirm the receptacles priced are TR-listed, which is required in dwelling units.",
+        "suggested_action": null
+      },
+      {
+        "id": "tub_clearance",
+        "description": "No receptacle within 3 ft horizontal / 8 ft vertical of tub rim",
+        "code_ref": "406.9(C)",
+        "status": "flag",
+        "note": "This is a layout check. No bathroom is identified, so confirm the receptacle locations against the tub or shower zone if a bath is in scope.",
+        "suggested_action": null
+      },
+      {
+        "id": "switched_light",
+        "description": "Switch-controlled light in every habitable room, hallway and garage",
+        "code_ref": "210.70(A)",
+        "status": "flag",
+        "note": "The estimate has 6 ceiling lights and 4 single-pole switches. That is workable only if some rooms have more than one light on a shared switch, or if a room is switch-controlled by a switched receptacle. Confirm that every habitable room, hallway and garage has a wall-switch-controlled lighting outlet. Add switches if not.",
+        "suggested_action": null
+      },
+      {
+        "id": "outdoor_receptacles",
+        "description": "Outdoor receptacle at the front and the back",
+        "code_ref": "210.52(E)",
+        "status": "missing",
+        "note": "0 weatherproof outdoor outlets are on the estimate. If this is a dwelling or an addition with exterior walls, a GFCI-protected receptacle with an in-use cover is required at the front and the back. Remove this item only if the scope does not touch the exterior.",
+        "suggested_action": {
+          "price_key": "el_wp_outlet_ea",
+          "quantity": 2,
+          "unit": "ea",
+          "description": "Weatherproof GFCI outlet with in-use cover, one front and one back"
+        }
+      },
+      {
+        "id": "service_receptacle",
+        "description": "Receptacle within 25 ft of equipment needing service",
+        "code_ref": "210.63",
+        "status": "flag",
+        "note": "No HVAC or other service equipment is in the stated scope. If equipment is in an attic, crawl space or on a roof, a receptacle is required at the equipment. Confirm.",
+        "suggested_action": null
+      },
+      {
+        "id": "surge_protection",
+        "description": "Whole-house surge protection device",
+        "code_ref": "230.67",
+        "status": "flag",
+        "note": "Panel work is 'None' and there are 0 main panels. 230.67 applies to new services or replacement of service equipment. It is not triggered if the existing service is untouched, but confirm that with the AHJ. The price book has no surge device item.",
+        "suggested_action": null
+      },
+      {
+        "id": "panel_clearance",
+        "description": "Panel working clearance 30\"W x 36\"D x 6.5'H",
+        "code_ref": "110.26",
+        "status": "flag",
+        "note": "This is a field condition that cannot be verified from the estimate. Confirm clearance at the existing panel, and at any subpanel if one is installed.",
+        "suggested_action": null
+      },
+      {
+        "id": "panel_directory",
+        "description": "Panel directory labeled",
+        "code_ref": "408.4",
+        "status": "flag",
+        "note": "No labeling is listed on the estimate. The new circuits must be identified legibly on the panel directory at final inspection, so include time for it.",
+        "suggested_action": null
+      },
+      {
+        "id": "subpanel_grounds",
+        "description": "Neutral and ground separated in subpanels",
+        "code_ref": "250.24(A)(5)",
+        "status": "flag",
+        "note": "The answers list a '100 Amp subpanel' but panel work is 'None' and there is no subpanel line on the estimate. Clarify whether a subpanel is in scope. If it is, price it and keep neutrals and grounds separated at the subpanel.",
+        "suggested_action": {
+          "price_key": "el_subpanel_100a_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "100 Amp subpanel installed, only if a subpanel is in scope"
+        }
+      },
+      {
+        "id": "grounding_electrode",
+        "description": "Grounding electrode system",
+        "code_ref": "250.50",
+        "status": "flag",
+        "note": "No service work is included. Verify that the existing grounding electrode system is intact and compliant, and confirm with the inspector whether it will be reviewed.",
+        "suggested_action": null
+      },
+      {
+        "id": "wire_gauge",
+        "description": "Wire gauge matches the breaker",
+        "code_ref": "240.4(D), Table 310.16",
+        "status": "flag",
+        "note": "The estimate has 500 lf of 12/2, which is consistent with 20 A circuits. 500 lf matches 20 devices at 25 ft each. The breaker amperage is not stated, so confirm the AFCI breakers are 20 A or smaller. Do not put 15 A or 20 A 14 AWG-rated devices on mismatched breakers.",
+        "suggested_action": null
+      },
+      {
+        "id": "smoke_co",
+        "description": "Hardwired interconnected smoke/CO detectors",
+        "code_ref": "NFPA 72",
+        "status": "missing",
+        "note": "0 hardwired smoke detectors are on the estimate. New work with open walls normally requires hardwired, interconnected smoke alarms with battery backup in each bedroom, outside sleeping areas and on each level. CO alarms are also needed where there are fuel-fired appliances or an attached garage. Set the quantity from the floor plan. The quantity shown is a minimum placeholder.",
+        "suggested_action": {
+          "price_key": "el_smoke_detector_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Hardwired smoke detector with battery backup, minimum one. Set the count from the floor plan."
+        }
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "If the address is inside city limits, the likely office is the City of New Smyrna Beach building department. If it is outside city limits, it is Volusia County building and code administration. Zip 32168 may include unincorporated areas, so confirm whether 1500 Shadow Pines Dr is in or out of city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "pass",
+        "note": "A permit is planned and an electrical permit line is on the estimate. The permit must be issued before work starts. The estimate shows 0 inspections scheduled. Rough-in and final inspections will be needed, so confirm whether inspection fees are included with the permit.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "New wiring in open walls, with new circuits, devices and breakers, is not expected to fall under the state's exempt list. Any local exemption varies by jurisdiction. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "The estimate has 1 electrical permit line, which is a sample price. The actual fee comes from the permitting office's fee schedule, so ask that office for the current amount, including any separate inspection or plan review fees.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The permit must be pulled by a Florida-licensed electrical contractor, or by the owner as an owner-builder under the F.S. 489.103 exemption for the owner's own property. Owner-builder rules have conditions. Confirm the license or owner-builder status on the permit application with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when contract exceeds statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "Florida requires a recorded and posted Notice of Commencement when the contract exceeds the statutory threshold. Confirm the current threshold against the contract total. If it applies, record it with the Volusia County Clerk of Court, official records, and post a copy on site before the first inspection. The permitting office can confirm when it must be provided.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

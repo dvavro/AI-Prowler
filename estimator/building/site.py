@@ -119,11 +119,28 @@ def read(conn, sheets: list[dict], factors_of, rows: list[dict]) -> dict:
                          + f"; counted once, from {best['sheet']['sheet_no'] or 'sheet ' + str(best['sheet']['id'])}")
         return best
 
+    # 2026-12-04 (F2): the hard surfaces and the house footprint (asphalt, concrete, building) usually live on the site
+    # plan while the lawn lives on the landscape plan; they're picked kind by kind, so neither sheet hides the other.
+    hard = {sid: [z for z in g["zones"] if z["kind"] in words.HARDSCAPE_KINDS] for sid, g in per_sheet.items()}
+    for g in per_sheet.values():
+        g["zones"] = [z for z in g["zones"] if z["kind"] not in words.HARDSCAPE_KINDS]
     zs = pick("zones", lambda g: sum(z["area_sqft"] for z in g["zones"]),
               prefer=lambda s: (s.get("discipline") or "") == "landscape")
     fs = pick("fences", lambda g: sum(f["length_ft"] for f in g["fences"]))
     gate_sheet = fs if fs and fs["gates"] else pick("gates", lambda g: sum(x["count"] for x in g["gates"]))
-    zones = zs["zones"] if zs else []
+    zones = list(zs["zones"]) if zs else []
+    hard_sheets = set()
+    for kind in words.HARDSCAPE_KINDS:
+        have = [(sid, [z for z in zs_ if z["kind"] == kind]) for sid, zs_ in hard.items()]
+        have = [(sid, zz) for sid, zz in have if zz]
+        if not have:
+            continue
+        sid, zz = max(have, key=lambda h: sum(z["area_sqft"] for z in h[1]))
+        zones += zz
+        hard_sheets.add(sid)
+        if len(have) > 1:
+            notes.append(f"{kind} areas also drawn on other sheets; counted once, from "
+                         f"{per_sheet[sid]['sheet']['sheet_no'] or 'sheet ' + str(sid)}")
     fences = fs["fences"] if fs else []
     gates = gate_sheet["gates"] if gate_sheet else []
 
@@ -147,7 +164,7 @@ def read(conn, sheets: list[dict], factors_of, rows: list[dict]) -> dict:
             "remove_old_fence": any(f["remove"] for f in fences),
             "gates": {"walk": sum(g["count"] for g in gates if g["kind"] == "walk"),
                       "drive": sum(g["count"] for g in gates if g["kind"] == "drive")},
-            "plants": plants, "sheet_ids": sorted({g["sheet"]["id"] for g in (zs, fs, gate_sheet) if g}),
+            "plants": plants, "sheet_ids": sorted({g["sheet"]["id"] for g in (zs, fs, gate_sheet) if g} | hard_sheets),
             "notes": notes}
 
 
@@ -224,7 +241,21 @@ def landscaping_answers(s: dict) -> tuple[dict, dict, list[str]]:
         notes.append(f"{z['bed']:g} sq ft of planting beds (their plants come from the plant schedule or the symbols)")
     if s.get("bed_perimeter_lf"):
         notes.append(f"bed, rock and mulch areas have {s['bed_perimeter_lf']:g} lf of outline, if they get edging")
-    if not any(z.values()):
+    if not any(v for k, v in z.items() if k not in words.HARDSCAPE_KINDS):
         notes.append("no landscape zones found: a zone note (SOD, ROCK, MULCH, PAVERS) inside a closed area, or a zone "
                      "layer or hatch in CAD, finds them")
+    return ans, src, notes
+
+
+def asphalt_answers(s: dict) -> tuple[dict, dict, list[str]]:
+    """2026-12-04 (F2): the paved area from the site plan's asphalt areas; a concrete driveway is pointed to Concrete."""
+    ans, src, notes = {}, {}, []
+    z = s["zone_sqft"]
+    if z.get("asphalt"):
+        ans["area_sqft"] = z["asphalt"]
+        src["area_sqft"] = "areas noted asphalt on the site plan"
+    if z.get("concrete"):
+        notes.append(f"{z['concrete']:g} sq ft of concrete (driveway, walks) on the site plan: that's the Concrete trade")
+    if not z.get("asphalt"):
+        notes.append("no asphalt areas found: a note (ASPHALT, BLACKTOP) inside a closed area on the site plan finds them")
     return ans, src, notes

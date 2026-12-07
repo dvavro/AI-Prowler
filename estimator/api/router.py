@@ -47,24 +47,25 @@ Sprint 4 (Coder 2):
   POST /jobs {request?, module_id?, answers?, address?, customer?}   start a job (est_director_start)
   GET  /jobs/<id>                   one job: next step, steps, estimate, latest bid (est_job_status)
   POST /jobs/<id>/next {answers?, approve?, confirm_sample_prices?, checklist_done?, reviewed?, customer?,
-                        send?, send_to?, outcome?, convert?, service_date?, rev?, confirm?}   (est_director_next;
+                        send?, send_to?, outcome?, convert?, service_date?, scenarios?, choose_scenario?,
+                        scenario_module?, rev?, confirm?}   (est_director_next;
                         send and convert ask first: they need confirm=true)
   POST /quick (no estimate_id) now starts a quick-quote Director job, so the quote shows on the Jobs board
-  POST /director/intake {request, has_plans?, customer?, address?, due_date?, module_id?, preview?}
+  POST /director/intake {request, has_plans?, customer?, address?, due_date?, module_id?, preview?, assembly_key?}
                                     the Dashboard's "Start a new quote or estimate": starts the right job, returns route
   POST /estimates/<id>/archive|restore|delete {confirm?, title?}   owner: hide / bring back / delete a project and its
                                     revisions (asks first; delete needs the name typed and refuses a quoted project)
-    POST /estimates/<id>/edit {title?, address?, customer_id?, due_date?}   owner, estimator: fix the
+    POST /estimates/<id>/edit {title?, address?, customer_id?, due_date?}   owner, manager, staff: fix the
                                       project's name or address in place (lines, totals, status untouched; no ask-first)
   POST /estimates/<id>/director     the project's Director job (made the first time; project lane) and its next step
                                     (2026-11-12: every project gets one; POST /estimates makes it straight away)
-  Bids (owner, estimator, office, field - the bid_send roles): GET /bids?status=&estimate_id=, GET /bids/<id> (bid_preview),
+  Bids (owner, manager, staff - the bid_send roles): GET /bids?status=&estimate_id=, GET /bids/<id> (bid_preview),
        GET /bids/<id>/file?kind=html|pdf, POST /bids/<id>/send {to?, message?, confirm?} (asks first),
        POST /bids/<id>/status {status}, POST /bids/<id>/convert {customer?, service_date?, confirm?} (asks first)
      GET /prowler-customers?q=&limit=   AI-Prowler's customers (read only), to pick one when a quote becomes a job;
      customer {customer_id} uses that customer, {first_name, last_name, company, customer_type, ...} makes a new one
   GET  /help/guides?q=&screen=      how-to guides; GET /help/guides/<id> one guide
-Sprint 5 (Coder 2), Plans screen (owner, estimator, reviewer, field; changes by owner and estimator):
+Sprint 5 (Coder 2), Plans screen (owner, manager, staff, field; changes by owner, manager and staff):
   GET  /plans                       every plan set on the company's projects
   GET  /plan-sets/<id>              status and sheets (plan_status, plan_get_sheets)
   POST /plan-sets/<id>/process {confirm?}   read it with the plan engine (plan_process; asks first)
@@ -92,7 +93,7 @@ Sprint 12 (Coder 2): Plan quantities - see estimator/api/quantities_api.py: GET 
   (the shared wall-and-room model and each trade's answers from it; read only)
 Sprint 13 (Coder 2): reviews on a phone - see estimator/api/mobile_api.py: GET /mobile/reviews,
   GET /mobile/symbols/<id>/view.png, GET /mobile/measurements/<id>/view.png
-  Blueprint Review (Takeoffs screen: owner, estimator, reviewer): see estimator/api/takeoff_api.py -
+  Blueprint Review (Takeoffs screen: owner, manager, staff): see estimator/api/takeoff_api.py -
   GET /takeoffs, GET /estimates/<id>/takeoff, POST /estimates/<id>/measurements[/propose], GET /measurements/<id>,
   POST /measurements/approve, POST /measurements/<id>/edit|reject|suggest (takeoff_* tools; writes ask first)
 Sprint 17 (Coder 2): Reports and the plan revision overlay - see estimator/api/reports_api.py (GET /reports/summary,
@@ -103,6 +104,11 @@ Sprint 17 (Coder 2): Reports and the plan revision overlay - see estimator/api/r
   Sprint 18 (Coder 2): guided tours - see estimator/api/tours_api.py (GET|POST /help/tours/progress, GET /help/practice).
   Concrete auto-run (Phase 1) - see estimator/api/autorun_api.py: GET /viewports/<id>/slab-candidates,
   POST /auto-run, GET /auto-run/<id>, POST /auto-run/<id>/rerun, POST /measurements/<id>/retarget|mark-agent
+  Company assemblies (2026-12-03) - see estimator/api/assemblies_api.py: GET /assemblies, GET /assemblies/<key>,
+    POST /assemblies/save, POST /estimates/<id>/company-assembly
+  Working together (2026-12-04) - see estimator/api/collab_api.py: GET /collab/plans, GET|POST /estimates/<id>/presence,
+    GET /estimates/<id>/changes, POST /estimates/<id>/changes/since-i-left, GET|POST /sheets/<id>/comments,
+    POST /comments/<id>/resolve.
   AI Log - see estimator/api/ai_log_api.py: GET /ai-log?limit=&offset=&auto_run_id=&task_id=&role=&estimate_id=,
   GET /ai-log/<id>, GET /ai-log/<id>/image/<n> (the Agents screen's AI Log page, #/agents/ai-log)
 Pictures (2026-11-30) - see estimator/api/pictures_api.py: GET /pictures?ref=, GET /pictures/choices?module_id=,
@@ -225,10 +231,17 @@ def redact(value, see_margins: bool):
     if see_margins:
         return value
     if isinstance(value, dict):
-        return {k: redact(v, see_margins) for k, v in value.items()
-                if k != "calc" and not any(w in k.lower() for w in MARGIN_WORDS)}
+        out = {k: redact(v, see_margins) for k, v in value.items()
+               if k != "calc" and not any(w in k.lower() for w in MARGIN_WORDS)}
+        # 2026-12-04 (human-style test, field role): a Director step's `say` (for the AI) quotes the estimate check's
+        # margin and cost warnings; these roles get the people text instead
+        if isinstance(out.get("say"), str) and isinstance(out.get("show"), str):
+            out["say"] = out["show"]
+        return out
     if isinstance(value, list):
-        return [redact(v, see_margins) for v in value]
+        from estimator.director.engine import COST_FINDINGS
+        return [redact(v, see_margins) for v in value
+                if not (isinstance(v, dict) and v.get("code") in COST_FINDINGS)]   # a margin / cost finding
     return value
 
 
@@ -312,6 +325,7 @@ def _api(req: Request, open_db) -> Response:
     if sub == "/me" and m == "GET":
         return _ok(me=_me(caller))
 
+
     conn = open_db()
     try:
         return _api_data(m, sub, req, caller, conn)
@@ -365,7 +379,7 @@ def _sync_receive(req: Request, ctx, conn) -> Response:
     from estimator import project_sync
     from estimator.api import staging
     if ctx.role not in project_sync.RECEIVE_ROLES:
-        raise _Refuse(403, "permission_denied", "only the owner, an estimator or the office can send projects here")
+        raise _Refuse(403, "permission_denied", "only the owner, a manager or a staff member can send projects here")
     length = req.length if req.stream is not None else len(req.body)
     if length <= 0:
         raise _Refuse(400, "invalid_input", "the project file is empty")
@@ -468,7 +482,7 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
         cust = {str(k): ("" if v is None else str(v).strip())[:200] for k, v in (cust or {}).items()}
         out = director.intake(conn, ctx, _opt(b, "request") or "", has_plans=b.get("has_plans"), customer=cust or None,
                               address=_opt(b, "address"), due_date=_opt(b, "due_date"), module_id=_opt(b, "module_id"),
-                              preview=b.get("preview") is True)
+                              preview=b.get("preview") is True, assembly_key=_opt(b, "assembly_key"))
         return _json(200 if b.get("preview") is True else 201, _no_paths(redact(out, see)))
 
     mm = _EST_ADMIN.match(sub)
@@ -485,10 +499,10 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
 
     mm = _EST_EDIT.match(sub)
     if mm and m == "POST":
-        # Fix a project's name, address, customer or due date in place (owner, estimator; no
+        # Fix a project's name, address, customer or due date in place (owner, manager, staff; no
         # ask-first: nothing priced changes). 2026-11-17.
         if ctx.role not in service.EDIT_ROLES:
-            raise _Refuse(403, "permission_denied", "only the owner or an estimator can edit a project")
+            raise _Refuse(403, "permission_denied", "only the owner, a manager or a staff member can edit a project")
         b = _body(req)
         kw = {f: _opt(b, f) for f in ("title", "address", "customer_id", "due_date") if f in b}
         return _json(200, redact(service.edit_estimate(conn, ctx, int(mm.group(1)), **kw), see))
@@ -597,8 +611,15 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
         from estimator.modules import get_registry
         from estimator.pricing import pictures
         # 2026-11-30: each choice's picture (yours or the trade's built-in drawing) for the windows list and pop-ups
-        return _json(200, pictures.add_to_questions(conn, ctx.company_id, get_registry().get(mm.group(1)),
-                                                    quick.questions(mm.group(1))))
+        out = pictures.add_to_questions(conn, ctx.company_id, get_registry().get(mm.group(1)), quick.questions(mm.group(1)))
+        # 2026-12-05 (T1 of the off-switch walks): the drawing box says the AI is off before a picture is picked,
+        # not after a 10-30 second wait
+        from estimator.agents import providers, roles
+        if isinstance(out, dict) and roles.get_role(conn, ctx.company_id, "llm_takeoff")["provider"] \
+                not in providers.API_PROVIDERS:
+            out["ai_off"] = ("The AI is off, so it can't read a drawing or photo - turn on AI measuring in AI-Prowler's"
+                             " 🏗 Estimator tab → 🤖 AI agents and budget. You can still answer the questions below.")
+        return _json(200, out)
 
     if sub == "/quick" and m == "POST":
         return _quick(req, ctx, conn, see)
@@ -637,6 +658,18 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     from estimator.api import autorun_api
     if autorun_api.handles(sub):
         return autorun_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-12-04: working together (takeoff parity F9)
+    from estimator.api import collab_api
+    if collab_api.handles(sub):
+        from estimator import collab
+        collab.remember_name(ctx.company_id, ctx.user_id, caller.name)   # "Maria Lopez is on A-101", not "maria"
+        return collab_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-12-03: company assemblies (takeoff parity F5)
+    from estimator.api import assemblies_api
+    if assemblies_api.handles(sub):
+        return assemblies_api.route(m, sub, req, ctx, conn)
 
     # ---------------------------------------------------------- 2026-12-02: the project's generated drawings, in one list
     from estimator.api import drawings_api
@@ -729,8 +762,8 @@ def _stage_price_list(req: Request, ctx, conn) -> Response:
     from estimator.api import staging
     from estimator.pricing import importer
 
-    if ctx.role not in ("owner", "estimator"):
-        raise _Refuse(403, "permission_denied", "only the owner or an estimator can import prices")
+    if ctx.role not in ("owner", "manager", "staff"):
+        raise _Refuse(403, "permission_denied", "only the owner, a manager or a staff member can import prices")
     name = (req.query.get("name") or "").strip()
     if not name:
         raise _Refuse(400, "invalid_input", "the file name is missing")
@@ -756,6 +789,51 @@ def _stage_price_list(req: Request, ctx, conn) -> Response:
         staging.drop(stage_id)
         raise
     return _ok(stage_id=stage_id, file=staging.safe_name(name), sheets=sheets, columns=headers, row_count=len(rows))
+
+
+def _stage_takeoff_export(req: Request, ctx, conn, plan_set_id: int) -> Response:
+    """Receive a takeoff export (CSV or Excel from PlanSwift, zzTakeoff or Bluebeam's Markups Summary) and hold it
+    until the import confirms (2026-12-03, takeoff parity F6)."""
+    import io
+
+    from estimator.api import staging
+    from estimator.drawing_model import store
+    from estimator.takeoff import measurements as ms
+    from estimator.takeoff import takeoff_import
+
+    if ctx.role not in ms.PROPOSE_ROLES:
+        raise _Refuse(403, "permission_denied", "only the owner, a manager or a staff member can import takeoffs")
+    store.load_plan_set(conn, ctx, plan_set_id)
+    name = (req.query.get("name") or "").strip()
+    if not name:
+        raise _Refuse(400, "invalid_input", "the file name is missing")
+    ext = Path(staging.safe_name(name)).suffix.lower()
+    if ext not in takeoff_import.TABLE_SUFFIXES:
+        raise _Refuse(400, "invalid_input", (ext or "no extension") + " cannot be used; takeoff exports can be CSV "
+                                            "or Excel (.csv, .txt, .xlsx, .xlsm). Bluebeam markups are read from the "
+                                            "plan PDF itself - use Import with no file")
+    length = req.length if req.stream is not None else len(req.body)
+    if length <= 0:
+        raise _Refuse(400, "invalid_input", f"{name} is empty")
+    if length > 5 * 1024 * 1024:
+        raise _Refuse(413, "too_large", f"{name} is over 5 MB; export just the takeoff items")
+    stage_id, path = staging.new(ctx, None, name)
+    try:
+        got = staging.receive(req.stream if req.stream is not None else io.BytesIO(req.body), length, path)
+        if got != length:
+            raise _Refuse(400, "upload_incomplete", "the upload was cut off; please try again")
+        headers, rows = takeoff_import.read_table(str(path))        # 2026-12-04: a CSV's title line isn't the header
+        found = takeoff_import._find_columns(headers, None)
+        if "name" not in found or "qty" not in found:                     # a title above the real header row
+            lower = takeoff_import._header_lower_down(headers, rows)
+            if lower:
+                headers, rows, _skip = lower
+                found = takeoff_import._find_columns(headers, None)
+    except BaseException:
+        staging.drop(stage_id)
+        raise
+    return _ok(stage_id=stage_id, file=staging.safe_name(name), columns=headers, found_columns=found,
+               row_count=len(rows))
 
 
 def _price_source(b, ctx):
@@ -802,6 +880,10 @@ def _price_book(m: str, sub: str, req: Request, ctx, conn) -> Response:
                        trades_off=sorted(off))
         from estimator.pricing import pictures
         pictures.add_to_prices(conn, ctx.company_id, out["prices"])      # 2026-11-30: material items' pictures
+        # 2026-12-04 (David): the unit as a code, so "each" matches a trade's "ea" line when an item is swapped on a line
+        from estimator.core.units.units import unit_code
+        for p in out["prices"]:
+            p["unit_code"] = unit_code(p.get("unit"))
         return _json(200, out)
     if sub == "/price-book" and m == "POST":
         b = _body(req)
@@ -929,9 +1011,10 @@ _BID = re.compile(r"^/bids/(\d+)$")
 _BID_ACT = re.compile(r"^/bids/(\d+)/(send|status|convert|file)$")
 _GUIDE = re.compile(r"^/help/guides/([a-z0-9_]{1,64})$")
 # What the page may hand est_director_next. Flags must be literal true/false (never "yes" or 1).
+# 2026-12-04 (UX review U1): scenarios / choose_scenario / scenario_module - the job page's good / better / best button
 NEXT_FLAGS = ("approve", "confirm_sample_prices", "checklist_done", "reviewed", "send", "convert", "ready",
-              "without_scope", "skip_audit")
-NEXT_TEXT = ("module_id", "send_to", "outcome", "service_date")
+              "without_scope", "skip_audit", "scenarios")
+NEXT_TEXT = ("module_id", "send_to", "outcome", "service_date", "choose_scenario", "scenario_module")
 NEXT_KEYS = set(NEXT_FLAGS) | set(NEXT_TEXT) | {"answers", "customer", "rev", "confirm"}
 # Where the bid files live on the PC or server: the browser gets them through /bids/<id>/file, never the path.
 LOCAL_PATHS = ("html_path", "pdf_path")
@@ -1127,6 +1210,11 @@ _SHEET_IMAGE = re.compile(r"^/sheets/(\d+)/image$")
 _VP_SCALE = re.compile(r"^/viewports/(\d+)/scale$")
 _SHEET_OBJECTS = re.compile(r"^/sheets/(\d+)/objects$")
 _SHEET_TILE = re.compile(r"^/sheets/(\d+)/tiles/(\d{1,2})/(\d{1,5})/(\d{1,5})\.png$")
+# 2026-12-03 takeoff parity Phase 1: sheet name fixes, scale from a clicked dimension, takeoff import.
+_PLAN_SET_RENAME = re.compile(r"^/plan-sets/(\d+)/rename-sheets$")
+_PLAN_SET_IMPORT = re.compile(r"^/plan-sets/(\d+)/import-takeoff$")
+_PLAN_SET_IMPORT_STAGE = re.compile(r"^/plan-sets/(\d+)/import-takeoff/stage$")
+_VP_SCALE_DIM = re.compile(r"^/viewports/(\d+)/scale-from-dimension$")
 SHEET_FIELDS = ("id", "plan_set_id", "page_no", "sheet_no", "title", "discipline", "revision", "revision_date",
                 "units", "width", "height", "confidence")
 MAX_VIEW_OBJECTS = 5000           # the plan engine keeps at most 5,000 objects a sheet (pdf_objects.MAX_OBJECTS_PER_SHEET)
@@ -1161,11 +1249,18 @@ def _plans(m: str, sub: str, req: Request, ctx, conn) -> Response:
        POST /plan-sets/<id>/remove {confirm}      remove the plan set and everything from it (asks first)
        GET  /sheets/<id>                  the sheet (with its size, for calibration clicks) + plan_get_viewports
                                           + inactive_trades (the trades this sheet is switched off for)
-       POST /sheets/<id>/trade-active {module_id, active}   switch a sheet on/off for one trade (owner, estimator)
+       POST /sheets/<id>/trade-active {module_id, active}   switch a sheet on/off for one trade (owner, manager, staff)
        POST /sheets/<id>/remove {confirm}         remove one sheet and everything from it (asks first)
        GET  /sheets/<id>/image            the rendered sheet (plan_get_sheet_image), served only from the data folder
        POST /viewports/<id>/scale {scale_note | scale_ratio | calibration: {p1, p2, distance}, confirm}
-                                          plan_set_scale (asks first)"""
+                                          plan_set_scale (asks first)
+       POST /viewports/<id>/scale-from-dimension {x, y, confirm}   plan_scale_from_dimension (asks first)
+       POST /plan-sets/<id>/rename-sheets {changes: [{sheet_id, sheet_no?, title?, discipline?}], confirm}
+                                          plan_rename_sheets (asks first)
+       POST /plan-sets/<id>/import-takeoff/stage?name=<file>   stage a PlanSwift/zzTakeoff/Bluebeam CSV or Excel export
+       POST /plan-sets/<id>/import-takeoff {file_path: stage id? | csv_text?, sheet?, columns?, mapping?, confirm}
+                                          takeoff_import (asks first): the staged export, or with no file the Bluebeam
+                                          markups saved in the plan set's own PDF"""
     from estimator.drawing_model import engine as plan_engine
     from estimator.drawing_model import store
     from estimator.estimating import service
@@ -1279,6 +1374,69 @@ def _plans(m: str, sub: str, req: Request, ctx, conn) -> Response:
         b = _body(req)
         return _ask_first(lambda: plan_delete.delete_plan_set(conn, ctx, int(mm.group(1)),
                                                               confirm=b.get("confirm") is True))
+
+    mm = _PLAN_SET_RENAME.match(sub)
+    if mm and m == "POST":
+        if not can_edit:
+            raise _Refuse(403, "permission_denied", "your role can't rename sheets")
+        b = _body(req)
+        changes = b.get("changes")
+        if not isinstance(changes, list) or not changes:
+            raise _Refuse(400, "invalid_input", "changes must be a list of {sheet_id, sheet_no, title, discipline}")
+        pid = int(mm.group(1))
+        store.load_plan_set(conn, ctx, pid)                                   # not found / another company's
+        for ch in changes:
+            if not isinstance(ch, dict):
+                raise _Refuse(400, "invalid_input", "each change must be an object")
+            s = store._load_sheet(conn, ctx, int(ch.get("sheet_id") or 0))
+            if s["plan_set_id"] != pid:
+                raise _Refuse(400, "invalid_input", f"sheet {s['id']} isn't in this plan set")
+        return _ask_first(lambda: store.rename_sheets(conn, ctx, changes, confirm=b.get("confirm") is True))
+
+    mm = _VP_SCALE_DIM.match(sub)
+    if mm and m == "POST":
+        if not can_edit:
+            raise _Refuse(403, "permission_denied", "your role can't set scales")
+        from estimator.takeoff import auto_calibrate
+        b = _body(req)
+        if not isinstance(b.get("x"), (int, float)) or not isinstance(b.get("y"), (int, float)):
+            raise _Refuse(400, "invalid_input", "x and y must be numbers (sheet inches from the top-left)")
+        return _ask_first(lambda: auto_calibrate.scale_from_point(conn, ctx, int(mm.group(1)), b["x"], b["y"],
+                                                                 confirm=b.get("confirm") is True))
+
+    mm = _PLAN_SET_IMPORT_STAGE.match(sub)
+    if mm and m == "POST":
+        return _stage_takeoff_export(req, ctx, conn, int(mm.group(1)))
+
+    mm = _PLAN_SET_IMPORT.match(sub)
+    if mm and m == "POST":
+        from estimator.api import staging
+        from estimator.takeoff import measurements as ms
+        from estimator.takeoff import takeoff_import
+        if ctx.role not in ms.PROPOSE_ROLES:
+            raise _Refuse(403, "permission_denied", "only the owner, a manager or a staff member can import takeoffs")
+        b = _body(req)
+        pid = int(mm.group(1))
+        ps = store.load_plan_set(conn, ctx, pid)
+        staged = b.get("file_path")
+        source = {}
+        text = b.get("csv_text")
+        if isinstance(staged, str) and staged.strip() and isinstance(text, str) and text.strip():
+            raise _Refuse(400, "invalid_input", "give either pasted CSV or a staged file, not both")
+        if isinstance(staged, str) and staged.strip():
+            source = {"file_path": str(staging.get(staged, ctx, None)), "sheet": _opt(b, "sheet")}
+        elif isinstance(text, str) and text.strip():
+            source = {"csv_text": text}
+            staged = None
+        for key in ("columns", "mapping"):
+            if b.get(key) is not None and not isinstance(b.get(key), dict):
+                raise _Refuse(400, "invalid_input", f"{key} must be an object")
+        result = _ask_first(lambda: takeoff_import.import_takeoff(
+            conn, ctx, ps["estimate_id"], plan_set_id=pid, columns=b.get("columns") or None,
+            mapping=b.get("mapping") or None, confirm=b.get("confirm") is True, **source))
+        if staged and "file_path" in source and b.get("confirm") is True:
+            staging.drop(staged)
+        return result
 
     mm = _SHEET.match(sub)
     if mm and m == "GET":
@@ -1512,6 +1670,21 @@ def _quick(req: Request, ctx, conn, see: bool) -> Response:
         raise _Refuse(400, "invalid_input", "answers must be an object of question id -> answer")
     quick.resolve_answers(mod, answers)                     # bad answers never leave an empty project behind
     eid = _int_opt(b.get("estimate_id"))
+    jid = _int_opt(b.get("job_id"))
+    if eid is None and jid is not None:
+        # 2026-12-04 (human-style test B1): Price it again on the same quick estimate updates the project it made
+        # (the Director re-prices with the new answers and works out the next step again), instead of a second project.
+        # A quote already approved or sent isn't changed: that one stays as it went out and a new project is made.
+        from estimator.director import engine as director
+        from estimator.director import jobs as jobstore
+        job = jobstore.load_job(conn, ctx, jid)
+        est = service.get_estimate(conn, ctx, job["estimate_id"]) if job.get("estimate_id") else None
+        if (est and est["status"] in service.EDITABLE_STATUSES and job["module_id"] == module_id
+                and job["lane"] in ("quick_quote", "standard_estimate") and job["state"] not in ("done", "cancelled")):
+            out = director.next_step(conn, ctx, jid, answers=answers, replace_answers=True)
+            est = service.get_estimate(conn, ctx, out["job"]["estimate_id"])
+            return _json(200, _no_paths(redact({**est, "warnings": out.get("notes") or [], "job": out["job"],
+                                                "next_step": out["next_step"], "created": False, "updated": True}, see)))
     if eid is None:
         # Sprint 4: a new quick quote is a Director job (quick quote lane), so it shows on the Jobs board and the
         # page can carry on to approve, send and convert it - the same steps est_director_start gives in chat.
@@ -1531,7 +1704,9 @@ def _quick(req: Request, ctx, conn, see: bool) -> Response:
     except (TypeError, ValueError):
         raise _Refuse(400, "invalid_input", "rev is needed to change an existing estimate") from None
     result = quick.answer(conn, ctx, eid, module_id, answers, rev)
-    return _json(200, {**redact(result, see), "created": False})
+    # 2026-12-06 (human-style test, quick deep link): re-pricing an existing estimate updates it, like the
+    # job_id path above - the page says "Updated project #N" only when it sees updated.
+    return _json(200, {**redact(result, see), "created": False, "updated": True})
 
 
 def _opt(b: dict, key: str) -> str | None:

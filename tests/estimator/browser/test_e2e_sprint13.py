@@ -425,7 +425,7 @@ def test_E2E_S13_M8_server_mode_thumbnails(page, job, monkeypatch):
     The literal Remote Access path stays manual."""
     from estimator.api import auth
     monkeypatch.setenv("ESTIMATOR_MODE", "server")
-    auth.set_app_token_resolver(lambda tok: {"user_id": "maria", "role": "reviewer", "name": "Maria",
+    auth.set_app_token_resolver(lambda tok: {"user_id": "maria", "role": "staff", "name": "Maria",
                                             "company_id": CTX.company_id} if tok == "phone-token" else None)
     try:
         page.add_init_script("localStorage.setItem('ap_auth', " + json.dumps(json.dumps(

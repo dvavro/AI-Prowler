@@ -2065,6 +2065,59 @@ This walks through connecting a real Twilio account to AI-Prowler from scratch, 
 8. **Paste it into Twilio.** In the Twilio Console, open your phone number → Messaging Configuration → "A message comes in" → paste the copied URL, set the method to **HTTP POST**, and save.
 9. **Test inbound.** Text your Twilio number from your own phone, then ask Claude, Muse, or Grok "check my SMS inbox" (`check_sms_inbox` in personal mode, `check_sms_replies` in server mode). The message should appear within seconds — no polling delay.
 
+### The 🧙 Twilio setup wizard (2026-12)
+
+The wizard does most of the steps above for you. Open it from **Settings → 📱 SMS / Text Messaging → 🧙 Twilio setup wizard**. It sets up a Twilio account **in your own name**, so Twilio bills you directly. It also sets up everything the Service Desk's phone assistant and texts need from Twilio. When you close it, the SMS boxes in Settings reload with the keys and number it saved.
+
+It has nine steps. A step only turns ✅ after AI-Prowler has checked it with Twilio. Typing "done", or the AI saying so, never counts. Your business details for step 6 start from the Jobs app's Settings (business name, phone, email, address and website).
+
+| Step | You do | The wizard does |
+| --- | --- | --- |
+| 1. Twilio account | Sign up at twilio.com | Opens the sign-up page and checks the Account SID you paste |
+| 2. Keys | Paste the Account SID and Auth Token (the token box hides it) | Tests them with Twilio and saves them where the rest of AI-Prowler reads them |
+| 3. Upgrade | Add a card in Twilio and turn on auto-recharge | Checks with Twilio that the account is paid, and shows the balance |
+| 4. Phone number | Pick toll-free (recommended) or an area code | Lists five numbers, then buys the one you pick after you say yes to the monthly price |
+| 5. Connect | Nothing | Points the number's calls, texts and call status callback at AI-Prowler (`/voice-webhook`, `/sms-webhook`, `/voice-status`), then reads them back and checks the number can take calls |
+| 6. Texting approval | Fill in your business details once | **Toll-free:** checks the details, then submits toll-free verification after you say yes, and follows the status. **Local number (10DLC):** asks a few more questions (kind of company, industry, your title), then registers in two paid steps, each after a yes to its price — your business (the brand, about $4.50 once), and once that's approved, the texting campaign (about $15 once plus about $1.50 a month). Either way, if Twilio rejects something the wizard shows the reason so you can fix the details and resubmit |
+| 7. Natural voice | Tick the AI/ML box in Twilio | Watches Twilio's error log for error 95250 (the box isn't ticked) |
+| 8. Spending alert | Choose a monthly amount | Creates a Twilio usage trigger at that amount. When it fires, AI-Prowler emails and texts you at the alert email and mobile in Service Desk → ⚙ General |
+| 9. Service Desk ready | Click **Fix** next to anything marked ⚠ | Checks that texts go out from this number, that Texting (SMS & WhatsApp) and the Service Desk are switched on, that calls reach AI-Prowler, and that Twilio may ring your transfer number (Voice geo permissions). If natural voice is on, step 7 must be done. It never switches the phone assistant on: do that in Service Desk → 📞 Phone after you've used **Try it** |
+
+The wizard also has three tabs:
+
+- **Documents.** Add the papers Twilio may ask for: an IRS EIN letter, a picture of your sign-up form, or a letter from Twilio. AI-Prowler keeps a copy of each. Business registration papers can be sent to Twilio, and any document can be attached to an email. Removing a document only takes it off the list; the file is kept in the wizard's `removed` folder.
+- **Correspondence.** Keeps all your messages with Twilio in one place. You can:
+  - paste a message Twilio sent you;
+  - import an email saved from your mail program (`.eml`), and its attachments become documents;
+  - click **Check my inbox for Twilio mail**, which reads mail from twilio.com without marking it read;
+  - write to Twilio support, with **✨ Draft it** writing the email from where your setup stands. Nothing is sent until you say yes;
+  - save the whole thread, with attachments, to a folder.
+- **Ask the AI.** Ask any question about setting up Twilio. Answers come from the wizard's dated guide and where your setup stands, using your Agent API Key. Without a key, you get the guide's own words.
+
+**Practice — no Twilio account** (the box at the top) runs every step against a pretend Twilio:
+- nothing is charged, no email is sent, and nothing is saved;
+- your real Twilio keys aren't touched;
+- the practice account "upgrades" and gets "approved" by itself as you check, so you can see the whole flow.
+
+The practice Account SID and token are shown when you turn practice on.
+
+Your Auth Token never goes into the wizard's own files, a log line, an email or the AI. Anything shaped like a token is shown as `[hidden]`.
+
+Switching Texting or the Service Desk on in step 9 takes effect after AI-Prowler restarts.
+
+**Local numbers (10DLC).** For a local number, step 6 registers you with the carriers:
+- It uses the business profile already on your Twilio account if there is one; otherwise it builds one from your details.
+- After the business (brand) is submitted, Twilio may email your contact address asking you to confirm the brand. Click the link in that email.
+- Brand review takes minutes to a few days. Campaign review often takes 10–15 days. Calls work the whole time.
+- Sole proprietors without an EIN, and public companies, register in Twilio Console → Messaging → Regulatory Compliance instead. Step 6 shows ✋ and says so.
+
+**Ask Claude, Muse or Grok.** Every step is also a tool (`twilio_setup`), so you can say "set up my phone number" or "is my texting registration approved yet?":
+- The AI follows the same checked steps.
+- It reads you the price and waits for your yes before anything that costs money.
+- It never asks for your Auth Token. That only goes in the wizard's masked box.
+- Say "practice" to try it against the pretend Twilio.
+- On AI-Prowler Server, only the owner and managers can use it.
+
 ### Inbound Messages — Webhook Architecture
 
 AI-Prowler captures inbound SMS and WhatsApp messages in real time via webhook endpoints registered on the HTTP server:
@@ -3260,6 +3313,8 @@ Your Twilio number can answer calls as well as texts. Set it up in AI-Prowler �
 
 **Prices on the phone.** Pick how firm to be: *Firm* (list price only), *Offer plan discounts* (one-time vs. recurring plan prices; any other offer is passed to you), or *Counteroffers* (it can come down a few steps, never below your floor price). The prices are always worked out by AI-Prowler from your services, never made up by the AI. A booking made on the phone is created as **Pending Approval** for you to confirm. The texts that go with it (the status link, a code, your terms) are sent in the background, so a slow text can never hold up the call — Twilio ends a call with "an application error has occurred" if AI-Prowler takes more than 15 seconds to answer.
 
+**The address comes first (2026-12).** Before the assistant offers any time it asks where the visit is — the street and the ZIP code (a caller can also type the ZIP on the keypad). A returning customer is just asked to confirm the address on file. The address is read back ("That's 12 Oak St, ZIP 3 2 1 6 8. Is that right?") and checked against the same service area as the booking page. **Outside the area**, no time is offered: the caller hears that someone will call them back, and a **"Call back … (outside service area)"** ticket goes to your Default person with the address and the distance. **Inside it**, the times come with the days you're already working nearby first ("We'll already be working near you then, so I have…"), using **Group visits within N miles** from Web forms. If the caller asks for a particular day, that day still comes first. The address is saved on the customer and on the booking, so the crew has it.
+
 **Dates.** The phone and online assistants know today's date and understand named days — "next Monday", "the 14th", "a week from Friday" — across your whole booking horizon (21 days unless you changed **How far ahead**).
 
 **Assistant's voice.** Pick how the assistant sounds: Joanna (warm woman, the default), Salli (soft woman), Kendra, Ruth, Matthew or Joey (Amazon Polly Neural voices, played by Twilio — no Amazon account needed; Twilio bills them on your Twilio balance by the characters spoken, about 1 cent for a greeting and roughly 3–5 cents for a typical call, plus Twilio's usual per-minute call charge), or Twilio's cheaper but robotic basic man or woman. To hear one, click **📞 Call me to hear it** (one short call), or play the voices free on the Text-to-Speech page in the Twilio Console. The same voice is used for natural-voice calls.
@@ -3313,6 +3368,7 @@ The customer page (**/book**, also **/support/new**) can offer up to four choice
   - **No payment keys?** Orders are still taken. The customer is told you'll send the invoice, and Web forms shows an orange reminder.
 
 - **Book a service:** the customer picks a service and an arrival window (plus backups), confirms with a code, and the booking lands in the app's **📅 To approve**. It works out open windows from the Jobs app's Working Days and hours, the jobs already booked, lunch, travel buffer, lead time, how far ahead, a daily limit, extra openings and closed days, and your service area (ZIP codes and/or miles).
+- **Service area and grouping visits (2026-12):** as soon as the customer has typed the address, the page checks it against your service area (Web forms → **Service area ZIP codes** and/or **within N miles** of your Start/End Address). Outside the area, no times are shown — the page says so and offers **ask us to call you** instead. Inside it, the days you already have a visit within **Group visits: offer days we're already within N miles** (default **10**) come first under **★ We're already in your area these days**, then **Other open times** in date order — so a customer in Daytona is steered to the day your crew is already in Daytona, but can still pick any open time. Set it to **0** to turn grouping off. Distances are straight-line, from the jobs' addresses in the Jobs app (booked jobs, and bookings still waiting for approval).
 - **Approving:** by default every booking waits for you (on a server, for managers too). You can **Approve**, **Suggest another time** (the customer accepts, picks another or asks for a call) or **Decline**. Or choose **Pre-approve** (instant booking within limits you set: returning customers, certain services, days ahead, per day) or **Confirm automatically**. Undecided bookings remind you at 48 h and free the time at 72 h.
 - **For a caller:** the app's **+ → Customer request → Book a visit** makes the same booking for someone who phoned (Web forms → Employee-facing form).
 - **Services and products (2026-11-02):** Web forms → **Services offered online** lists everything in the Jobs app's **Services & Pricing**. For each one: **Online** (on the page or not — the "N of M shown on the page" line updates as you tick), **Type** and **Price shown** (none / from / exact).
@@ -3537,7 +3593,7 @@ The first time the Estimator is turned on, run the setup wizard from the tab's c
 5. **Overhead, profit and minimum charge** — your markups.
 6. **Review sample prices and set your own** — the Estimator starts with sample prices, clearly marked. A first real bid can't go out on unreviewed sample prices: review them, set your own, or confirm the samples are fine to use.
 7. **Bid template and terms** — how your bids look, and the terms that go on them.
-8. **Team and approvals** — who can estimate, review, approve and send (set with the user accounts and the Estimating scope — see *Who can do what*), and the dollar limits for review and quick-send.
+8. **Team and approvals** — who can do what (four roles: owner, manager, staff and field crew — see *Who can do what*), and the dollar limits for a second check and quick-send.
 9. **AI connection check** — confirms your AI is connected and answering.
 10. **Try a sample quote** — a practice run, end to end.
 
@@ -3563,9 +3619,135 @@ Ask "how do I use the Estimator?" and your AI will read the Estimator's own inst
 
 ### Plans and measuring
 
-Give the Estimator a plan set — PDF pages, a DXF drawing, or a DWG (with the converter below) — and set the scale once. It then measures lengths, areas and counts sheet by sheet. Symbols (doors, windows, fixtures, devices) can be counted with AI help: the AI proposes, you confirm, and crops are only sent if you have that turned on. **Measure from plans (takeoff)** checks the finished measurements before they are priced. When revised plans arrive, the Estimator re-measures the changed sheets instead of starting over. Quantities from the measurements flow straight into the estimate, so the bid and the drawings always agree.
+Give the Estimator a plan set — PDF pages, a DXF drawing, or a DWG (with the converter below) — and set the scale once. It then measures lengths, areas and counts sheet by sheet. Symbols (doors, windows, fixtures, devices) can be counted with AI help: the AI proposes, you confirm, and small crops of the plans are sent to your AI provider to identify them. **Measure from plans (takeoff)** checks the finished measurements before they are priced. When revised plans arrive, the Estimator re-measures the changed sheets instead of starting over. Quantities from the measurements flow straight into the estimate, so the bid and the drawings always agree.
 
 **Seeing what a measurement covers (2026-12).** On the Measure page, click a measurement card from an **AI Auto Measure** run — Slab, Footer, Forms, a footer section — and the plan lights up the outline it measured. Areas you drew yourself light up too: **added** areas in green and **taken-away** areas (a rat ledge, a cut-out) in red, drawn on top so you can check them. When the AI read the size from written dimensions and there's no drawn edge to outline (common on plans with dotted or dashed edges), the card says so instead — use **▭ Area** to draw the outline if you want to see it. Closing the review clears the highlight.
+
+### Bringing in a takeoff from Bluebeam, PlanSwift or zzTakeoff
+
+If a takeoff was already done in another program, you don't have to measure it again. Open the plan set on the **Plans** screen and click **📥 Import a takeoff…**:
+
+- **Bluebeam:** if the plan PDF was saved from Bluebeam with its measurements, click **Read Bluebeam markups in this PDF…**. Areas, lengths and counts are read straight from the PDF. Clouds, notes and other markups that aren't measurements are skipped.
+- **PlanSwift, zzTakeoff, or Bluebeam's Markups list:** export the takeoff as CSV or Excel, choose the file and click **Read the export…**. If the column names aren't recognized, pick which column is the item name and which is the quantity (unit and page are optional).
+
+Before anything is saved you see what will come in: each item's quantity, the sheet it goes on, and the trade question it fills. A match marked **guess** is worth a look. For a name that isn't matched yet, pick its trade and question, or leave it out, then click **Check again with my matches**. Click **Import … as proposed** to bring them in.
+
+Imported measurements come in as **proposed**, so nothing is priced until someone approves them on the Measure screen (**📏 Review the takeoff**). Names you matched are remembered, so the next import from the same program matches them on its own. You can also ask Claude: *"import the Bluebeam takeoff in plan set 12 into the estimate"* (the `takeoff_import` tool).
+
+**What a PlanSwift, zzTakeoff or Bluebeam export needs.** Any CSV or Excel export with an item name and a quantity works. The usual columns are found by name:
+- **PlanSwift** (Export by Page): Page, Digitizer Item, Qty, Units.
+- **Bluebeam** (Markups list → Summary → CSV): Subject, Label, Page Label, Measurement, or separate Length / Area / Count columns. A row's **Label** (the material, e.g. *Tile 1*) is used when it has one, otherwise the **Subject**.
+- **zzTakeoff** (Reports → Export): Name, Qty, Unit.
+
+A title or date above the header row is fine. **Total** and **Subtotal** rows are left out, and so is a group row whose quantity is the sum of the rows under it, so nothing is counted twice. The preview's **rows left out — why** list says which rows were skipped and why. A page named like *A-101 First Floor* goes on sheet A-101.
+
+### Slope and roof pitch on a measurement
+
+Plans are drawn from above, so a roof plane, ramp or sloped ceiling measures smaller than it really is. On the Measure screen, open a length or area measurement, click **Correct…**, and give its **Slope / pitch**: a roof pitch like **6/12**, an angle like **26.6°**, **flat**, or **none** to take it off. The row then shows both, for example *1,800 sq ft plan → 2,012 sq ft at 6/12*, and the true amount along the slope is what gets priced.
+
+**Roofing works a little differently**, because the roofing trade already multiplies the roof area seen from above by its **Roof pitch** answer. Roof-area measurements keep their plan area. When **every** roof plane has its pitch, their combined pitch replaces the Roof pitch answer (planes at different pitches are averaged by area), so the slope is never counted twice. If any plane has no pitch yet, the Roof pitch answer is used.
+
+When **🤖 AI Auto Measure/Count** reads a roof plan that prints its pitch (the *6/12* in its triangle), the proposed roof area comes with that pitch. Check it with the rest before approving. You can also ask Claude: *"set measurement 42 to a 6/12 pitch"*.
+
+### The takeoff report (to hand to a customer, GC or crew)
+
+Open **Reports → Takeoff**, pick the project, and find the **📄 Takeoff report** card. It gives:
+- a **scope summary** at the top;
+- the approved totals;
+- every approved measurement by trade and sheet, with its quantity, its slope and the true amount along it, where it came from (measured on the plans, typed in, read by the AI, or imported from Bluebeam / PlanSwift / zzTakeoff), and who approved it and when;
+- a small picture of the plan area with the measurement drawn on it in red.
+
+The **scope summary** is drafted for you from the approved totals, for example *"Shed slab - Concrete: 400 sq ft slab area, 80 lf footing; Roofing: 300 sq ft …"*. Edit it to read the way you'd say it before exporting. **Draft it again** starts over from the totals.
+
+Choose **PDF with pictures**, **Excel** (a Summary sheet and a Measurements sheet), **CSV**, or **Web page**, then click **⬇ Export the takeoff report**. The file downloads and a copy stays in the Estimator's exports folder. Measurements still waiting for approval are left out unless you tick **Include ones not approved yet**, and then they're marked *not approved*. Making the PDF needs Microsoft Edge or Google Chrome on the PC; without one you get the web page, ready to print.
+
+You can also ask the AI: *"make the takeoff report for the Smith shed and write a better scope summary"*. It drafts the summary from the measurements, shows it to you, then exports the report.
+
+### Masonry (brick, stone and block)
+
+**Masonry** is a construction trade like Roofing or Siding. Pick the work: a **block wall (CMU)**, **brick veneer**, **manufactured stone**, **natural thin stone**, or **repointing** old brick (tuckpointing). The main question is the **wall face area**, meaning length × height of the masonry, less big openings. It works out the blocks (1.125 per sq ft), the bricks (6.86 per sq ft), the mortar bags, the ties and flashing for brick, the lath and scratch coat for stone, and the labor. You can add a footing for a new block wall, stone corner pieces, steel lintels over openings, scaffolding for walls over 6 ft, tearing off the old siding, a permit and inspections.
+
+- The starting prices are samples. Put your own yard's prices in the **Price Book**.
+- A garden or privacy **block wall** is still priced under **Fencing**, which asks for the length and height.
+- With plans, the AI auto-run reads the elevations. It finds the faces drawn as brick, stone or block, their printed widths and heights, each outside corner and the windows and doors in them, and the app adds them up. A stone wainscot counts only its own height. As with every trade, you approve what it proposes.
+- The inspection review checks veneer ties, flashing, weep holes, lintels, adhered-stone lath and the block wall's footing.
+
+### Asphalt Paving (driveways and parking lots)
+
+**Asphalt Paving** prices asphalt by the square foot. Pick the work: **new paving**, **tear out and repave**, an **overlay** (resurfacing over the old asphalt) or **sealcoat**. Give the **paved area**, and for paving the **asphalt thickness** (2 in for a driveway, 3 in or more for a lot) and the **stone base depth**. It works out the tons of hot mix and stone, the grading, the paving crew, tack coat for an overlay and milling if you choose it. You can add **cracks to fill** and **line striping** in linear feet, a permit and inspections.
+
+- The starting prices are samples. Put your plant's price per ton and your crew rates in the **Price Book**.
+- A concrete driveway is still **Concrete**, and pavers are still **Landscaping**. Say "asphalt" or "blacktop" and the Director picks Asphalt Paving.
+- With a site plan, the AI auto-run splits the asphalt into rectangles and reads their printed sizes, and counts the parking lines. The app adds them up. Cracks aren't on a plan, so you enter those yourself.
+- The inspection review checks a parking lot's accessible spaces (how many, how wide, how flat) and the permit for a driveway apron onto the road.
+
+### Excavation and Sitework
+
+**Excavation and Sitework** prices earthwork. Give what applies: **dirt to dig out** (cubic yards in the ground: length × width × depth in feet ÷ 27), **rock** to break out, whether to **haul the dirt away** (dug dirt swells about 25%, so the haul is priced on the loose yards), **fill** to bring in and compact (20% more is ordered), **fine grading**, **land clearing**, **trenching** and **silt fence**. One machine mobilization is added whenever there's machine work. With a grading plan, the AI auto-run reads the digs, fills, graded areas, trenches and silt fence by their printed sizes, and the app works out the yards. The inspection review checks the 811 utility locate, trench protection at 5 ft, the grade falling away from the house, fill under footings and the stormwater permit for an acre or more.
+
+### Structural Steel
+
+**Structural Steel** prices beams and columns by the ton. Give the total length of the beams and their weight per foot (the second number of the size: a W10x26 weighs 26 lb per foot), the same for the columns, the base plates, any metal deck, fireproofing, crane days, a permit and inspections. The tons are split into steel, shop fabrication and erection.
+
+- With a framing plan or beam schedule, the AI auto-run lists each member and its size, and the app works out the weight from the sizes. That goes in as **Steel weight measured from the plans**, which is used instead of the typed lengths and weights. A tube or pipe needs its weight printed in the schedule.
+- Sizes and connections always come from the engineer's drawings. This trade prices them, it doesn't size them.
+
+### Working together on one estimate
+
+- **Who's here.** A sheet page shows who else has the same project open and which sheet they're on, for example *👥 maria and ed are on A-101*. It updates every 20 seconds.
+- **Comments on a sheet.** Under the drawing, **💬 Comments** lists the open comments. Write one, click **📍 Pick a spot…**, then click the drawing to pin it there. Leave the spot out to comment on the whole sheet. Pins show as numbered tags on the drawing, and a comment added or resolved by someone else appears on your screen within a second or two. Owners, managers and staff can **✓ Resolve** them.
+- **Changes by the team.** On the project page, **🔔 Changes by the team** lists what people and the AI changed, in plain words and without prices. **What changed since I left?** sums up what other people did since you last asked. With the Reviewer agent turned on in 🤖 AI agents, the AI writes the summary. Otherwise AI-Prowler writes a short one itself.
+
+**Looking at plans only.** Some people only need to look at plans and leave comments, such as an architect, a site super or a customer's project manager. Give them a field-crew account: they sign in to the Estimator and can open any project's sheets, zoom, see who else is there and pin comments. Estimates show job totals but never costs or margins, and creating, editing, approving, sending and settings are all closed to them — the server refuses those requests even if typed in by hand.
+
+### Company assemblies (your own priced recipes)
+
+Each trade is an assembly already: its questions and the lines it prices. **Company assemblies** are your own on top of those, for jobs you price again and again, like a *10×12 pressure-treated deck*, an *AC pad*, a *bathroom floor* or *painting a bedroom*.
+
+Open **Price Book → 🧩 Company assemblies**. Each assembly has:
+- **Inputs**: what it asks, like a length, a count, a choice (pressure-treated or composite) or a yes/no. Each input has a default. A number can be filled **from the takeoff**: give it the trade question (for example `flooring.area_sqft`) and the estimate's approved measurements fill it in.
+- **Lines**: each one is an item from your price book with a quantity worked out from the inputs, for example `length_ft * width_ft`. A line can have waste and an "only when" rule, for example only when *stairs* is yes.
+- **Options**: named sets of answers, like *Good: PT* and *Best: composite with stairs*.
+
+**Starter kits.** Ten ready-made assemblies cover roofing, concrete, flooring, painting and HVAC jobs (leak repair, ridge cap, AC pad, sidewalk, bathroom LVP, garage floor coating, bedroom paint, doors and trim, thermostat, a new duct run). Click **Look** to see one priced, and **Copy…** to make it yours, then change it to fit how you work.
+
+**Making or changing one.** Click **＋ New assembly…** or **Edit…**. The assembly opens as text. **Check and save…** checks it the same way the built-in trades are checked: every price must be in your price book and in the right unit, every formula may only use the inputs, and it must price with its defaults. It then shows what it costs with the default answers and asks before saving. Each save is a new version, and estimates that used an older version keep their lines. **Archive…** stops offering it.
+
+**Using one on an estimate.** On the estimate page, open **🧩 Add a company assembly**, pick it, and fill in only the boxes you want to change. A box left empty uses the option you picked, then the takeoff for measured inputs, then the default. **Price it…** shows every line with its cost and where each answer came from. **Add these lines** puts them on the estimate under your own lines. Adding the same assembly again replaces its earlier lines, so nothing is counted twice.
+
+**With the AI.** Ask *"draft an assembly for a bathroom exhaust fan install"*. The AI looks at your price book items for it, drafts the inputs and lines, and shows you the priced draft. You say yes before it's saved. If it needs a price you don't have yet, it asks you to add that price first.
+
+### Fixing sheet names and scales
+
+**A sheet read wrong.** On the plan set's sheet list, click **✏️** on the row to fix the sheet number, title or discipline. Your fix is kept if the plans are read again.
+
+**Scale from a dimension.** On a sheet's page, next to **📏 Calibrate…**, click **🎯 From a dimension…**, then click a written dimension in that view (a dimension line with its number, e.g. *24'-0"*). The Estimator measures the line, works out the scale, and checks it against the other dimensions on the sheet. It asks before saving, and it warns you if the other dimensions disagree (a dimension marked *NTS*, or a drawing that isn't to scale). Longer dimensions give a better scale.
+
+### Count all like this, and keyboard shortcuts
+
+**Count all like this.** On the Measure screen, right-click a symbol on the plan (or pick one in the **Symbols** tab) and choose **🔁 Count all like this — this sheet** or **— all sheets**. The Estimator looks for the same shape and tells you how many more it found before adding them. The new ones come in **to check**, and **✅ Check them now** opens Reviews with the best matches first. There, **✓ Approve all at or above 80%** approves the sure ones in one step (it asks first; change the percent as you like), and you check the rest by eye. This works on PDF and image plans. On a CAD drawing every block is counted already.
+
+**Layer badges.** The **Layers** tab shows how many items each layer has, plus a yellow **to check** badge when some of its symbols still need a person.
+
+**Keyboard shortcuts** (Measure screen; not while you're typing in a box):
+
+| Key | Does |
+| --- | --- |
+| S | Select |
+| P | Pan |
+| Z | Zoom window |
+| L | 📏 Length |
+| A | ⬠ Area |
+| R | ▭ Rectangle |
+| K | 📐 Calibrate |
+| Y | ✳ Add symbol |
+| C | Count all like the picked symbol, on this sheet |
+| F | Fit the sheet |
+| Enter | Finish the shape you're drawing |
+| Esc | Cancel the shape (or close a menu) |
+| + / − / 0 | Zoom in / out / fit (with the plan clicked first) |
+
+Hover over a tool button to see its key.
 
 ### Drawings made from a project
 
@@ -3599,23 +3781,68 @@ For a guided pass over a plan set, start a **Runner**: it walks the set sheet by
 
 Every estimate is priced from your price book plus your tax and markups. Two Director settings control how bids leave the building (defaults shown; change them on the tab or in the wizard's Team and approvals step):
 
-- **Review limit ($500)** — a standard estimate over this needs a reviewer's sign-off before it can be sent.
+- **Review limit ($500)** — a standard estimate over this needs a second check before it can be sent.
 - **Quick-send limit ($100)** — a quick quote at or under this can be sent with one tap.
+
+**Sending a quick quote from the price.** After **Price it**, if you're allowed to approve the quote, the price has a
+**Customer email** box and a **✓ Approve and send** button, so you don't need to open the job page. The Director's line
+above the button says exactly what to tick first. While your prices are still the trade's samples, tick **Use the sample
+prices anyway**, which lists those prices by name, or follow **Set your prices** to change them in the Price Book. It
+still asks **Yes** before anything is emailed. If you can't approve, the line says who can ("Waiting for owner or manager or staff to approve this … estimate"), and **Next: approve and send →** opens the job page for them.
+
+**Bigger quotes (over the review limit).** A quote over the review limit ($500 by default) needs a second look. If
+you're an owner, a manager or a staff member, the price shows **✓ Sign off, approve and send**, and the job page shows **✓ Sign off and
+approve**: one press signs off the review and approves. **Sign off the review only** is still there if someone else
+should approve. Anyone else sees "Waiting for owner or manager or staff to check this … estimate" and a **Next: review and
+approve →** link to the job page. The Director's line says what to do. The total, the things to look at and each trade's
+reminders are listed under it. A note about your markups has a **Set your markups** link.
+
+**More options.** Some trades (Siding for now) keep the questions most jobs leave alone, such as corners, soffit depth,
+house wrap, permit and inspections, under **More options** at the bottom of the form. Open it to change one. It opens by
+itself when a saved answer in it isn't the default.
+
+**Good / better / best.** For a service or trade with options (car detailing, carpet cleaning, pressure washing,
+window cleaning, and most trades), **➕ Add good / better / best options** sits beside the approve button. It prices
+each option and lists them, and the quote shows all of them so the customer can pick. **Use this one** makes that
+option the quote's price.
 
 Bids go out by email, as a PDF, or printed. The **Director** watches what happens next: follow-ups on sent bids, reminders when a review is waiting, bids past their valid-until date, and a daily briefing. When a job finishes, record what it really cost — the Estimator compares bid vs. actual and shows where your prices run high or low.
 
+### Change orders — more work after the customer said yes
+
+Once the customer has said yes, the quote they signed never changes. If they then want more or different work — an extra room, a bigger patio, a change of finish — that work is a **change order**: its own estimate, priced and quoted on its own, that adds to the job the first quote made.
+
+**Before or after yes — pick the right way to change a quote:**
+
+- **Before they've said yes:** open the estimate and click **✏️ Reopen for changes…**. The same estimate goes back to draft; the next approval shows only what changed, and the new quote tells the customer which quote it replaces and what changed. The old one is voided.
+- **After they've said yes:** use **➕ Change order…** instead. A won estimate can't be reopened — changes after a yes are always change orders, so the signed quote stays as signed.
+- **New version…** is different again: a separate copy (v2) of an approved estimate, leaving the original unchanged.
+
+**Making a change order.** Two ways in, same result:
+
+1. Open the won estimate and click **➕ Change order…**.
+2. Or open the job on the **📋 Jobs board** and click **➕ Customer wants more work…**.
+
+Type what the customer wants added or changed (for example “extend the patio 10 ft”) and click **Make the change order…**, then **Yes** when it asks. A new estimate opens, named “… — Change order 1”, with the same customer, address and due date as the first one, and its own Director job to walk it through pricing, approval and sending. The button only shows on a won estimate — if the customer hasn't said yes yet, reopen the estimate instead.
+
+**What the change order looks like.** The estimate page says at the top **➕ Change order 1 to** the first estimate, naming the accepted quote and its total, and “Price only the extra or changed work here.” Price just the extra or changed work in it — nothing from the first quote. The won estimate lists its change orders underneath, so you can see them all in one place. Its quote is headed “Change order 1 to your accepted quote …” and says the price is in addition to that quote; with it, the job comes to the new total — the customer always sees the extra price and the new job total together.
+
+**When the customer accepts.** The same as the first quote: click **👍 Customer said yes**, then **Make it a job in AI-Prowler…** and **Yes**. For a change order this adds it to the job the first quote made — no new job. The job's quote amount goes up by the change order, an Approved quote is made for it, and the accepted quote stays as signed.
+
+**Still more work?** If the customer wants still more after that, make another change order the same way — it becomes Change order 2, then 3, and each one adds to the same job.
+
 ### Who can do what
 
-Sign-in uses your normal AI-Prowler accounts. What a person can do in the Estimator comes from their account role, plus one extra — the **Estimating scope**, set in **Admin → Manage Scopes**:
+Sign-in uses your normal AI-Prowler accounts. What a person can do in the Estimator comes from their account role. There are four roles:
 
 | Person | In the Estimator they can… |
 | --- | --- |
 | Owner | Everything, including setup, prices, approvals and data moves |
-| Manager or staff, **with** the Estimating scope | Work as an **estimator**: create and change estimates, measure from plans, review and approve |
-| Manager or staff, without the scope | Work as **office**: see estimates and bids, approve measurements and symbol counts |
-| Field crew | Look only — job totals, never costs or margins, and no approving |
+| Manager | Full access: create and change estimates, measure from plans, review and approve, send bids, settings |
+| Staff | Full access, the same as a manager |
+| Field crew | Look only — view plans and estimates, with job totals but never costs or margins, and no creating, editing, approving or sending |
 
-The scope is the key: giving a manager or staff member the Estimating scope is what turns them into an estimator. Field crew stay view-only either way.
+Scopes (office, sales, ops, field) are company data-access groups for directories and records — they are not roles, and they never change what someone can do in the Estimator.
 
 ### The web app
 
@@ -3649,7 +3876,7 @@ Everything lives in one database file, `estimator.db`, in the Estimator data fol
 - **A DWG file won't open** — the ODA File Converter isn't installed. Check the tab's 🔧 CAD and tools section.
 - **A bid won't send and mentions sample prices** — some prices are still samples. Review the price book (wizard step 6) and set your own, or confirm the samples.
 - **The web app won't load** — is the Estimator switched on? On a phone, are you connected through Remote Access? The address is `http://localhost:8770/estimator/` on the PC itself.
-- **A teammate can't approve** — approving needs the owner account, an estimator (the Estimating scope), or a reviewer. Field crew can't approve. See *Who can do what*.
+- **A teammate can't approve** — approving needs the owner, a manager or a staff member. Field crew can't approve. See *Who can do what*.
 - **Setup feels unfinished** — the tab's checklist shows exactly which steps are left; any step can be re-run.
 - **Two projects with the same name, and archiving one archives both** — they're two versions of one project, and they're archived together. Turn off **Show older versions** to see just the current one.
 - **The Director says a project is done but it's still on the Dashboard** — it's probably an older version; open the newer version from its Director card.

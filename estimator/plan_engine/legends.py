@@ -88,6 +88,9 @@ ITEM_TYPES = (
     ("hose_bibb", "plumbing", ("hose bib",)), ("water_heater", "plumbing", ("water heater",)),
     ("cleanout", "plumbing", ("cleanout",)), ("cleanout", "plumbing", ("clean out",)),
     ("shower", "plumbing", ("shower",)), ("tub", "plumbing", ("tub",)),
+    # 2026-12-04 (human-style fixtures F4, F3): "BATHTUB" is one word, so "tub" didn't start a word in it; anchor bolts
+    ("tub", "plumbing", ("bathtub",)), ("tub", "plumbing", ("bath tub",)),
+    ("anchor_bolt", "concrete", ("anchor bolt",)), ("anchor_bolt", "concrete", ("anchor",)),
     ("sprinkler_head", "fire", ("sprinkler",)), ("fire_extinguisher", "fire", ("extinguisher",)),
     ("gas_outlet", "plumbing", ("gas",)),                   # last, so a gas water heater is a water heater
 )
@@ -151,12 +154,23 @@ def find(page, sheet_discipline: str | None = None, zone=None, skip=()) -> list[
                  and not any(_in(((w.x0 + w.x1) / 2, w.top), b) for b in skip)
                  and not (zone is not None and _in(((w.x0 + w.x1) / 2, w.top), zone))]
         entries, last = [], t.bottom
-        for r in _rows(words):
+        rows = _rows(words)
+        # 2026-12-04 (human-style fixtures F4): the descriptions stand in one column. A short code ("TUB") leaves less
+        # than SYMBOL_GAP before it, so "TUB BATHTUB" was read as one description with no code. Where most rows split at
+        # the same place, a row with a word starting there splits there too.
+        starts = [ws[i].x0 for ws in (r["words"] for r in rows)
+                  for i in range(1, min(len(ws), 3)) if ws[i].x0 - ws[i - 1].x1 > SYMBOL_GAP]
+        column = max(set(round(x, 1) for x in starts), key=lambda c: sum(1 for x in starts if abs(x - c) < 0.06),
+                     default=None) if len(starts) >= 2 else None
+        for r in rows:
             if r["top"] - last > 0.8 or len(entries) >= MAX_ROWS:
                 break
             ws = r["words"]
             # The code (or nothing, when the symbol is drawn) is what comes before the first big gap.
             split = next((i for i in range(1, len(ws)) if ws[i].x0 - ws[i - 1].x1 > SYMBOL_GAP), None)
+            if split is None and column is not None:
+                split = next((i for i in range(1, min(len(ws), 3)) if abs(ws[i].x0 - column) < 0.06
+                              and ws[i].x0 - ws[i - 1].x1 > SYMBOL_GAP / 3), None)
             if abbreviations:
                 code_words, desc_words = ws[:1], ws[1:]
                 if split is not None:

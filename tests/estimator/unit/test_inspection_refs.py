@@ -8,7 +8,8 @@ from estimator.modules import get_registry
 EXPECTED_COUNTS = {"electrical": 18, "concrete": 8, "demolition": 4, "drywall": 4,
                    "fencing": 3, "flooring": 3, "framing": 7, "hvac": 6,
                    "insulation": 5, "landscaping": 3, "plumbing": 8, "roofing": 7,
-                   "siding": 4, "windows_doors": 7, "garage_doors": 3}     # garage_doors 2026-11-27
+                   "siding": 4, "windows_doors": 7, "garage_doors": 3,     # garage_doors 2026-11-27
+                   "masonry": 6, "asphalt": 4, "excavation": 5, "steel": 4}   # F8 trades 2026-12-04
 
 
 def _trades(category):
@@ -17,7 +18,7 @@ def _trades(category):
 
 def test_every_construction_trade_is_covered():
     construction = _trades("construction")
-    assert len(construction) == 16          # + garage_doors (2026-11-27)
+    assert len(construction) == 20          # + garage_doors (2026-11-27), the 4 F8 trades (2026-12-04)
     covered = set(refs.REFERENCE_REQUIREMENTS) | set(refs.NO_CHECKLIST)
     assert covered == set(construction)
     assert not (set(refs.REFERENCE_REQUIREMENTS) & set(refs.NO_CHECKLIST))

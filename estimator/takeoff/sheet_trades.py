@@ -19,7 +19,7 @@ from estimator.drawing_model import store
 from estimator.errors import InvalidInput, PermissionDenied
 from estimator.estimating import service
 
-EDIT_ROLES = service.EDIT_ROLES                      # owner, estimator: switching sheets on and off
+EDIT_ROLES = service.EDIT_ROLES                      # owner, manager, staff: switching sheets on and off
 
 
 def _now() -> str:
@@ -92,7 +92,7 @@ def list_all_for_plan_set(conn, company_id: str, plan_set_id: int) -> dict[int, 
 
 
 def set_active(conn, ctx: RequestContext, sheet_id: int, module_id, active: bool) -> dict:
-    """Switch a sheet on or off for one trade (owner, estimator). Upserts the row."""
+    """Switch a sheet on or off for one trade (owner, manager, staff). Upserts the row."""
     _role(ctx, EDIT_ROLES, "switch sheets on or off for a trade")
     module_id = _check_module(module_id)
     sheet = store._load_sheet(conn, ctx, sheet_id)          # not found / another company's sheet

@@ -155,6 +155,11 @@ def _registered_tool_names() -> set:
     # and must count here, or the catalog rows look stale.
     from estimator.mcp_tools.est_tools import TOOLS
     names.update(fn.__name__ for fn in TOOLS)
+    # 2026-12-03: the coding tools (coding_tools.py) are registered the same way - coding_tools.register(mcp, ...)
+    # calls mcp.tool()(fn) for each one - so the decorator scan can't see them either.
+    import coding_tools
+    names.update(fn.__name__ for fn in coding_tools._TOOL_FUNCS)
+    assert set(coding_tools.TOOL_NAMES) == {fn.__name__ for fn in coding_tools._TOOL_FUNCS}
     return names
 
 

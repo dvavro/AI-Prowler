@@ -1,0 +1,123 @@
+{
+  "feature": "inspector",
+  "trade": "framing",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force at this address and local amendments",
+        "code_ref": "FBC 8th Edition (2023) / F.S. 553.73",
+        "status": "flag",
+        "note": "Florida has a statewide code. Framing falls under the Florida Building Code, 8th Edition (2023), Building and Residential volumes, which are based on the 2021 I-Codes with Florida amendments. The edition that governs is set by the permit application date. Local amendments, if any, must be confirmed with the City of New Smyrna Beach Building Department (or Volusia County if the address is outside city limits)."
+      },
+      {
+        "id": "jurisdiction_design_loads",
+        "description": "Design criteria: wind speed, wind-borne debris region, snow, frost, seismic",
+        "code_ref": "IRC Table R301.2",
+        "status": "flag",
+        "note": "Approximate values for coastal Volusia County, to be verified with the AHJ and the permit drawings. Ultimate design wind speed is roughly 140-150 mph (Risk Category II), and this is a wind-borne debris region, but not the HVHZ (which is Miami-Dade and Broward). Ground snow load is 0 psf, frost depth is 0 (no frost), and seismic design category is A. Confirm the exact wind speed and exposure category for 1500 Shadow Pines Dr, since the site is near the coast."
+      },
+      {
+        "id": "fastening",
+        "description": "Fasteners per the fastening schedule",
+        "code_ref": "Table R602.3(1)",
+        "status": "pass",
+        "note": "The estimate has a 100 lf nails, anchors and hardware line matching the wall length. The nailing pattern is a field/inspection item and is not itemized here, so confirm that the crew follows Table R602.3(1), including the higher wind-zone requirements."
+      },
+      {
+        "id": "stud_notching",
+        "description": "Studs notched or bored within R602.6 limits",
+        "code_ref": "R602.6",
+        "status": "pass",
+        "note": "This is a workmanship item with no cost line needed. Stud count (664 lf, about 83 eight-foot studs) covers 16 in o.c. plus corners. Make sure plumbing and electrical trades stay within the notching and boring limits, and add reinforcement where they cannot."
+      },
+      {
+        "id": "headers",
+        "description": "Headers sized per Table R602.7(1) with required trimmers",
+        "code_ref": "R602.7",
+        "status": "flag",
+        "note": "The estimate shows 0 door and window openings for 100 lf of wall. That is unusual, so confirm that no exterior doors or windows are in these walls. If there are any, add headers and trimmers."
+      },
+      {
+        "id": "wall_bracing",
+        "description": "Braced wall panels per R602.10",
+        "code_ref": "R602.10",
+        "status": "flag",
+        "note": "No sheathing is priced (exterior walls: no) and no bracing method is identified. Confirm the braced wall lines, panel lengths and bracing method (for example WSP sheathing or other methods) with the engineer or plans. Required bracing is higher at this wind speed and seismic category. If the walls are exterior, sheathing will be needed."
+      },
+      {
+        "id": "roof_ties",
+        "description": "Roof-to-wall uplift connections for design wind speed",
+        "code_ref": "R802.11",
+        "status": "flag",
+        "note": "No roof framing or trusses are on the estimate, and the hardware line is not specific to uplift connectors. In this wind region, a continuous load path with hurricane ties or straps rated for the design uplift is required. Confirm who furnishes the connectors and the required uplift rating (per the truss engineer or plans)."
+      },
+      {
+        "id": "trusses",
+        "description": "Trusses built to engineered shop drawings, no field alteration",
+        "code_ref": "R802.10",
+        "status": "pass",
+        "note": "0 trusses on this estimate, so this does not apply. If trusses are added later, follow the engineered drawings and make no field cuts."
+      },
+      {
+        "id": "joist_notching",
+        "description": "Floor joists notched or bored within R502.8 limits",
+        "code_ref": "R502.8",
+        "status": "pass",
+        "note": "No floor framing (0) on this estimate, so this does not apply."
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for zip 32168",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building Department. Zip 32168 may also include addresses in unincorporated Volusia County, so confirm that 1500 Shadow Pines Dr is inside city limits. If it is outside, the Volusia County building permitting office handles it."
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before the work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "missing",
+        "note": "This is new wall framing (100 lf), which normally requires a building permit. The estimate says no permit and no permit line is priced. Confirm with the building department and add the permit before starting work."
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether the work is exempt from a permit",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "Exemptions come from the state exempt list and any local exemptions adopted by the AHJ. Structural wall framing is generally not exempt, but ask the building department to confirm. Do not rely on an exemption without written confirmation."
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate",
+        "code_ref": "Local fee schedule",
+        "status": "missing",
+        "note": "No permit fee line on the estimate. The price-book permit is a sample price only, so the actual fee comes from the permitting office's fee schedule. Also, 0 inspections are scheduled; ask the office which framing inspections will be required and add them.",
+        "suggested_action": {
+          "price_key": "fr_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Building permit for framing (sample; replace with the actual fee from the permitting office)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "Confirm who will pull the permit: a Florida-licensed contractor for this work, or the owner under the owner-builder exemption (which has conditions). Verify license status with the permitting office."
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when contract exceeds statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "A Notice of Commencement is required when the contract exceeds the statutory threshold. Compare the total contract amount against the current threshold. If it is over, the notice must be recorded with the Volusia County Clerk of Court and posted on site before the first inspection. Confirm the process with the building department."
+      }
+    ]
+  }
+}

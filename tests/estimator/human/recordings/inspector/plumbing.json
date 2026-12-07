@@ -1,0 +1,129 @@
+{
+  "feature": "inspector",
+  "trade": "plumbing",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for plumbing at this address, with local amendments",
+        "code_ref": "Florida Plumbing Code 8th Edition (state adoption)",
+        "status": "flag",
+        "note": "Florida adopts the Florida Building Code, Plumbing, statewide. The 8th Edition (2023) is the edition shown for this review, but the edition that governs is set by the permit application date. The address is in New Smyrna Beach, Volusia County. Local amendments, if any, must be confirmed with the City of New Smyrna Beach building department, or Volusia County if the address is outside city limits. Verify with the AHJ."
+      },
+      {
+        "id": "drain_slope",
+        "description": "Horizontal drains sloped 1/4 in per ft (2-1/2 in and smaller) or 1/8 in per ft (3-6 in)",
+        "code_ref": "704.1",
+        "status": "flag",
+        "note": "The estimate has 60 lf of DWV pipe and fittings, but slope is an installation condition that can't be confirmed from the estimate. The plumbing answers list drain and vent pipe as 0 while the line items show 60 lf, so reconcile the two. Slope will be checked at rough-in inspection."
+      },
+      {
+        "id": "trap_seal",
+        "description": "Every fixture trapped with a 2-4 in water seal; no S-traps",
+        "code_ref": "1002.4, 1002.3",
+        "status": "flag",
+        "note": "The job has 2 lavatories and 1 shower or tub, which need traps. The toilet normally has an integral trap. The estimate has no separate trap or venting detail, so confirm that traps and vents are included in the DWV and fitting quantities and that no S-traps are installed."
+      },
+      {
+        "id": "water_pressure",
+        "description": "Static water pressure 80 psi or less, or a pressure-reducing valve fitted",
+        "code_ref": "604.8",
+        "status": "flag",
+        "note": "No pressure-reducing valve is on the estimate and the incoming static pressure is unknown. Confirm the service pressure; if it is over 80 psi, a PRV is required. The price book has no PRV item.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Pressure-reducing valve with fittings (add to the price book if static pressure exceeds 80 psi)"
+        }
+      },
+      {
+        "id": "thermal_expansion",
+        "description": "Thermal expansion control on closed systems",
+        "code_ref": "607.3",
+        "status": "pass",
+        "note": "The estimate has no water heater, so there is nothing to check here. If a heater is installed by others on a closed system (for example with a PRV or backflow device), an expansion tank will be needed."
+      },
+      {
+        "id": "tp_discharge",
+        "description": "T&P relief valve discharge piped to a safe, visible place through an air gap",
+        "code_ref": "504.6",
+        "status": "pass",
+        "note": "Not applicable: no water heater is included. If one is added or supplied by others, the discharge piping must be covered."
+      },
+      {
+        "id": "heater_pan",
+        "description": "Drain pan under a tank water heater where a leak would cause damage",
+        "code_ref": "504.7",
+        "status": "pass",
+        "note": "Not applicable: no water heater is included. Revisit if a tank heater is added."
+      },
+      {
+        "id": "backflow",
+        "description": "Backflow protection at cross-connections (air gaps, vacuum breakers)",
+        "code_ref": "608",
+        "status": "pass",
+        "note": "The estimate has no hose bibs, dishwasher, washer box or kitchen sink. The remaining fixtures use standard air gaps or anti-siphon fill valves. Confirm none are added later."
+      },
+      {
+        "id": "cleanouts",
+        "description": "Cleanouts at the base of stacks, at direction changes over 45 degrees, and within 100 ft spacing",
+        "code_ref": "708",
+        "status": "flag",
+        "note": "The estimate has no cleanout line. Confirm the drain layout and that cleanouts are included in the 60 lf of drain fittings or added where required."
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "Likely the City of New Smyrna Beach building department if the address is inside city limits. Otherwise it is Volusia County building and code administration. Zip 32168 may cross city limits, so confirm whether 1500 Shadow Pines Dr is in or out of the city."
+      },
+      {
+        "id": "permit_required",
+        "description": "A permit is required for this work before it starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "pass",
+        "note": "New or remodel rough-in and trim work normally needs a permit, and the estimate has 1 plumbing permit line. The plumbing answers list 0 inspections, so confirm the inspection schedule (typically rough-in and final) with the AHJ."
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "Exemptions come from the state's exempt list and any local exemption the jurisdiction has adopted. New rough-in and fixture installation is unlikely to qualify, but verify with the AHJ."
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee is on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "A plumbing permit line (1 ea) is on the estimate, but the price is a sample. The actual fee comes from the permitting office's fee schedule, so confirm with the AHJ. Inspection fees may be charged separately, and the estimate has none.",
+        "suggested_action": {
+          "price_key": "pl_inspect_ea",
+          "quantity": 2,
+          "unit": "ea",
+          "description": "Plumbing inspection fees (rough-in and final), if the AHJ charges them separately"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit is pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "Confirm the permit will be pulled by a plumbing contractor holding a current Florida license, or by the owner as an owner-builder under the statute's conditions. Confirm the license with the permitting office."
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "Compare the total contract price to the statutory threshold. If it is over, a Notice of Commencement must be recorded with the county clerk and posted on site, and the permitting office often requires a copy before inspections. Confirm the requirement with the AHJ."
+      }
+    ]
+  }
+}

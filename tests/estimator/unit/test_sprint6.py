@@ -15,7 +15,7 @@ from estimator.pricing import price_book
 
 CTX = personal_context()
 REG = ModuleRegistry().load()
-OFFICE = RequestContext(role="office", user_id="sue", mode="server")
+FIELD = RequestContext(role="field", user_id="sue", mode="server")
 
 
 # ---------------------------------------------------------------- price book
@@ -56,9 +56,9 @@ def test_bad_price_updates(db, prices, err):  # S6-P04
         price_book.update_prices(db, CTX, prices, confirm=True, registry=REG)
 
 
-def test_office_cannot_change_prices(db):  # S6-P05
+def test_field_cannot_change_prices(db):  # S6-P05
     with pytest.raises(PermissionDenied):
-        price_book.update_prices(db, OFFICE, {"pw_deck_sqft": "1"}, confirm=True, registry=REG)
+        price_book.update_prices(db, FIELD, {"pw_deck_sqft": "1"}, confirm=True, registry=REG)
 
 
 # ---------------------------------------------------------------- revisions

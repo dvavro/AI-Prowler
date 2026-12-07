@@ -5,8 +5,6 @@ test plan: AI crop privacy).
   scaled down to CROP_MAX_PX on its long side.
 - Whole sheets only when a person asked the AI to look at that sheet (user_asked=true). An unattended agent never
   sends a whole sheet.
-- Symbol-crop sending is on by default. The first crop shows a one-time notice explaining what is sent (returned with
-  the crop and left in the owner's inbox). The owner can turn it off; then no crop is made at all.
 - Every crop or sheet prepared for the AI is written to ai_send_log: what, how big, its fingerprint, why, for which
   provider, and who asked.
 
@@ -22,64 +20,24 @@ from pathlib import Path
 
 from estimator import config
 from estimator.context import RequestContext
-from estimator.errors import ConfirmationRequired, InvalidInput, NotAvailable, NotFound, PermissionDenied
+from estimator.errors import InvalidInput, NotAvailable, NotFound, PermissionDenied
 from estimator.estimating import service
 
 CROP_MAX_SHARE = 0.15          # a crop may cover at most 15% of the sheet's area
 CROP_MAX_PX = 1024             # long side of what's sent, in pixels
 SHEET_MAX_PX = 2400            # a whole sheet (only when a person asked) is scaled to this
-VIEW_ROLES = ("owner", "estimator", "reviewer", "office")
+VIEW_ROLES = ("owner", "manager", "staff")
 PAD = 0.25                     # padding around an object's box when cropping around an object
-NOTICE = ("To identify symbols on your plans, AI-Prowler sends small crops (a few inches of the drawing around one "
-          "symbol, plus the legend entry and nearby text) to your AI provider. Whole sheets are only sent when you ask "
-          "the AI to look at one. Your plans, prices and bids stay on this PC or your AI-Prowler server. Every crop "
-          "sent is logged. The owner can turn crop sending off in Settings → AI and privacy (est_ai_privacy).")
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _profile(conn, company_id: str) -> dict:
-    row = conn.execute("SELECT crop_sending_enabled, crop_notice_shown_at FROM company_profile WHERE company_id = ?",
-                       (company_id,)).fetchone()
-    return dict(row) if row else {"crop_sending_enabled": 1, "crop_notice_shown_at": None}
-
-
-def settings(conn, ctx: RequestContext) -> dict:
-    p = _profile(conn, ctx.company_id)
-    n = conn.execute("SELECT COUNT(*), MAX(created_at) FROM ai_send_log WHERE company_id = ?",
-                     (ctx.company_id,)).fetchone()
-    return {"ok": True, "crop_sending_enabled": bool(p["crop_sending_enabled"]),
-            "notice_shown_at": p["crop_notice_shown_at"], "notice": NOTICE, "sent_so_far": n[0],
-            "last_sent_at": n[1], "limits": {"crop_max_share_of_sheet": CROP_MAX_SHARE, "crop_max_px": CROP_MAX_PX,
-                                              "whole_sheet": "only when a person asks"}}
-
-
-def set_enabled(conn, ctx: RequestContext, enabled: bool, confirm: bool = False) -> dict:
-    """Owner only: turn symbol-crop sending on or off for the company."""
-    if ctx.role != "owner" or ctx.agent:
-        raise PermissionDenied("only the owner can change what's sent to the AI", role=ctx.role)
-    enabled = bool(enabled)
-    if not confirm:
-        raise ConfirmationRequired(
-            ("Turn symbol-crop sending ON? Small crops of your plans will be sent to your AI provider to identify "
-             "symbols." if enabled else "Turn symbol-crop sending OFF? Nothing from your plans will be sent for symbol "
-             "identification; doubtful symbols will wait for a person instead.") + " Call again with confirm=true.",
-            crop_sending_enabled=enabled)
-    with service.transaction(conn):
-        conn.execute("INSERT INTO company_profile (company_id, crop_sending_enabled, updated_by, updated_at)"
-                     " VALUES (?,?,?,?) ON CONFLICT (company_id) DO UPDATE SET crop_sending_enabled ="
-                     " excluded.crop_sending_enabled, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
-                     (ctx.company_id, int(enabled), ctx.actor, _now()))
-        service._log(conn, ctx, None, "crop_sending_changed", {"enabled": enabled})
-    return settings(conn, ctx)
-
-
 def send_log(conn, ctx: RequestContext, estimate_id: int | None = None, limit: int = 50) -> dict:
-    """What was prepared for the AI, newest first (owner, estimator or reviewer)."""
-    if ctx.role not in ("owner", "estimator", "reviewer"):
-        raise PermissionDenied("only owner, estimator or reviewer can see the AI send log", role=ctx.role)
+    """What was prepared for the AI, newest first (owner, manager or staff)."""
+    if ctx.role not in ("owner", "manager", "staff"):
+        raise PermissionDenied("only owner, manager or staff can see the AI send log", role=ctx.role)
     limit = max(1, min(int(limit or 50), 500))
     sql = "SELECT * FROM ai_send_log WHERE company_id = ?"
     args: list = [ctx.company_id]
@@ -133,19 +91,6 @@ def _crops_folder(estimate_id: int) -> Path:
     return folder
 
 
-def _notice_once(conn, ctx) -> str | None:
-    """The one-time notice: returned with the first crop and left in the inbox. Only the first caller gets it."""
-    cur = conn.execute("INSERT INTO company_profile (company_id, crop_notice_shown_at, updated_by, updated_at)"
-                       " VALUES (?,?,?,?) ON CONFLICT (company_id) DO UPDATE SET crop_notice_shown_at ="
-                       " excluded.crop_notice_shown_at WHERE company_profile.crop_notice_shown_at IS NULL",
-                       (ctx.company_id, _now(), ctx.actor, _now()))
-    if cur.rowcount != 1:
-        return None
-    from estimator.director.watch import _notice
-    _notice(conn, ctx, "privacy", "crop_notice", "🔒 " + NOTICE)
-    return NOTICE
-
-
 def prepare(conn, ctx: RequestContext, sheet_id: int | None = None, *, bbox=None, object_id: int | None = None,
             purpose: str = "", provider: str | None = None, whole_sheet: bool = False,
             user_asked: bool = False) -> dict:
@@ -173,10 +118,6 @@ def prepare(conn, ctx: RequestContext, sheet_id: int | None = None, *, bbox=None
                                    agent=ctx.agent)
         kind = "full_sheet"
     else:
-        if not _profile(conn, ctx.company_id)["crop_sending_enabled"]:
-            raise NotAvailable("symbol-crop sending is turned off for this company, so nothing was sent. A person can "
-                               "check this symbol, or the owner can turn crop sending on (est_ai_privacy)",
-                               setting="crop_sending_enabled")
         if object_id is None:
             if bbox is None:
                 raise InvalidInput("give the area to crop as bbox [x0, y0, x1, y1] in the sheet's units", field="bbox")
@@ -219,7 +160,6 @@ def prepare(conn, ctx: RequestContext, sheet_id: int | None = None, *, bbox=None
             out = out.convert("RGB")
         folder = _crops_folder(s["estimate_id"])
         with service.transaction(conn):
-            notice = _notice_once(conn, ctx) if kind == "crop" else None
             log_id = int(conn.execute(
                 "INSERT INTO ai_send_log (company_id, estimate_id, sheet_id, kind, purpose, bbox_json, width_px,"
                 " height_px, provider, user_asked, actor, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -234,7 +174,4 @@ def prepare(conn, ctx: RequestContext, sheet_id: int | None = None, *, bbox=None
     result = {"ok": True, "log_id": log_id, "kind": kind, "file_path": str(dest), "width_px": out.size[0],
               "height_px": out.size[1], "bytes": len(data), "sha256": digest, "sheet_id": s["id"],
               "sheet_no": s["sheet_no"], "bbox": box_out, "purpose": purpose}
-    if notice:
-        result["notice"] = notice
-        result["show_notice"] = "Tell the user this once, in your own words: " + notice
     return result

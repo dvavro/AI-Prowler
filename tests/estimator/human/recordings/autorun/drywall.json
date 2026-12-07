@@ -1,0 +1,46 @@
+{
+  "feature": "autorun",
+  "trade": "drywall",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "de621db46f559fcf1e51c3c4901514a3dac7883f28aafd19a0f9794ef5dde173",
+  "source": "plans.DESIGN house (floor_sqft 1120) + plans.py ROOMS; no schedule on A-101; template estimator/takeoff/llm_drywall.py:read_prompt lines 115-133",
+  "reply": {
+    "drywall_sheet_id": 1,
+    "rooms": [
+      {
+        "name": "LIVING",
+        "width_ft": "24'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "KITCHEN",
+        "width_ft": "16'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "BED 1",
+        "width_ft": "20'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BED 2",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BATH",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      }
+    ],
+    "openings": [],
+    "confidence": 0.9,
+    "notes": "Ceiling area is the five rooms (1,120 sq ft). The plan has no window or door schedule, so openings is an empty list. Room sizes are the fixture's room geometry (plans.py ROOMS).",
+    "evidence": {
+      "ceiling_sqft": "Five rooms from plans.py ROOMS geometry, 1,120 sq ft in total",
+      "openings_sqft": "No schedule on the plan"
+    }
+  },
+  "sheet": "A-101 FIRST FLOOR PLAN"
+}

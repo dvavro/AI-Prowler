@@ -127,7 +127,9 @@ def test_reanswer_replaces_lines_not_appends(db):  # S2-Q07
 
 def test_sample_price_warning_and_company_price_used(db):  # S2-Q08
     e = _answer(db, "pressure_washing", {"driveway_sqft": 2000})
-    assert e["warnings"] and "pw_driveway_sqft" in e["warnings"][0]
+    # named as the Price Book shows it, not by key (2026-12-04, UX review U3)
+    named = get_price(db, "default", "pw_driveway_sqft").description
+    assert e["warnings"] and named in e["warnings"][0] and "pw_driveway_sqft" not in e["warnings"][0]
     assert get_price(db, "default", "pw_driveway_sqft").is_sample
     set_price(db, "default", "pw_driveway_sqft", description="mine", kind="other", unit="sqft", cost_cents=20)
     e2 = _answer(db, "pressure_washing", {"driveway_sqft": 2000})

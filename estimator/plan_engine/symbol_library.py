@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 
-VERSION = 7                         # Sprint 12: fuller electrical and plumbing libraries, and what each one feeds
+VERSION = 8                         # 2026-12-04: anchor bolts (AB)
+                                    # Sprint 12: fuller electrical and plumbing libraries, and what each one feeds
                                     # 2026-11-21: the subpanel (Panel work = Add a subpanel)
                                     # 2026-11-20: range and dryer receptacles; disconnects are counted
                                     # Sprint 14: the HVAC library; Sprint 15: the landscape library
@@ -138,6 +139,8 @@ _ROWS = (
     ("irrigation_valve", "landscape", "Irrigation (sprinkler) zone valve", ("RCV", "ZV"), ("REMOTECONTROLVALVE",
                                                                                        "ZONEVALVE", "IRRVALVE")),
     ("irrigation_controller", "landscape", "Irrigation controller", (), ("IRRCONTROL", "IRRIGATIONCONTROLLER")),
+    # 2026-12-04 (human-style fixtures F3): anchor bolts on a foundation plan (listed and counted; no trade question yet)
+    ("anchor_bolt", "concrete", "Anchor bolt", ("AB",), ("ANCHORBOLT", "ANCHOR_BOLT", "ABOLT")),
 )
 
 # Sprint 12: which trade question each symbol counts toward (module id, question id[, choice value]). A symbol not

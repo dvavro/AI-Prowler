@@ -70,4 +70,4 @@ def test_services_step_checks_modules(db):  # S3-W06
 
 def test_only_owner_runs_setup(db):  # S3-W07
     with pytest.raises(PermissionDenied):
-        setup.setup_step(db, RequestContext(role="estimator", user_id="e", mode="server"), "tax", {"tax_pct": "0"})
+        setup.setup_step(db, RequestContext(role="field", user_id="e", mode="server"), "tax", {"tax_pct": "0"})

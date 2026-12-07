@@ -2,13 +2,18 @@
 # Tons = sq ft / sq ft per ton (editable rule), rounded up to the half ton; labor by system plus per duct drop.
 id: hvac
 name: HVAC
-version: 0.1.0
+version: 0.2.0
 category: construction
 path: both
-description: Split AC and furnace, heat pump, package unit or ductless mini-splits, sized by tonnage, with removal, line set, new or sealed ducts, registers and returns, thermostats and permit.
+description: Split AC and gas furnace or heat pump (Goodman, Trane or Carrier, 2 to 5 tons), package unit or ductless mini-splits, sized by tonnage, with removal, line set, new or sealed ducts, registers and returns, thermostats and permit.
 minimum_charge: "500.00"
 keywords: [hvac, air conditioner, ac unit, new ac, ac replacement, replace the ac, heat pump, furnace, mini split, mini-split, ductless, ductwork, new ducts, air handler, package unit]
 required_any: [conditioned_sqft, tons, zones]
+# Brand options for the customer to compare (same size and system, different brand).
+scenarios:
+  - {id: goodman, label: "Goodman", answers: {brand: goodman}}
+  - {id: trane, label: "Trane (RunTru)", answers: {brand: trane}}
+  - {id: carrier, label: "Carrier", answers: {brand: carrier}}
 notes:
   - "Hot climate: a Manual J load calculation beats the square-feet-per-ton rule; size for 110 F days."
   - "Refrigerant work needs EPA 608 certification and most cities need a permit for equipment changes."
@@ -25,12 +30,22 @@ questions:
       - {value: heat_pump, label: "Heat pump split system", factor: "2"}
       - {value: mini_split, label: "Ductless mini-split", factor: "3"}
       - {value: package, label: "Package unit (rooftop or ground)", factor: "4"}
+  - id: brand
+    help: "Equipment brand. Goodman and Trane RunTru are value lines; Carrier is a premium dealer brand. Price each to let the customer compare."
+    label: "Brand"
+    type: choice
+    default: goodman
+    # factor is a code: 1 Goodman, 2 Trane RunTru, 3 Carrier
+    choices:
+      - {value: goodman, label: "Goodman", factor: "1"}
+      - {value: trane, label: "Trane (RunTru)", factor: "2"}
+      - {value: carrier, label: "Carrier", factor: "3"}
   - {id: conditioned_sqft, label: "Area to heat and cool", type: number, unit: sqft, default: 0, min: 0, max: 50000, help: "Floor area that will be heated and cooled, in square feet."}
-  - {id: tons, label: "Tons, if you already know them", type: number, default: 0, min: 0, max: 50,
+  - {id: tons, more: true, label: "Tons, if you already know them", type: number, default: 0, min: 0, max: 50,
      help: "Leave 0 to size from the area."}
-  - {id: sqft_per_ton, label: "Square feet per ton (sizing rule)", type: number, unit: sqft, default: 500, min: 200,
+  - {id: sqft_per_ton, more: true, label: "Square feet per ton (sizing rule)", type: number, unit: sqft, default: 500, min: 200,
      max: 1000, help: "Rule of thumb for sizing the unit. Lower numbers mean a bigger unit for hot climates or poor insulation."}
-  - {id: zones, label: "Mini-split indoor heads", type: integer, default: 0, min: 0, max: 20,
+  - {id: zones, more: true, label: "Mini-split indoor heads", type: integer, default: 0, min: 0, max: 20,
      help: "Leave 0 to allow one head per 400 sq ft."}
   - id: ducts
     help: "Reuse ducts that are in good shape, seal leaky ones, or install new ductwork."
@@ -42,15 +57,15 @@ questions:
       - {value: reuse, label: "Reuse the existing ducts", factor: "0"}
       - {value: new, label: "New ducts", factor: "1"}
       - {value: seal, label: "Seal and repair the existing ducts", factor: "2"}
-  - {id: registers, label: "Supply registers", type: integer, default: 0, min: 0, max: 200,
+  - {id: registers, more: true, label: "Supply registers", type: integer, default: 0, min: 0, max: 200,
      help: "Leave 0 to allow one per 150 sq ft on new ducts."}
-  - {id: returns, label: "Return grilles", type: integer, default: 1, min: 0, max: 50, help: "Grilles that pull air back to the unit. Most homes need one or more."}
-  - {id: branch_run_ft, label: "Average branch duct run", type: number, unit: ft, default: 20, min: 5, max: 100, help: "Average length of duct from the main trunk to each room vent."}
-  - {id: line_set_ft, label: "Refrigerant line set length", type: number, unit: ft, default: 25, min: 0, max: 200, help: "Copper refrigerant lines between the outdoor and indoor units."}
+  - {id: returns, more: true, label: "Return grilles", type: integer, default: 1, min: 0, max: 50, help: "Grilles that pull air back to the unit. Most homes need one or more."}
+  - {id: branch_run_ft, more: true, label: "Average branch duct run", type: number, unit: ft, default: 20, min: 5, max: 100, help: "Average length of duct from the main trunk to each room vent."}
+  - {id: line_set_ft, more: true, label: "Refrigerant line set length", type: number, unit: ft, default: 25, min: 0, max: 200, help: "Copper refrigerant lines between the outdoor and indoor units."}
   - {id: thermostats, label: "Thermostats", type: integer, default: 1, min: 0, max: 20, help: "Number of thermostats to install."}
   - {id: remove_old, label: "Remove the old equipment?", type: boolean, default: true, help: "Disconnect and haul away the old equipment."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: true, help: "HVAC replacement usually needs a permit and inspection. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: true, help: "HVAC replacement usually needs a permit and inspection. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 lines:
   - {id: removal, description: "Remove and dispose of old equipment", kind: labor, unit: hr, quantity: "4",
@@ -58,12 +73,62 @@ lines:
   - {id: disposal, description: "Equipment and refrigerant disposal", kind: other, unit: ea, quantity: "1",
      price_key: hv_disposal_ea, when: "remove_old"}
   # equipment is priced per ton of capacity: tons given, or area / sq ft per ton rounded up to the half ton (1.5 minimum)
-  - {id: split_equipment, description: "AC condenser, coil and gas furnace (per ton)", kind: material, unit: ea,
-     quantity: "tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)", price_key: hv_split_ton,
-     when: "system == 1"}
-  - {id: heat_pump_equipment, description: "Heat pump and air handler (per ton)", kind: material, unit: ea,
-     quantity: "tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)",
-     price_key: hv_heat_pump_ton, when: "system == 2"}
+  # Split and heat pump systems up to 5 tons: one matched system priced by brand and size (sizes round up:
+  # 2.5 tons prices as 3). Bigger jobs (over 5 tons, usually two systems) price per ton.
+  - {id: hp_goodman_2t, description: "Goodman 2-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_goodman_2t, when: "system == 2 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 2"}
+  - {id: hp_goodman_3t, description: "Goodman 3-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_goodman_3t, when: "system == 2 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 3"}
+  - {id: hp_goodman_4t, description: "Goodman 4-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_goodman_4t, when: "system == 2 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 4"}
+  - {id: hp_goodman_5t, description: "Goodman 5-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_goodman_5t, when: "system == 2 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 4 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 5"}
+  - {id: hp_trane_2t, description: "Trane RunTru 2-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_trane_2t, when: "system == 2 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 2"}
+  - {id: hp_trane_3t, description: "Trane RunTru 3-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_trane_3t, when: "system == 2 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 3"}
+  - {id: hp_trane_4t, description: "Trane RunTru 4-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_trane_4t, when: "system == 2 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 4"}
+  - {id: hp_trane_5t, description: "Trane RunTru 5-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_trane_5t, when: "system == 2 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 4 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 5"}
+  - {id: hp_carrier_2t, description: "Carrier 2-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_carrier_2t, when: "system == 2 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 2"}
+  - {id: hp_carrier_3t, description: "Carrier 3-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_carrier_3t, when: "system == 2 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 3"}
+  - {id: hp_carrier_4t, description: "Carrier 4-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_carrier_4t, when: "system == 2 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 4"}
+  - {id: hp_carrier_5t, description: "Carrier 5-ton heat pump and air handler", kind: material, unit: ea, quantity: "1",
+     price_key: hv_hp_carrier_5t, when: "system == 2 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 4 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 5"}
+  - {id: gas_goodman_2t, description: "Goodman 2-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_goodman_2t, when: "system == 1 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 2"}
+  - {id: gas_goodman_3t, description: "Goodman 3-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_goodman_3t, when: "system == 1 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 3"}
+  - {id: gas_goodman_4t, description: "Goodman 4-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_goodman_4t, when: "system == 1 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 4"}
+  - {id: gas_goodman_5t, description: "Goodman 5-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_goodman_5t, when: "system == 1 and brand == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 4 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 5"}
+  - {id: gas_trane_2t, description: "Trane RunTru 2-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_trane_2t, when: "system == 1 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 2"}
+  - {id: gas_trane_3t, description: "Trane RunTru 3-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_trane_3t, when: "system == 1 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 3"}
+  - {id: gas_trane_4t, description: "Trane RunTru 4-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_trane_4t, when: "system == 1 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 4"}
+  - {id: gas_trane_5t, description: "Trane RunTru 5-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_trane_5t, when: "system == 1 and brand == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 4 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 5"}
+  - {id: gas_carrier_2t, description: "Carrier 2-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_carrier_2t, when: "system == 1 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 2"}
+  - {id: gas_carrier_3t, description: "Carrier 3-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_carrier_3t, when: "system == 1 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 3"}
+  - {id: gas_carrier_4t, description: "Carrier 4-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_carrier_4t, when: "system == 1 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 4"}
+  - {id: gas_carrier_5t, description: "Carrier 5-ton AC, coil and gas furnace", kind: material, unit: ea, quantity: "1",
+     price_key: hv_gas_carrier_5t, when: "system == 1 and brand == 3 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 4 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) <= 5"}
+  - {id: split_equipment, description: "AC condenser, coil and gas furnace (per ton, over 5 tons)", kind: material, unit: ea,
+     quantity: "(tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5))", price_key: hv_split_ton,
+     when: "system == 1 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 5"}
+  - {id: heat_pump_equipment, description: "Heat pump and air handler (per ton, over 5 tons)", kind: material, unit: ea,
+     quantity: "(tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5))",
+     price_key: hv_heat_pump_ton, when: "system == 2 and (tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)) > 5"}
   - {id: package_equipment, description: "Package unit (per ton)", kind: material, unit: ea,
      quantity: "tons if tons > 0 else max(ceil_to(conditioned_sqft / sqft_per_ton, 0.5), 1.5)", price_key: hv_package_ton,
      when: "system == 4"}

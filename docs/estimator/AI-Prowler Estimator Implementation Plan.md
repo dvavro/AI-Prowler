@@ -393,6 +393,7 @@ Each sprint lists what the coders build and what the testers prepare and test in
 | 13 | PWA mobile reviews | Done |
 | 14 | Elevations; door/window schedule linking; HVAC symbol library | Done |
 | — | Roles: office approves symbols and measurements; Estimating scope | Done (2026-11-09) |
+| — | Roles: four roles only — owner, manager, staff, field crew; Estimating scope no longer grants anything (2026-12-07) | Done (2026-12-07) |
 | 15 | Site-plan zones for fencing and landscaping | Done (2026-11-09) |
 | 16 | Raster pipeline for scans and photos; DWG via a user-installed converter | Done (2026-11-09) |
 | 17 | Revision overlay UI; Reports, Settings and full Price Book screens | Done (2026-11-09) |

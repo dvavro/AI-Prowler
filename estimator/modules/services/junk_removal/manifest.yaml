@@ -34,6 +34,7 @@ questions:
 
   # --- Surcharge items (two pairs, so a quote can have e.g. tires and a TV) ---
   - id: special
+    more: true
     label: "Surcharge item"
     type: choice
     required: false
@@ -49,18 +50,20 @@ questions:
       - {value: pianos, label: "Piano", factor: "8"}
       - {value: safes, label: "Large safe", factor: "9"}
       - {value: construction, label: "Construction waste (per 1/4 truck)", factor: "1"}
-  - {id: special_qty, label: "How many?", type: integer, default: 0, min: 0, max: 500, help: "How many of the item you picked."}
+  - {id: special_qty, more: true, label: "How many?", type: integer, default: 0, min: 0, max: 500, help: "How many of the item you picked."}
   - id: special2
+    more: true
     help: "Pick a second item type that has a special handling fee."
     label: "Another surcharge item"
     type: choice
     required: false
     default: none
     choices: *surcharge_choices
-  - {id: special2_qty, label: "How many?", type: integer, default: 0, min: 0, max: 500, help: "How many of the second item you picked."}
+  - {id: special2_qty, more: true, label: "How many?", type: integer, default: 0, min: 0, max: 500, help: "How many of the second item you picked."}
 
   # --- Heavy debris ---
   - id: heavy_quarters
+    more: true
     label: "Concrete, dirt, brick, tile (1/4 trucks)"
     type: number
     default: 0
@@ -68,6 +71,7 @@ questions:
     max: 12
     help: "Concrete, dirt, brick and tile are billed by weight or in strict 1/4-truck increments rather than full-truck volume, so the truck does not exceed legal axle weight limits. It goes to a concrete/dirt recycling yard, not the landfill. Example: half a truck of broken concrete = 2."
   - id: heavy_lbs
+    more: true
     label: "…or by weight (lbs)"
     type: number
     default: 0
@@ -77,11 +81,13 @@ questions:
 
   # --- Chemicals ---
   - id: is_chemical
+    more: true
     label: "Chemicals or hazardous items?"
     type: boolean
     default: false
     help: "Paint, solvents, pool chemicals, fuel, propane, batteries and bulbs are kept separate from the load and taken to a hazardous waste facility, never the landfill. Many haulers cannot legally carry them. Many cities and counties let residents drop them off free at a household hazardous waste site; check the local city or county website for the nearest one."
   - id: chem_type
+    more: true
     help: "Pick the kind of chemical. Each type is handled and disposed of differently."
     label: "Type of chemical"
     type: choice
@@ -100,7 +106,7 @@ questions:
       - {value: batteries, label: "Lithium-ion batteries", factor: "9"}
       - {value: bulbs, label: "Fluorescent bulbs", factor: "10"}
       - {value: asbestos, label: "Asbestos (we can't haul it)", factor: "11"}
-  - {id: chem_qty, label: "How many containers?", type: integer, default: 0, min: 0, max: 200, help: "Number of cans, bottles or tanks."}
+  - {id: chem_qty, more: true, label: "How many containers?", type: integer, default: 0, min: 0, max: 200, help: "Number of cans, bottles or tanks."}
 
   # --- Timing ---
   - {id: same_day, label: "Same-day pickup", type: boolean, default: false, help: "Pickup on the same day you call. Adds a rush fee."}

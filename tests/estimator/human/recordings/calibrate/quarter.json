@@ -1,0 +1,56 @@
+{
+  "feature": "calibrate",
+  "trade": "quarter",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "8cd6537dd25cfd5a9b5dcbb108ba5f7248dce3bb995c061c2a649501900d5a6b",
+  "source": "expected.json A-101 scale 1/4\" = 1'-0\" (ratio 48) + plans.py dimensions() (horizontal dim (3,3)-(13,3) in, vertical (2,4)-(2,11) in); endpoints at 100 px per paper inch (3600x2400 sheet image); template estimator/takeoff/auto_calibrate.py FIND_SYSTEM lines 54-55 + ai_dimensions FIND user prompt (lines 220+)",
+  "reply": {
+    "dimensions": [
+      {
+        "text": "40'-0\"",
+        "end1": [
+          300,
+          300
+        ],
+        "end2": [
+          1300,
+          300
+        ]
+      },
+      {
+        "text": "28'-0\"",
+        "end1": [
+          200,
+          400
+        ],
+        "end2": [
+          200,
+          1100
+        ]
+      }
+    ],
+    "notes": "Two longest dimensions on A-101: 40'-0\" across the top and 28'-0\" down the left side."
+  },
+  "sheet": "A-101 FIRST FLOOR PLAN",
+  "pin_prompt_hash": "8031e63fec978749fb411448a54883e5fb9b21c765253508e76d75ebd138b716",
+  "pin_replies": [
+    {
+      "x": 60,
+      "y": 60
+    },
+    {
+      "x": 60,
+      "y": 60
+    },
+    {
+      "x": 60,
+      "y": 60
+    },
+    {
+      "x": 60,
+      "y": 60
+    }
+  ],
+  "endpoints_px_at": "3600x2400 (100 px per paper inch); rescale if the prepared image differs"
+}

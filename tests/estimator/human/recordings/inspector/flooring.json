@@ -1,0 +1,97 @@
+{
+  "feature": "inspector",
+  "trade": "flooring",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with local amendments",
+        "code_ref": "FBC 8th Edition (2023)",
+        "status": "flag",
+        "note": "Florida has a statewide code. The Florida Building Code, Residential, 8th Edition (2023) is the edition this review uses, with the FBC Energy Conservation volume. New Smyrna Beach is in Volusia County, which is Climate Zone 2 in the Florida energy code. The governing edition is set by the permit application date, and local amendments may apply. Confirm the edition and any City of New Smyrna Beach or Volusia County amendments with the building department (verify with the AHJ).",
+        "suggested_action": null
+      },
+      {
+        "id": "subfloor",
+        "description": "Floor sheathing per R503 (thickness and span for joist spacing)",
+        "code_ref": "R503",
+        "status": "flag",
+        "note": "The estimate does not say whether the substrate is a concrete slab or wood-framed floor. R503 applies only if wood sheathing is present. No subfloor leveling or repair is included, so the existing substrate must be confirmed sound before LVP goes over it. The answers also list coating work (diamond grind, full-broadcast flakes, clear top coat) that is not on the line items. Confirm whether the job is LVP or a coating system.",
+        "suggested_action": null
+      },
+      {
+        "id": "floor_fire_protection",
+        "description": "Floor assemblies protected with 1/2 in gypsum membrane or equivalent where required",
+        "code_ref": "R501.3",
+        "status": "pass",
+        "note": "This applies only where floor framing is exposed or changed. The scope is a surface finish over the existing floor, with no removal and no framing work, so it does not appear to be triggered. Re-check if framing is exposed during the work.",
+        "suggested_action": null
+      },
+      {
+        "id": "stair_nosings",
+        "description": "Stair nosings project 3/4 in to 1-1/4 in",
+        "code_ref": "R311.7.5.3",
+        "status": "pass",
+        "note": "The job has 0 stairs, so this does not apply.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code (city or county)",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "Zip 32168 is New Smyrna Beach, so the likely office is the City of New Smyrna Beach Building Department. Parts of some zips fall in unincorporated Volusia County, in which case the Volusia County permitting office would apply. Confirm whether 1500 Shadow Pines Dr is inside city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "flag",
+        "note": "The estimate says no permit and has no permit line. Flooring replacement is often treated as finish work, but whether a permit is needed here depends on the AHJ. Confirm with the building department before starting. If one is required, add the flooring permit item.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether the work is exempt from a permit (state list and local exemptions)",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "The FBC-B 105.2 exempt list includes finish work such as tiling and carpeting, and installing LVP over an existing floor is likely similar. Any local exemption or narrowing of that list is set by the jurisdiction. Verify with the AHJ rather than assuming exemption. Structural, subfloor or slab work would not be covered by it.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "There is no permit fee line. If the building department requires a permit, a fee line is needed. The sample price-book price is only a placeholder, and the actual fee comes from the City of New Smyrna Beach (or Volusia County) fee schedule.",
+        "suggested_action": {
+          "price_key": "fl_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Flooring permit, only if the AHJ confirms one is required. Replace the sample price with the jurisdiction's fee."
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "No permit is planned, so no permit-holder is identified. If a permit is required, it must be pulled by a contractor licensed for this work or by the owner as an owner-builder. Confirm the licensing and registration requirements with the permitting office.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The contract total is not stated here. A Notice of Commencement is required when the improvement exceeds the statutory threshold, and it must be recorded with the Volusia County Clerk of Court. Compare the final contract price to the current threshold. The permitting office or clerk can confirm whether one is needed.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

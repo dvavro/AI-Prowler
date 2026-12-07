@@ -18,7 +18,7 @@ from estimator.takeoff import measurements as m
 
 CTX = personal_context()
 FIELD = RequestContext(user_id="fred", role="field")
-MARIA = RequestContext(company_id="acme", user_id="maria", role="estimator", mode="server")
+MANAGER = RequestContext(company_id="acme", user_id="maria", role="manager", mode="server")
 BOSS = RequestContext(company_id="acme", user_id="boss", role="owner", mode="server")
 OTHER = RequestContext(company_id="other-co", user_id="zed", role="owner", mode="server")
 
@@ -214,7 +214,7 @@ def two(tmp_path):
     pc = open_database(tmp_path / "pc.db")
     for _ in range(3):                                  # keep the two installs' estimate numbers apart
         service.create_estimate(server, BOSS, "filler")
-    est = service.create_estimate(server, MARIA, "Lopez remodel")["id"]
+    est = service.create_estimate(server, MANAGER, "Lopez remodel")["id"]
     yield {"server": server, "pc": pc, "est": est}
     server.close()
     pc.close()
@@ -222,20 +222,20 @@ def two(tmp_path):
 
 def test_server_upload_is_queued(two, tmp_path):  # S24-Q01
     s = two["server"]
-    up = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "big.pdf", 25), confirm=True)
+    up = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "big.pdf", 25), confirm=True)
     assert up["queued_for"] == "maria" and up["pcs_online"] == 0 and "maria's PC" in up["next"]
     job = Path(tmp_path / "share" / "jobs" / f"acme__{up['plan_set_id']}")
     assert (job / "job.json").is_file() and (job / "plan.pdf").is_file()
     assert json.loads((job / "job.json").read_text())["preferred_user"] == "maria"
-    st = store.status(s, MARIA, up["plan_set_id"])
+    st = store.status(s, MANAGER, up["plan_set_id"])
     assert st["queue"]["state"] == "waiting" and "maria's PC" in st["say"]
     notices = [r[0] for r in s.execute("SELECT message FROM director_notices WHERE kind = 'plans'")]
     assert len(notices) == 1 and "none is online" in notices[0]
     _engine(tmp_path)
-    out = engine.start(s, MARIA, up["plan_set_id"], confirm=True)        # the server never runs it
+    out = engine.start(s, MANAGER, up["plan_set_id"], confirm=True)        # the server never runs it
     assert out["status"] == "waiting_for_processing_pc" and "small plan processing is off" in out["why"]
-    assert store.status(s, MARIA, up["plan_set_id"])["status"] == "uploaded"
-    q = sj.queue(s, MARIA)
+    assert store.status(s, MANAGER, up["plan_set_id"])["status"] == "uploaded"
+    q = sj.queue(s, MANAGER)
     assert q["count"] == 1 and q["jobs"][0]["state"] == "waiting" and q["pcs_online"] == 0
     with pytest.raises(InvalidInput, match="Personal mode"):
         sj.queue(two["pc"], CTX)
@@ -243,13 +243,13 @@ def test_server_upload_is_queued(two, tmp_path):  # S24-Q01
 
 def test_processing_pc_claims_reads_and_publishes(two, tmp_path):  # S24-Q02
     s, pc = two["server"], two["pc"]
-    ps = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "lopez.pdf", 25), confirm=True)["plan_set_id"]
+    ps = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "lopez.pdf", 25), confirm=True)["plan_set_id"]
     seen = _engine(tmp_path)
     got = sj.claim_next(pc, CTX)
     assert got["claimed"] and got["server_plan_set_id"] == ps and got["file"] == "lopez.pdf"
-    q = sj.queue(s, MARIA)
+    q = sj.queue(s, MANAGER)
     assert q["jobs"][0]["state"] == "claimed" and q["jobs"][0]["pc"] == "maria-laptop" and q["pcs_online"] == 1
-    assert "maria's PC" in store.status(s, MARIA, ps)["say"]
+    assert "maria's PC" in store.status(s, MANAGER, ps)["say"]
     assert sj.claim_next(pc, CTX)["claimed"] is False                      # nothing else waiting
     engine.start(pc, CTX, got["plan_set_id"], confirm=True)
     assert seen and store.status(pc, CTX, got["plan_set_id"])["status"] == "processed"
@@ -260,14 +260,14 @@ def test_processing_pc_claims_reads_and_publishes(two, tmp_path):  # S24-Q02
     assert ask.value.details == {"sheets": 1, "objects": 9, "measurements": 1}
     pub = sj.publish(pc, CTX, got["plan_set_id"], confirm=True)
     assert pub["published"] and pub["images"] == 1
-    q = sj.queue(s, MARIA)                                                  # the server takes it in
+    q = sj.queue(s, MANAGER)                                                  # the server takes it in
     assert q["count"] == 0 and q["imported"][0]["ok"] and q["imported"][0]["from_pc"] == "maria-laptop"
-    st = store.status(s, MARIA, ps)
+    st = store.status(s, MANAGER, ps)
     assert st["status"] == "processed" and st["objects"] == 9 and st["queue"]["state"] == "published"
     assert "read on maria-laptop" in st["engine"]
-    sheet = store.sheets(s, MARIA, ps)["sheets"][0]
-    assert Path(store.sheet_image(s, MARIA, sheet["id"])["path"]).is_file()
-    ms = m.list_measurements(s, MARIA, two["est"])["measurements"]
+    sheet = store.sheets(s, MANAGER, ps)["sheets"][0]
+    assert Path(store.sheet_image(s, MANAGER, sheet["id"])["path"]).is_file()
+    ms = m.list_measurements(s, MANAGER, two["est"])["measurements"]
     assert len(ms) == 1 and ms[0]["qty"] == "320.00" and ms[0]["status"] == "proposed"
     assert ms[0]["proposed_by"] == "pc:maria-laptop"
     assert not (tmp_path / "share" / "jobs" / f"acme__{ps}").exists()
@@ -277,11 +277,11 @@ def test_processing_pc_claims_reads_and_publishes(two, tmp_path):  # S24-Q02
 
 def test_claim_order_and_races(two, tmp_path, monkeypatch):  # S24-Q03
     s, pc = two["server"], two["pc"]
-    bob = RequestContext(company_id="acme", user_id="bob", role="estimator", mode="server")
+    bob = RequestContext(company_id="acme", user_id="bob", role="staff", mode="server")
     p_bob = store.upload(s, bob, two["est"], _pdf(tmp_path / "bob.pdf", 25, "bob"), confirm=True)["plan_set_id"]
     got = sj.claim_next(pc, CTX)
     assert got["claimed"] is False and "other people's PCs" in got["say"]   # Bob's job is for Bob's PC first
-    p_mine = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "mine.pdf", 25, "m"), confirm=True)["plan_set_id"]
+    p_mine = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "mine.pdf", 25, "m"), confirm=True)["plan_set_id"]
     assert sj.claim_next(pc, CTX)["server_plan_set_id"] == p_mine
     assert sj.claim_next(pc, CTX, any_job=True)["server_plan_set_id"] == p_bob
     # another PC can't take a job that's already claimed, and can't publish someone else's
@@ -291,19 +291,19 @@ def test_claim_order_and_races(two, tmp_path, monkeypatch):  # S24-Q03
 
 def test_stale_claims_go_back(two, tmp_path):  # S24-Q04
     s, pc = two["server"], two["pc"]
-    ps = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "x.pdf", 25), confirm=True)["plan_set_id"]
+    ps = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "x.pdf", 25), confirm=True)["plan_set_id"]
     sj.claim_next(pc, CTX)
     job = tmp_path / "share" / "jobs" / f"acme__{ps}"
     old = "2020-01-01T00:00:00+00:00"
     (job / "claim.json").write_text(json.dumps({"pc": "maria-laptop", "user": "maria", "at": old}))
     (job / "progress.json").write_text(json.dumps({"state": "reading", "at": old}))
-    q = sj.queue(s, MARIA)
+    q = sj.queue(s, MANAGER)
     assert q["released"] == [ps] and q["jobs"][0]["state"] == "waiting"
 
 
 def test_publish_checks(two, tmp_path, monkeypatch):  # S24-Q05
     s, pc = two["server"], two["pc"]
-    ps = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "y.pdf", 25), confirm=True)["plan_set_id"]
+    ps = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "y.pdf", 25), confirm=True)["plan_set_id"]
     _engine(tmp_path)
     got = sj.claim_next(pc, CTX)
     with pytest.raises(InvalidInput, match="hasn't been read"):
@@ -323,7 +323,7 @@ def test_publish_checks(two, tmp_path, monkeypatch):  # S24-Q05
     bundle = json.loads((inbox / f"acme__{ps}.json").read_text())
     bundle["sha256"] = "0" * 64
     (inbox / f"acme__{ps}.json").write_text(json.dumps(bundle))
-    q = sj.queue(s, MARIA)
+    q = sj.queue(s, MANAGER)
     assert q["imported"][0]["ok"] is False and "different file" in q["imported"][0]["error"]
     assert (tmp_path / "share" / "failed" / f"acme__{ps}.json.why.txt").is_file()
     with pytest.raises(PermissionDenied):
@@ -334,40 +334,40 @@ def test_small_processing_on_the_server(two, tmp_path):  # S24-G01
     s = two["server"]
     assert sj.settings(s, BOSS)["small_processing_on_server"] is False
     with pytest.raises(PermissionDenied):
-        sj.set_settings(s, MARIA, True, confirm=True)
+        sj.set_settings(s, MANAGER, True, confirm=True)
     with pytest.raises(ConfirmationRequired):
         sj.set_settings(s, BOSS, True)
     with pytest.raises(InvalidInput):
         sj.set_settings(s, BOSS, True, 80, confirm=True)
     sj.set_settings(s, BOSS, True, 10, confirm=True)
     _engine(tmp_path)
-    small = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "small.pdf", 8), confirm=True)["plan_set_id"]
-    big = store.upload(s, MARIA, two["est"], _pdf(tmp_path / "big.pdf", 25, "b"), confirm=True)["plan_set_id"]
+    small = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "small.pdf", 8), confirm=True)["plan_set_id"]
+    big = store.upload(s, MANAGER, two["est"], _pdf(tmp_path / "big.pdf", 25, "b"), confirm=True)["plan_set_id"]
     png = tmp_path / "scan.png"
     from PIL import Image
     Image.new("RGB", (2000, 1500), "white").save(png, dpi=(200, 200))
-    scan = store.upload(s, MARIA, two["est"], str(png), confirm=True)["plan_set_id"]
-    assert engine.start(s, MARIA, big, confirm=True)["status"] == "waiting_for_processing_pc"
-    assert "more than the server's limit of 10" in engine.start(s, MARIA, big, confirm=True)["why"]
-    assert "always read on a processing PC" in engine.start(s, MARIA, scan, confirm=True)["why"]
+    scan = store.upload(s, MANAGER, two["est"], str(png), confirm=True)["plan_set_id"]
+    assert engine.start(s, MANAGER, big, confirm=True)["status"] == "waiting_for_processing_pc"
+    assert "more than the server's limit of 10" in engine.start(s, MANAGER, big, confirm=True)["why"]
+    assert "always read on a processing PC" in engine.start(s, MANAGER, scan, confirm=True)["why"]
     s.execute("UPDATE plan_sets SET status = 'processing' WHERE id = ?", (big,))        # one at a time
-    assert "one at a time" in engine.start(s, MARIA, small, confirm=True)["why"]
+    assert "one at a time" in engine.start(s, MANAGER, small, confirm=True)["why"]
     s.execute("UPDATE plan_sets SET status = 'uploaded' WHERE id = ?", (big,))
-    out = engine.start(s, MARIA, small, confirm=True)
+    out = engine.start(s, MANAGER, small, confirm=True)
     assert out["status"] == "processed"
-    assert store.status(s, MARIA, small)["queue"] is None
+    assert store.status(s, MANAGER, small)["queue"] is None
     assert not (tmp_path / "share" / "jobs" / f"acme__{small}").exists()
     assert sj.page_count(tmp_path / "small.pdf", "pdf") == 8 and sj.page_count(png, "png") is None
 
 
 def test_director_waits_for_the_processing_pc(two, tmp_path):  # S24-D01
     s, pc = two["server"], two["pc"]
-    job = director.start(s, MARIA, "bid the Lopez plans: framing, drywall and a new roof", has_plans=True)
+    job = director.start(s, MANAGER, "bid the Lopez plans: framing, drywall and a new roof", has_plans=True)
     est = job["job"]["estimate_id"]
-    ps = store.upload(s, MARIA, est, _pdf(tmp_path / "house.pdf", 25), confirm=True)["plan_set_id"]
+    ps = store.upload(s, MANAGER, est, _pdf(tmp_path / "house.pdf", 25), confirm=True)["plan_set_id"]
     s.execute("UPDATE director_jobs SET stage = 'read_plans' WHERE id = ?", (job["job"]["id"],))   # plans arrive now
     s.execute("DELETE FROM director_steps WHERE job_id = ? AND stage = 'read_plans'", (job["job"]["id"],))
-    nxt = director.next_step(s, MARIA, job["job"]["id"])
+    nxt = director.next_step(s, MANAGER, job["job"]["id"])
     assert nxt["job"]["waiting_on"] == "processing_pc" and "maria's PC" in nxt["next_step"]["say"]
     _engine(tmp_path)
     got = sj.claim_next(pc, CTX)
@@ -375,7 +375,7 @@ def test_director_waits_for_the_processing_pc(two, tmp_path):  # S24-D01
     sj.publish(pc, CTX, got["plan_set_id"], confirm=True)
     tick = watch.tick(s, watch.director_context("acme"))                   # the watcher takes it in
     assert tick["plans_published"][0]["plan_set_id"] == ps
-    nxt = director.next_step(s, MARIA, job["job"]["id"])
+    nxt = director.next_step(s, MANAGER, job["job"]["id"])
     assert nxt["job"]["waiting_on"] != "processing_pc"
 
 

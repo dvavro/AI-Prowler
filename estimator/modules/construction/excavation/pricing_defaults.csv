@@ -1,0 +1,13 @@
+price_key,description,kind,unit,cost
+ex_mobilize_ea,Machine mobilization (sample),equipment,ea,750.00
+ex_clear_sqft,Clear brush and small trees per sq ft (sample),labor,sqft,0.10
+ex_dig_cy,Excavation per bank cubic yard (sample),labor,cy,12.00
+ex_rock_cy,Rock break-out per cubic yard (sample),labor,cy,75.00
+ex_haul_cy,Haul-off and dump per loose cubic yard (sample),other,cy,25.00
+ex_fill_cy,Fill dirt delivered per cubic yard (sample),material,cy,20.00
+ex_compact_cy,Place and compact fill per cubic yard (sample),labor,cy,8.00
+ex_grade_sqft,Fine grading per sq ft (sample),labor,sqft,0.75
+ex_trench_lf,Trench dug and backfilled per linear ft (sample),labor,lf,8.00
+ex_silt_lf,Silt fence installed per linear ft (sample),material,lf,5.00
+ex_permit_ea,Grading or site permit (sample),other,ea,250.00
+ex_inspect_ea,Site inspection fee (sample),other,ea,100.00

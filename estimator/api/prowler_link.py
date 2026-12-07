@@ -10,20 +10,19 @@ the Service Desk app's /desk-api/auth/login does: the user types their name
 and their AI-Prowler password (their access token); the token must belong to
 an active user whose name matches.
 
-AI-Prowler roles are not Estimator roles, so they are mapped (least access
-first; Jamie owns the final mapping, see the spec's Change log):
+The Estimator uses the same four roles as AI-Prowler (2026-12-07, David):
+owner, manager, staff and field crew. The owner, managers and staff have full
+access (create, edit, margins, approve, send bids, settings); field crew can
+only look at plans and estimates, never costs or margins, and change nothing.
 
-    owner      -> owner
-    manager    -> office      (quotes and customers; approves measurements and symbols)
-    staff      -> office
-    field_crew -> field       (totals only, never costs or margins; looks at symbols, never approves)
-
-A manager or staff member with the Estimating scope (Admin -> Manage Scopes) is an estimator instead: they
-build and edit estimates, prices and takeoffs (David, 2026-11-09). Field crews stay field with or without it.
+Scopes (office, sales, ops, field) are data-access groups for directory
+viewing/usage - they are NOT roles and never grant Estimator access.
 
 A user can still be given a different Estimator role with "estimator_role" in
-users.json (owner, estimator, reviewer, office or field); it wins over the scope. "none" keeps them
-out of the Estimator.
+users.json (owner, manager, staff or field); it wins over their account role.
+"none" keeps them out of the Estimator. A legacy "markup" override maps to
+field; legacy "estimator"/"reviewer"/"office" overrides fall through to the
+account role's mapping.
 """
 from __future__ import annotations
 
@@ -36,31 +35,8 @@ from estimator.context import PERSONAL_COMPANY_ID, ROLES
 
 log = logging.getLogger("estimator.api.prowler_link")
 
-ROLE_MAP = {"owner": "owner", "manager": "office", "staff": "office", "field_crew": "field"}
+ROLE_MAP = {"owner": "owner", "manager": "manager", "staff": "staff", "field_crew": "field"}
 NO_ACCESS = "none"
-# The Estimating scope (David, 2026-11-09): a manager or staff member with it, ticked in AI-Prowler's
-# Admin -> Manage Scopes, builds and edits estimates, prices and takeoffs (Estimator role "estimator").
-# It doesn't change owners, and field crews stay field.
-ESTIMATING_SCOPES = ("estimating", "estimator")
-SCOPE_ROLES = ("manager", "staff")
-
-
-def _scope_names(user: dict) -> set[str]:
-    """The user's scopes, bare and lower case ('scope:Estimating' -> 'estimating'), like scope_lookup."""
-    raw = user.get("scopes") or []
-    if isinstance(raw, str):
-        raw = [raw]
-    out = set()
-    for s in raw:
-        s = str(s or "").strip().lower()
-        if s.startswith(("scope:", "role:")):
-            s = s.split(":", 1)[1]
-        out.add(s.strip())
-    return out
-
-
-def has_estimating_scope(user: dict) -> bool:
-    return bool(_scope_names(user) & set(ESTIMATING_SCOPES))
 
 
 def estimator_role(user: dict) -> str:
@@ -70,9 +46,11 @@ def estimator_role(user: dict) -> str:
         return ""
     if override in ROLES:
         return override
+    if override == "markup":          # legacy markup seat (2026-12-04): field crew now
+        return "field"
     role = str(user.get("role") or "").strip().lower()
-    if role in SCOPE_ROLES and has_estimating_scope(user):
-        return "estimator"
+    # Legacy "estimator"/"reviewer"/"office" overrides fall through: the account
+    # role already carries the same trust (manager/staff have full access).
     return ROLE_MAP.get(role, "")
 
 

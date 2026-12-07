@@ -47,12 +47,15 @@ def test_services_not_taken_by_trades(text, module):  # S12-T02
 
 
 def test_hvac_sizing_rule_and_override(db):  # S12-H01
+    # 2026-12-03: up to 5 tons is one whole system by brand and size (sizes round up); over 5 tons prices per ton
     _, ln = _lines(db, "hvac", {"system": "heat_pump", "conditioned_sqft": 1800, "sqft_per_ton": 400})
-    assert ln["heat_pump_equipment"]["quantity"] == "4.5"              # 1,800 / 400 = 4.5 tons
+    assert "hp_goodman_5t" in ln and "heat_pump_equipment" not in ln   # 1,800 / 400 = 4.5 tons -> 5-ton system
     _, ln = _lines(db, "hvac", {"system": "heat_pump", "conditioned_sqft": 600})
-    assert ln["heat_pump_equipment"]["quantity"] == "1.5"              # never under 1.5 tons
+    assert "hp_goodman_2t" in ln                                        # 1.5 tons (never under) -> 2-ton system
     _, ln = _lines(db, "hvac", {"system": "heat_pump", "conditioned_sqft": 1800, "tons": 3})
-    assert ln["heat_pump_equipment"]["quantity"] == "3"
+    assert "hp_goodman_3t" in ln and ln["hp_goodman_3t"]["quantity"] == "1"
+    _, ln = _lines(db, "hvac", {"system": "heat_pump", "conditioned_sqft": 3600, "sqft_per_ton": 400})
+    assert ln["heat_pump_equipment"]["quantity"] == "9"                 # 9 tons, priced per ton
     _, ln = _lines(db, "hvac", {"system": "mini_split", "conditioned_sqft": 900})
     assert ln["mini_split_heads"]["quantity"] == "3" and ln["install_labor"]["quantity"] == "24"
     assert "trunk" not in ln and "registers" not in ln                 # ductless

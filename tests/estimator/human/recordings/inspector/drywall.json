@@ -1,0 +1,120 @@
+{
+  "feature": "inspector",
+  "trade": "drywall",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with any local amendments that matter",
+        "code_ref": "Florida Building Code, 8th Edition (2023), Building and Residential volumes",
+        "status": "flag",
+        "note": "Florida has a statewide code, so New Smyrna Beach (Volusia County) works under the FBC 8th Edition (2023), including the Residential volume. The edition that governs is set by the permit application date, so confirm the date against the next edition's effective date. New Smyrna Beach or Volusia County may have local amendments, so verify with the building department before relying on this. Zip 32168 may cross into unincorporated Volusia County, so confirm which jurisdiction the address falls in.",
+        "suggested_action": null
+      },
+      {
+        "id": "garage_separation",
+        "description": "Garage separated from the dwelling by 1/2 in gypsum board on the garage side; 5/8 in Type X under habitable rooms",
+        "code_ref": "Table R302.6",
+        "status": "flag",
+        "note": "The estimate shows only standard 1/2 in board and no 5/8 in Type X. It does not say whether the house has an attached garage. If it does, 1/2 in is acceptable on the garage side of the dwelling wall, but any ceiling under habitable rooms needs 5/8 in Type X. Confirm the garage layout and add Type X for those areas.",
+        "suggested_action": {
+          "price_key": "dw_fire_sqft",
+          "quantity": 1,
+          "unit": "sqft",
+          "description": "5/8 in Type X drywall for garage ceilings under habitable rooms. Replace the placeholder quantity with the actual area once the garage layout is confirmed."
+        }
+      },
+      {
+        "id": "water_resistant_backer",
+        "description": "Water-resistant gypsum backing board behind tile in tub and shower areas",
+        "code_ref": "R702.3.7",
+        "status": "flag",
+        "note": "All 1260 sqft is standard 1/2 in board and none is moisture-resistant. The estimate does not say whether there are tub, shower or other tile wet areas. If there are, those areas need water-resistant backing, so confirm the areas and quantities.",
+        "suggested_action": {
+          "price_key": "dw_mr_sqft",
+          "quantity": 1,
+          "unit": "sqft",
+          "description": "Moisture-resistant drywall for tub and shower wall areas. Replace the placeholder quantity with the confirmed wet-area square footage."
+        }
+      },
+      {
+        "id": "tile_backer",
+        "description": "Tile backers in tub and shower areas are cement board, fiber-cement or glass-mat gypsum",
+        "code_ref": "R702.4.2",
+        "status": "flag",
+        "note": "The estimate has no cement board, fiber-cement or glass-mat backer. If tile will be installed in tub or shower areas, the backer must be one of these types, and standard or moisture-resistant drywall does not qualify. Confirm whether tile is in scope.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "sqft",
+          "description": "Add cement board, fiber-cement or glass-mat gypsum tile backer for tub and shower areas, sized to the confirmed wet-area square footage. The price book has no matching item."
+        }
+      },
+      {
+        "id": "fastening",
+        "description": "Fasteners per Table R702.3.5 (screws 16 in on center on walls, 12 in on ceilings)",
+        "code_ref": "Table R702.3.5",
+        "status": "pass",
+        "note": "The estimate includes screws in the 'Mud, tape, screws and corner bead' line, and ceiling hanging is priced separately. Screw spacing is a workmanship item, so make sure the crew follows the table, including 16 in on center on walls and 12 in on ceilings.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code: city building department if inside city limits, otherwise the county's",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building Department (permitting). Parts of zip 32168 may be unincorporated, in which case Volusia County's permitting office would handle it. Confirm whether 1500 Shadow Pines Dr is inside city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "A building permit is required for this work before it starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "missing",
+        "note": "The estimate answers say no permit will be pulled and show no permit line. About 1260 sqft of new drywall may need a permit, and this depends on the local office and the scope. Ask the building department. No inspections are scheduled either, so check whether the permit would require any (such as a drywall or screw inspection). The permit item is suggested under permit_fee.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here (state exempt list and any local exemption)",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "Florida's exempt list and any local exemptions adopted by New Smyrna Beach or Volusia County vary, so do not assume this job is exempt. Verify with the AHJ, since the scope and size of this job could matter.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "A permit fee is on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "missing",
+        "note": "There is no permit line on the estimate. If the building department requires a permit, add one. The price book figure is only a sample, because the actual fee comes from the jurisdiction's fee schedule. Ask the building department which fee applies.",
+        "suggested_action": {
+          "price_key": "dw_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Drywall permit (sample price). Confirm the actual fee with the permitting office."
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit is pulled by a licensed contractor for this work, or by the owner as an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not say who will pull the permit. It must be a contractor properly licensed for this work, or the owner acting as an owner-builder under F.S. 489.103. Confirm the license and who will sign the application.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted on site when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The contract total is not shown, so confirm it against the current statutory threshold in F.S. 713.13. If it is over, the Notice of Commencement must be recorded with the Volusia County Clerk/Comptroller's official records and posted on site before the first inspection. Ask the building department about its requirements.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

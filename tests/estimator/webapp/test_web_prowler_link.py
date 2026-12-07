@@ -17,6 +17,8 @@ USERS = {"company_id": "acme-roofing", "users": {
     "tok-staff": {"name": "Sue Staff", "role": "staff"},
     "tok-crew": {"name": "Cal Crew", "role": "field_crew"},
     "tok-est": {"name": "Eve Estimator", "role": "staff", "estimator_role": "estimator"},
+    "tok-markup": {"name": "Mia Markup", "role": "staff", "estimator_role": "markup"},
+    "tok-rev": {"name": "Rex Reviewer", "role": "manager", "estimator_role": "reviewer"},
     "tok-out": {"name": "Nora None", "role": "manager", "estimator_role": "none"},
     "tok-gone": {"name": "Gus Gone", "role": "owner", "status": "revoked"},
 }}
@@ -40,27 +42,29 @@ def verify():
 # ------------------------------------------------------------------ role mapping
 
 @pytest.mark.parametrize("prowler_role, expected", [
-    ("owner", "owner"), ("manager", "office"), ("staff", "office"), ("field_crew", "field"), ("bogus", "")])
-def test_ai_prowler_roles_map_to_least_access(prowler_role, expected):
+    ("owner", "owner"), ("manager", "manager"), ("staff", "staff"), ("field_crew", "field"), ("bogus", "")])
+def test_ai_prowler_roles_map_to_four_roles(prowler_role, expected):
     assert prowler_link.estimator_role({"role": prowler_role}) == expected
 
 
 @pytest.mark.parametrize("prowler_role, scopes, expected", [
-    ("manager", ["scope:estimating"], "estimator"), ("staff", ["Estimating"], "estimator"),
-    ("staff", "scope:estimator", "estimator"), ("staff", ["scope:sales"], "office"),
+    ("manager", ["scope:estimating"], "manager"), ("staff", ["Estimating"], "staff"),
+    ("staff", "scope:estimator", "staff"), ("staff", ["scope:sales"], "staff"),
     ("field_crew", ["scope:estimating"], "field"), ("owner", ["scope:estimating"], "owner"),
-    ("manager", None, "office")])
-def test_estimating_scope_makes_managers_and_staff_estimators(prowler_role, scopes, expected):
-    """David 2026-11-09: estimating is a scope, not a role; field crews stay field with it."""
+    ("manager", None, "manager")])
+def test_scopes_never_grant_estimator_access(prowler_role, scopes, expected):
+    """David 2026-12-07: scopes are data-access groups, not roles; they never change the role."""
     assert prowler_link.estimator_role({"role": prowler_role, "scopes": scopes}) == expected
     # The users.json override still wins over the scope.
     assert prowler_link.estimator_role({"role": "staff", "scopes": ["scope:estimating"],
-                                        "estimator_role": "reviewer"}) == "reviewer"
+                                        "estimator_role": "field"}) == "field"
 
 
 def test_estimator_role_override_and_opt_out():
-    assert prowler_link.estimator_role({"role": "staff", "estimator_role": "Reviewer"}) == "reviewer"
+    assert prowler_link.estimator_role({"role": "staff", "estimator_role": "Reviewer"}) == "staff"
     assert prowler_link.estimator_role({"role": "owner", "estimator_role": "none"}) == ""
+    # A legacy markup override maps to field crew, not to a seat.
+    assert prowler_link.estimator_role({"role": "staff", "estimator_role": "markup"}) == "field"
     # An unknown override is ignored, not trusted.
     assert prowler_link.estimator_role({"role": "field_crew", "estimator_role": "admin"}) == "field"
 
@@ -71,7 +75,9 @@ def test_verifier_accepts_name_plus_token(verify):
     who = verify("dana owner", "tok-owner")
     assert who == {"user_id": "dana-owner", "role": "owner", "name": "Dana Owner", "company_id": "acme-roofing"}
     assert verify("Cal Crew", "tok-crew")["role"] == "field"
-    assert verify("Eve Estimator", "tok-est")["role"] == "estimator"
+    assert verify("Eve Estimator", "tok-est")["role"] == "staff"
+    assert verify("Mia Markup", "tok-markup")["role"] == "field"
+    assert verify("Rex Reviewer", "tok-rev")["role"] == "manager"
 
 
 @pytest.mark.parametrize("name, token", [
@@ -142,7 +148,7 @@ def test_start_from_ai_prowler_configures_and_starts(monkeypatch, verify):
                                              load_users=lambda: USERS, resolve_user=_resolve)
     assert url == "http://localhost:8770/estimator/"
     assert auth.mode() == "server"
-    assert auth.login("Mo Manager", "tok-mgr", "10.0.0.9")[1].ctx.role == "office"
+    assert auth.login("Mo Manager", "tok-mgr", "10.0.0.9")[1].ctx.role == "manager"
 
 
 def test_start_from_ai_prowler_personal_mode(monkeypatch):

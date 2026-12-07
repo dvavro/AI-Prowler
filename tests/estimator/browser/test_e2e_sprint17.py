@@ -125,12 +125,13 @@ def test_E2E_S17_M3_win_loss_moves(page, db):
     month = date.today().strftime("%Y-%m")
     row = page.locator(f"#wl-months tr[data-month='{month}']")
     assert row.count() == 1 and "1" in row.inner_text()
-    # The trade row renders the module id as-is ("roofing", lower case).
-    assert "roofing" in page.inner_text("#wl-trades")
+    # The trade row says the trade's name, not its id (R1, 2026-12-05).
+    assert "Roofing" in page.inner_text("#wl-trades tr[data-trade=roofing]")
     # And the second bid lost: win rate becomes 50%.
     page.goto(page.base + f"#/bids/{lost_bid}")
     page.wait_for_selector("#bid-lost")
     page.click("#bid-lost")
+    page.click("#bid-lost-yes")                       # it asks first (Q1, 2026-12-05)
     page.wait_for_function("() => document.body.innerText.includes('marked lost')")
     page.wait_for_timeout(1000)
     page.goto(page.base + "#/reports?tab=winloss")
@@ -239,14 +240,13 @@ def test_E2E_S17_M6_settings_ask_first_and_roles(page, db):
     page.evaluate("route()")
     page.wait_for_selector("#set-tax")
     assert page.input_value("#set-tax") == "7"
-    # Every other role: Settings is absent from the menu and the route falls back.
-    for role in ("estimator", "reviewer", "office", "field"):
-        with sign_in_as(page, role):
-            page.goto(page.base + "#/settings")
-            page.wait_for_selector("#nav")
-            assert "settings" not in nav_ids(page)
-            assert page.locator("#settings-body").count() == 0
-            assert page.locator("#settings-tabs").count() == 0
+    # Field crew: Settings is absent from the menu and the route falls back.
+    with sign_in_as(page, "field"):
+        page.goto(page.base + "#/settings")
+        page.wait_for_selector("#nav")
+        assert "settings" not in nav_ids(page)
+        assert page.locator("#settings-body").count() == 0
+        assert page.locator("#settings-tabs").count() == 0
 
 
 # ------------------------------------------------------------------ M7: Price Book
@@ -396,8 +396,8 @@ def test_E2E_S17_M7_price_book_history_markups_import(page, db):
 # ------------------------------------------------------------------ M8: role gates
 
 def test_E2E_S17_M8_role_gates_reports_settings(page, revs):
-    for role, reports, settings, price_book in (("reviewer", True, False, False), ("office", True, False, False),
-                                                ("field", False, False, False), ("estimator", True, False, True)):
+    for role, reports, settings, price_book in (("manager", True, True, True), ("staff", True, True, True),
+                                                ("field", False, False, False)):
         with sign_in_as(page, role):
             page.goto(page.base + "#/dashboard")
             page.wait_for_selector("#nav")
@@ -414,17 +414,18 @@ def test_E2E_S17_M8_role_gates_reports_settings(page, revs):
                 assert page.locator("#report-tabs").count() == 0
             page.goto(page.base + "#/settings")
             page.wait_for_selector("#nav")
-            assert page.locator("#settings-body").count() == 0
-    # The Compare button is owner/estimator only, and so is the Price Book:
-    # reviewer/office see the button rendered disabled, and the Price Book
-    # route falls back to the dashboard (can_compare gates it: reports_api
-    # revision_list / store.EDIT_ROLES; Price Book is owner/estimator-only
-    # in nav.py).
-    for role, can_compare in (("owner", True), ("estimator", True),
-                              ("reviewer", False), ("office", False)):
+            assert page.locator("#settings-body").count() == (1 if settings else 0)
+    # The Compare button is owner, manager and staff only, and so is the Price Book:
+    # field crew can't reach the revisions page at all (Reports is not in their menu),
+    # and the Price Book route falls back to the dashboard (can_compare gates it:
+    # reports_api revision_list / store.EDIT_ROLES; Price Book is owner, manager
+    # and staff only in nav.py).
+    for role, can_compare in (("owner", True), ("manager", True), ("staff", True)):
         with sign_in_as(page, role):
             page.goto(page.base + f"#/reports?tab=revisions&estimate={revs['est']}")
+            # 2026-12-05: Price Book, still loading from the sign-in, used to draw itself over Reports here
             page.wait_for_selector("#rv-waiting")
+            assert page.locator("#prices").count() == 0
             dismiss_tour(page)
             btn = page.locator(f"#rv-waiting [data-new='{revs['b']}']")
             assert btn.count() == 1

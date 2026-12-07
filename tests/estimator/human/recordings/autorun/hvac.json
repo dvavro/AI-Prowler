@@ -1,0 +1,52 @@
+{
+  "feature": "autorun",
+  "trade": "hvac",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "c39dea790a57a6346c7af8cc3d7deda2034e7d76247a29b7c74a595b75b73ec9",
+  "source": "plans.DESIGN mechanical (SR 6, RG 2, thermostat 1) + expected.json M-101 symbols + plans.py ROOMS (house floor_sqft 1120); template estimator/takeoff/llm_hvac.py:read_prompt lines 81-106",
+  "reply": {
+    "hvac_sheet_id": 1,
+    "zones": 0,
+    "registers": 6,
+    "returns": 2,
+    "thermostats": 1,
+    "rooms": [
+      {
+        "name": "LIVING",
+        "width_ft": "24'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "KITCHEN",
+        "width_ft": "16'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "BED 1",
+        "width_ft": "20'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BED 2",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BATH",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      }
+    ],
+    "confidence": 0.9,
+    "notes": "M-101 legend counts: 6 supply registers, 2 return grilles, 1 thermostat; no mini-split heads. Room sizes are the fixture's room geometry (plans.py ROOMS); the sheet prints only the 40'-0\" x 28'-0\" overall dimensions.",
+    "evidence": {
+      "conditioned_sqft": "Five rooms from plans.py ROOMS geometry, 1,120 sq ft in total",
+      "zones": "No mini-split indoor head shown on M-101",
+      "registers": "6 SR codes on M-101",
+      "returns": "2 RG codes on M-101",
+      "thermostats": "1 thermostat triangle on M-101"
+    }
+  },
+  "sheet": "M-101 MECHANICAL PLAN"
+}

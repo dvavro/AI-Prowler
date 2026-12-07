@@ -207,6 +207,83 @@ def usual_service(db: str, contact: dict) -> str:
         return ""
 
 
+# ── the service address (2026-12-03, David: "before booking a service it needs to look at the ZIP code, mileage …
+# if someone books a service and they're 100 miles away obviously you can't get to that booking") ────────────────
+# Before any time is offered the caller gives the address for the visit (a returning customer is asked to confirm the
+# one on file), it's read back, and it goes through the same service-area check as the booking page. Outside the
+# area: no times - a call-back ticket marked outside the service area. Inside: the times come nearby-first.
+
+_DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+                "six": "6", "seven": "7", "eight": "8", "nine": "9"}
+_ADDR_FILLER = re.compile(r"^\s*(?:(?:the\s+)?address\s+is|it'?s|it\s+is|at|i'?m\s+at|we'?re\s+at)\s+", re.I)
+
+
+def parse_address(speech: str, digits: str = "") -> dict:
+    """{"street", "zip"} from what the caller said ("123 Main Street Daytona Beach 3 2 1 1 8") and/or typed on the
+    keypad (a 5-digit ZIP). Either may come back empty."""
+    toks = [_DIGIT_WORDS.get(t.lower().strip(".,"), t) for t in re.split(r"[\s-]+", str(speech or "").strip()) if t]
+    merged, in_run = [], False                       # "3 2 1 1 8" / "three two one one eight" -> "32118"
+    for t in toks:
+        single = len(t) == 1 and t.isdigit()
+        if single and in_run:
+            merged[-1] += t
+        else:
+            merged.append(t)
+            in_run = single
+    text = " ".join(merged)
+    text = re.sub(r"\bzip(?:\s*code)?\b", " ", text, flags=re.I)
+    zip_code = ""
+    hits = list(re.finditer(r"\b(\d{5})(?:-\d{4})?\b", text))
+    if hits:
+        zip_code = hits[-1].group(1)
+        text = text[:hits[-1].start()] + text[hits[-1].end():]
+    d = "".join(ch for ch in str(digits or "") if ch.isdigit())
+    if len(d) == 5:
+        zip_code = d
+    street = _ADDR_FILLER.sub("", re.sub(r"\s+", " ", text)).strip(" ,.")
+    return {"street": street[:120] if re.search(r"[A-Za-z]", street) else "", "zip": zip_code}
+
+
+def known_address(contact: dict | None) -> dict | None:
+    """The address on file for a returning customer (the Jobs app's customer with this phone), or None."""
+    jdb = _jobs_db()
+    if not jdb or not contact:
+        return None
+    try:
+        import booking_db
+        conn = booking_db.get_connection(jdb)
+        try:
+            c = booking_db.find_customer(conn, contact.get("phone") or "", contact.get("email") or "")
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return None
+    if not c or not str(c.get("street_address") or "").strip():
+        return None
+    return {"street": str(c.get("street_address") or "").strip(), "city": str(c.get("city") or "").strip(),
+            "state": str(c.get("state") or "").strip(), "zip": str(c.get("zip") or "").strip()[:5]}
+
+
+def address_words(a: dict) -> str:
+    """How the assistant reads an address back: the street, the city, and the ZIP digit by digit."""
+    z = " ".join(str(a.get("zip") or ""))
+    return ", ".join(x for x in (a.get("street"), a.get("city"), f"ZIP {z}" if z else "") if x)
+
+
+def screen_address(s: dict, a: dict) -> tuple:
+    """(in_area, why, place) - the booking page's service-area check, and where the address is on the map (for
+    nearby-first times). A spoken street the map can't find is tried again by its ZIP alone, so a mis-heard street
+    name doesn't turn away someone who lives inside the area."""
+    import booking_db
+    jdb = _jobs_db()
+    ok, why = booking_db.area_check(jdb, s, a)
+    if not ok and "couldn't find that address" in why and a.get("zip"):
+        ok, why = booking_db.area_check(jdb, s, {"zip": a["zip"]})
+    place = booking_db._geocode(booking_db.address_line(a)) or (
+        booking_db._geocode(a["zip"]) if a.get("zip") else None)
+    return ok, why, place
+
+
 # ── open times for a day the caller names ─────────────────────────────────────
 # 2026-12-02 (David: "I told it I wanted to book next week Monday … it said I could not view that far, it only found
 # 3 open slots today and tomorrow"): offer_times always took the first three windows from today and the AI wasn't
@@ -232,9 +309,11 @@ def horizon(s: dict) -> int:
 
 
 def find_times(s: dict, code: str, edition: str, *, day: dt.date | None = None, part: str = "",
-               today: dt.date | None = None, windows_fn=None) -> dict:
+               today: dt.date | None = None, windows_fn=None, place=None, jobs_db: str | None = None) -> dict:
     """{"wins": up to 3 windows, "exact": the asked-for day had one, "too_far": day past the horizon, "last": the
-    last bookable date}. Searches from `day` (or today) for a week; part = morning / afternoon narrows it."""
+    last bookable date}. Searches from `day` (or today) for a week; part = morning / afternoon narrows it.
+    place (lat, lon) of the visit: the days we're already near it come first (2026-12-03) - unless the caller asked
+    for a day and it has a time, which then comes first."""
     import booking_flow
     today = today or booking_flow._now().date()
     last = today + dt.timedelta(days=horizon(s))
@@ -255,17 +334,22 @@ def find_times(s: dict, code: str, edition: str, *, day: dt.date | None = None, 
     elif part in ("afternoon", "pm", "evening"):
         wins = [w for w in wins if str(w.get("start", "")) >= "12:00"]
     out["exact"] = bool(day) and any(w.get("date") == start.isoformat() for w in wins)
+    if place:
+        wins = booking_flow.nearby_first(jobs_db if jobs_db is not None else _jobs_db(), s, wins, place=place)
     if out["exact"]:
         wins = [w for w in wins if w.get("date") == start.isoformat()] + [w for w in wins if w.get("date") != start.isoformat()]
     out["wins"] = wins[:3]
     return out
 
 
-def times_text(s: dict, svc: dict, args: dict, edition: str, q: dict, *, today=None, windows_fn=None) -> str:
+def times_text(s: dict, svc: dict, args: dict, edition: str, q: dict, *, today=None, windows_fn=None,
+               jobs_db: str | None = None) -> str:
     """What the assistant says for offer_times (and q["offered"] = the window keys offered)."""
     day = _parse_day(args.get("date"))
     part = str(args.get("part") or "")
-    r = find_times(s, svc["code"], edition, day=day, part=part, today=today, windows_fn=windows_fn)
+    place = tuple(q["place"]) if q.get("place") else None
+    r = find_times(s, svc["code"], edition, day=day, part=part, today=today, windows_fn=windows_fn, place=place,
+                   jobs_db=jobs_db)
     q.pop("offered", None)
     if r["too_far"]:
         return (f"I can only book up to {horizon(s)} days ahead, so the latest day I can offer is "
@@ -284,6 +368,8 @@ def times_text(s: dict, svc: dict, args: dict, edition: str, q: dict, *, today=N
     listed = "; ".join(f"{names[i]}, {w['label']}" for i, w in enumerate(wins))
     if day and not r["exact"]:
         return f"{_day_words(day)} is full{when}. The closest I have are: {listed}. Which works for you?"
+    if not day and wins[0].get("nearby"):
+        return f"We'll already be working near you then, so I have {listed}. Which works for you?"
     return f"I have {listed}. Which works for you?"
 
 
@@ -309,6 +395,13 @@ def _say_listen(db, call, text, base):
     return _v()._speak_and_listen(db, call, text, base)
 
 
+def _say_listen_zip(db, call, text, base):
+    """Like _say_listen, but a ZIP can be typed: the keypad takes 5 digits (2026-12-03)."""
+    v = _v()
+    store.add_turn(db, call["call_sid"], "assistant", text)
+    return v._doc(v._gather(base, text, digits=5, timeout=7))
+
+
 def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now: dt.datetime, edition: str,
           business: str = "") -> str:
     sid, st = call["call_sid"], call.get("state") or {}
@@ -332,6 +425,9 @@ def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now
                     answers[qq["id"]] = a
         st["quote"] = {"service": svc["code"], "answers": answers, "plan": str(args.get("plan") or q.get("plan") or ""),
                        "steps": q.get("steps", 0) if q.get("service") == svc["code"] else 0}
+        for k in ("address", "place"):              # the checked address stays for the rest of the call
+            if q.get(k):
+                st["quote"][k] = q[k]
         nxt = missing_question(svc, answers)
         if nxt:
             st["step"] = "quote_ask"
@@ -344,6 +440,8 @@ def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now
         svc = find_service(db, s, code)
         if not svc:
             return _say_listen(db, call, "Which service would you like to book?", base)
+        if not q.get("address"):                     # 2026-12-03: where the visit is, before any time is offered
+            return ask_address(db, s, call, st, svc, args, base)
         text = times_text(s, svc, args, edition, q)
         if q.get("offered"):
             q.setdefault("service", svc["code"])
@@ -357,6 +455,111 @@ def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now
     if action == "agree":
         return _confirm_terms(db, s, call, st, base)
     return _say_listen(db, call, r.get("say") or "How can I help?", base)
+
+
+ADDRESS_ASK = ("What's the address for the visit? Please say the street and the ZIP code — or say the street and "
+               "type the ZIP on your keypad.")
+
+
+def ask_address(db, s, call, st, svc, args, base) -> str:
+    """Before offering times: confirm the address on file (a returning customer), or ask for it."""
+    q = st.get("quote") or {}
+    q.update(service=svc["code"], times_args=dict(args or {}), addr_tries=0)
+    q.pop("addr_partial", None)
+    said = parse_address(f"{args.get('street') or ''} {args.get('zip') or ''}") if args else {"street": "", "zip": ""}
+    if said["street"] and said["zip"]:                # the caller already said it: just read it back
+        q["addr_try"] = {**said, "city": "", "state": ""}
+        st.update(step="quote_addr_ok", quote=q)
+        store.update(db, call["call_sid"], state=st)
+        return _say_listen(db, call, f"Just to check, the visit is at {address_words(q['addr_try'])}. Is that right?",
+                           base)
+    known = known_address(_v()._caller_contact(db, call))
+    if known:
+        q["addr_try"] = known
+        st.update(step="quote_addr_ok", quote=q)
+        store.update(db, call["call_sid"], state=st)
+        return _say_listen(db, call, f"Is the visit at {address_words(known)}?", base)
+    st.update(step="quote_addr", quote=q)
+    store.update(db, call["call_sid"], state=st)
+    return _say_listen_zip(db, call, ADDRESS_ASK, base)
+
+
+def _address_step(db, s, call, st, speech, digits, base, edition) -> str:
+    """quote_addr: the caller says the address (and may type the ZIP). Pieces are kept across turns."""
+    q = st.get("quote") or {}
+    got = parse_address(speech, digits)
+    part = q.get("addr_partial") or {"street": "", "zip": ""}
+    a = {"street": got["street"] or part["street"], "zip": got["zip"] or part["zip"], "city": "", "state": ""}
+    if not a["street"] and not a["zip"]:
+        q["addr_tries"] = int(q.get("addr_tries") or 0) + 1
+        if q["addr_tries"] >= 3:
+            return _outside_or_unclear(db, s, call, st, None, "the assistant couldn't get the address", base, edition)
+        st["quote"] = q
+        store.update(db, call["call_sid"], state=st)
+        return _say_listen_zip(db, call, "Sorry, I didn't catch that. " + ADDRESS_ASK, base)
+    q["addr_partial"] = {"street": a["street"], "zip": a["zip"]}
+    st["quote"] = q
+    store.update(db, call["call_sid"], state=st)
+    if not a["zip"]:
+        return _say_listen_zip(db, call, "And the ZIP code? You can say it or type it on your keypad.", base)
+    if not a["street"]:
+        return _say_listen(db, call, "And the street address?", base)
+    q["addr_try"] = a
+    st.update(step="quote_addr_ok", quote=q)
+    store.update(db, call["call_sid"], state=st)
+    return _say_listen(db, call, f"That's {address_words(a)}. Is that right?", base)
+
+
+def _address_ok_step(db, s, call, st, speech, base, now, edition) -> str:
+    """quote_addr_ok: yes -> the service-area check, then the times (nearby first); no -> ask again."""
+    v = _v()
+    q = st.get("quote") or {}
+    a = q.get("addr_try") or {}
+    if not (speech and v.YES_WORDS.search(speech) and not v.NO_WORDS.search(speech)):
+        q.pop("addr_try", None)
+        q.pop("addr_partial", None)
+        st.update(step="quote_addr", quote=q)
+        store.update(db, call["call_sid"], state=st)
+        return _say_listen_zip(db, call, "Okay. " + ADDRESS_ASK, base)
+    try:
+        ok, why, place = screen_address(s, a)
+    except Exception as e:  # noqa: BLE001 - a check that can't run never books blind: a person calls back
+        log.warning("phone quote: area check failed: %s", e)
+        ok, why, place = False, "the service-area check couldn't run", None
+    if not ok:
+        return _outside_or_unclear(db, s, call, st, a, why, base, edition)
+    q.update(address=a, place=list(place) if place else None)
+    q.pop("addr_try", None)
+    q.pop("addr_partial", None)
+    svc = find_service(db, s, q.get("service", ""))
+    st.update(step="listen", quote=q)
+    store.update(db, call["call_sid"], state=st)
+    if not svc:
+        return _say_listen(db, call, "Thanks. Which service would you like to book?", base)
+    text = times_text(s, svc, q.get("times_args") or {}, edition, q)
+    st["quote"] = q
+    store.update(db, call["call_sid"], state=st)
+    return _say_listen(db, call, "Thanks. " + text, base)
+
+
+def _outside_or_unclear(db, s, call, st, a, why, base, edition) -> str:
+    """No times on the phone: a call-back ticket marked outside the service area (or address not understood)."""
+    v = _v()
+    svc = find_service(db, s, (st.get("quote") or {}).get("service", ""))
+    where = address_words(a) if a else "an address the assistant couldn't understand"
+    reason = (f"Wanted to book {svc['name'] if svc else 'a visit'} at {where} - outside the service area ({why}). "
+              "No time was offered on the phone." if a else
+              f"Wanted to book {svc['name'] if svc else 'a visit'}, but {why}. No time was offered on the phone.")
+    t = v.callback_ticket(db, s, call, edition=edition, reason=reason,
+                          title_note=" (outside service area)" if a else " (address not understood)")
+    store.update(db, call["call_sid"], outcome="callback")
+    st.update(step="anything_else", quote=None)
+    store.update(db, call["call_sid"], state=st)
+    msg = ((f"Thanks. That address looks outside the area we can book by phone, so I've asked someone to call you "
+            f"back about it. " if a else "I'm sorry, I couldn't get the address, so I've asked someone to call you back. ")
+           + f"Your request number is {v._spell(t['ticket_id'])}. Is there anything else?")
+    store.add_turn(db, call["call_sid"], "assistant", msg)
+    return v._doc(v._gather(base, msg))
 
 
 def _speak_price(db, s, call, st, svc, base) -> str:
@@ -381,6 +584,10 @@ def handle_step(db: str, s: dict, call: dict, speech: str, digits: str, base: st
     q = st.get("quote") or {}
     step = st.get("step")
     svc = find_service(db, s, q.get("service", ""))
+    if step == "quote_addr":
+        return _address_step(db, s, call, st, speech, digits, base, edition)
+    if step == "quote_addr_ok":
+        return _address_ok_step(db, s, call, st, speech, base, now, edition)
     if step == "quote_ask" and svc:
         qq = next((x for x in svc["rule"].get("questions", []) or [] if x["id"] == q.get("asking")), None)
         a = parse_answer(qq, speech or digits) if qq else None
@@ -529,19 +736,23 @@ def _book(db, s, call, st, base, now, edition) -> str:
         import booking_db
         import booking_flow
         jdb = _jobs_db()
+        a = q.get("address") or {}                     # 2026-12-03: the visit's address, given and checked on the call
+        where = dict(street=a.get("street") or "", city=a.get("city") or "", state=a.get("state") or "",
+                     zip_code=a.get("zip") or "")
         cust_id, _new = booking_db.find_or_create_customer(jdb, name=c.get("name") or "", phone=c.get("phone") or "",
-                                                           by="phone assistant")
-        notes = f"Phone quote {tid}: {terms}{approval}."
+                                                           by="phone assistant", **where)
+        notes = f"Phone quote {tid}: {terms}{approval}." + (f" Address: {address_words(a)}." if a else "")
         if q.get("hold"):
             b = booking_flow.create_pending(jdb, s, q["hold"], customer_id=cust_id, customer_name=c.get("name") or "",
                                             service_name=svc["name"], notes=notes, edition=edition, now=now,
-                                            made_by="phone assistant", check_backups=False, price=q.get("price"))
+                                            made_by="phone assistant", check_backups=False, price=q.get("price"),
+                                            **where)
             booking_flow.link_ticket(jdb, b["job_id"], tid)
             job_note = f" Booking {b['job_id']} is waiting for approval."
         else:
             jid = booking_db.create_request_job(jdb, customer_id=cust_id, customer_name=c.get("name") or "",
                                                 service=svc["name"], service_code=svc["code"], notes=notes,
-                                                path="new", by="phone assistant")
+                                                path="new", by="phone assistant", **where)
             booking_db.link_request_ticket(jdb, jid, tid)
             job_note = f" Request {jid} is waiting to be scheduled."
     except Exception as e:  # noqa: BLE001
@@ -593,8 +804,10 @@ def preview(db: str, s: dict, r: dict, caller: dict) -> tuple:
         return f"For {svc['name']} it's {plans_sentence(svc, answers)}.", "quote from your prices"
     if r["action"] == "offer_times":
         day = _parse_day((r.get("args") or {}).get("date"))
-        return ("Here are the open times…",
-                f"offer up to three open windows from {day.isoformat()}" if day else "offer the next three open windows")
+        return ("What's the address for the visit?",
+                "ask for the address (or confirm the one on file), check it's inside your service area - outside it, "
+                "no times and a call-back ticket - then offer up to three open windows "
+                + (f"from {day.isoformat()}" if day else "with the days you're already working nearby first"))
     if r["action"] == "pick_time":
         return "Let me hold that time.", "hold the chosen window"
     if r["action"] == "counter":

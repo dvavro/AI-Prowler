@@ -23,6 +23,11 @@ function svgEl(tag, attrs, ...kids) {
 }
 
 function repPct(v) { return v === null || v === undefined ? "—" : Math.round(Number(v) * 100) + "%"; }
+// "2026-12" → "Dec 2026" (R1, 2026-12-05: the month column showed the stored key)
+function monthName(ym) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ""));
+  return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1] + " " + m[1] : String(ym || "");
+}
 
 function hashQuery() { return new URLSearchParams(location.hash.split("?")[1] || ""); }
 
@@ -99,18 +104,59 @@ async function reportWinLoss(body) {
   if (r.note) parts.push(el("p", { class: "note" }, r.note));
   parts.push(el("h3", {}, "By month"), el("table", { class: "list", id: "wl-months" },
     el("thead", {}, el("tr", {}, ["Month", "Won", "Lost", "Win rate", "", "Value won"].map(h => el("th", {}, h)))),
-    el("tbody", {}, r.by_month.map(m => el("tr", { "data-month": m.month }, el("td", {}, m.month), el("td", { class: "num" }, m.won),
+    el("tbody", {}, r.by_month.map(m => el("tr", { "data-month": m.month }, el("td", {}, monthName(m.month)), el("td", { class: "num" }, m.won),
       el("td", { class: "num" }, m.lost), el("td", { class: "num" }, repPct(m.win_rate)),
       el("td", {}, m.win_rate === null ? "" : el("meter", { min: 0, max: 1, value: m.win_rate, "aria-label": "win rate" })),
       el("td", { class: "num" }, money(m.won_cents)))))));
   parts.push(el("h3", {}, "By trade"), r.by_trade.length ? el("table", { class: "list", id: "wl-trades" },
     el("thead", {}, el("tr", {}, ["Trade", "Won", "Lost", "Win rate", "Value won"].map(h => el("th", {}, h)))),
-    el("tbody", {}, r.by_trade.map(t => el("tr", { "data-trade": t.module_id }, el("td", {}, words(t.module_id)),
+    el("tbody", {}, r.by_trade.map(t => el("tr", { "data-trade": t.module_id }, el("td", {}, t.name || words(t.module_id)),
       el("td", { class: "num" }, t.won), el("td", { class: "num" }, t.lost), el("td", { class: "num" }, repPct(t.win_rate)),
       el("td", { class: "num" }, money(t.won_cents)))))) : el("p", { class: "muted" }, "Nothing won or lost yet."));
   parts.push(el("h3", {}, "All estimates by status"), el("p", { id: "wl-status" },
     Object.entries(r.by_status).map(([k, v]) => words(k) + " " + v).join(" · ") || "No estimates yet."));
   body.replaceChildren(...parts);
+}
+
+// The takeoff report to hand on (takeoff parity F7, 2026-12-03): the scope summary is drafted from the approved
+// totals and edited here before export; PDF (with a picture of each measurement on its sheet), Excel or CSV.
+function takeoffReportCard(estimateId) {
+  const text = el("textarea", { id: "trr-summary", rows: 4, maxlength: 3000, "aria-label": "Scope summary" });
+  const fmt = el("select", { id: "trr-format", "aria-label": "Format" },
+    [["pdf", "PDF with pictures"], ["xlsx", "Excel"], ["csv", "CSV"], ["html", "Web page"]].map(([v, l]) => el("option", { value: v }, l)));
+  const waiting = el("input", { type: "checkbox", id: "trr-waiting" });
+  const go1 = el("button", { class: "primary", type: "button", id: "trr-export" }, "⬇ Export the takeoff report");
+  const redraft = el("button", { class: "button", type: "button", id: "trr-redraft" }, "Draft it again");
+  const msg = el("div", { id: "trr-message", role: "status" });
+  const draft = async () => {
+    redraft.disabled = true;
+    try { text.value = (await api("GET", "/reports/takeoff/" + estimateId + "/summary" + (waiting.checked ? "?waiting=1" : ""))).summary; }
+    catch (e) { if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
+    redraft.disabled = false;
+  };
+  redraft.addEventListener("click", draft);
+  go1.addEventListener("click", async () => {
+    go1.disabled = true;
+    msg.replaceChildren(el("p", { class: "muted" }, fmt.value === "pdf" ? "Making the PDF…" : "Exporting…"));
+    try {
+      const r = await api("POST", "/reports/export", { kind: "takeoff", estimate_id: estimateId, format: fmt.value,
+        summary: text.value.trim() || null, include_waiting: waiting.checked });
+      await downloadFile(r.url, r.file);
+      msg.replaceChildren(el("p", {}, "Exported " + r.what + " → ", el("strong", { id: "trr-file" }, r.file),
+        el("span", { class: "muted" }, " (also kept in the Estimator's exports folder).")),
+        r.note ? el("p", { class: "note warn" }, r.note) : null);
+    } catch (e) { if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
+    go1.disabled = false;
+  });
+  draft();
+  return el("div", { class: "card section", id: "trr-card" },
+    el("h3", {}, "📄 Takeoff report"),
+    el("p", { class: "muted small" }, "Every approved measurement by trade and sheet — quantity, slope, where it came from, who approved it — " +
+      "with a picture of the plan area. The scope summary is printed at the top: edit it to read the way you'd say it " +
+      "(or ask the AI to write it)."),
+    el("label", {}, "Scope summary", text),
+    el("div", { class: "row" }, el("label", {}, "Format ", fmt), el("label", { class: "check" }, waiting, " Include ones not approved yet (marked)"),
+      go1, redraft), msg);
 }
 
 async function reportTakeoff(body, estimate) {
@@ -126,20 +172,21 @@ async function reportTakeoff(body, estimate) {
   r.notes.forEach(n => parts.push(el("p", { class: "note" }, n)));
   parts.push(el("p", {}, el("a", { href: "#/takeoffs/" + r.estimate_id }, "📏 Open in Measure"), " · ",
     el("a", { href: "#/estimates/" + r.estimate_id }, "🧮 Open the estimate")));
+  if (t.approved || t.waiting) parts.push(takeoffReportCard(r.estimate_id));
   if (!r.trades.length) parts.push(el("div", { class: "card empty" }, "No measurements on this project yet. ",
     el("a", { href: "#/takeoffs/" + r.estimate_id }, "Open Measure"), " and measure the plans."));
   for (const tr of r.trades) {
     parts.push(el("div", { class: "card section", "data-trade": tr.module_id },
-      el("h3", {}, words(tr.module_id) + " — " + tr.approved + " approved, " + tr.waiting + " waiting"),
+      el("h3", {}, (tr.name || words(tr.module_id)) + " — " + tr.approved + " approved, " + tr.waiting + " waiting"),
       el("table", { class: "list" }, el("thead", {}, el("tr", {}, ["Quantity for", "Approved", "Waiting", "Unit", "Count"].map(h => el("th", {}, h)))),
-        el("tbody", {}, tr.questions.map(qd => el("tr", {}, el("td", {}, words(qd.feeds || qd.label || "other")),
+        el("tbody", {}, tr.questions.map(qd => el("tr", {}, el("td", {}, qd.name || words(qd.feeds || qd.label || "other")),
           el("td", { class: "num" }, qd.approved_qty), el("td", { class: "num" }, qd.waiting_qty), el("td", {}, qd.unit),
           el("td", { class: "num" }, qd.count))))),
       el("details", {}, el("summary", {}, "Each measurement (" + tr.measurements.length + ")"),
         el("table", { class: "list" }, el("tbody", {}, tr.measurements.map(m => el("tr", { "data-m": m.id },
-          el("td", {}, el("a", { href: "#/takeoffs/" + r.estimate_id + "?m=" + m.id }, m.label || words(m.feeds) || "measurement")),
+          el("td", {}, el("a", { href: "#/takeoffs/" + r.estimate_id + "?m=" + m.id }, m.name || m.label || words(m.feeds) || "measurement")),
           el("td", {}, m.room || ""), el("td", { class: "num" }, m.qty + " " + m.unit), el("td", {}, words(m.status)),
-          el("td", {}, m.method, m.method === "raster" ? el("span", { class: "status sample" }, " needs review") : null),
+          el("td", {}, m.how || m.method, m.method === "raster" ? el("span", { class: "status sample" }, " needs review") : null),
           el("td", {}, m.sheet_no || ""),
           el("td", {}, m.needs_remeasure ? el("span", { class: "status sample" }, "re-measure") : ""))))))));
   }

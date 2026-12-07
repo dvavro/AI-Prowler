@@ -133,7 +133,7 @@ def test_E2E_correct_a_count_by_hand_and_create_one_from_a_zero_row(page, db, eh
     page.fill(fans, "3")
     page.press(fans, "Enter")
     page.wait_for_selector("#bp-count-question")
-    assert "Add 3.00 ea (count) for Electrical → fans?" in page.inner_text("#bp-count-question")
+    assert "Add 3.00 ea (count) for Electrical: Ceiling fans?" in page.inner_text("#bp-count-question")   # its label
     page.click("#bp-count-yes")
     page.wait_for_function("() => { const i = document.querySelector(\"#bp-auto-count-table "
                            "tr[data-feeds='fans'] input.bp-count-in\");"

@@ -44,13 +44,13 @@ def test_receive_route_is_streamed():
     assert not router.is_upload("GET", f"{API}/sync/receive")
 
 
-def test_signed_in_estimator_can_send_a_project(estimator_sandbox, session_for):
+def test_signed_in_manager_can_send_a_project(estimator_sandbox, session_for):
     data = Path(_bundle(estimator_sandbox)["path"]).read_bytes()
-    r = _post(data, session_for("estimator", company="acme"))
+    r = _post(data, session_for("manager", company="acme"))
     assert r.status == 200, r.body
     out = r.json()
     assert out["mode"] == "new" and out["title"] == "Smith house"
-    r2 = _post(data, session_for("estimator", company="acme"))
+    r2 = _post(data, session_for("manager", company="acme"))
     assert r2.json()["mode"] == "replaced" and r2.json()["estimate_id"] == out["estimate_id"]
     listed = router.route(router.Request("GET", f"{API}/sync/received",
                                          {"Host": "acme.example.com", **session_for("owner", company="acme")}, b"",
@@ -63,15 +63,15 @@ def test_refusals(estimator_sandbox, session_for):
     data = Path(_bundle(estimator_sandbox)["path"]).read_bytes()
     assert _post(data, {}).status == 401                                # not signed in
     assert _post(data, session_for("field", company="acme")).status == 403
-    h = {"Host": "acme.example.com", **session_for("estimator", company="acme")}     # no anti-CSRF header
+    h = {"Host": "acme.example.com", **session_for("manager", company="acme")}     # no anti-CSRF header
     assert router.route(router.Request("POST", f"{API}/sync/receive", h, b"", "10.0.0.8", stream=io.BytesIO(data),
                                        length=len(data))).status == 403
     r = router.route(router.Request("POST", f"{API}/sync/receive",
                                     {"Host": "acme.example.com", "X-Estimator-Request": "1",
-                                     **session_for("estimator", company="acme")}, b"", "10.0.0.8",
+                                     **session_for("manager", company="acme")}, b"", "10.0.0.8",
                                     stream=io.BytesIO(data[:100]), length=len(data)))
     assert r.status == 400 and r.json()["error"] == "upload_incomplete"
-    assert _post(b"not a zip", session_for("estimator", company="acme")).status == 400
+    assert _post(b"not a zip", session_for("manager", company="acme")).status == 400
     assert staging.count() == 0
 
 
@@ -95,7 +95,7 @@ def test_pc_client_signs_in_and_sends(estimator_sandbox, session_for, monkeypatc
 
     monkeypatch.setattr(project_sync, "_http", fake_http)
     monkeypatch.setattr("estimator.api.auth.login",
-                        lambda u, p, ip: (session_for("estimator", company="acme")["Authorization"][7:], None))
+                        lambda u, p, ip: (session_for("manager", company="acme")["Authorization"][7:], None))
     monkeypatch.setattr(router, "_me", lambda caller: {})
     token = project_sync.sign_in("acme.example.com", "dana", "pw")
     conn = open_database()

@@ -38,8 +38,8 @@ questions:
     choices:
       - {value: standard, label: "Standard", factor: "1"}
       - {value: premium, label: "Premium", factor: "2"}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Painting rarely needs a permit, but some HOAs require approval for outside colors."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Painting rarely needs a permit, but some HOAs require approval for outside colors."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 scenarios:
   - {id: good, label: "Good: standard paint, 1 coat", answers: {grade: standard, coats: "1"}}

@@ -53,12 +53,13 @@ questions:
       - {value: light, label: "Light (kept up)", factor: "1.0"}
       - {value: normal, label: "Normal", factor: "1.15"}
       - {value: heavy, label: "Heavy (stains, mud, sand, kids' mess)", factor: "1.4"}
-  - {id: pet_hair, label: "Pet hair removal?", type: boolean, default: false, help: "Pet hair sticks in carpet and seats and takes extra time to remove."}
-  - {id: shampoo, label: "Shampoo seats and carpets?", type: boolean, default: false, help: "Deep clean of cloth seats and carpets with an extractor."}
-  - {id: odor, label: "Odor removal (ozone treatment)?", type: boolean, default: false,
+  - {id: pet_hair, more: true, label: "Pet hair removal?", type: boolean, default: false, help: "Pet hair sticks in carpet and seats and takes extra time to remove."}
+  - {id: shampoo, more: true, label: "Shampoo seats and carpets?", type: boolean, default: false, help: "Deep clean of cloth seats and carpets with an extractor."}
+  - {id: odor, more: true, label: "Odor removal (ozone treatment)?", type: boolean, default: false,
      help: "Smoke, pets or spills."}
-  - {id: clay_bar, label: "Clay bar paint decontamination?", type: boolean, default: false, help: "Removes stuck-on grime from the paint so it feels smooth. Done before polish or wax."}
+  - {id: clay_bar, more: true, label: "Clay bar paint decontamination?", type: boolean, default: false, help: "Removes stuck-on grime from the paint so it feels smooth. Done before polish or wax."}
   - id: paint_correction
+    more: true
     help: "Machine polishing to remove swirls and light scratches. Two-step is for heavier marks."
     label: "Paint correction (polish)"
     type: choice
@@ -68,13 +69,14 @@ questions:
       - {value: none, label: "None", factor: "0"}
       - {value: one_step, label: "One-step polish (light swirls)", factor: "1"}
       - {value: two_step, label: "Two-step compound and polish (heavier swirls, scratches)", factor: "2"}
-  - {id: ceramic_coating, label: "Ceramic coating?", type: boolean, default: false,
+  - {id: ceramic_coating, more: true, label: "Ceramic coating?", type: boolean, default: false,
      help: "Usually after a clay bar and paint correction."}
-  - {id: headlights, label: "Headlight pairs to restore", type: integer, default: 0, min: 0, max: 50, help: "Pairs of cloudy or yellow headlights to restore clear."}
-  - {id: engine_bay, label: "Engine bay cleaning?", type: boolean, default: false, help: "Clean and dress the engine compartment."}
+  - {id: headlights, more: true, label: "Headlight pairs to restore", type: integer, default: 0, min: 0, max: 50, help: "Pairs of cloudy or yellow headlights to restore clear."}
+  - {id: engine_bay, more: true, label: "Engine bay cleaning?", type: boolean, default: false, help: "Clean and dress the engine compartment."}
   - {id: mobile, label: "Mobile (at the customer's place)?", type: boolean, default: false,
      help: "One travel fee for the visit."}
   - id: how_often
+    more: true
     help: "Regular plans keep the vehicle clean and cost less per visit."
     label: "How often?"
     type: choice

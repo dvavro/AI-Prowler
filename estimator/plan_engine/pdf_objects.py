@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from estimator.drawing_model import geometry as geo
 from estimator.errors import InvalidInput
-from estimator.plan_engine import elevations, site, vectors
+from estimator.plan_engine import elevations, roof, site, vectors
 from estimator.plan_engine.pdf_pages import Page
 from estimator.plan_engine.titleblock import _inside
 
@@ -74,6 +74,13 @@ def find(page: Page, viewports: list[dict], discipline: str | None = None) -> tu
             found, snotes = site.find(page, vp, segs, ratio)
             objects += found
             notes += snotes
+            continue
+        # 2026-12-04 (F1): a roof plan gives the roof outline (its whole area), never walls or rooms - the hips drawn
+        # inside it would cut it into facets and a material note would pick just one.
+        if roof.is_roof_view(vp.get("label"), discipline):
+            found, rnotes = roof.find(page, vp, segs, ratio)
+            objects += found
+            notes += rnotes
             continue
         walls = vectors.find_walls(segs, ratio)
         objects += vectors.wall_objects(walls, vp["key"], "vector")

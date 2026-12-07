@@ -1,0 +1,102 @@
+{
+  "feature": "inspector",
+  "trade": "fencing",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for fencing at this address, with local amendments that matter",
+        "code_ref": "FBC 8th Edition (2023) / local adoption",
+        "status": "flag",
+        "note": "Florida adopts the Florida Building Code statewide. The request names the 8th Edition (2023), but the edition that governs is set by the permit application date, so confirm it. The address is in New Smyrna Beach, Volusia County. The city may have its own fence, zoning and land development rules that act as local amendments. Confirm the edition and any local amendments with the New Smyrna Beach building department. Also confirm whether the address is inside city limits, since a 32168 address can fall in unincorporated Volusia County.",
+        "suggested_action": null
+      },
+      {
+        "id": "pool_barrier_height",
+        "description": "Pool barrier fence at least 4 ft high, no opening passing a 4 in sphere, bottom gap 2 in or less",
+        "code_ref": "R4501.17",
+        "status": "pass",
+        "note": "Applies only if the fence is a pool barrier. Nothing in the estimate says there is a pool. If one exists or is planned, a 6 ft wood privacy fence would normally meet the height requirement, but the bottom gap and picket spacing would need checking. Confirm with the customer whether there is a pool.",
+        "suggested_action": null
+      },
+      {
+        "id": "pool_gate",
+        "description": "Pool gates open outward, self-close and self-latch, latch release at least 54 in high or on the pool side",
+        "code_ref": "R4501.17.1.8",
+        "status": "flag",
+        "note": "Applies only if the fence is a pool barrier. The estimate has one walk gate and its hardware is not itemized. If a pool is present, confirm the gate opens outward, self-closes and self-latches, and has the latch release at the required height or on the pool side.",
+        "suggested_action": null
+      },
+      {
+        "id": "height_setback",
+        "description": "Fence height and setback meet the local ordinance",
+        "code_ref": "Local ordinance",
+        "status": "flag",
+        "note": "A 6 ft fence is at or near the typical residential limit for rear and side yards, and front-yard limits are often lower. Height and setback limits vary by city and county, so verify with the AHJ (New Smyrna Beach planning and zoning). No survey is on the estimate, so property lines are not established. Also check corner-lot sight triangles and any HOA rules.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach building department. If the address is outside city limits, the Volusia County building and code administration office would handle it instead. Confirm whether 1500 Shadow Pines Dr is inside city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "A building permit is required for this work before it starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "flag",
+        "note": "The estimate says no permit will be pulled. Many Florida jurisdictions require a fence permit, and a 6 ft fence often needs one. Ask the New Smyrna Beach building department whether a permit is required for a 120 lf, 6 ft wood privacy fence.",
+        "suggested_action": {
+          "price_key": "fn_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Fence permit, if the AHJ confirms one is required"
+        }
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "FBC-B 105.2 lists some exemptions, and some jurisdictions exempt fences up to a certain height, commonly 6 ft or less depending on the local rule. Local exemptions vary, so verify with the AHJ before skipping the permit. Do not assume the fence is exempt.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "A permit fee is on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "missing",
+        "note": "There is no permit line on the estimate. If the AHJ requires a permit, add the fee. The sample price-book price is only a placeholder, and the actual fee comes from the New Smyrna Beach building department's fee schedule.",
+        "suggested_action": {
+          "price_key": "fn_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Fence permit fee (sample price - replace with the jurisdiction's actual fee)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or by the owner as an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "Confirm who will pull the permit: a contractor licensed for fencing, or the owner as an owner-builder. Owner-builders must meet the statutory conditions. The estimate does not say which applies.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "A Notice of Commencement is required when the contract exceeds the statutory threshold, and the threshold is higher for some work such as HVAC replacement. Confirm the contract total against the current threshold. If it is over, record the NOC with the Volusia County clerk and post it on site. The Volusia County Clerk of Court or the building department can confirm the details.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

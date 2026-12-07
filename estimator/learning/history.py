@@ -21,7 +21,7 @@ from estimator.estimating import service
 
 KINDS = ("material", "labor", "equipment", "sub", "other")
 ACTUALS_STATUSES = ("approved", "sent", "won", "archived")    # the job was sold; a draft has no actual costs
-RECORD_ROLES = ("owner", "estimator", "office")
+RECORD_ROLES = ("owner", "manager", "staff")
 LINE_OFF_RATIO = Decimal("0.25")       # an estimate's unit cost 25% away from the usual one is flagged
 SUGGEST_RATIO = Decimal("0.10")        # actuals 10% away from the price book suggest a new price
 SUGGEST_MIN_JOBS = 2                   # ...once at least this many jobs show it

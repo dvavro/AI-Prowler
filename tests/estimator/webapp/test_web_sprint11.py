@@ -55,8 +55,8 @@ def test_reviews_lists_plan_sets_to_check(call, plans, session_for):            
     assert r["can_review"] is True and "relabel" in r["actions"]
     f = call("GET", f"{API}/symbol-reviews", headers=session_for("field")).json()
     assert f["count"] == 1 and f["can_review"] is False                            # field staff look, don't decide
-    o = call("GET", f"{API}/symbol-reviews", headers=session_for("office")).json()   # managers and staff decide
-    assert o["count"] == 1 and o["can_review"] is True                                # (David, 2026-11-09)
+    o = call("GET", f"{API}/symbol-reviews", headers=session_for("manager")).json()   # managers and staff decide
+    assert o["count"] == 1 and o["can_review"] is True                                # (David, 2026-12-07)
     assert call("GET", f"{API}/symbol-reviews", headers=session_for("owner", company="acme")).json()["count"] == 0
 
 
@@ -92,7 +92,7 @@ def test_review_refusals(call, plans, session_for):                             
     url = f"{API}/symbol-detections/review"
     assert call("POST", url, {"detection_ids": plans["recept"], "action": "approve", "confirm": True},
                 headers=session_for("field")).status == 403
-    for role in ("reviewer", "office"):
+    for role in ("manager", "staff"):
         assert call("POST", url, {"detection_ids": plans["recept"], "action": "approve", "confirm": True},
                     headers=session_for(role)).status == 200
     assert call("POST", url, {"detection_ids": "1,2", "action": "approve"}).status == 400
@@ -110,7 +110,7 @@ def test_thumbnail(call, plans, session_for):                                   
     assert r.status == 200 and r.content_type == "image/png" and r.body[:8] == b"\x89PNG\r\n\x1a\n"
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     assert call("GET", f"{API}/symbol-detections/{plans['recept'][0]}/crop.png", headers=session_for("field")).status == 200
-    assert call("GET", f"{API}/symbol-detections/{plans['recept'][0]}/crop.png", headers=session_for("office")).status == 200
+    assert call("GET", f"{API}/symbol-detections/{plans['recept'][0]}/crop.png", headers=session_for("manager")).status == 200
     assert call("GET", f"{API}/symbol-detections/999999/crop.png").status == 404
 
 
@@ -139,10 +139,9 @@ def test_symbol_library_list_define_export_import(call, plans, session_for):    
 
 
 def test_symbol_library_roles(call, session_for):                                    # C2S11-W07
-    rv = call("GET", f"{API}/symbol-library", headers=session_for("reviewer"))
-    assert rv.status == 200
-    for role in ("field", "office"):
-        assert call("GET", f"{API}/symbol-library", headers=session_for(role)).status == 403
+    for role in ("manager", "staff"):
+        assert call("GET", f"{API}/symbol-library", headers=session_for(role)).status == 200
+    assert call("GET", f"{API}/symbol-library", headers=session_for("field")).status == 403
     assert call("POST", f"{API}/symbol-library/define", {"item_type": ""}).status == 400
     assert call("POST", f"{API}/symbol-library/define", {"item_type": "Floor Box!!", "confirm": True}).status == 400
 
@@ -161,9 +160,9 @@ def test_agents_screen_shows_trade_settings_read_only(call, session_for):       
         assert got.status == 403 and "Estimator tab" in got.json()["message"]
     assert call("GET", f"{API}/agents").json()["agents"][[a["module_id"] for a in r["agents"]].index("framing")][
         "confidence_threshold"] == 85                                       # nothing changed
-    est = call("GET", f"{API}/agents", headers=session_for("estimator")).json()
+    est = call("GET", f"{API}/agents", headers=session_for("manager")).json()
     assert est["can_configure"] is False and est["can_start"] is True
-    for role in ("reviewer", "field", "office"):
+    for role in ("field",):
         assert call("GET", f"{API}/agents", headers=session_for(role)).status == 403
     js = (WEB / "verify.js").read_text(encoding="utf-8")
     assert 'id: "agents-settings-where"' in js and "agentRow" not in js

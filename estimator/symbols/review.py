@@ -10,7 +10,7 @@
 - Corrections teach the system: approved, relabelled and added symbols become approved examples in the company
   library (library.learn), so future plan sets find them.
 
-Who: owner, estimator and reviewer (the roles that approve counts); never an agent. Everything that changes the
+Who: the owner, a manager or a staff member (the roles that approve counts); never an agent. Everything that changes the
 count asks first. Pricing from the approved counts is the takeoff's job (takeoff_propose with the counts).
 """
 from __future__ import annotations
@@ -23,8 +23,7 @@ from pathlib import Path
 from estimator.context import RequestContext
 from estimator.errors import ConfirmationRequired, InvalidInput, NotFound, PermissionDenied
 
-REVIEW_ROLES = ("owner", "estimator", "reviewer", "office")   # office: the Jobs app's managers and staff (David,
-                                                              # 2026-11-09); field crews look only
+REVIEW_ROLES = ("owner", "manager", "staff")   # field crews look only
 ACTIONS = ("approve", "reject", "relabel", "reset", "add")
 MAX_IDS = 5000
 EXAMPLES_PER_REVIEW = 3
@@ -255,9 +254,10 @@ def add(conn, ctx: RequestContext, sheet_id, point, item_type, confirm: bool = F
 
 
 def find_similar(conn, ctx: RequestContext, detection_id: int | None = None, sheet_id: int | None = None, box=None,
-                 item_type: str | None = None, confirm: bool = False) -> dict:
+                 item_type: str | None = None, confirm: bool = False, this_sheet_only: bool = False) -> dict:
     """symbol_find_similar: search every sheet of the plan set for more of the selected symbol's shape. New hits (not
-    already found) are added as proposed matches. Asks first, saying how many it found."""
+    already found) are added as proposed matches. Asks first, saying how many it found. this_sheet_only (2026-12-03,
+    takeoff parity F3 "Count all like this - on this sheet") searches only the symbol's own sheet."""
     from estimator.estimating import service
     from estimator.plan_engine import symbols as engine_symbols
     from estimator.symbols import library
@@ -282,6 +282,8 @@ def find_similar(conn, ctx: RequestContext, detection_id: int | None = None, she
         raise InvalidInput("find similar works on PDF and image plans; CAD symbols are named from their block names")
     sheets = [dict(r) for r in conn.execute("SELECT id, page_no, width, height, image_path, plan_set_id FROM sheets"
                                             " WHERE plan_set_id = ? ORDER BY page_no", (sheet["plan_set_id"],))]
+    if this_sheet_only:
+        sheets = [s for s in sheets if s["id"] == sheet["id"]]
     for s in sheets:
         s["width"], s["height"] = float(s["width"] or 0), float(s["height"] or 0)
     # Like the plan engine's own scan, the legend's samples and the schedules aren't symbols on the drawing.
@@ -322,7 +324,8 @@ def find_similar(conn, ctx: RequestContext, detection_id: int | None = None, she
         per_sheet[str(s["page_no"])] = per_sheet.get(str(s["page_no"]), 0) + 1
     if not confirm:
         raise ConfirmationRequired(
-            f"Found {len(new)} more like it on {len(per_sheet)} sheet(s). Add them as proposed matches"
+            f"Found {len(new)} more like it "
+            f"{'on this sheet' if this_sheet_only else f'on {len(per_sheet)} sheet(s)'}. Add them as proposed matches"
             f"{' (' + it.replace('_', ' ') + ')' if it else ''}? Call again with confirm=true.",
             found=len(new), by_page=per_sheet, item_type=it)
     ids = []
@@ -338,7 +341,8 @@ def find_similar(conn, ctx: RequestContext, detection_id: int | None = None, she
                                       mirrored=h.get("mirrored"), needs_review=True))
         service._log(conn, ctx, sheet["estimate_id"], "symbols_found_similar",
                      {"source_detection_id": detection_id, "added": len(ids), "item_type": it, "by_page": per_sheet})
-    return {"ok": True, "added": len(ids), "detection_ids": ids, "by_page": per_sheet, "item_type": it}
+    return {"ok": True, "added": len(ids), "detection_ids": ids, "by_page": per_sheet, "item_type": it,
+            "plan_set_id": sheet["plan_set_id"]}
 
 
 # ---------------------------------------------------------------- thumbnails for the detection panel

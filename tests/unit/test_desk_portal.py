@@ -163,6 +163,25 @@ def test_web_forms_tab_load_and_save(db, monkeypatch):
     assert ok and "nothing changed" in msg
 
 
+def test_unchanged_saves_never_write_the_website_copy(db, monkeypatch):
+    """2026-12-03 (full regression): saving the Web forms tab, or the phone's routing, with nothing changed writes
+    nothing - the website keeps showing the phone's copy. A first change writes both website settings."""
+    db, _sent = db
+    import desk_gui_phone as gp
+    import desk_voice_settings as vs
+    monkeypatch.setattr(vs, "team_fn", lambda: [{"id": "kim", "name": "Kim", "role": "staff", "phone": ""}])
+    shown = gp.web_load(db)
+    ok, msg = gp.web_save(db, shown, r.BUSINESS, baseline=shown)
+    assert ok and "nothing changed" in msg and desk_db.get_settings(db)["web_topics"] == []
+    s = desk_db.get_settings(db)
+    desk_db.set_settings(db, {"voice_topics": s["voice_topics"], "voice_unrouted_to": s["voice_unrouted_to"]},
+                         edition=r.BUSINESS)                       # the phone's routing written back unchanged
+    assert desk_db.get_settings(db)["web_topics"] == []
+    ok, msg = gp.web_save(db, dict(shown, web_unrouted_to="kim"), r.BUSINESS, baseline=shown)   # only the Default
+    s = desk_db.get_settings(db)
+    assert ok and s["web_unrouted_to"] == "kim" and [t["path"] for t in s["web_topics"]] == ["book", "new", "problem", "buy"]
+
+
 def test_page_chat_knows_today_and_the_open_days():
     """2026-12-02 (after the phone assistant couldn't find "next Monday"): the booking page's chat is told today's
     date and each online service's open windows by day - and that it can't book, the visitor picks on the page."""

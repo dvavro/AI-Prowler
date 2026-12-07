@@ -38,12 +38,13 @@ def lopez(db, tmp_path, call):
 def test_quantities_show_the_site_and_answer_fencing_and_landscaping(call, lopez):   # C2S15-P01
     b = call("GET", f"{API}/estimates/{lopez}/quantities").json()
     s = b["model"]["site"]
-    assert {k: v for k, v in s["zone_sqft"].items() if v} == {"sod": 5632.0, "rock": 512.0, "pavers": 256.0}
+    assert {k: v for k, v in s["zone_sqft"].items() if v} == {"sod": 5632.0, "rock": 512.0, "pavers": 256.0,
+                                                                  "building": 1280.0}     # the house (2026-12-04, F2)
     assert s["fence_groups"] == [{"material": "wood", "height_ft": 6.0, "length_ft": 114.0, "runs": 1}]
     assert s["gates"] == {"walk": 1, "drive": 1} and (s["plants"]["trees"], s["plants"]["shrubs"]) == (5, 14)
     assert b["trades"]["fencing"]["answers"]["length_lf"] == 114.0
     assert b["trades"]["landscaping"]["answers"]["sod_sqft"] == 5632.0
-    assert b["model"]["rooms"] == [] and len(b["trades"]) == 12
+    assert b["model"]["rooms"] == [] and len(b["trades"]) == 13                      # + asphalt (2026-12-04)
 
 
 def test_the_page_and_guide_have_the_site():                                         # C2S15-P02

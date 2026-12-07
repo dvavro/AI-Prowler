@@ -6,63 +6,62 @@ other way round (tests/estimator/webapp checks the names exist once the tools
 are built). `status` says whether the screen is built yet, so the shell can show
 a "coming in Sprint N" page instead of a broken one.
 
-Roles (spec "Multi-user behaviour"): owner (everything), estimator (estimates,
-takeoffs, bids), reviewer (review and approve counts and measurements),
-office (bids, follow-up, jobs; no margin editing), field (quick estimates,
-photos, mobile reviews; margins hidden).
+Roles (spec "Multi-user behaviour", 2026-12-07): owner, manager and staff have
+full access (create, edit, margins, approve, send bids, settings); field crew
+look at plans and estimates only - totals, never costs or margins - and change
+nothing.
 """
 from __future__ import annotations
 
-ALL = ("owner", "estimator", "reviewer", "office", "field")
+ALL = ("owner", "manager", "staff", "field")
 
 SCREENS = (
-    {"id": "quick", "label": "Quick estimate", "icon": "⚡", "roles": ("owner", "estimator", "office", "field"), "status": "ready", "sprint": 2,
+    {"id": "quick", "label": "Quick estimate", "icon": "⚡", "roles": ("owner", "manager", "staff"), "status": "ready", "sprint": 2,
      "tools": ["est_list_modules", "est_quick_questions", "est_quick_answer", "est_create_estimate",
                "est_director_start"]},  # == QUICK_ESTIMATE below; keep in step
-    {"id": "jobs", "label": "Jobs board", "icon": "📋", "roles": ("owner", "estimator", "office", "field"), "status": "ready", "sprint": 4,
+    {"id": "jobs", "label": "Jobs board", "icon": "📋", "roles": ("owner", "manager", "staff"), "status": "ready", "sprint": 4,
      "tools": ["est_jobs_board"]},
     {"id": "dashboard", "label": "Dashboard", "icon": "🏠", "roles": ALL, "status": "ready", "sprint": 1,
      "tools": ["est_project_status", "est_list_estimates", "runner_status", "est_setup_status"]},
     {"id": "projects", "label": "Projects", "icon": "📁", "roles": ALL, "status": "ready", "sprint": 1,
      "tools": ["est_create_estimate", "est_list_estimates", "est_add_trade", "est_remove_trade",
                "est_project_status", "est_project_trades"]},
-    # Office see the plans they approve from (and already upload); scales and fixes stay store.EDIT_ROLES.
-    {"id": "plans", "label": "Plans", "icon": "📐", "roles": ("owner", "estimator", "reviewer", "office", "field"),
+    # Managers and staff see the plans they approve from (and upload); scales and fixes stay store.EDIT_ROLES.
+    {"id": "plans", "label": "Plans", "icon": "📐", "roles": ALL,
      "status": "ready", "sprint": 5,
      "tools": ["plan_upload", "plan_process", "plan_status", "plan_get_sheets", "plan_get_viewports",
                "plan_set_scale", "plan_get_legends", "plan_get_schedules", "plan_update_schedule_row",
-               "plan_compare_revisions"]},
-    # Office (the Jobs app's managers and staff) approve measurements and symbols too; field crews look at symbols
-    # only (David, 2026-11-09).
-    {"id": "takeoffs", "label": "Measure", "icon": "📏", "roles": ("owner", "estimator", "reviewer", "office"),
+               "plan_compare_revisions", "plan_rename_sheets", "takeoff_import"]},
+    # Managers and staff approve measurements and symbols too; field crews look at symbols only.
+    {"id": "takeoffs", "label": "Measure", "icon": "📏", "roles": ("owner", "manager", "staff"),
      "status": "ready", "sprint": 7,
      "tools": ["takeoff_propose", "takeoff_list", "takeoff_detail", "takeoff_confirm", "takeoff_edit",
                "takeoff_delete", "takeoff_manual", "takeoff_suggest_change", "plan_get_objects"]},
-    {"id": "reviews", "label": "Reviews", "icon": "✅", "roles": ("owner", "estimator", "reviewer", "office", "field"),
+    {"id": "reviews", "label": "Reviews", "icon": "✅", "roles": ALL,
      "status": "ready", "sprint": 11,
      "tools": ["review_highlight", "symbol_detections_list", "symbol_detection_review", "symbol_find_similar",
                "review_start", "review_save", "review_approve", "review_history"]},
     {"id": "estimates", "label": "Estimates", "icon": "🧮", "roles": ALL, "status": "ready", "sprint": 8,
      "tools": ["est_get_estimate", "est_apply_assembly", "est_add_line_item", "est_update_line_item",
-               "est_calculate", "est_validate", "est_scenarios", "est_compare_history", "est_create_revision"]},
-    # Field staff send quotes too (David, 2026-11-08: the same roles as bid_send, service.QUICK_ROLES); they see
-    # prices, never costs or margins.
-    {"id": "bids", "label": "Bids", "icon": "📨", "roles": ("owner", "estimator", "office", "field"), "status": "ready",
+               "est_calculate", "est_validate", "est_scenarios", "est_compare_history", "est_create_revision",
+               "est_create_change_order"]},
+    # Field crew never send quotes (2026-12-07, David); they see totals, never costs or margins.
+    {"id": "bids", "label": "Bids", "icon": "📨", "roles": ("owner", "manager", "staff"), "status": "ready",
      "sprint": 4, "tools": ["bid_generate", "bid_preview", "bid_send", "bid_set_status", "bid_convert_to_job",
                             "bid_list"]},
     # Sprint 17: the full Price Book adds each price's history against job costs (est_compare_history).
-    {"id": "price_book", "label": "Price Book", "icon": "💲", "roles": ("owner", "estimator"), "status": "ready",
+    {"id": "price_book", "label": "Price Book", "icon": "💲", "roles": ("owner", "manager", "staff"), "status": "ready",
      "sprint": 3, "tools": ["pricebook_get", "pricebook_update", "pricebook_import", "est_compare_history"]},
-    {"id": "symbol_library", "label": "Symbol Library", "icon": "🔣", "roles": ("owner", "estimator", "reviewer"),
+    {"id": "symbol_library", "label": "Symbol Library", "icon": "🔣", "roles": ("owner", "manager", "staff"),
      "status": "ready", "sprint": 11, "tools": ["symbol_library_list", "symbol_define"]},
-    {"id": "agents", "label": "Agents", "icon": "🤖", "roles": ("owner", "estimator"), "status": "ready",
+    {"id": "agents", "label": "Agents", "icon": "🤖", "roles": ("owner", "manager", "staff"), "status": "ready",
      "sprint": 11, "tools": ["agent_config_get", "agent_config_update", "runner_start", "runner_status",
                              "runner_retry_task"]},
-    {"id": "reports", "label": "Reports", "icon": "📊", "roles": ("owner", "estimator", "reviewer", "office"),
+    {"id": "reports", "label": "Reports", "icon": "📊", "roles": ("owner", "manager", "staff"),
      "status": "ready", "sprint": 17, "tools": ["est_export", "est_compare_history", "takeoff_list",
                                                 "plan_compare_revisions"]},
-    {"id": "settings", "label": "Settings", "icon": "⚙️", "roles": ("owner",), "status": "ready", "sprint": 17,
-     "tools": ["est_setup_step", "est_setup_status", "est_ai_privacy", "est_director_settings_get",
+    {"id": "settings", "label": "Settings", "icon": "⚙️", "roles": ("owner", "manager", "staff"), "status": "ready", "sprint": 17,
+     "tools": ["est_setup_step", "est_setup_status", "est_director_settings_get",
                "est_director_settings_update", "pricebook_update"]},
     {"id": "help", "label": "Help", "icon": "❓", "roles": ALL, "status": "ready", "sprint": 4,
      "tools": ["how_to_estimate", "est_sample_project"]},
@@ -90,7 +89,7 @@ PAGES = (
     {"id": "plan_set", "label": "Plan set", "from": "plans", "sprint": 5,
      "tools": ["plan_status", "plan_get_sheets", "plan_process"]},
     {"id": "sheet", "label": "Sheet", "from": "plans", "sprint": 5,
-     "tools": ["plan_get_viewports", "plan_get_sheet_image", "plan_set_scale"]},
+     "tools": ["plan_get_viewports", "plan_get_sheet_image", "plan_set_scale", "plan_scale_from_dimension"]},
     # Sprint 7: Blueprint Review for one project - tiled sheet viewer, overlays, tools, layers, measurement list,
     # detail panel, approve/correct.
     {"id": "takeoff", "label": "Measure from plans (takeoff)", "from": "takeoffs", "sprint": 7,
@@ -100,7 +99,9 @@ PAGES = (
     # Sprint 8: one estimate - trades and lines linked both ways to their measurements, options, checks, revisions.
     {"id": "estimate", "label": "Estimate", "from": "estimates", "sprint": 8,
      "tools": ["est_get_estimate", "est_add_line_item", "est_calculate", "est_validate", "est_scenarios",
-               "est_choose_scenario", "est_compare_history", "est_create_revision", "est_quick_answer", "takeoff_list"]},
+               "est_choose_scenario", "est_compare_history", "est_create_revision", "est_create_change_order",
+               "est_quick_answer", "takeoff_list",
+               "assembly_apply"]},
     # Sprint 11: one plan set's detection panel - thumbnails, filters, approve / take out / relabel, find similar.
     {"id": "symbol_review", "label": "Check symbols", "from": "reviews", "sprint": 11,
      "tools": ["symbol_detections_list", "symbol_detection_review", "symbol_find_similar", "plan_status"]},
@@ -118,26 +119,28 @@ PAGES = (
     # No MCP tool yet: the log is web-only for now, so the tools list stays empty (the parity tests
     # check listed tools exist; an empty list lists nothing).
     {"id": "ai_log", "label": "AI Log", "from": "agents", "sprint": 19, "tools": []},
+    # 2026-12-03 takeoff parity F5: the company's own assemblies and the starter kits, opened from the Price Book.
+    {"id": "assemblies", "label": "Assemblies", "from": "price_book", "sprint": 30,
+     "tools": ["assembly_list", "assembly_save", "est_get_assemblies"]},
 )
 
 # What each role may do, sent to the browser so it can hide buttons. The server
 # never trusts this: the service layer checks the role on every call.
 PERMISSIONS = {
+    # 2026-12-07 (David): owner, manager and staff have full access; field crew look only.
     "owner":     {"create_estimate": True, "edit_estimate": True, "see_margins": True, "edit_margins": True,
                   "approve": True, "send_bids": True, "settings": True},
-    "estimator": {"create_estimate": True, "edit_estimate": True, "see_margins": True, "edit_margins": True,
-                  "approve": True, "send_bids": True, "settings": False},
-    "reviewer":  {"create_estimate": False, "edit_estimate": False, "see_margins": True, "edit_margins": False,
-                  "approve": True, "send_bids": False, "settings": False},
-    "office":    {"create_estimate": True, "edit_estimate": False, "see_margins": True, "edit_margins": False,
-                  "approve": False, "send_bids": True, "settings": False},
-    "field":     {"create_estimate": True, "edit_estimate": False, "see_margins": False, "edit_margins": False,
-                  "approve": False, "send_bids": True, "settings": False},
+    "manager":   {"create_estimate": True, "edit_estimate": True, "see_margins": True, "edit_margins": True,
+                  "approve": True, "send_bids": True, "settings": True},
+    "staff":     {"create_estimate": True, "edit_estimate": True, "see_margins": True, "edit_margins": True,
+                  "approve": True, "send_bids": True, "settings": True},
+    "field":     {"create_estimate": False, "edit_estimate": False, "see_margins": False, "edit_margins": False,
+                  "approve": False, "send_bids": False, "settings": False},
 }
 # Sprint 2: the same role lists the service layer enforces (store.UPLOAD_ROLES, service.QUICK_ROLES), so the
 # page never shows a button the server will refuse. Tests check they stay equal.
-UPLOAD_PLANS = ("owner", "estimator", "office")
-QUICK_ESTIMATE = ("owner", "estimator", "office", "field")
+UPLOAD_PLANS = ("owner", "manager", "staff")
+QUICK_ESTIMATE = ("owner", "manager", "staff")
 for _role, _perms in PERMISSIONS.items():
     _perms["upload_plans"] = _role in UPLOAD_PLANS
     _perms["quick_estimate"] = _role in QUICK_ESTIMATE

@@ -11,7 +11,9 @@ from dataclasses import dataclass
 PERSONAL_COMPANY_ID = "default"
 PERSONAL_USER_ID = "owner"
 
-ROLES = ("owner", "estimator", "reviewer", "office", "field")
+# 2026-12-07 (David): exactly four roles - owner, manager, staff, field crew. The owner, managers and staff
+# have full access; field crew look only. Scopes are data-access groups, not roles.
+ROLES = ("owner", "manager", "staff", "field")
 
 
 @dataclass(frozen=True)

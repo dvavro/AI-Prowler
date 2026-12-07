@@ -6,7 +6,7 @@
  *                                   find similar, open on the plan; ?type=<item type> opens one type
  *         #/symbol_library          the company library and AI-Prowler's standard one, by trade; define, export, import
  *         #/agents                  the takeoff runs and the AI Log (trade settings: AI-Prowler's Estimator tab)
- * Every change asks first (askThen). Field staff can look; only owner, estimator and reviewer decide, never an agent.
+ * Every change asks first (askThen). Field crew can look; only the owner, a manager or a staff member decides, never an agent.
  */
 "use strict";
 
@@ -73,7 +73,7 @@ async function renderSymbolReview(main, planSetId) {
   const fSheet = el("select", { id: "symrev-sheet", "aria-label": "Sheet" }, el("option", { value: "" }, "All sheets"),
     sheets.map(s => el("option", { value: s.sheet_id, selected: String(s.sheet_id) === want.sheet }, (s.sheet_no || "Page " + s.page_no) + " (" + s.count + ")")));
   const fSort = el("select", { id: "symrev-sort", "aria-label": "Sort" },
-    [["confidence", "Least sure first"], ["sheet", "By sheet"], ["type", "By type"]].map(([k, v]) => el("option", { value: k, selected: k === want.sort }, v)));
+    [["confidence", "Least sure first"], ["best", "Best match first"], ["sheet", "By sheet"], ["type", "By type"]].map(([k, v]) => el("option", { value: k, selected: k === want.sort }, v)));
   for (const [sel, key] of [[fStatus, "status"], [fSheet, "sheet"], [fSort, "sort"]]) {
     sel.addEventListener("change", () => { location.hash = hashWith({ [key]: sel.value }); });
   }
@@ -82,6 +82,7 @@ async function renderSymbolReview(main, planSetId) {
   let list = all.detections.filter(d => (!want.type || (d.item_type || "unknown") === want.type)
     && (!want.status || d.status === want.status) && (!want.sheet || String(d.sheet_id) === want.sheet));
   if (want.sort === "confidence") list.sort((a, b) => (a.confidence ?? 0) - (b.confidence ?? 0) || a.id - b.id);
+  else if (want.sort === "best") list.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0) || a.id - b.id);   // F3 count all
   else if (want.sort === "type") list.sort((a, b) => String(a.item_type).localeCompare(String(b.item_type)) || a.id - b.id);
 
   // Selection and the bulk actions.
@@ -103,7 +104,7 @@ async function renderSymbolReview(main, planSetId) {
   showCount();
   const detail = el("div", { id: "symrev-detail" });
   if (canReview && list.length) parts.push(bulkBar(list, selected, cards, showCount, msg, detail, types));
-  else if (!canReview) parts.push(el("p", { class: "note" }, "You can look at the symbols here; an owner, estimator or reviewer approves them."));
+  else if (!canReview) parts.push(el("p", { class: "note" }, "You can look at the symbols here; the owner, a manager or a staff member approves them."));
   parts.push(countLine, msg, detail,
     list.length ? grid : el("div", { class: "card empty", id: "symrev-empty" }, "Nothing matches these filters. ",
       el("a", { href: location.hash.split("?")[0] }, "Clear the filters"), " and try again."));
@@ -153,6 +154,17 @@ function bulkBar(list, selected, cards, showCount, msg, detail, types) {
       r => r.changed + " symbol" + (r.changed === 1 ? "" : "s") + " " + (action === "approve" ? "approved" : action === "reject" ? "taken out" : "back to check"), "symrev");
   });
   act(approve, "approve"); act(reject, "reject"); act(reset, "reset");
+  // Approve all at or above N% (takeoff parity F3: after Count all like this, the sure ones in one go; still asks first).
+  const pctIn = el("input", { type: "number", id: "symrev-above-pct", min: 50, max: 100, step: 1, value: 80,
+    "aria-label": "Lowest match to approve, in percent" });
+  const above = btn("approve-above", "✓ Approve all at or above");
+  above.addEventListener("click", () => {
+    const n = Math.min(100, Math.max(50, parseFloat(pctIn.value) || 80));
+    const ids = list.filter(d => d.status === "proposed" && (d.confidence ?? 0) * 100 >= n - 1e-9).map(d => d.id);
+    if (!ids.length) { msg.replaceChildren(el("p", { class: "note warn", id: "symrev-above-none" }, "Nothing to check here is " + n + "% or better.")); return; }
+    askThen(msg, above, "/symbol-detections/review", { detection_ids: ids, action: "approve" },
+      r => r.changed + " symbol" + (r.changed === 1 ? "" : "s") + " at " + n + "% or better approved", "symrev");
+  });
   relabel.addEventListener("click", () => {
     const ids = pick(); if (!ids.length) return;
     const known = el("datalist", { id: "symrev-types-list" }, types.filter(t => t.item_type).map(t => el("option", { value: t.item_type })));
@@ -177,7 +189,9 @@ function bulkBar(list, selected, cards, showCount, msg, detail, types) {
     askThen(msg, similar, "/symbol-detections/similar", { detection_id: ids[0] },
       r => r.added + " more found — they're waiting to be checked", "symrev");
   });
-  return el("div", { class: "row sym-actions", id: "symrev-actions" }, all, none, approve, reject, relabel, reset, similar);
+  return el("div", { class: "sym-actions-wrap" },
+    el("div", { class: "row sym-actions", id: "symrev-actions" }, all, none, approve, reject, relabel, reset, similar),
+    el("div", { class: "row sym-actions", id: "symrev-above" }, above, pctIn, el("span", {}, "% match")));
 }
 
 function addMissedForm(sheets, msg) {
@@ -450,9 +464,13 @@ function aiLogDetail(e) {
   out.append(el("h4", {}, "What was sent"));
   out.append(el("p", { class: "small muted" }, "System"), el("pre", { class: "ai-log-text" }, e.system_prompt || "—"));
   out.append(el("p", { class: "small muted" }, "Prompt"), el("pre", { class: "ai-log-text" }, e.user_prompt || "—"));
-  if (e.images && e.images.length) {
-    out.append(el("h4", {}, "Images sent (" + e.images.length + ")"));
-    for (const [i, img] of e.images.entries()) {
+  // 2026-12-06 (human-style test, AI Log walk): only images saved on this PC can be shown - a photo-fill
+  // image was never saved, so it has no URL; the count is the viewable ones, and the rest get one honest
+  // line instead of a broken picture and "This image is no longer on this PC".
+  const viewable = (e.images || []).filter(img => img.image_url);
+  if (viewable.length) {
+    out.append(el("h4", {}, "Images sent (" + viewable.length + ")"));
+    for (const [i, img] of viewable.entries()) {
       const pic = el("img", { alt: "Image " + (i + 1) + " sent to the AI" + (img.sheet_no ? " (sheet " + img.sheet_no + ")" : ""), loading: "lazy", class: "ai-log-img" });
       pic.addEventListener("error", () => { pic.replaceWith(el("div", { class: "muted small" }, "This image is no longer on this PC.")); }, { once: true });
       apiImage(pic, "/estimator-api" + img.image_url);
@@ -462,6 +480,9 @@ function aiLogDetail(e) {
           + (img.sent_max_px ? " · sent as a " + img.sent_max_px + " px thumbnail" : "")
           + " · AI send log #" + img.ai_send_log_id)));
     }
+  } else if (e.images && e.images.length) {
+    out.append(el("p", { class: "small muted" }, e.images.length + " image" + (e.images.length === 1 ? "" : "s")
+      + " sent with this call, not saved on this PC."));
   }
   out.append(el("h4", {}, "What came back"));
   out.append(el("pre", { class: "ai-log-text" }, e.response_text === null || e.response_text === undefined ? "(no reply — the call failed)" : e.response_text));

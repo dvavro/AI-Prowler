@@ -12,9 +12,10 @@ from estimator.pricing.price_book import set_price
 
 CTX = personal_context()
 REG = ModuleRegistry().load()
-ESTIMATOR = RequestContext(role="estimator", user_id="ed", mode="server")
-REVIEWER = RequestContext(role="reviewer", user_id="rita", mode="server")
-OFFICE = RequestContext(role="office", user_id="sue", mode="server")
+MANAGER = RequestContext(role="manager", user_id="ed", mode="server")
+STAFF = RequestContext(role="staff", user_id="rita", mode="server")
+SUE = RequestContext(role="staff", user_id="sue", mode="server")
+FIELD = RequestContext(role="field", user_id="pat", mode="server")
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
 
 
@@ -77,7 +78,7 @@ def test_roof_job_start_to_reviewed_and_approved(db):  # S7-D01
     assert r["job"]["lane"] == "standard_estimate" and r["job"]["stage"] == "collect_job"
     assert set(r["job"]["open_questions"]) == {"pitch", "material"} and "Roofing estimate" in r["next_step"]["say"]
     r = _next(db, r, answers={"pitch": "5/12", "material": "architectural"})
-    assert r["job"]["stage"] == "review" and r["job"]["waiting_on"] == "reviewer"
+    assert r["job"]["stage"] == "review" and r["job"]["waiting_on"] == "review"
     assert r["estimate"]["total_cents"] == 781710 and r["estimate"]["status"] == "in_review"
     codes = {f["code"] for f in r["next_step"]["findings"]}
     assert {"sample_prices", "low_margin", "module_note"} <= codes
@@ -89,15 +90,15 @@ def test_roof_job_start_to_reviewed_and_approved(db):  # S7-D01
 
 
 def test_review_roles(db):  # S7-D02
-    r = _start(db, "replace the roof", ESTIMATOR, answers=ROOF)
+    r = _start(db, "replace the roof", MANAGER, answers=ROOF)
     assert r["job"]["stage"] == "review"
     with pytest.raises(PermissionDenied, match="sign off"):
-        _next(db, r, ESTIMATOR, reviewed=True)
-    r = _next(db, r, REVIEWER, reviewed=True)
+        _next(db, r, FIELD, reviewed=True)
+    r = _next(db, r, STAFF, reviewed=True)
     assert r["job"]["stage"] == "approve" and "checked and ready" in r["next_step"]["say"]
-    with pytest.raises(PermissionDenied, match="owner or reviewer"):
-        _next(db, r, ESTIMATOR, approve=True, confirm_sample_prices=True)
-    r = _next(db, r, REVIEWER, approve=True, confirm_sample_prices=True)
+    with pytest.raises(PermissionDenied, match="must approve"):
+        _next(db, r, FIELD, approve=True, confirm_sample_prices=True)
+    r = _next(db, r, STAFF, approve=True, confirm_sample_prices=True)
     assert r["estimate"]["status"] == "approved"
 
 
@@ -113,7 +114,7 @@ def test_small_job_checked_automatically(db):  # S7-D03
 def test_review_limit_zero_reviews_everything(db):  # S7-D04
     update_settings(db, CTX, {"review_required_over_cents": 0})
     r = _start(db, "new LVP flooring", answers={"area_sqft": 100, "material": "lvp"})
-    assert r["job"]["stage"] == "review" and r["job"]["waiting_on"] == "reviewer"
+    assert r["job"]["stage"] == "review" and r["job"]["waiting_on"] == "review"
 
 
 def test_changed_answers_go_back_and_recheck(db):  # S7-D05
@@ -159,8 +160,8 @@ def test_change_lane_rules(db):  # S7-D08
         engine.change_lane(db, CTX, r["job"]["id"], "quick_quote", module_id="pressure_washing", registry=REG)
 
 
-def test_office_starts_construction_job_in_customer_voice(db):  # S7-D09
-    r = _start(db, "customer wants new carpet", OFFICE)
+def test_staff_starts_construction_job_in_customer_voice(db):  # S7-D09
+    r = _start(db, "customer wants new carpet", SUE)
     assert r["job"]["module_id"] == "flooring" and r["next_step"]["say"].startswith("Ask the customer")
 
 
@@ -214,4 +215,4 @@ def test_review_limit_setting(db):  # S7-S01
 def test_briefing_counts_reviews(db):  # S7-B01
     _start(db, "replace the roof", answers=ROOF)
     out = briefing.briefing(db, CTX)
-    assert out["counts"]["awaiting_review"] == 1 and "waiting for a reviewer" in out["text"]
+    assert out["counts"]["awaiting_review"] == 1 and "waiting for a second check" in out["text"]

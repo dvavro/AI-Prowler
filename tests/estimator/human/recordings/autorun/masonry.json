@@ -1,0 +1,23 @@
+{
+  "feature": "autorun",
+  "trade": "masonry",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "dfcb5074b0f17a9bd46a9309b8de32adf43072fdeddec316c1f5f9e2567235b3",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "masonry_sheet_id": 2,
+    "faces": [],
+    "corners": [],
+    "openings": 0,
+    "confidence": 0.9,
+    "notes": "Elevations show only empty outlines; the only material noted is fiber cement lap siding, so no brick, stone or block is marked and no dimensions are printed.",
+    "evidence": {
+      "wall_sqft": "No masonry faces marked. Front and side elevations are blank rectangles, and the only siding note reads 'SIDING: FIBER CEMENT LAP'.",
+      "wall_lf": "No masonry wall widths are printed.",
+      "corners_lf": "No masonry corner heights are printed. The only height given is the plate height of 9'-0\", and it is not tied to any masonry.",
+      "openings": "No windows or doors are drawn inside any masonry face."
+    }
+  },
+  "sheet": "A-201 EXTERIOR ELEVATIONS"
+}

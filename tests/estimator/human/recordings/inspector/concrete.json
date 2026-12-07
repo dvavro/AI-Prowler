@@ -1,0 +1,150 @@
+{
+  "feature": "inspector",
+  "trade": "concrete",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force at this address, with any local amendments",
+        "code_ref": "FBC 8th Edition (2023); FBC-Residential; ACI 318-19",
+        "status": "flag",
+        "note": "Florida has a statewide code. The Florida Building Code, 8th Edition (2023) applies, with the FBC-Residential volume (based on the 2021 IRC) and ACI 318-19 for concrete. The permit application date sets the edition. The City of New Smyrna Beach or Volusia County may have local amendments. Confirm the editions and any amendments with the building department (AHJ).",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_design_loads",
+        "description": "Design criteria for this location: wind, wind-borne debris region, snow, frost depth, seismic",
+        "code_ref": "IRC Table R301.2 / FBC-R",
+        "status": "flag",
+        "note": "Typical values for coastal Volusia County (New Smyrna Beach) are: ultimate design wind speed of roughly 140-150 mph (Risk Category II); inside the wind-borne debris region (the High-Velocity Hurricane Zone applies only to Miami-Dade and Broward); ground snow load 0 psf; frost depth 0 in (no frost); seismic design category A (negligible). Verify the exact wind speed and any flood-zone or coastal-construction requirements with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "slab_thickness",
+        "description": "Slab-on-grade at least 3.5 in thick",
+        "code_ref": "R506.1",
+        "status": "pass",
+        "note": "The slab is 4 in, which meets the 3.5 in minimum. The concrete quantity of 4.94 cu yd matches 400 sq ft at 4 in, with no waste allowance.",
+        "suggested_action": null
+      },
+      {
+        "id": "vapor_retarder",
+        "description": "6-mil polyethylene vapor retarder under the slab, joints lapped 6 in",
+        "code_ref": "R506.2.3",
+        "status": "flag",
+        "note": "The answers say no vapor barrier, and the estimate has none. R506.2.3 calls for a vapor retarder under slab-on-grade. Exterior flatwork such as patios and sidewalks is sometimes excluded, so verify with the AHJ. If one is required, add poly (the price book item is 10 mil, which exceeds the 6-mil minimum), lapped 6 in.",
+        "suggested_action": {
+          "price_key": "cc_vapor_sqft",
+          "quantity": 400,
+          "unit": "sqft",
+          "description": "Vapor barrier poly under slab, joints lapped 6 in"
+        }
+      },
+      {
+        "id": "concrete_strength",
+        "description": "Concrete strength per Table R402.2 (3,000-3,500 psi for exterior concrete)",
+        "code_ref": "Table R402.2",
+        "status": "flag",
+        "note": "The ready-mix line gives no psi rating. Exterior flatwork in a severe-weathering or coastal exposure should be specified at 3,000-3,500 psi minimum. Confirm the mix design with the supplier and put the strength on the order.",
+        "suggested_action": null
+      },
+      {
+        "id": "footing_depth",
+        "description": "Footings on undisturbed soil at least 12 in below grade and below frost depth",
+        "code_ref": "R403.1.4",
+        "status": "pass",
+        "note": "The estimate has no thickened edge or footing (length 0), so this does not apply to the flatwork as scoped. If a footing is added, it needs at least 12 in of depth. Frost depth in this area is 0, so the 12 in minimum governs. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "footing_size",
+        "description": "Footing width per Table R403.1, at least 6 in thick",
+        "code_ref": "R403.1.1",
+        "status": "pass",
+        "note": "There is no footing in the scope (length 0), so this does not apply. If a thickened edge is added, size it per Table R403.1 for the soil bearing and number of stories supported.",
+        "suggested_action": null
+      },
+      {
+        "id": "slab_reinforcement",
+        "description": "Slab reinforcement at least 0.0018 of gross concrete area",
+        "code_ref": "ACI 318-19 7.6.1.1",
+        "status": "flag",
+        "note": "Wire mesh is priced over the full 400 sq ft, but the mesh size is not stated. A 4 in slab needs about 0.086 sq in per ft (0.0018 x 4 in x 12 in). Light mesh such as 6x6-W1.4/W1.4 is well below that. Confirm the mesh style gives at least this area, or use heavier mesh or rebar.",
+        "suggested_action": null
+      },
+      {
+        "id": "reinforcement_cover",
+        "description": "Reinforcement cover of 3 in where concrete is cast against earth",
+        "code_ref": "ACI 318-19 20.5.1",
+        "status": "flag",
+        "note": "A 4 in slab cannot hold 3 in of cover on mesh. The estimate also has no chairs or supports to hold the mesh in position. Confirm with the AHJ or engineer how cover is satisfied for flatwork. Keep any footing rebar at 3 in cover against earth.",
+        "suggested_action": null
+      },
+      {
+        "id": "drainage",
+        "description": "Grade falls at least 6 in within the first 10 ft away from the foundation",
+        "code_ref": "R401.3",
+        "status": "flag",
+        "note": "The spread, level and compact line does not say how the pad is sloped. Confirm that the slab and surrounding grade fall at least 6 in in 10 ft away from the house, or follow the AHJ's alternative for lots with limited space.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for zip 32168",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach building department. If the address is outside city limits, it is Volusia County's permitting office. Zip 32168 may cross jurisdiction lines, so confirm that 1500 Shadow Pines Dr is inside city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "flag",
+        "note": "The answers say no permit and the estimate has no permit line. Whether a permit is needed depends on the scope (patio, sidewalk, or slab tied to a structure) and the local rules. Confirm with the building department before starting.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "The state's exempt list covers items such as sidewalks and driveways, but a patio slab or other flatwork may not be exempt. Any local exemption or added requirement for New Smyrna Beach or Volusia County varies. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "There is no permit or inspection line on the estimate. If the AHJ requires a permit, add the sample permit item. The actual fee comes from the jurisdiction's fee schedule, so ask that office.",
+        "suggested_action": {
+          "price_key": "cc_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Concrete or flatwork permit (sample, replace with the AHJ's actual fee)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not say who pulls the permit. It must be a contractor licensed for this work or an owner-builder who qualifies under F.S. 489.103. Confirm the license or owner-builder status with the permitting office.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract exceeds the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "Check the contract total against the current statutory threshold. If it is over, the Notice of Commencement must be recorded with the Volusia County Clerk and posted on site before the first inspection. Many building departments will not issue a permit without it. Confirm the threshold and requirements with the AHJ.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

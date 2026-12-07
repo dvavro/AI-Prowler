@@ -13,7 +13,8 @@ from estimator.modules.registry import ManifestError, ModuleRegistry, load_modul
 
 CTX = personal_context()
 REG = ModuleRegistry().load()
-ESTIMATOR = RequestContext(role="estimator", user_id="ed", mode="server")
+MANAGER = RequestContext(role="manager", user_id="ed", mode="server")
+FIELD = RequestContext(role="field", user_id="pat", mode="server")
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
 
 
@@ -198,7 +199,7 @@ def test_required_checklist(db):  # S8-P02
 
 def test_playbook_update_rules(db):  # S8-P03
     with pytest.raises(PermissionDenied):
-        overrides.update_overrides(db, ESTIMATOR, "standard_estimate", {"checklist": {"*": ["x"]}}, registry=REG)
+        overrides.update_overrides(db, FIELD, "standard_estimate", {"checklist": {"*": ["x"]}}, registry=REG)
     with pytest.raises(InvalidInput, match="can't change"):
         overrides.update_overrides(db, CTX, "standard_estimate", {"quick_send_limit_cents": 5}, registry=REG)
     with pytest.raises(InvalidInput, match="module id"):

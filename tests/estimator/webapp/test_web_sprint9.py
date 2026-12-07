@@ -86,13 +86,15 @@ def test_legends_and_the_symbol_dictionary(call, plan_set):                     
 def test_roles_and_errors(call, plan_set, session_for):                              # C2S9-W04
     sc = call("GET", f"{API}/plan-sets/{plan_set}/schedules").json()["schedules"][0]
     row = sc["rows"][0]["id"]
-    for role in ("reviewer", "field"):                        # look, but not correct
+    for role in ("field",):                        # look, but not correct
         h = session_for(role)
         got = call("GET", f"{API}/plan-sets/{plan_set}/schedules", headers=h).json()
         assert got["can_edit"] is False and got["count"] == 1
         assert call("GET", f"{API}/plan-sets/{plan_set}/legends", headers=h).status == 200
         assert call("POST", f"{API}/schedule-rows/{row}", {"mark": "X", "confirm": True}, headers=h).status == 403
-    assert call("GET", f"{API}/plan-sets/{plan_set}/schedules", headers=session_for("office")).status == 200  # 2026-11-09
+    for role in ("manager", "staff"):                        # full access (David, 2026-12-07)
+        got = call("GET", f"{API}/plan-sets/{plan_set}/schedules", headers=session_for(role)).json()
+        assert got["can_edit"] is True and got["count"] == 1
     assert call("GET", f"{API}/plan-sets/{plan_set}/legends", headers=session_for("owner", company="acme")).status == 404
     assert call("GET", f"{API}/plan-sets/999/schedules").status == 404
     assert call("POST", f"{API}/schedule-rows/999", {"mark": "X", "confirm": True}).status == 404

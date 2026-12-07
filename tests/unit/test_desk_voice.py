@@ -579,7 +579,13 @@ SVC = {"code": "WIN", "name": "Window cleaning", "base": 100.0, "minutes": 120,
 @pytest.fixture
 def quoting(env, monkeypatch):
     monkeypatch.setattr(vq, "catalog", lambda db, s: [SVC])
+    # 2026-12-03: times come after the address is checked - no map lookups in these tests (no area set: all in)
+    monkeypatch.setattr(vq, "known_address", lambda contact: None)
+    monkeypatch.setattr(vq, "screen_address", lambda s, a: (True, "no service area set", None))
     return env
+
+
+ADDR = {"street": "12 Oak St", "zip": "32168"}     # the caller already said it; offer_times reads it back
 
 
 def test_price_is_computed_not_spoken_by_ai(quoting):
@@ -647,13 +653,59 @@ def test_only_open_windows_offered_and_held(quoting, monkeypatch):
     monkeypatch.setattr(booking_flow, "label_of", lambda key: key)
     monkeypatch.setattr(vq, "_jobs_db", lambda: "jobs.db")
     settings(quoting)
-    quoting["ai"].replies = [{"say": "", "action": "offer_times", "args": {"service": "WIN"}},
+    quoting["ai"].replies = [{"say": "", "action": "offer_times", "args": {"service": "WIN", **ADDR}},
                              {"say": "", "action": "pick_time", "args": {"choice": "second"}}]
     call(quoting)
     out = say(quoting, "when can you come")
+    assert "12 Oak St" in out and "3 2 1 6 8" in out and "Is that right?" in out and "Tue 01 Dec" not in out
+    out = say(quoting, "yes")
     assert "Tue 01 Dec" in out and "Wed 02 Dec" in out
     out = say(quoting, "the second one")
     assert held == ["2026-12-02T08:00-10:00"] and "Shall I book that?" in out
+
+
+def test_phone_asks_the_address_and_turns_away_one_outside_the_area(quoting, monkeypatch):
+    """2026-12-03 (David: "if someone books a service and they're 100 miles away obviously you can't get to that
+    booking"): the address is asked, read back and checked before any time; outside the area: no time, a call back."""
+    import booking_flow
+    wins = [{"key": "2026-12-07T09:00-11:00", "label": "Mon 07 Dec, 9–11"}]
+    monkeypatch.setattr(booking_flow, "windows", lambda *a, **k: wins)
+    monkeypatch.setattr(booking_flow, "hold_for_checkout", lambda *a, **k: pytest.fail("no time may be held"))
+    checked = []
+    monkeypatch.setattr(vq, "screen_address", lambda s, a: checked.append(a) or
+                        (False, "45.0 miles away — outside the 10-mile area", None))
+    settings(quoting)
+    quoting["ai"].replies = [{"say": "", "action": "offer_times", "args": {"service": "WIN"}}]
+    call(quoting)
+    out = say(quoting, "when can you come")
+    assert "address for the visit" in out and "Mon 07 Dec" not in out and 'numDigits="5"' in out   # ZIP by keypad too
+    out = say(quoting, "5 Main Street Orlando")
+    assert "ZIP code" in out
+    out = say(quoting, "", digits="32801")
+    assert "5 Main Street Orlando, ZIP 3 2 8 0 1" in out and "Is that right?" in out
+    out = say(quoting, "yes")
+    assert checked == [{"street": "5 Main Street Orlando", "zip": "32801", "city": "", "state": ""}]
+    assert "outside the area" in out and "Mon 07 Dec" not in out and "anything else" in out.lower()
+    t = desk_db.list_tickets(quoting["db"])[0]
+    assert t["title"].endswith("(outside service area)")
+    d = desk_db.get_ticket_detail(quoting["db"], t["ticket_id"], edition=r.SOLO)
+    assert "outside the 10-mile area" in d["description"] and "No time was offered" in d["description"]
+
+
+def test_a_returning_caller_confirms_the_address_on_file(quoting, monkeypatch):
+    import booking_flow
+    wins = [{"key": "2026-12-07T09:00-11:00", "label": "Mon 07 Dec, 9–11"}]
+    monkeypatch.setattr(booking_flow, "windows", lambda *a, **k: wins)
+    monkeypatch.setattr(vq, "known_address", lambda contact: {"street": "12 Oak St", "city": "New Smyrna Beach",
+                                                             "state": "FL", "zip": "32168"})
+    settings(quoting)
+    quoting["ai"].replies = [{"say": "", "action": "offer_times", "args": {"service": "WIN"}}]
+    call(quoting)
+    out = say(quoting, "can you come next week")
+    assert "Is the visit at 12 Oak St, New Smyrna Beach, ZIP 3 2 1 6 8?" in out
+    out = say(quoting, "yes that's right")
+    assert "Mon 07 Dec" in out
+    assert store.get(quoting["db"], "CA1")["state"]["quote"]["address"]["street"] == "12 Oak St"
 
 
 def test_phone_booking_goes_to_the_scheduling_topic_not_every_manager(quoting, monkeypatch):
@@ -672,11 +724,11 @@ def test_phone_booking_goes_to_the_scheduling_topic_not_every_manager(quoting, m
            voice_topics=topics)
     quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
                                                                       "answers": {"windows": 10, "screens": False}}},
-                             {"say": "", "action": "offer_times", "args": {"service": "WIN"}},
+                             {"say": "", "action": "offer_times", "args": {"service": "WIN", **ADDR}},
                              {"say": "", "action": "pick_time", "args": {"choice": "first"}},
                              {"say": "", "action": "agree", "args": {}}]
     call(quoting, edition=r.BUSINESS)
-    for words in ("price for windows", "when can you come", "the first one"):
+    for words in ("price for windows", "when can you come", "yes", "the first one"):
         say(quoting, words, edition=r.BUSINESS)
     say(quoting, "yes", edition=r.BUSINESS)
     t = desk_db.list_tickets(quoting["db"])[0]
@@ -701,7 +753,7 @@ def test_booking_yes_answers_before_the_slow_text_is_sent(quoting, monkeypatch):
     server(quoting, voice_mode="assistant", voice_transfer_number="+13865559999", voice_transfer_hours=[0, 24])
     quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
                                                                       "answers": {"windows": 10, "screens": False}}},
-                             {"say": "", "action": "offer_times", "args": {"service": "WIN"}},
+                             {"say": "", "action": "offer_times", "args": {"service": "WIN", **ADDR}},
                              {"say": "", "action": "pick_time", "args": {"choice": "first"}},
                              {"say": "", "action": "agree", "args": {}}]
     sent = threading.Event()
@@ -713,7 +765,7 @@ def test_booking_yes_answers_before_the_slow_text_is_sent(quoting, monkeypatch):
     monkeypatch.setattr(dv, "_sms", slow_sms)
     monkeypatch.setattr(dv, "_opted_out", lambda phone: False)
     call(quoting, edition=r.BUSINESS)
-    for words in ("price for windows", "when can you come", "the first one"):
+    for words in ("price for windows", "when can you come", "yes", "the first one"):
         say(quoting, words, edition=r.BUSINESS)
     monkeypatch.setitem(desk_alerts._cfg, "background", True)
     t0 = time.monotonic()
@@ -742,7 +794,7 @@ def test_after_a_phone_booking_the_next_turn_never_errors(quoting, monkeypatch, 
     quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
                                                                       "answers": {"windows": 10, "screens": False}}},
                              {"say": "", "action": "offer_times", "args": {"service": "WIN", "date": "2026-12-07",
-                                                                           "part": "morning"}},
+                                                                           "part": "morning", **ADDR}},
                              {"say": "", "action": "pick_time", "args": {"choice": "first"}},
                              {"say": "", "action": "agree", "args": {}},
                              {"say": "What else can I help with?", "action": "none", "args": {}},
@@ -750,7 +802,7 @@ def test_after_a_phone_booking_the_next_turn_never_errors(quoting, monkeypatch, 
     call(quoting, "CArl", edition=r.BUSINESS, frm="+13865550002")              # Bill, an employee
     sess = relay.Session(quoting["db"], edition=r.BUSINESS, base_url=BASE, business="VFS")
     sess.on_message({"type": "setup", "callSid": "CArl", "from": "+13865550002"})
-    for words in ("No.", "I'd like to schedule a service", "next Monday morning", "the first one", "yes"):
+    for words in ("No.", "I'd like to schedule a service", "next Monday morning", "yes", "the first one", "yes"):
         sess.on_message({"type": "prompt", "voicePrompt": words, "last": True})
     assert "anything else" in vs_text(quoting, "CArl").lower()
     out = sess.on_message({"type": "prompt", "voicePrompt": after, "last": True})     # must not raise

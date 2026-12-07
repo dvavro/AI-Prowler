@@ -478,8 +478,8 @@ def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None
         raise InvalidInput(f"'{zip_code}' isn't a zip code (5 digits)", field="zip_code")
     cfg = roles.get_role(conn, ctx.company_id, ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
-        raise InvalidInput("the Inspector agent is off — turn it on in 🤖 AI agents (Estimator tab)"
-                           " to run a code review")
+        raise InvalidInput("the Inspector agent is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents"
+                           " and budget (Inspector) to run a code review")
     if not cfg["ready"]:
         raise InvalidInput(f"the Inspector agent can't run yet: {cfg['why_not'] or 'its provider is not ready'}")
     place = lookup_zip(zip_code, conn)

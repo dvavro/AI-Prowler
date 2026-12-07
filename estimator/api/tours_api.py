@@ -18,7 +18,8 @@ from datetime import datetime, timezone
 
 # Every tour the web app can start, in menu order (plus the practice and mobile tours).
 TOUR_IDS = (
-    "dashboard", "projects", "project", "plans", "plan_set", "sheet", "takeoffs", "takeoff",
+    # (assemblies: 2026-12-05, H2 - the Company assemblies walkthrough)
+    "dashboard", "projects", "assemblies", "project", "plans", "plan_set", "sheet", "takeoffs", "takeoff",
     "reviews", "symbol_review", "estimates", "estimate", "quantities", "bids", "bid",
     "price_book", "symbol_library", "agents", "reports", "revision", "settings",
     "jobs", "job", "quick", "help", "practice", "mobile",

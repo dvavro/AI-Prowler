@@ -100,10 +100,12 @@ def test_new_revision_removes_the_old_plans_and_their_measurements(db, rev1, tmp
 
 def test_replacing_needs_a_role_that_may_remove_plans(db, rev1, tmp_path):                 # UP-03
     import dataclasses
-    office = dataclasses.replace(CTX, role="office")
+    field = dataclasses.replace(CTX, role="field")
     with pytest.raises(PermissionDenied):
-        store.upload(db, office, rev1["id"], _file(tmp_path, "r2.pdf", b"% 2\n"), rev1["ps"], confirm=True)
-    store.upload(db, office, rev1["id"], _file(tmp_path, "extra.pdf", b"% x\n"), confirm=True)   # a new set is fine
+        store.upload(db, field, rev1["id"], _file(tmp_path, "r2.pdf", b"% 2\n"), rev1["ps"], confirm=True)
+    staff = dataclasses.replace(CTX, role="staff")
+    store.upload(db, staff, rev1["id"], _file(tmp_path, "r2.pdf", b"% 2\n"), rev1["ps"], confirm=True)   # staff may replace
+    store.upload(db, staff, rev1["id"], _file(tmp_path, "extra.pdf", b"% x\n"), confirm=True)   # a new set is fine
 
 
 def test_new_dxf_revision_forgets_the_old_wiring_run(db, tmp_path, monkeypatch):            # UP-04
@@ -174,7 +176,7 @@ def test_update_from_plans_on_a_draft_doesnt_reopen(call, db):                  
 
 def test_update_from_plans_refusals(call, remeasured, session_for):                          # UP-08
     path = f"{API}/estimates/{remeasured['id']}/update-from-plans"
-    for role in ("reviewer", "office"):
+    for role in ("field",):
         assert call("POST", path, {"rev": remeasured["rev"]}, headers=session_for(role)).status == 403
     assert call("POST", path, {}).status == 400                                          # no rev
     assert call("POST", path, {"rev": remeasured["rev"] - 1, "confirm": True}).status == 409   # stale

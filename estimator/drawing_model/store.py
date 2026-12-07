@@ -28,8 +28,8 @@ from estimator.drawing_model import uploads
 from estimator.errors import ConfirmationRequired, InvalidInput, NotFound, PermissionDenied
 from estimator.estimating import service
 
-UPLOAD_ROLES = ("owner", "estimator", "office")
-EDIT_ROLES = service.EDIT_ROLES                      # owner, estimator: scales, schedule fixes, processing
+UPLOAD_ROLES = ("owner", "manager", "staff")
+EDIT_ROLES = service.EDIT_ROLES                      # owner, manager, staff: scales, schedule fixes, processing
 DISCIPLINES = ("architectural", "structural", "plumbing", "electrical", "mechanical", "landscape", "roof", "site",
                "civil", "fire", "general", "other")
 KINDS = ("line", "polyline", "polygon", "room", "wall", "opening", "symbol", "text", "dimension")
@@ -509,7 +509,11 @@ def save_results(conn, ctx: RequestContext, plan_set_id: int, results: dict, eng
         conn.execute("DELETE FROM sheets WHERE plan_set_id = ?", (ps["id"],))     # cascades to everything below
         conn.execute("DELETE FROM symbol_definitions WHERE plan_set_id = ?", (ps["id"],))   # the old dictionary
         saved = []
+        fixes = name_fixes(conn, company, ps["id"])          # a person's sheet name fixes survive reading again
         for s in checked:
+            fix = fixes.get(int(s["page_no"]))
+            if fix:
+                s = {**s, **{k: fix[k] for k in ("sheet_no", "title", "discipline") if fix[k] is not None}}
             sheet_id = conn.execute(
                 "INSERT INTO sheets (company_id, plan_set_id, page_no, sheet_no, title, discipline, revision,"
                 " revision_date, units, width, height, image_path, confidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -643,7 +647,88 @@ def sheets(conn, ctx: RequestContext, plan_set_id: int, discipline: str | None =
                     "viewports": [{k: v[k] for k in ("id", "label", "scale_note", "scale_ratio", "is_nts",
                                                      "measurable")} for v in vps],
                     "needs_scale": bool(needs)})
+    fixed = name_fixes(conn, ctx.company_id, ps["id"])
+    for o in out:
+        o["renamed_by"] = fixed[o["page_no"]]["set_by"] if o["page_no"] in fixed else None
     return {"ok": True, "plan_set_id": ps["id"], "status": ps["status"], "count": len(out), "sheets": out}
+
+
+# ---------------------------------------------------------------- sheet name fixes (2026-12-03, takeoff parity F1)
+
+def name_fixes(conn, company_id: str, plan_set_id: int) -> dict:
+    """{page_no: fix} - the sheet numbers, titles and disciplines a person corrected for a plan set."""
+    try:
+        rows = conn.execute("SELECT * FROM sheet_name_fixes WHERE company_id = ? AND plan_set_id = ?",
+                            (company_id, int(plan_set_id))).fetchall()
+    except Exception:  # noqa: BLE001 - a database older than migration 34 has no fixes
+        return {}
+    return {int(r["page_no"]): dict(r) for r in rows}
+
+
+def rename_sheets(conn, ctx: RequestContext, changes: list, confirm: bool = False) -> dict:
+    """Fix sheets the title block was read wrong on: [{"sheet_id": 12, "sheet_no": "A-101", "title": "First Floor
+    Plan", "discipline": "architectural"}, ...]. Only the fields given change; "" clears a number or title. The fix is
+    kept by plan set and page, so reading the plans again keeps it. Asks first."""
+    _role(ctx, EDIT_ROLES, "rename sheets")
+    if isinstance(changes, dict):
+        changes = [changes]
+    if not isinstance(changes, list) or not changes:
+        raise InvalidInput('give changes as [{"sheet_id": 12, "sheet_no": "A-101", "title": "First Floor Plan"}]')
+    if len(changes) > 500:
+        raise InvalidInput("at most 500 sheets at a time")
+    plan = []
+    for i, ch in enumerate(changes):
+        where = f"changes[{i}]"
+        if not isinstance(ch, dict) or not ch.get("sheet_id"):
+            raise InvalidInput(f"{where} needs a sheet_id", field=f"{where}.sheet_id")
+        unknown = set(ch) - {"sheet_id", "sheet_no", "title", "discipline"}
+        if unknown:
+            raise InvalidInput(f"{where}: unknown fields {sorted(unknown)}; use sheet_no, title, discipline")
+        s = _load_sheet(conn, ctx, ch["sheet_id"])
+        new = {}
+        if "sheet_no" in ch:
+            v = str(ch["sheet_no"] or "").strip()
+            if len(v) > 20:
+                raise InvalidInput(f"{where}.sheet_no is too long (20 characters at most)", field=f"{where}.sheet_no")
+            new["sheet_no"] = v or None
+        if "title" in ch:
+            v = str(ch["title"] or "").strip()
+            if len(v) > MAX_TEXT:
+                raise InvalidInput(f"{where}.title is too long", field=f"{where}.title")
+            new["title"] = v or None
+        if "discipline" in ch:
+            d = str(ch["discipline"] or "").strip().lower()
+            if d not in DISCIPLINES:
+                raise InvalidInput(f"{where}.discipline must be one of {', '.join(DISCIPLINES)}",
+                                   field=f"{where}.discipline")
+            new["discipline"] = d
+        if not new:
+            raise InvalidInput(f"{where}: give sheet_no, title or discipline to change")
+        changed = {k: v for k, v in new.items() if v != s[k]}
+        if changed:
+            plan.append((s, changed))
+    if not plan:
+        return {"ok": True, "changed": [], "message": "Nothing to change."}
+    words = [f"page {s['page_no']}: " + ", ".join(f"{k} {s[k] or '—'} → {v or '—'}" for k, v in c.items())
+             for s, c in plan]
+    _confirm(confirm, f"Rename {len(plan)} sheet(s)? " + "; ".join(words[:20]) + (" …" if len(words) > 20 else ""),
+             changes=words)
+    now = _now()
+    with service.transaction(conn):
+        for s, c in plan:
+            conn.execute(f"UPDATE sheets SET {', '.join(f'{k} = ?' for k in c)} WHERE id = ?", [*c.values(), s["id"]])
+            row = {**{k: s[k] for k in ("sheet_no", "title", "discipline")}, **c}
+            conn.execute(
+                "INSERT INTO sheet_name_fixes (company_id, plan_set_id, page_no, sheet_no, title, discipline, set_by,"
+                " set_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (company_id, plan_set_id, page_no) DO UPDATE SET"
+                " sheet_no = excluded.sheet_no, title = excluded.title, discipline = excluded.discipline,"
+                " set_by = excluded.set_by, set_at = excluded.set_at",
+                (ctx.company_id, s["plan_set_id"], s["page_no"], row["sheet_no"], row["title"], row["discipline"],
+                 ctx.actor, now))
+        ps = load_plan_set(conn, ctx, plan[0][0]["plan_set_id"])
+        service._log(conn, ctx, ps["estimate_id"], "sheets_renamed", {"changes": words})
+    return {"ok": True, "changed": words, "count": len(words),
+            "note": "Kept if the plans are read again."}
 
 
 def sheet_image(conn, ctx: RequestContext, sheet_id: int) -> dict:

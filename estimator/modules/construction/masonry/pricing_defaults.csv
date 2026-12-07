@@ -1,0 +1,20 @@
+price_key,description,kind,unit,cost
+ms_removal_sqft,Tear off old siding or veneer per sq ft (sample),labor,sqft,3.00
+ms_footing_lf,Block wall footing dug and poured per linear ft (sample),other,lf,18.00
+ms_block_ea,8x8x16 concrete block (sample),material,ea,2.25
+ms_mortar_bag,Type S mortar 80 lb bag (sample),material,ea,14.00
+ms_grout_sqft,Grout rebar and cap for block cells per sq ft (sample),material,sqft,1.50
+ms_lab_block_sqft,Block laying labor per sq ft (sample),labor,sqft,9.00
+ms_brick_ea,Modular face brick (sample),material,ea,0.75
+ms_ties_sqft,Veneer ties flashing and weep vents per sq ft (sample),material,sqft,0.40
+ms_lab_brick_sqft,Brick veneer laying labor per sq ft (sample),labor,sqft,12.00
+ms_lath_sqft,Barrier lath and scratch coat per sq ft (sample),material,sqft,2.00
+ms_stone_mfg_sqft,Manufactured stone veneer flats per sq ft (sample),material,sqft,10.00
+ms_stone_nat_sqft,Natural thin stone veneer flats per sq ft (sample),material,sqft,18.00
+ms_corner_lf,Stone veneer corner pieces per linear ft (sample),material,lf,18.00
+ms_lab_stone_sqft,Stone veneer setting labor per sq ft (sample),labor,sqft,12.00
+ms_repoint_sqft,Repoint brick mortar joints per sq ft (sample),labor,sqft,8.00
+ms_lintel_ea,Steel lintel over an opening (sample),material,ea,85.00
+ms_scaffold_sqft,Scaffolding per sq ft of wall over 6 ft (sample),equipment,sqft,1.50
+ms_permit_ea,Masonry permit (sample),other,ea,150.00
+ms_inspect_ea,Masonry inspection fee (sample),other,ea,100.00

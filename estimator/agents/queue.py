@@ -41,8 +41,8 @@ ACTIONS = {
 }
 REQUIRED = {"review_note": ("body",), "flag": ("message",), "draft_bid": ("scope_text",),
             "draft_message": ("subject", "body")}
-SUBMIT_ROLES = ("owner", "estimator", "reviewer", "office")
-APPLY_ROLES = service.QUICK_ROLES           # owner, estimator, office
+SUBMIT_ROLES = ("owner", "manager", "staff", "reviewer")  # "reviewer" is the AI agent role, not a user role: a chat_only Reviewer hands in its own task here
+APPLY_ROLES = service.QUICK_ROLES           # owner, manager, staff
 _MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?")
 
 
@@ -151,7 +151,7 @@ def _enqueue(conn, ctx, role: str, key: str, *, estimate_id=None, job_id=None, b
 
 
 def enqueue_due(conn, ctx: RequestContext, today: date | None = None) -> list[int]:
-    """Queue the work that's due: estimates waiting for a reviewer, approved estimates about to get a bid,
+    """Queue the work that's due: estimates waiting for a second check, approved estimates about to get a bid,
     and sent quotes due a follow-up. Each piece of work is queued once (per estimate version or per quote)."""
     from estimator.director.briefing import followups_due
     made = []

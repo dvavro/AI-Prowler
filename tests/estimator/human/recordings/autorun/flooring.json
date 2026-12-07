@@ -1,0 +1,49 @@
+{
+  "feature": "autorun",
+  "trade": "flooring",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "0406f74d9c62c651a6fb9e24e72499971ad1347b8b0df90d65027c6d57494c28",
+  "source": "plans.DESIGN house (floor_sqft 1120) + plans.py ROOMS + expected.json A-101; template estimator/takeoff/llm_flooring.py:read_prompt lines 77-100",
+  "reply": {
+    "flooring_sheet_id": 1,
+    "stairs": 0,
+    "transitions": 0,
+    "rooms": [
+      {
+        "name": "LIVING",
+        "width_ft": "24'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "KITCHEN",
+        "width_ft": "16'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "BED 1",
+        "width_ft": "20'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BED 2",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BATH",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      }
+    ],
+    "confidence": 0.9,
+    "notes": "No stairs or transitions drawn on A-101 (single storey). Room sizes are the fixture's room geometry (plans.py ROOMS); the sheet prints only the 40'-0\" x 28'-0\" overall dimensions. Floor area 1,120 sq ft; baseboard 292 lf (room perimeters added up).",
+    "evidence": {
+      "area_sqft": "Five rooms from plans.py ROOMS geometry, 1,120 sq ft in total",
+      "baseboard_lf": "Five rooms' perimeters added up, 292 lf",
+      "stairs": "No stairs drawn on A-101",
+      "transitions": "No transitions drawn on A-101"
+    }
+  },
+  "sheet": "A-101 FIRST FLOOR PLAN"
+}

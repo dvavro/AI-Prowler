@@ -67,12 +67,12 @@ def test_unknown_things_are_404(call):
 
 # ---------------------------------------------------------------- roles (Server mode users)
 
-def test_reviewer_cannot_create_projects(call, session_for):
-    r = _create(call, headers=session_for("reviewer"))
+def test_field_cannot_create_projects(call, session_for):
+    r = _create(call, headers=session_for("field"))
     assert r.status == 403 and r.json()["error"] == "permission_denied"
 
 
-@pytest.mark.parametrize("role", ["office", "field", "estimator"])
+@pytest.mark.parametrize("role", ["manager", "staff"])
 def test_quoting_roles_can_create_projects(call, session_for, role):
     assert _create(call, headers=session_for(role)).status == 201
 
@@ -126,10 +126,7 @@ def test_owner_sees_the_whole_menu_in_spec_order(call):
 def test_field_menu_hides_money_and_admin_screens(call, session_for):
     me = call("GET", "/estimator-api/me", headers=session_for("field")).json()["me"]
     ids = [s["id"] for s in me["menu"]]
-    for hidden in ("price_book", "agents", "settings", "takeoffs"):
-        assert hidden not in ids
-    for shown in ("quick", "jobs", "dashboard", "projects", "reviews", "help", "bids"):     # field sends quotes (2026-11-08)
-        assert shown in ids
+    assert ids == ["dashboard", "projects", "plans", "reviews", "estimates", "help"]
     assert me["permissions"]["see_margins"] is False and me["permissions"]["approve"] is False
 
 
@@ -137,7 +134,7 @@ def test_every_role_has_a_menu_and_permissions(call, session_for):
     from estimator.context import ROLES
     for role in ROLES:
         me = call("GET", "/estimator-api/me", headers=session_for(role)).json()["me"]
-        assert me["menu"][0]["id"] == ("quick" if role in ("owner", "estimator", "office", "field") else "dashboard") and me["menu"][-1]["id"] == "help"
+        assert me["menu"][0]["id"] == ("quick" if role in ("owner", "manager", "staff") else "dashboard") and me["menu"][-1]["id"] == "help"
         assert set(me["permissions"]) == {"create_estimate", "edit_estimate", "see_margins", "edit_margins",
                                           "approve", "send_bids", "settings", "upload_plans", "quick_estimate"}
 
@@ -150,7 +147,7 @@ def test_dashboard_counts_and_setup(call, session_for):
     d = call("GET", "/estimator-api/dashboard").json()
     assert d["total"] == 2 and d["counts"] == {"draft": 2} and len(d["recent"]) == 2
     assert d["setup"]["total"] == 10                      # owner sees the setup checklist
-    assert call("GET", "/estimator-api/dashboard", headers=session_for("estimator")).json()["setup"] is None
+    assert call("GET", "/estimator-api/dashboard", headers=session_for("manager")).json()["setup"] is None
 
 
 # ---------------------------------------------------------------- live updates

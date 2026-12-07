@@ -315,7 +315,7 @@ def receive(conn, ctx: RequestContext, bundle: dict) -> dict:
             dest = folder / f"page_{int(s['page_no']):04d}.{ext}"
             dest.write_bytes(base64.b64decode(img["data"]))
             s["image_path"] = str(dest)
-    pub_ctx = RequestContext(company_id=ctx.company_id, user_id=ctx.user_id, role="estimator", mode=ctx.mode,
+    pub_ctx = RequestContext(company_id=ctx.company_id, user_id=ctx.user_id, role="owner", mode=ctx.mode,
                              agent=f"pc:{pc}")
     saved = store.save_results(conn, pub_ctx, ps["id"], results,
                                f"{bundle.get('engine') or 'plan engine'} (read on {pc})")

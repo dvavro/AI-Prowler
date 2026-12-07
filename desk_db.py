@@ -448,6 +448,7 @@ SETTING_DEFAULTS = {
     "page_home_url": "",
     "booking_area_zips": [],          # service area ZIP codes; [] = everywhere (booking-spec.md §5)
     "booking_area_miles": 0,          # …and/or miles from the Start/End Address; 0 = no radius
+    "booking_cluster_miles": 10,      # offer days with a visit within this many miles first (2026-12-03); 0 = off
     # Service booking rules (booking-spec.md §9.1; read by booking_db.rules_for)
     "booking_window_minutes": 120,    # arrival window length
     "booking_lead_hours": 24,         # nothing bookable sooner than this
@@ -526,6 +527,7 @@ SETTING_CHOICES = {
 BOOKING_PATHS = ("book", "buy", "new", "problem")
 BOOKING_RANGES = {                    # booking-spec.md §9.1
     "booking_area_miles": (0, 250),
+    "booking_cluster_miles": (0, 100),
     "booking_pre_min_days": (0, 60),
     "booking_pre_per_day": (0, 50),
     "booking_window_minutes": (30, 480),
@@ -613,8 +615,11 @@ def set_settings(db_path: str, values: dict, *, actor=None, edition: str = rules
             raise DeskError(str(e)) from e
         # 2026-12-02: the website has its own routing. Until it's been set, it's a copy of the phone's - so before
         # the phone's routing changes, the website keeps the copy as it was (changing the phone never changes it).
-        if ({"voice_topics", "voice_unrouted_to"} & set(clean) and not current.get("web_topics")
-                and "web_topics" not in clean):
+        # 2026-12-03: only when the phone's routing really changes - a Save that writes it back unchanged (any
+        # section's Save on the Agent tab) left the website's routing as it was and must not write a copy.
+        changed = [k for k in ("voice_topics", "voice_unrouted_to")
+                   if k in clean and json.dumps(clean[k], sort_keys=True) != json.dumps(current.get(k), sort_keys=True)]
+        if changed and not current.get("web_topics") and "web_topics" not in clean:
             clean.update(_voice_settings.web_seed(current))
     now, who = utcnow_iso(), _actor_id(actor)
     conn = get_connection(db_path)

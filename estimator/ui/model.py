@@ -634,7 +634,7 @@ def web_app_access() -> dict:
             "The Estimator web app is built: plans, reviews and measurements in a browser, on this PC or a phone.",
             f"On this PC: http://localhost:{port}/estimator/",
             "You can also see your estimates in the Jobs app, on the Estimates screen \u2014 it is the same web app, on your phone.",
-            "Sign-in uses AI-Prowler accounts. The owner has full access; managers and staff sign in as office, and with the Estimating scope (Admin, Manage Scopes) as estimators who can change and approve; field crew can look, but not change or approve.",
+            "Sign-in uses AI-Prowler accounts. There are four roles: owner, manager, staff and field crew. The owner, managers and staff have full access; field crew can look at plans and estimates, without costs or margins, and change nothing. Scopes are data-access groups, not roles.",
         ],
     }
 

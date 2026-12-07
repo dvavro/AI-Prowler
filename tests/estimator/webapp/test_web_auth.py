@@ -122,7 +122,7 @@ def test_logout_ends_the_session(call, monkeypatch):
 
 
 def test_session_expires_when_idle(call, session_for, monkeypatch):
-    h = session_for("estimator")
+    h = session_for("manager")
     assert call("GET", "/estimator-api/me", headers=h, ip="10.0.0.5").status == 200
     real = time.time
     monkeypatch.setattr(auth.time, "time", lambda: real() + auth.SESSION_TTL_SECONDS + 5)
@@ -143,12 +143,12 @@ def test_server_mode_without_accounts_connected_says_so(call):
 
 
 def test_server_mode_login_uses_ai_prowler_accounts(call):
-    users = {("maria", "pw1"): {"user_id": "maria", "role": "estimator", "name": "Maria"},
+    users = {("maria", "pw1"): {"user_id": "maria", "role": "manager", "name": "Maria"},
              ("fred", "pw2"): {"user_id": "fred", "role": "field", "name": "Fred", "company_id": "acme"}}
     auth.configure(mode="server", verifier=lambda u, p: users.get((u, p)))
     r = call("POST", "/estimator-api/auth/login", {"username": "maria", "password": "pw1"})
     me = r.json()["me"]
-    assert (me["user_id"], me["role"], me["name"], me["mode"]) == ("maria", "estimator", "Maria", "server")
+    assert (me["user_id"], me["role"], me["name"], me["mode"]) == ("maria", "manager", "Maria", "server")
     r = call("POST", "/estimator-api/auth/login", {"username": "fred", "password": "pw2"})
     assert r.json()["me"]["company_id"] == "acme"
     assert call("POST", "/estimator-api/auth/login", {"username": "maria", "password": "bad"}).status == 401

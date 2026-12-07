@@ -30,10 +30,11 @@ questions:
       - {value: medium, label: "1,500 to 2,500 sq ft home", factor: "2"}
       - {value: large, label: "2,500 to 3,500 sq ft home", factor: "3"}
       - {value: xlarge, label: "Over 3,500 sq ft home", factor: "4"}
-  - {id: house_siding_sqft, label: "Exact siding area (optional)", type: number, unit: sqft, default: 0, min: 0, max: 100000, help: "For big or commercial buildings. Square feet of wall to wash. If you fill this in, it's priced by area instead of by home size."}
+  - {id: house_siding_sqft, more: true, label: "Exact siding area (optional)", type: number, unit: sqft, default: 0, min: 0, max: 100000, help: "For big or commercial buildings. Square feet of wall to wash. If you fill this in, it's priced by area instead of by home size."}
   - {id: deck_sqft, label: "Deck area", type: number, unit: sqft, default: 0, min: 0, max: 20000, help: "Square feet of deck to wash."}
   - {id: roof_sqft, label: "Roof area (soft wash)", type: number, unit: sqft, default: 0, min: 0, max: 50000, help: "Roof area to clean with a low-pressure soft wash that won't damage it. About the home's square footage plus overhangs."}
   - id: roof_type
+    more: true
     label: "Roof type"
     type: choice
     default: shingle
@@ -44,6 +45,7 @@ questions:
       - {value: metal, label: "Metal", factor: "0.9"}
   - {id: fence_lf, label: "Fence length", type: number, unit: lf, default: 0, min: 0, max: 10000, help: "Feet of fence to wash."}
   - id: fence_type
+    more: true
     label: "Fence type"
     type: choice
     default: wood
@@ -63,11 +65,11 @@ questions:
       - {value: light, label: "Light dirt", factor: "1.0"}
       - {value: normal, label: "Normal (some mildew)", factor: "1.15"}
       - {value: heavy, label: "Heavy (moss, black streaks)", factor: "1.35"}
-  - {id: oil_stains, label: "Oil stains to treat", type: integer, default: 0, min: 0, max: 50, help: "Number of oil stains to pre-treat on the driveway."}
-  - {id: seal_driveway, label: "Seal the driveway after washing?", type: boolean, default: false, help: "Apply a sealer after washing to protect the surface and slow new stains."}
-  - {id: gutters_lf, label: "Gutters to clean and brighten", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Feet of gutter to clean out and wash the outside face to remove black streaks. A typical home has 120 to 200 feet."}
-  - {id: windows, label: "Exterior windows", type: integer, default: 0, min: 0, max: 200, help: "Windows to wash on the outside while the house is being washed."}
-  - {id: solar_panels, label: "Solar panels", type: integer, default: 0, min: 0, max: 200, help: "Number of solar panels to clean. Clean panels make more power."}
+  - {id: oil_stains, more: true, label: "Oil stains to treat", type: integer, default: 0, min: 0, max: 50, help: "Number of oil stains to pre-treat on the driveway."}
+  - {id: seal_driveway, more: true, label: "Seal the driveway after washing?", type: boolean, default: false, help: "Apply a sealer after washing to protect the surface and slow new stains."}
+  - {id: gutters_lf, more: true, label: "Gutters to clean and brighten", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Feet of gutter to clean out and wash the outside face to remove black streaks. A typical home has 120 to 200 feet."}
+  - {id: windows, more: true, label: "Exterior windows", type: integer, default: 0, min: 0, max: 200, help: "Windows to wash on the outside while the house is being washed."}
+  - {id: solar_panels, more: true, label: "Solar panels", type: integer, default: 0, min: 0, max: 200, help: "Number of solar panels to clean. Clean panels make more power."}
 
 lines:
   - {id: driveway, description: "Driveway / flatwork wash", kind: other, unit: sqft,

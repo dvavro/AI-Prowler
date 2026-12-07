@@ -9,7 +9,7 @@ from estimator.modules.registry import ModuleRegistry
 
 CTX = personal_context()
 REG = ModuleRegistry().load()
-EST = RequestContext(role="estimator", user_id="erin", mode="server")
+STAFF = RequestContext(role="staff", user_id="erin", mode="server")
 
 
 def _project(db, title="Test 25X25"):
@@ -96,7 +96,7 @@ def test_only_the_owner(db):  # PA-05
     est = _project(db)
     for fn in (project_admin.archive, project_admin.restore, project_admin.delete):
         with pytest.raises(PermissionDenied):
-            fn(db, EST, est["id"], confirm=True)
+            fn(db, STAFF, est["id"], confirm=True)
 
 
 def test_archived_project_gets_no_new_director_job(db):  # PA-06

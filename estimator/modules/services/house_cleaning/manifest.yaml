@@ -47,16 +47,16 @@ questions:
       - {value: weekly, label: "Weekly (20% off)", factor: "0.80"}
       - {value: biweekly, label: "Every 2 weeks (15% off)", factor: "0.85"}
       - {value: monthly, label: "Monthly (10% off)", factor: "0.90"}
-  - {id: oven, label: "Clean inside the oven?", type: boolean, default: false, help: "Clean the inside of the oven."}
-  - {id: fridge, label: "Clean inside the fridge?", type: boolean, default: false, help: "Empty and clean the inside of the fridge."}
-  - {id: interior_windows, label: "Interior windows", type: integer, default: 0, min: 0, max: 200, help: "Number of windows to clean on the inside."}
-  - {id: cabinets, label: "Inside kitchen cabinets?", type: boolean, default: false, help: "Empty, wipe out and reload the kitchen cabinets. Already included in a move-in / move-out clean."}
-  - {id: baseboards, label: "Hand-wipe baseboards?", type: boolean, default: false, help: "Wipe every baseboard by hand. Already part of a deep or move-out clean."}
-  - {id: blinds, label: "Blinds to dust", type: integer, default: 0, min: 0, max: 100, help: "Number of window blinds to dust slat by slat."}
-  - {id: laundry_loads, label: "Laundry loads", type: integer, default: 0, min: 0, max: 20, help: "Loads to wash, dry and fold while the cleaners are there."}
-  - {id: dishes, label: "Wash dishes?", type: boolean, default: false, help: "Wash and put away a sink of dishes."}
-  - {id: garage, label: "Sweep the garage?", type: boolean, default: false, help: "Sweep the garage floor and knock down cobwebs."}
-  - {id: patio, label: "Sweep the patio?", type: boolean, default: false, help: "Sweep the patio or balcony and wipe outdoor furniture."}
+  - {id: oven, more: "Add-ons", label: "Clean inside the oven?", type: boolean, default: false, help: "Clean the inside of the oven."}
+  - {id: fridge, more: "Add-ons", label: "Clean inside the fridge?", type: boolean, default: false, help: "Empty and clean the inside of the fridge."}
+  - {id: interior_windows, more: "Add-ons", label: "Interior windows", type: integer, default: 0, min: 0, max: 200, help: "Number of windows to clean on the inside."}
+  - {id: cabinets, more: "Add-ons", label: "Inside kitchen cabinets?", type: boolean, default: false, help: "Empty, wipe out and reload the kitchen cabinets. Already included in a move-in / move-out clean."}
+  - {id: baseboards, more: "Add-ons", label: "Hand-wipe baseboards?", type: boolean, default: false, help: "Wipe every baseboard by hand. Already part of a deep or move-out clean."}
+  - {id: blinds, more: "Add-ons", label: "Blinds to dust", type: integer, default: 0, min: 0, max: 100, help: "Number of window blinds to dust slat by slat."}
+  - {id: laundry_loads, more: "Add-ons", label: "Laundry loads", type: integer, default: 0, min: 0, max: 20, help: "Loads to wash, dry and fold while the cleaners are there."}
+  - {id: dishes, more: "Add-ons", label: "Wash dishes?", type: boolean, default: false, help: "Wash and put away a sink of dishes."}
+  - {id: garage, more: "Add-ons", label: "Sweep the garage?", type: boolean, default: false, help: "Sweep the garage floor and knock down cobwebs."}
+  - {id: patio, more: "Add-ons", label: "Sweep the patio?", type: boolean, default: false, help: "Sweep the patio or balcony and wipe outdoor furniture."}
 
 lines:
   - id: labor

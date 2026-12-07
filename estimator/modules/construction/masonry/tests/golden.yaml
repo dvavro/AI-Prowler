@@ -1,0 +1,22 @@
+# Golden cases: sample prices, no markups. Totals in cents.
+- name: 200 sq ft brick veneer with 2 lintels
+  answers: {wall_sqft: 200, material: brick, openings: 2}
+  # bricks ceil(200 x 6.86) = 1,372 x 1.05 x $0.75 = $1,080.45; mortar ceil(1,372 / 37) = 38 bags x $14
+  expected_lines: {bricks: 108045, brick_mortar: 53200, ties: 8000, brick_labor: 240000, lintels: 17000}
+  expected_total_cents: 426245
+- name: 300 sq ft manufactured stone over 6 ft, 16 lf of corners, old siding off, permit
+  answers: {wall_sqft: 300, material: stone_mfg, corners_lf: 16, height: high, remove_old: true, permit: true}
+  # stone 300 x 1.10 x $10 = $3,300
+  expected_lines: {removal: 90000, lath: 60000, stone_mfg: 330000, corners: 28800, stone_labor: 360000,
+                   scaffold: 45000, permit: 15000}
+  expected_total_cents: 928800
+- name: 120 sq ft block garden wall, 30 lf of footing
+  answers: {wall_sqft: 120, material: block, wall_lf: 30}
+  # blocks ceil(120 x 1.125) = 135 x 1.05 x $2.25 = $318.94; mortar ceil(135 / 13) = 11 bags
+  expected_lines: {footing: 54000, blocks: 31894, block_mortar: 15400, grout: 18000, block_labor: 108000}
+  expected_total_cents: 227294
+- name: repoint 150 sq ft of old brick
+  answers: {wall_sqft: 150, material: repoint, remove_old: true}
+  # repointing never tears off the wall, even with remove_old ticked
+  expected_lines: {repoint: 120000}
+  expected_total_cents: 120000

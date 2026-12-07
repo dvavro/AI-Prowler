@@ -461,6 +461,56 @@ def windows_for(db_path: str, service_code: str, *, booking: dict | None = None,
                            openings=openings_for(db_path, d_from, d_to), from_date=d_from, to_date=d_to)
 
 
+# ── where the visits already booked are (2026-12-03, David: "lineup and schedule jobs to the same area") ─────────
+# Each day's visits with their place on the map: jobs with a date, and bookings still waiting for approval (their held
+# window). A job's stored latitude/longitude is used when it has one; otherwise its address is looked up (the Jobs
+# app's geocoder caches it). At most MAX_LOOKUPS lookups per call, so a busy calendar never slows the page down -
+# a visit that couldn't be placed just doesn't count as nearby.
+
+MAX_LOOKUPS = 12
+
+
+def visits_by_day(db_path: str, d_from: dt.date, d_to: dt.date) -> dict:
+    """{'YYYY-MM-DD': [(lat, lon), ...]} for the visits between the dates (the same jobs the open times count: one-day
+    jobs that day and multi-day jobs that span it - R-058)."""
+    from db_route_ops import _jobs_worked_on
+    out: dict = {}
+    rows = []
+    d = d_from
+    while d <= d_to:
+        rows += [(d.isoformat(), r) for r, _n in _jobs_worked_on(db_path, d.isoformat())]
+        d += dt.timedelta(days=1)
+    conn = get_connection(db_path)
+    try:
+        rows += [(h["day"], h) for h in conn.execute(
+            "SELECT h.hold_date AS day, j.job_status, j.street_address, j.city, j.state, j.zip, j.latitude, j.longitude "
+            "FROM booking_holds h JOIN jobs j ON j.job_id = h.job_id "
+            "WHERE h.kind IN ('pending', 'suggested') AND h.hold_date BETWEEN ? AND ?",
+            (d_from.isoformat(), d_to.isoformat()))]
+    finally:
+        conn.close()
+    lookups, seen = 0, {}
+    for day, r in rows:
+        if str(r["job_status"] or "").strip().lower() in _GONE or not day:
+            continue
+        place = None
+        if r["latitude"] is not None and r["longitude"] is not None:
+            place = (float(r["latitude"]), float(r["longitude"]))
+        else:
+            line = address_line({"street": r["street_address"], "city": r["city"], "state": r["state"],
+                                 "zip": r["zip"]})
+            if not line:
+                continue
+            if line in seen:
+                place = seen[line]
+            elif lookups < MAX_LOOKUPS:
+                lookups += 1
+                place = seen[line] = _geocode(line)
+        if place:
+            out.setdefault(str(day)[:10], []).append(place)
+    return out
+
+
 # ── holds (spec §3, §7a) ─────────────────────────────────────────────────────
 
 def hold_window(db_path: str, service_code: str, window_key: str, *, kind: str = "checkout",

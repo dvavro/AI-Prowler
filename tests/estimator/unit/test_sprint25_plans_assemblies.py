@@ -22,7 +22,7 @@ from pdfmaker import make_pdf, title_block  # noqa: E402
 
 CTX = personal_context()
 FIELD = RequestContext(user_id="fred", role="field")
-REVIEWER = RequestContext(user_id="rita", role="reviewer")
+STAFF = RequestContext(user_id="rita", role="staff")
 QUARTER = 'SCALE: 1/4" = 1\'-0"'
 
 
@@ -428,7 +428,7 @@ def test_hand_lines_remove_and_refusals(db):                                    
         assemblies.update_line_item(db, CTX, eid, r, lines["lvp"]["id"], quantity=lines["lvp"]["quantity"],
                                     reason="x")
     with pytest.raises(PermissionDenied):
-        assemblies.update_line_item(db, REVIEWER, eid, r, lines["lvp"]["id"], quantity="1", reason="x")
+        assemblies.update_line_item(db, FIELD, eid, r, lines["lvp"]["id"], quantity="1", reason="x")
     with pytest.raises(StaleRevision):
         assemblies.update_line_item(db, CTX, eid, r - 1, lines["lvp"]["id"], quantity="1", reason="x")
     other = plain_estimate(db, "Other")
@@ -462,7 +462,7 @@ def test_swap_a_priced_line_to_another_price_book_item(db):                     
     with pytest.raises(ConfirmationRequired) as ask:
         assemblies.update_line_item(db, CTX, eid, rev(db, eid), lvp["id"], price_key="fl_tile_sqft",
                                     description="Tile", reason="customer switched to tile")
-    assert "fl_lvp_sqft → fl_tile_sqft" in ask.value.message
+    assert "price book item " in ask.value.message and "fl_lvp_sqft" not in ask.value.message   # in words (2026-12-05)
     assert "keeps the price book item you picked" in ask.value.message
     out = assemblies.update_line_item(db, CTX, eid, rev(db, eid), lvp["id"], price_key="fl_tile_sqft",
                                       description="Tile", reason="customer switched to tile", confirm=True)

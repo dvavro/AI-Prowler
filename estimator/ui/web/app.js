@@ -44,6 +44,49 @@ function money(cents) {
   return n.toLocaleString(undefined, { style: "currency", currency: "USD" });
 }
 
+// 2026-12-04 (David, UX review U2): the Director's `say` is written for the AI and carries its tool arguments
+// ("approve=true", "(customer={email: ...}, then send=true)"). A person reads `show` when the Director gives one
+// (`show_waiting` when they can't do the step themselves); otherwise the same text with the tool arguments taken out.
+function peopleText(s) {
+  if (!s) return s;
+  return String(s)
+    .replace(/,? or (approve again|approve) with confirm_sample_prices=true/g, ", or tick “Use the sample prices anyway” and $1")
+    .replace(/\bsay reviewed=true\b/g, "press Sign off the review")
+    .replace(/\s*\(send_to or customer\.email\)/g, "")
+    .replace(/\bwith choose_scenario=<id>/g, "with Use this one")
+    .replace(/\s*\([^()]*=[^()]*\)/g, "")                 // "(approve=true)", "(one tap, once they say yes: approve=true, ...)"
+    .replace(/\s*\b[a-z_]+=(?:true|false)\b/g, "")
+    .replace(/\s+([.,;:?!])/g, "$1").replace(/([.?!])\1+/g, "$1").replace(/\s{2,}/g, " ").trim();
+}
+
+// One of the Director's notices (U6/T2), with the link that fixes it (T4, 2026-12-04): markups → Settings (money),
+// sample prices → that trade's samples in the Price Book.
+function noticeEl(text, moduleId) {
+  const p = el("p", { class: "note", "data-notice": "1" }, text);
+  if (/markups/i.test(text)) {
+    p.append(" ", el("a", { href: "#/settings?section=money", "data-notice-link": "markups" }, "Set your markups"));
+  } else if (/sample prices/i.test(text)) {
+    p.append(" ", el("a", { href: "#/price_book?" + new URLSearchParams({ module: moduleId || "", samples: "1" }),
+                             "data-notice-link": "prices" }, "Set your prices"));
+  }
+  return p;
+}
+
+// The notices under a Director step; the margin / cost ones only reach roles that may see margins (the server drops
+// cost_notices for the others).
+function noticesOf(ns) { return [].concat((ns && ns.notices) || [], (ns && ns.cost_notices) || []); }
+
+function mayDoStep(ns) {
+  const roles = (ns && (ns.approver_roles || ns.reviewer_roles)) || [];
+  return !roles.length || !state.me || roles.includes(state.me.role);
+}
+
+function sayFor(ns) {
+  if (!ns) return "";
+  if (ns.show_waiting && !mayDoStep(ns)) return ns.show_waiting;
+  return ns.show || peopleText(ns.say);
+}
+
 function when(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -224,6 +267,8 @@ function parseHash() {
   if (parts[0] === "revisions" && /^\d+$/.test(parts[1] || "")) return { screen: "reports", page: "revision", arg: +parts[1] };
   // AI Log (from the Agents screen, verify.js): what the AI was sent and what it returned; ?auto_run_id=<id> shows one run's calls.
   if (parts[0] === "agents" && parts[1] === "ai-log") return { screen: "agents", page: "ai_log", arg: null };
+  // 2026-12-03 takeoff parity F5: the company's assemblies (from the Price Book); #/assemblies/<key> opens one.
+  if (parts[0] === "assemblies") return { screen: "price_book", page: "assemblies", arg: parts[1] ? decodeURIComponent(parts[1]) : null };
   return { screen: parts[0] || "dashboard", page: null, arg: null };
 }
 
@@ -236,8 +281,12 @@ function route() {
   state.pageArg = want.arg;
   for (const a of $("nav").querySelectorAll("a")) a.classList.toggle("active", a.dataset.screen === screen.id);
   $("nav").classList.remove("open");
-  const main = $("main");
-  main.replaceChildren(el("p", { class: "muted" }, "Loading…"));
+  // 2026-12-05 (human-style step 5): each screen draws into a box of its own inside <main>. Before, a slow screen
+  // still loading when the person moved on (Price Book, then Reports) finished last and drew itself over the new one;
+  // now a screen that's been left draws into a box no longer on the page, and nobody sees it.
+  const shell = $("main");
+  const main = el("div", { class: "view" }, el("p", { class: "muted" }, "Loading…"));
+  shell.replaceChildren(main);
   const render = state.page ? (m => PAGES[state.page](m, state.pageArg)) : (SCREENS[screen.id] || renderComing);
   // 2026-11-21: tours no longer start on their own after a screen renders — the Director guides the work, and
   // "🎓 Show me this screen" (helpLink) starts a screen's tour when the user asks.
@@ -246,7 +295,7 @@ function route() {
     main.replaceChildren(el("h2", {}, state.page ? "Estimator" : screen.label), errorBox(e),
       el("p", {}, el("a", { href: "#/dashboard" }, "Back to the dashboard")));
   });
-  main.focus();
+  shell.focus();
 }
 
 // ------------------------------------------------------------------ Dashboard
@@ -447,7 +496,11 @@ async function renderProject(main, id) {
       el("a", { href: "#/estimates/" + est.id }, "Open the estimate"),
       " and price a trade, or ", el("a", { href: "#/quick/" + est.id }, "start a quick estimate"), ".");
   const tradeHead = el("div", { class: "page-head" }, el("h3", {}, "Trades"),
-    p.can_quick && p.editable ? el("a", { class: "button", href: "#/quick/" + est.id, id: "add-quick" }, "⚡ Add a quick estimate") : null);
+    p.can_quick && p.editable ? el("a", { class: "button", href: "#/quick/" + est.id, id: "add-quick" }, "⚡ Add a quick estimate") : null,
+    // 2026-12-05 (A1): a company assembly is added from here too (the estimate page opens with its form ready)
+    p.editable && state.me && ["owner", "manager", "staff"].includes(state.me.role) && canOpen("estimates")
+      ? el("a", { class: "button", href: "#/estimates/" + est.id + "?assembly=1", id: "add-assembly-link" }, "🧩 Add an assembly")
+      : null);
   parts.push(tradeHead, trades);
   if (st.summary) parts.push(el("p", { class: "muted" }, st.summary));
   if (st.run) {
@@ -479,6 +532,7 @@ async function renderProject(main, id) {
     } catch (e) { hist.append(errorBox(e)); }
   });
   parts.push(hist);
+  parts.push(changeFeedCard(est.id));                                // 2026-12-04 F9: the change feed, since I left
   if (state.me && state.me.role === "owner" && !est.practice) parts.push(projectAdminBox(est));
   main.replaceChildren(...parts);
   projectGo();
@@ -1336,6 +1390,27 @@ function uploadPriceList(f) {
     x.send(f);
   });
 }
+
+// 2026-12-03 takeoff parity: a PlanSwift / zzTakeoff / Bluebeam CSV or Excel export, staged like a price list.
+function uploadTakeoffExport(planSetId, f) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", API + "/plan-sets/" + planSetId + "/import-takeoff/stage?name=" + encodeURIComponent(f.name));
+    x.withCredentials = true;
+    if (APP_TOKEN) x.setRequestHeader("Authorization", "Bearer " + APP_TOKEN);
+    x.setRequestHeader("X-Estimator-Request", "1");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.onload = () => {
+      let data = null;
+      try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
+      if (x.status === 401) { showLogin(data && data.message); reject(new ApiError(401, data)); return; }
+      if (x.status >= 400 || !data || data.ok === false) { reject(new ApiError(x.status, data)); return; }
+      resolve(data);
+    };
+    x.onerror = () => reject(new ApiError(0, { message: "the upload did not reach the Estimator; check the connection and try again" }));
+    x.send(f);
+  });
+}
 // One click (2026-11-15, David): "Upload and read" attaches the checked file and starts reading it straight away.
 // It only stops to ask when the check found a problem (a warning); clicking the button is the go-ahead otherwise.
 async function attachAndRead(msg, estimateId, staged, replaces) {
@@ -1423,12 +1498,27 @@ async function renderStart(main) {
       st.request = text;
       st.preview = await api("POST", "/director/intake", { request: text, preview: true });
       you(text);
-      director(st.preview.say);
-      st.preview.ask_plans ? askPlans() : askCustomer();
+      director(peopleText(st.preview.say));
+      const offers = st.preview.assembly_offers || [];
+      if (offers.length) askAssembly(offers);                           // A3 (2026-12-05): the company's own first
+      else st.preview.ask_plans ? askPlans() : askCustomer();
     } catch (e) { next1.disabled = false; if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
   });
   show(el("label", {}, "The job", job), el("div", { class: "row" }, next1));
   job.focus();
+
+  // 1b. One of the company's own assemblies fits (A3): use it, or go on with the trade's questions.
+  function askAssembly(offers) {
+    const btns = offers.map(a => {
+      const b = el("button", { class: "primary", type: "button", "data-start-assembly": a.key }, "🧩 Use my " + a.name);
+      b.addEventListener("click", () => { st.assembly = a.key; you("Use my " + a.name + "."); director("Good — I'll open it on the new project's estimate."); askCustomer(); });
+      return b;
+    });
+    const no = el("button", { class: "button", type: "button", id: "start-assembly-no" },
+      st.preview.name ? "No, ask the " + st.preview.name + " questions" : "No, go on");
+    no.addEventListener("click", () => { you("No, go on."); st.preview.ask_plans ? askPlans() : askCustomer(); });
+    show(el("div", { class: "row", id: "start-assembly" }, ...btns, no));
+  }
 
   // 2. Do you have plans?
   function askPlans() {
@@ -1453,8 +1543,9 @@ async function renderStart(main) {
       const customer = { name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), address: addr.value.trim() };
       try {
         const r = await api("POST", "/director/intake", { request: st.request, has_plans: st.has_plans === true,
-          customer, address: addr.value.trim() || null, due_date: due.value || null });
-        toast(r.say);
+          customer, address: addr.value.trim() || null, due_date: due.value || null,
+          ...(st.assembly ? { assembly_key: st.assembly } : {}) });
+        toast(peopleText(r.say));
         go(r.route);
       } catch (e) { go1.disabled = false; if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
     });
@@ -1485,6 +1576,13 @@ async function renderQuick(main, estimateId) {
     el("option", { value: "" }, "Choose a service…"),
     services.length ? el("optgroup", { label: "Services" }, services.map(m => el("option", { value: m.id }, m.name))) : null,
     others.length ? el("optgroup", { label: "Trades" }, others.map(m => el("option", { value: m.id }, m.name))) : null);
+  // 2026-12-05 (A1): the company's own assemblies are jobs too - picked here, they're added on the estimate page.
+  let mine = [];
+  if (state.me && ["owner", "manager", "staff"].includes(state.me.role)) {     // the roles that open and apply assemblies
+    try { mine = (await api("GET", "/assemblies")).company || []; } catch (e) { mine = []; }
+  }
+  if (mine.length) pick.append(el("optgroup", { label: "Your assemblies", id: "quick-assemblies" },
+    mine.map(a => el("option", { value: "asm:" + a.key }, "🧩 " + a.name))));
   const form = el("form", { class: "card section", id: "quick-form" });
   const result = el("div", { id: "quick-result" });
   const steps = el("p", { class: "muted", id: "quick-steps" }, "1 Pick a service → 2 Answer the questions → 3 Price it → 4 Approve and send");
@@ -1500,6 +1598,7 @@ async function renderQuick(main, estimateId) {
     form.replaceChildren(); result.replaceChildren();
     next.textContent = pick.value ? "Next: answer the questions below, then press Price it." : "Next: choose a service above.";
     if (!pick.value) return;
+    if (pick.value.startsWith("asm:")) { quickAssembly(form, est, pick.value.slice(4), next); return; }
     try {
       const q = await api("GET", "/modules/" + encodeURIComponent(pick.value) + "/questions");
       buildQuickForm(form, result, q, est, next);
@@ -1507,6 +1606,27 @@ async function renderQuick(main, estimateId) {
   });
   const want = new URLSearchParams(location.hash.split("?")[1] || "").get("module");
   if (want && mods.modules.some(m => m.id === want)) { pick.value = want; pick.dispatchEvent(new Event("change")); }
+}
+
+// A company assembly picked in the Quick estimate (2026-12-05, A1): on a project, straight to its estimate page with the
+// assembly open; with no project yet, name one first (one box, one button).
+function quickAssembly(form, est, key, next) {
+  const target = id => "#/estimates/" + id + "?assembly=" + encodeURIComponent(key);
+  if (est) { go(target(est.id)); return; }
+  next.textContent = "Next: name the project, then add the assembly to it.";
+  const title = el("input", { id: "quick-asm-title", maxlength: 200, placeholder: "e.g. Garcia hall bathroom", "aria-label": "Project name" });
+  const go1 = el("button", { class: "primary", type: "button", id: "quick-asm-start" }, "Start the project and add it");
+  const msg = el("div", { role: "status" });
+  form.replaceChildren(el("div", { class: "row" }, el("label", {}, "Project name ", title), go1), msg);
+  title.focus();
+  go1.addEventListener("click", async () => {
+    if (!title.value.trim()) { title.focus(); return; }
+    go1.disabled = true;
+    try {
+      const made = await api("POST", "/estimates", { title: title.value.trim(), trades: [] });
+      go(target(made.id));
+    } catch (e) { go1.disabled = false; if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
+  });
 }
 
 // A list question (2026-11-29, David - windows and doors): a table, one row per item (location, width x height, qty,
@@ -1716,6 +1836,17 @@ function buildQuickForm(form, result, q, est, next) {
   const draftKey = "estimator-draft-" + (est ? est.id : "new") + "-" + q.module.id;
   let draft = null;
   try { draft = JSON.parse(localStorage.getItem(draftKey) || "null"); } catch (e) { draft = null; }
+  const firstDefault = Object.fromEntries(q.questions.map(qq => [qq.id, qq.default]));   // the manifest defaults
+  // 2026-12-06 (human-style test, quick deep link): on a project that already has this trade, its saved answers
+  // are the starting point (the same source Edit answers uses) - the deep link opened with blank boxes, so a
+  // person had to retype everything to change one answer. A draft left in this browser still wins (below).
+  if (est && est.sections) {
+    const sec = est.sections.find(s => s.module_id === q.module.id);
+    if (sec && sec.answers) for (const qq of q.questions) {
+      const v = sec.answers[qq.id];
+      if (v !== null && v !== undefined) qq.default = v;
+    }
+  }
   if (draft && draft.answers) {
     for (const qq of q.questions) {
       const v = draft.answers[qq.id];
@@ -1738,10 +1869,50 @@ function buildQuickForm(form, result, q, est, next) {
   const upload = q.module.category === "service" ? drawingBox(form, q, est, next) : null;
   // list questions (tables) go full width above the rest
   const lists = fields.filter((f, n) => q.questions[n].type === "list");
-  const plain = fields.filter((f, n) => q.questions[n].type !== "list");
+  const plain = fields.filter((f, n) => q.questions[n].type !== "list" && !q.questions[n].more);
+  // 2026-12-04 (UX review T5): questions most jobs leave at their default sit under a collapsed "More options" - open
+  // when one of them already has a changed answer (Edit answers, a restored draft), so nothing typed is hidden
+  // 2026-12-04 (B3): `more` can also name its own group (Electrical's "Wiring takeoff (from plans)"); each group is its
+  // own collapsed box, "More options" first. The first box keeps the id quick-more, the others quick-more-<n>.
+  // A saved answer that differs from the manifest default opens its group too (the deep link fills saved
+  // answers in, and one of them sitting in a closed "More options" would be hidden - T5, 2026-12-06).
+  const changedAnswer = x => (draft && draft.answers && draft.answers[x.id] !== undefined &&
+                              String(draft.answers[x.id]) !== String(firstDefault[x.id]))
+                             || String(x.default) !== String(firstDefault[x.id]);
+  const groups = new Map();
+  q.questions.forEach((x, n) => {
+    if (x.type === "list" || !x.more) return;
+    const name = typeof x.more === "string" ? x.more : "More options";
+    if (!groups.has(name)) groups.set(name, { qs: [], fields: [] });
+    groups.get(name).qs.push(x); groups.get(name).fields.push(fields[n]);
+  });
+  const names = [...groups.keys()].sort((a, b) => (a === "More options" ? -1 : b === "More options" ? 1 : 0));
+  const mores = names.map((name, i) => {
+    const g = groups.get(name);
+    return el("details", { class: "card section more-options", id: i ? "quick-more-" + i : "quick-more", "data-group": name,
+                           open: g.qs.some(changedAnswer) },
+      el("summary", {}, name + " (" + g.fields.length + ")"), el("div", { class: "qgrid" }, g.fields));
+  });
   // replaceChildren writes a null as the word "null" (a trade has no drawing box), so leave the empty parts out
   form.replaceChildren(...[el("strong", {}, q.module.name), q.module.description ? el("p", { class: "muted" }, q.module.description) : null,
-    upload, ...lists, el("div", { class: "qgrid" }, plain), ...extras, el("div", { class: "row" }, btn, status)].filter(Boolean));
+    upload, ...lists, el("div", { class: "qgrid" }, plain), ...mores, ...extras, el("div", { class: "row" }, btn, status)].filter(Boolean));
+  // 2026-12-04 (B3): a question with show_if appears only when that choice has one of its values (Flooring's coating
+  // questions only for a coating); hidden, it keeps its default, which changes nothing for the other choices
+  const showIfs = q.questions.map((x, n) => [x, fields[n]]).filter(([x]) => x.show_if);
+  const applyShowIf = () => {
+    for (const [x, f] of showIfs) {
+      const ok = Object.entries(x.show_if).every(([other, vals]) => {
+        const input = form.querySelector("#q-" + other);
+        return input && vals.includes(input.value);
+      });
+      f.style.display = ok ? "" : "none";
+      f.dataset.showIf = ok ? "shown" : "hidden";
+    }
+  };
+  // picking another trade rebuilds this same form: the old trade's listener comes off first
+  if (form._showIf) form.removeEventListener("change", form._showIf);
+  form._showIf = showIfs.length ? applyShowIf : null;
+  if (showIfs.length) { applyShowIf(); form.addEventListener("change", applyShowIf); }
   const keepDraft = () => {
     const d = { at: Date.now(), answers: collectAnswers(form) };
     if (!est) { d.title = title.value; d.address = addr.value; }
@@ -1795,21 +1966,25 @@ function buildQuickForm(form, result, q, est, next) {
   form._rowsChanged = changed;
   form.addEventListener("rows-changed", changed);
   form.dataset.unsaved = "";
+  // 2026-12-04 (human-style test B1): after the first Price it, this form keeps working on the project it made, so
+  // Price it again updates that one (the server makes a new project only if that quote was already approved or sent)
+  let made = null;
   form.onsubmit = async ev => {
     ev.preventDefault();
     clearTimeout(timer);
     const answers = collectAnswers(form);
     const body = { module_id: q.module.id, answers };
     if (est) { body.estimate_id = est.id; body.rev = est.rev; }
-    else { body.title = title.value; body.address = addr.value; }
+    else { body.title = title.value; body.address = addr.value; if (made) body.job_id = made; }
     btn.disabled = true;
     result.replaceChildren();
     try {
       const r = await api("POST", "/quick", body);
       if (est) est.rev = r.rev;                        // a second "Price it" uses the new rev
+      else if (r.job) made = r.job.id;
       dropDraft();
       form.dataset.unsaved = "";
-      status.replaceChildren("✓ Saved " + stamp());
+      status.replaceChildren((r.updated ? "✓ Updated project #" + r.id + " " : "✓ Saved ") + stamp());
       showQuickResult(result, r, q.module);
       if (next) next.textContent = r.job ? "Priced. Next: approve and send the quote." : "Priced. Next: open the project to carry on.";
     } catch (e) {
@@ -1906,7 +2081,7 @@ function drawingBox(form, q, est, next) {
     } catch (e) {
       if (e.status === 401) return;
       status.replaceChildren(el("p", { class: "error", role: "alert" }, e.message || String(e)));
-    } finally { go.disabled = false; }
+    } finally { go.disabled = !!q.ai_off; }
   });
   // 2026-11-27 (Jamie): see the picture yourself - big on the screen, or pinned in the corner while you fill in the
   // questions the AI couldn't. The picture never leaves the browser for this (it's shown from the file you picked).
@@ -1919,6 +2094,11 @@ function drawingBox(form, q, est, next) {
       cameraButton(files, "quick-drawing-camera", "Take a photo of the job with the phone's camera - each photo is added"),
       el("label", {}, "Note for the AI", note)),
     el("div", { class: "row drawing-buttons" }, go, view, pinBtn), status);
+  // 2026-12-05 (T1, off-switch walk): with the AI off, say so up front - not after a picture and a 10-30 s wait
+  if (q.ai_off) {
+    go.disabled = true;
+    status.replaceChildren(el("p", { class: "note warn small", id: "quick-drawing-off" }, q.ai_off));
+  }
   let urls = [], pinned = null;
   const unpin = () => { if (pinned) { pinned.remove(); pinned = null; } };
   files.addEventListener("change", () => {
@@ -2006,12 +2186,80 @@ function showQuickResult(box, r, mod) {
       el("thead", {}, el("tr", {}, el("th", {}, "Item"), el("th", {}, "Qty"), el("th", {}, "Line total"))),
       el("tbody", {}, lines.map(l => el("tr", {}, el("td", {}, l.description), el("td", {}, l.quantity + " " + l.unit),
         el("td", { class: "money" }, money(l.total_cents)))))) : null,
-    r.next_step && r.next_step.say ? el("p", { class: "note" }, r.next_step.say) : null,
+    ...quickNextStep(r, mod),
     el("div", { class: "row" },
-      // Sprint 4: a new quick quote is a Director job - its page carries on to approve, send and convert.
-      r.job ? el("a", { class: "primary button", href: "#/jobs/" + r.job.id, id: "quick-next" }, "Next: approve and send →") : null,
+      // Sprint 4: a new quick quote is a Director job - its page carries on to approve, send and convert. When the
+      // quote can be approved and sent right here (U4), the job page is the second way, not the main one.
+      r.job ? el("a", { class: quickCanSend(r) ? "button" : "primary button", href: "#/jobs/" + r.job.id, id: "quick-next" },
+                 quickNextLabel(r)) : null,
       el("a", { class: r.job ? "button" : "primary button", href: "#/projects/" + r.id, id: "quick-open" }, "Open the project"),
       el("a", { class: "button", href: "#/quick" }, "Another quick estimate"))));
+}
+
+// 2026-12-04 (David, UX review U4): a quick quote the person may approve is approved and sent from the price itself -
+// customer email, the ticks it needs, "✓ Approve and send" (asks first, like every send) - instead of a second page.
+function quickCanSend(r) {
+  const ns = r.next_step || {};
+  // T1 (2026-12-04): a quote waiting for review too - the owner, a manager or a staff member signs off, approves and sends in one go
+  return !!(r.job && (ns.approval || ns.stage === "approve" || ns.stage === "review") && mayDoStep(ns));
+}
+
+// T3 (2026-12-04): the way to the job page names the step it leads to
+function quickNextLabel(r) {
+  if (quickCanSend(r)) return "Open the job page";
+  const st = (r.next_step || {}).stage;
+  return st === "review" ? "Next: review and approve →" : "Next: approve and send →";
+}
+
+function quickNextStep(r, mod) {
+  const ns = r.next_step || {};
+  if (!quickCanSend(r)) {
+    const text = sayFor(ns);
+    return [text ? el("p", { class: "note", id: "quick-say" }, text) : null,
+            ...noticesOf(ns).map(n => noticeEl(n, mod.id))].filter(Boolean);
+  }
+  const j = { job: r.job };
+  const ticks = [];
+  let checklist = null, samples = null;
+  if (ns.checklist && ns.checklist.length) {
+    checklist = el("input", { type: "checkbox", id: "quick-checklist" });
+    ticks.push(el("label", { class: "check" }, checklist, " Checked: " + ns.checklist.join("; ")));
+  }
+  if (ns.sample_prices && ns.sample_prices.length) {
+    samples = el("input", { type: "checkbox", id: "quick-samples" });
+    ticks.push(samplePricesCheck(samples, ns, mod.id));
+  }
+  const todo = ["Enter the customer's email"].concat(checklist ? ["tick Checked"] : [],
+    samples ? ["tick “Use the sample prices anyway”"] : []);
+  const label = ns.stage === "review" ? "✓ Sign off, approve and send" : "✓ Approve and send";   // T1: names the review
+  const say = el("p", { class: "note", id: "quick-say" },
+    (ns.stage === "review" ? "Check the lines and the notes below. " : "") + todo.join(", ") + ", then press " + label + ".");
+  const to = el("input", { type: "email", id: "quick-send-to", value: ns.send_to || "", placeholder: "customer@example.com",
+                           "aria-label": "Customer email" });
+  const msg = el("div", { id: "job-message", role: "status" });
+  const go = el("button", { class: "primary", type: "button", id: "quick-approve-send" }, label);
+  const controls = el("div", { id: "quick-send-box" }, ...ticks,
+    el("div", { class: "row" }, el("label", {}, "Customer email", to), go));
+  j.after = async (notes, r2) => {               // the Director's answer, shown here instead of opening the job page
+    if (r2 && r2.job) j.job = r2.job;
+    if (j.chose) { location.hash = "#/jobs/" + j.job.id; return; }   // an option was picked: the price changed
+    const ns2 = (r2 && r2.next_step) || {};
+    const sent = r2 && r2.job && ns2.stage === "follow_up";
+    if (sent) controls.hidden = true;
+    msg.replaceChildren(...(notes || []).map(n => el("p", { class: "note warn" }, peopleText(n))),
+      el("p", { class: sent ? "ok" : "note", id: "quick-sent" }, (sent ? "✅ " : "") + sayFor(ns2)));
+    const hint = $("quick-next-hint");
+    if (hint && sent) hint.textContent = "Sent. Next: when the customer answers, record it on the job page.";
+  };
+  go.addEventListener("click", () => {
+    if (!to.value.trim()) { msg.replaceChildren(el("p", { class: "error" }, "Enter the customer's email address.")); to.focus(); return; }
+    step(j, { approve: true, checklist_done: checklist ? checklist.checked : false, ...(ns.stage === "review" ? { reviewed: true } : {}),
+              confirm_sample_prices: samples ? samples.checked : false, send: true, send_to: to.value.trim() }, msg);
+  });
+  const opts = optionsControls(j, ns, msg);
+  if (opts) controls.querySelector(".row").append(opts.button);
+  return [say, ...noticesOf(ns).map(n => noticeEl(n, mod.id)), controls,
+          ...(opts ? [opts.box] : []), msg];
 }
 
 // ------------------------------------------------------------------ Price Book (Sprint 3, basic)
@@ -2023,7 +2271,9 @@ async function renderPriceBook(main, screen) {
   const [book, mods, marks] = await Promise.all([
     api("GET", "/price-book?" + (moduleId ? "module_id=" + encodeURIComponent(moduleId) + "&" : "") + (samples ? "samples_only=1" : "")),
     api("GET", "/modules"), api("GET", "/price-book/markups")]);
-  const parts = [el("div", { class: "page-head" }, el("h2", {}, screen.label), helpLink("price_book")),
+  const parts = [el("div", { class: "page-head" }, el("h2", {}, screen.label),
+      el("div", { class: "row" }, el("a", { class: "button", href: "#/assemblies", id: "pb-assemblies" }, "🧩 Company assemblies"),
+        helpLink("price_book"))),
     el("p", { class: "muted" }, "Your costs per unit. Prices marked sample are placeholders shipped with a trade — set your own before sending bids. " +
       "Changing a price never changes a bid already made."),
     book.samples_left ? el("p", { class: "note warn", id: "samples-left" }, book.samples_left + " price(s) here are still samples.") : null,
@@ -2107,8 +2357,20 @@ async function renderPriceBook(main, screen) {
 
 // 2026-11-30 (David): "show an example picture of each price book material" - the picture (click it to see it big),
 // ＋ Add picture / Change, and Remove for one of yours. Photos are shrunk to 800 px in the browser before sending.
+// 2026-12-04 (David): "support Ctrl V for paste when the user is just snipping a picture from the web" - click the item's
+// picture area (it outlines) and press Ctrl+V, or press 📋 Paste. A snip, a "Copy image" from a web page, or a copied
+// picture file all work; it is shrunk to 800 px like any photo.
+function clipboardImage(dt) {
+  for (const it of (dt && dt.items) || []) {
+    if (it.kind === "file" && /^image\//.test(it.type)) return it.getAsFile();
+  }
+  for (const f of (dt && dt.files) || []) if (/^image\//.test(f.type)) return f;
+  return null;
+}
+
 function pictureControls(ref, pic, label, imgClass) {
-  const box = el("span", { class: "pic-controls", "data-picture": ref });
+  const box = el("span", { class: "pic-controls", "data-picture": ref, tabindex: "0",
+                           title: "Click here, then press Ctrl+V to paste a picture you copied or snipped" });
   const file = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true, "data-picture-file": ref,
                              "aria-label": "Picture for " + label });
   const add = el("button", { type: "button", class: "link-btn", "data-picture-add": ref,
@@ -2119,9 +2381,7 @@ function pictureControls(ref, pic, label, imgClass) {
   const rm = pic && pic.source === "yours"
     ? el("button", { type: "button", class: "link-btn", "data-picture-remove": ref, title: "Take your picture off" }, "Remove") : null;
   add.addEventListener("click", () => file.click());
-  file.addEventListener("change", async () => {
-    const f = file.files && file.files[0];
-    if (!f) return;
+  const send = async f => {
     add.disabled = true;
     try {
       const image = await shrinkDrawing(f, 800);
@@ -2129,6 +2389,28 @@ function pictureControls(ref, pic, label, imgClass) {
       toast(r.message || "Picture saved");
       route();
     } catch (e) { if (e.status !== 401) toast(e.message || String(e)); } finally { add.disabled = false; }
+  };
+  file.addEventListener("change", () => { const f = file.files && file.files[0]; if (f) send(f); });
+  box.addEventListener("paste", ev => {
+    const f = clipboardImage(ev.clipboardData);
+    if (!f) { toast("There's no picture to paste. Copy or snip a picture first, then press Ctrl+V here."); return; }
+    ev.preventDefault();
+    send(f);
+  });
+  const paste = el("button", { type: "button", class: "link-btn", "data-picture-paste": ref,
+                               title: "Paste a picture you copied or snipped (or click the picture area and press Ctrl+V)" }, "📋 Paste");
+  paste.addEventListener("click", async () => {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) throw new Error("no clipboard read");
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find(t => /^image\//.test(t));
+        if (type) { send(new File([await item.getType(type)], "the pasted picture", { type })); return; }
+      }
+      toast("There's no picture on the clipboard. Copy or snip one first.");
+    } catch (e) {                                   // the browser won't let the page read it: Ctrl+V still works
+      box.focus();
+      toast("Press Ctrl+V now to paste the picture here.");
+    }
   });
   if (rm) rm.addEventListener("click", async () => {
     rm.disabled = true;
@@ -2138,7 +2420,7 @@ function pictureControls(ref, pic, label, imgClass) {
   // 2026-12-02 (David): 📷 Camera beside 🖼 Add picture - a photo straight from the phone's camera
   const cam = cameraButton(file, "pic-camera-" + String(ref).replace(/[^A-Za-z0-9_-]/g, "_"),
                            "Take a photo of this item with the phone's camera", "link-btn");
-  box.append(...[img, img ? " " : null, add, " ", cam, rm ? " " : null, rm, file].filter(Boolean));
+  box.append(...[img, img ? " " : null, add, " ", paste, " ", cam, rm ? " " : null, rm, file].filter(Boolean));
   return box;
 }
 
@@ -2565,6 +2847,13 @@ async function renderPlanSet(main, id) {
       done => { toast(done.summary || "Plan set removed."); go("#/plans"); }, "plan-remove"));
     parts.push(el("div", { class: "row" }, del));
   }
+  if (r.can_edit && ps.status === "processed") {
+    // 2026-12-03 takeoff parity: bring in a takeoff done in Bluebeam, PlanSwift or zzTakeoff as proposed measurements.
+    const imp = el("button", { class: "button", type: "button", id: "plan-import-takeoff" }, "📥 Import a takeoff…");
+    imp.addEventListener("click", () => importTakeoffDialog(msg, id, ps, tradeMods));
+    parts.push(el("div", { class: "row" }, imp, el("span", { class: "muted small" },
+      "Bluebeam measurements saved in this PDF, or a PlanSwift / zzTakeoff / Bluebeam CSV or Excel export.")));
+  }
   parts.push(msg);
   if (ps.status === "processing") {
     parts.push(el("p", { class: "note", id: "plan-processing" }, "⏳ The plan engine is reading the sheets. This page updates by itself."));
@@ -2651,7 +2940,12 @@ async function renderPlanSet(main, id) {
         askConfirm(msg, del, "/sheets/" + s.id + "/remove", {},
           done => { toast(done.summary || "Sheet removed."); route(); }, "sheet-remove");
       });
-      return el("td", {}, del);
+      // 2026-12-03: fix a title block that was read wrong; the fix is kept when the plans are read again.
+      const ren = el("button", { class: "button small", type: "button", "data-rename-sheet": s.id,
+        "aria-label": "Rename sheet " + (s.sheet_no || ("page " + s.page_no)),
+        title: "Fix this sheet's number, title or discipline" }, "✏️");
+      ren.addEventListener("click", ev => { ev.stopPropagation(); renameSheetForm(msg, id, s); });
+      return el("td", {}, ren, del);
     };
     parts.push(el("table", { class: "list clickable", id: "sheets" },
       el("thead", {}, el("tr", {}, el("th", {}, "Page"), el("th", {}, "Sheet"), el("th", {}, "Title"), el("th", {}, "Discipline"),
@@ -2820,7 +3114,8 @@ async function renderSheet(main, id) {
     stage.append(placeBox(el("div", { class: "vp-box" + (v.measurable ? "" : v.is_nts ? " nts" : " unscaled"), "data-vp": v.id },
       el("span", {}, (v.label || "View") + " · " + scaleLabel(v))), v.bbox, s));
   }
-  const parts = [...head];
+  const parts = [...head, el("p", { class: "muted", id: "presence-line", role: "status" })];
+  startPresence(r.plan_set.estimate_id, id);                         // 2026-12-04 F9: who else is on which sheet
   if (canOpen("takeoffs")) {
     parts.push(el("p", {}, el("a", { class: "button", id: "sheet-review", href: "#/takeoffs/" + r.plan_set.estimate_id + "?sheet=" + s.id },
       "📏 Measure from plans (takeoff)")));
@@ -2839,6 +3134,7 @@ async function renderSheet(main, id) {
   } else {
     parts.push(el("p", { class: "muted" }, "This sheet has no image yet."));
   }
+  parts.push(sheetComments(id, s.has_image ? stage : null));          // 2026-12-04 F9: comments pinned on the sheet
   parts.push(el("h3", {}, "Views and scales"), viewportTable(r, s, stage, img, msg), msg);
   main.replaceChildren(...parts);
 }
@@ -3094,7 +3390,10 @@ function scaleControls(v, s, stage, img, msg) {
   });
   const cal = el("button", { class: "button", type: "button", "data-calibrate": v.id }, "📏 Calibrate…");
   cal.addEventListener("click", () => startCalibration(v, s, stage, img, msg));
-  return el("div", { class: "row" }, note, set, cal);
+  const dim = el("button", { class: "button", type: "button", "data-scale-dim": v.id,
+    title: "Click a written dimension; the scale comes from it and the other dimensions check it" }, "🎯 From a dimension…");
+  dim.addEventListener("click", () => startDimensionPick(v, s, stage, img, msg, dim));
+  return el("div", { class: "row" }, note, set, cal, dim);
 }
 
 // Two-point calibration: click both ends of something whose real length you know, then type that length.
@@ -3135,6 +3434,221 @@ function startCalibration(v, s, stage, img, msg) {
   stage.addEventListener("click", onClick);
 }
 
+// ------------------------------------------------------------------ Takeoff parity, Phase 1 (2026-12-03)
+// Scale from one click: pick a written dimension in the view; the server measures its line, sets the scale, and checks
+// it against the other dimensions on the sheet. It asks first and says when they don't agree.
+function startDimensionPick(v, s, stage, img, msg, btn) {
+  if (!img.src) { msg.replaceChildren(el("p", { class: "error" }, "Wait for the sheet image to load.")); return; }
+  for (const m of stage.querySelectorAll(".cal-dot")) m.remove();
+  stage.classList.add("calibrating");
+  const stop = el("button", { class: "button", type: "button", id: "dim-cancel" }, "Cancel");
+  msg.replaceChildren(el("p", { class: "note", id: "dim-help" }, "Click on a written dimension in " + (v.label || "this view") +
+    " (a dimension line with its number, e.g. 24'-0\"). Longer dimensions give a better scale. ", stop));
+  stage.scrollIntoView({ block: "nearest" });
+  const onClick = ev => {
+    const box = img.getBoundingClientRect();
+    if (ev.clientX < box.left || ev.clientX > box.right || ev.clientY < box.top || ev.clientY > box.bottom) return;
+    stage.removeEventListener("click", onClick);
+    stage.classList.remove("calibrating");
+    const x = (ev.clientX - box.left) / box.width * parseFloat(s.width);
+    const y = (ev.clientY - box.top) / box.height * parseFloat(s.height);
+    stage.append(placeBox(el("div", { class: "cal-dot" }), [x, y, x, y], s));
+    const ask = el("div", { id: "dim-confirm" });
+    msg.replaceChildren(ask);
+    askThen(ask, btn, "/viewports/" + v.id + "/scale-from-dimension",
+      { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 },
+      r => "Scale set: 1″ = " + r.scale_ratio + "″" + (r.status === "calibrated_unchecked"
+        ? " (no other dimension on the sheet to check it against)." : ", checked against the other dimensions."), "dim");
+  };
+  stop.addEventListener("click", () => { stage.removeEventListener("click", onClick); stage.classList.remove("calibrating");
+    msg.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing changed.")); });
+  stage.addEventListener("click", onClick);
+}
+
+// Fix a sheet whose title block was read wrong. Kept by plan set and page, so reading the plans again keeps it.
+function renameSheetForm(msg, planSetId, s) {
+  const no = el("input", { id: "rename-sheet-no", maxlength: 40, value: s.sheet_no || "", "aria-label": "Sheet number" });
+  const title = el("input", { id: "rename-sheet-title", maxlength: 200, value: s.title || "", "aria-label": "Sheet title" });
+  const kinds = [...new Set([...Object.keys(DISCIPLINE_ICON), s.discipline].filter(Boolean))];
+  const disc = el("select", { id: "rename-sheet-discipline", "aria-label": "Discipline" },
+    kinds.map(d => el("option", { value: d, selected: d === s.discipline }, ((DISCIPLINE_ICON[d] || "") + " " + words(d)).trim())));
+  const save = el("button", { class: "primary", type: "button", id: "rename-sheet-save" }, "Save…");
+  const cancel = el("button", { class: "button", type: "button", id: "rename-sheet-cancel" }, "Cancel");
+  const ask = el("div", { id: "rename-sheet-confirm" });
+  msg.replaceChildren(el("div", { class: "card section", id: "rename-sheet-box" },
+    el("p", {}, "Fix page " + s.page_no + "'s name. Your fix stays when the plans are read again."),
+    el("div", { class: "row" }, el("label", {}, "Sheet ", no), el("label", {}, "Title ", title),
+      el("label", {}, "Discipline ", disc), save, cancel), ask));
+  no.focus();
+  cancel.addEventListener("click", () => msg.replaceChildren());
+  save.addEventListener("click", () => {
+    const ch = { sheet_id: s.id };
+    if (no.value.trim() !== (s.sheet_no || "")) ch.sheet_no = no.value.trim();
+    if (title.value.trim() !== (s.title || "")) ch.title = title.value.trim();
+    if (disc.value !== (s.discipline || "")) ch.discipline = disc.value;
+    if (Object.keys(ch).length === 1) { ask.replaceChildren(el("p", { class: "muted" }, "Nothing changed.")); return; }
+    askThen(ask, save, "/plan-sets/" + planSetId + "/rename-sheets", { changes: [ch] }, () => "Sheet renamed.", "rename");
+  });
+}
+
+// Import a takeoff done elsewhere (spec F6): Bluebeam measurement markups saved in this plan set's PDF, or a PlanSwift /
+// zzTakeoff / Bluebeam summary CSV or Excel export. Everything comes in PROPOSED; nothing is priced until approved.
+function importTakeoffDialog(msg, planSetId, ps, tradeMods) {
+  const isPdf = /\.pdf$/i.test(ps.file || ps.original_name || "");
+  const file = el("input", { type: "file", id: "import-takeoff-file", accept: ".csv,.txt,.xlsx,.xlsm" });
+  const fromFile = el("button", { class: "button", type: "button", id: "import-takeoff-read-file" }, "Read the export…");
+  const fromPdf = isPdf ? el("button", { class: "button", type: "button", id: "import-takeoff-read-pdf" },
+    "Read Bluebeam markups in this PDF…") : null;
+  const out = el("div", { id: "import-takeoff-preview", "data-estimate": ps.estimate_id || "" });
+  msg.replaceChildren(el("div", { class: "card section", id: "import-takeoff-box" },
+    el("h3", {}, "📥 Import a takeoff"),
+    el("p", { class: "muted" }, "Measurements come in as proposed — a person approves them before anything is priced. " +
+      "Names you match to a trade question are remembered for next time."),
+    isPdf ? el("div", { class: "row" }, fromPdf, el("span", { class: "muted small" }, "areas, lengths and counts saved by Bluebeam")) : null,
+    el("div", { class: "row" }, el("label", {}, "Export file ", file), fromFile,
+      el("span", { class: "muted small" }, "CSV or Excel from PlanSwift, zzTakeoff or Bluebeam's Markups list")),
+    out));
+  if (fromPdf) fromPdf.addEventListener("click", () => previewImport(out, planSetId, {}, tradeMods, {}, null));
+  fromFile.addEventListener("click", async () => {
+    const f = file.files && file.files[0];
+    if (!f) { out.replaceChildren(el("p", { class: "error" }, "Choose the CSV or Excel file first.")); file.focus(); return; }
+    fromFile.disabled = true;
+    out.replaceChildren(el("p", { class: "muted" }, "Uploading " + f.name + "…"));
+    try {
+      const st = await uploadTakeoffExport(planSetId, f);
+      const need = !st.found_columns || !st.found_columns.name || !st.found_columns.qty;
+      if (need) importColumnPicker(out, planSetId, { file_path: st.stage_id }, tradeMods, st.columns, st.found_columns || {});
+      else previewImport(out, planSetId, { file_path: st.stage_id }, tradeMods, {}, null);
+    } catch (e) { if (e.status !== 401) out.replaceChildren(errorBox(e)); }
+    fromFile.disabled = false;
+  });
+}
+
+// The export's column names weren't recognised: let the person say which column is which.
+function importColumnPicker(out, planSetId, source, tradeMods, headers, found) {
+  const fields = [["name", "Item name", true], ["qty", "Quantity", true], ["unit", "Unit", false], ["page", "Page or sheet", false]];
+  const pick = {};
+  const row = fields.map(([f, label, must]) => {
+    pick[f] = el("select", { id: "import-col-" + f, "aria-label": label },
+      [el("option", { value: "" }, must ? "— choose —" : "— none —"),
+        ...headers.map(h => el("option", { value: h, selected: found[f] === h }, h))]);
+    return el("label", {}, label + " ", pick[f]);
+  });
+  const go1 = el("button", { class: "primary", type: "button", id: "import-col-go" }, "Check the import…");
+  out.replaceChildren(el("p", {}, "Which columns hold the item name and the quantity?"), el("div", { class: "row" }, ...row, go1));
+  go1.addEventListener("click", () => {
+    const cols = {};
+    for (const [f] of fields) if (pick[f].value) cols[f] = pick[f].value;
+    if (!cols.name || !cols.qty) { pick[cols.name ? "qty" : "name"].focus(); return; }
+    previewImport(out, planSetId, source, tradeMods, {}, cols);
+  });
+}
+
+// Preview (asks first), let the person match unmatched names, then import with confirm.
+async function previewImport(out, planSetId, source, tradeMods, mapping, columns) {
+  const path = "/plan-sets/" + planSetId + "/import-takeoff";
+  const body = () => ({ ...source, mapping, ...(columns ? { columns } : {}) });
+  out.replaceChildren(el("p", { class: "muted" }, "Reading the takeoff…"));
+  let r;
+  try { r = await api("POST", path, body()); }
+  catch (e) {
+    if (e.status === 401) return;
+    const cols = e.body && e.body.columns;
+    if (Array.isArray(cols) && cols.length) { importColumnPicker(out, planSetId, source, tradeMods, cols, columns || {}); return; }
+    out.replaceChildren(errorBox(e)); return;
+  }
+  const parts = [];
+  if (r.question || r.message) parts.push(el("p", {}, el("strong", {}, r.question || r.message)));
+  const to = r.to_import || [];
+  if (to.length) {
+    parts.push(el("table", { class: "list", id: "import-to-import" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Item"), el("th", {}, "Quantity"), el("th", {}, "Page"),
+        el("th", {}, "Goes to"), el("th", {}, "Matched"))),
+      el("tbody", {}, to.map(t => el("tr", { "data-name": t.name },
+        el("td", {}, t.name + (t.markups > 1 ? " (" + t.markups + " markups)" : "")),
+        el("td", {}, t.qty + " " + (t.unit || "")),
+        el("td", {}, t.page || "—"),
+        el("td", {}, words(t.trade) + " · " + words(t.feeds)),
+        el("td", {}, t.matched_by === "guess" ? el("span", { class: "status sample", title: "Check this match" }, "guess")
+          : words(t.matched_by)))))));
+    if (r.more) parts.push(el("p", { class: "muted small" }, "…and " + r.more + " more."));
+  }
+  // Names not matched to a trade question: pick the trade and question, or leave them out.
+  const choices = {};
+  const um = r.unmapped || [];
+  if (um.length) {
+    parts.push(el("h4", {}, "Not matched yet"));
+    parts.push(el("table", { class: "list", id: "import-unmapped" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Item"), el("th", {}, "Quantity"), el("th", {}, "Trade"), el("th", {}, "Question"))),
+      el("tbody", {}, um.map(u => {
+        const trade = el("select", { class: "import-map-trade", "data-name": u.name, "aria-label": "Trade for " + u.name },
+          [el("option", { value: "" }, "— leave it out —"), ...tradeMods.map(m => el("option", { value: m.id }, m.name))]);
+        const qcell = el("td", {});
+        choices[u.name] = { trade, q: null };
+        trade.addEventListener("change", async () => {
+          choices[u.name].q = null;
+          qcell.replaceChildren();
+          if (!trade.value) return;
+          let qs = [];
+          try { qs = ((await api("GET", "/modules/" + encodeURIComponent(trade.value) + "/questions")).questions || [])
+            .filter(q => q.unit || q.type === "number" || q.type === "integer"); } catch (e) { qs = []; }
+          const q = qs.length
+            ? el("select", { class: "import-map-question", "aria-label": "Question for " + u.name },
+              qs.map(x => el("option", { value: x.id }, (x.label || x.id) + (x.unit ? " (" + x.unit + ")" : ""))))
+            : el("input", { class: "import-map-question", maxlength: 64, placeholder: "question id, e.g. ridge_lf",
+              "aria-label": "Question for " + u.name });
+          choices[u.name].q = q;
+          qcell.replaceChildren(q);
+        });
+        return el("tr", { "data-name": u.name }, el("td", {}, u.name), el("td", {}, u.qty + " " + (u.unit || "")),
+          el("td", {}, trade), qcell);
+      }))));
+  }
+  const probs = r.problems || [];
+  if (probs.length) parts.push(el("div", { class: "note warn", id: "import-problems" }, el("p", {}, "Left out:"),
+    el("ul", {}, probs.map(p => el("li", {}, p.name + " — " + p.reason)))));
+  // Rows left out, with why: total and group rows (counted through their items), and rows with no quantity or unit.
+  const skippedRows = r.skipped_rows || [];
+  if (skippedRows.length) parts.push(el("details", { class: "muted small", id: "import-skipped" },
+    el("summary", {}, skippedRows.length + " row(s) left out — why"),
+    el("ul", {}, skippedRows.map(s => el("li", {}, (s.row ? "Row " + s.row + ": " : "") + (s.name || "(no name)") +
+      (s.qty ? " (" + s.qty + ")" : "") + " — " + s.reason)))));
+  const gather = () => {
+    const m = { ...mapping };
+    for (const [name, c] of Object.entries(choices)) {
+      const q = c.q && c.q.value.trim();
+      if (c.trade.value && q) m[name] = c.trade.value + "." + q;
+    }
+    return m;
+  };
+  const again = el("button", { class: "button", type: "button", id: "import-check-again" }, "Check again with my matches");
+  again.addEventListener("click", () => previewImport(out, planSetId, source, tradeMods, gather(), columns));
+  const btns = [];
+  if (um.length) btns.push(again);
+  if (r.needs_confirmation) {
+    const yes = el("button", { class: "primary", type: "button", id: "import-confirm" },
+      "Import " + to.length + (r.more ? "+" : "") + " as proposed");
+    yes.addEventListener("click", async () => {
+      const m = gather();
+      if (JSON.stringify(m) !== JSON.stringify(mapping)) { previewImport(out, planSetId, source, tradeMods, m, columns); return; }
+      yes.disabled = again.disabled = true;
+      try {
+        const done = await api("POST", path, { ...body(), confirm: true });
+        toast("Imported " + done.imported + " measurement(s) as proposed.");
+        const est = done.estimate_id || out.dataset.estimate;
+        out.replaceChildren(el("p", {}, "✅ Imported " + done.imported + " measurement(s). They wait for approval on the takeoff screen. "),
+          est && canOpen("takeoffs") ? el("a", { class: "button", id: "import-open-takeoff", href: "#/takeoffs/" + est }, "📏 Review the takeoff") : null);
+      } catch (e) { yes.disabled = again.disabled = false; if (e.status !== 401) out.append(errorBox(e)); }
+    });
+    btns.unshift(yes);
+  }
+  const cancel = el("button", { class: "button", type: "button", id: "import-cancel" }, "Cancel");
+  cancel.addEventListener("click", () => out.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing imported.")));
+  btns.push(cancel);
+  parts.push(el("div", { class: "row" }, ...btns));
+  out.replaceChildren(...parts);
+}
+
 // ------------------------------------------------------------------ Help link ("?" on each screen, Sprint 4)
 function helpLink(screenId) {
   // Sprint 18: "?" opens the help panel (guides for this screen + Replay tour) without leaving
@@ -3153,7 +3667,7 @@ function helpLink(screenId) {
 // ------------------------------------------------------------------ Jobs board (Sprint 4, quick lane)
 const LANES = [["needs_triage", "Needs a decision"], ["project", "Projects"], ["quick_quote", "Quick quotes"],
                ["standard_estimate", "Standard estimates"], ["full_takeoff", "Measure from plans"]];
-const WAITING = { user: "you", approver: "an approver", staff: "office staff", customer: "the customer", feature: "a later feature" };
+const WAITING = { user: "you", approver: "an approver", staff: "a staff member", review: "a second check", customer: "the customer", feature: "a later feature" };
 
 async function renderJobs(main) {
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -3246,6 +3760,11 @@ async function renderJob(main, id) {
     parts.push(box);
     nextStepBox(box, j, ns);
   }
+  // A3 (2026-12-05): the company's own assemblies that fit this job, one click to add (shown until added)
+  const offers = (j.assembly_offers || []).filter(a => !a.added);
+  if (offers.length) parts.push(el("div", { class: "card section", id: "job-assembly-offers" },
+    el("p", {}, "🧩 Your own assembl" + (offers.length > 1 ? "ies fit" : "y fits") + " this job: "),
+    el("div", { class: "row" }, offers.map(a => el("a", { class: "button", href: a.route, "data-offer": a.key }, "Add " + a.name)))));
   if (j.bid) {
     parts.push(el("div", { class: "card section", id: "job-bid" }, el("strong", {}, "Quote " + j.bid.number),
       " · " + words(j.bid.status) + " · " + money(j.bid.total_cents) + (j.bid.sent_to ? " · sent to " + j.bid.sent_to : ""),
@@ -3264,8 +3783,12 @@ async function renderJob(main, id) {
 function nextStepBox(box, j, ns, notes) {
   const done = j.job.state === "done" || j.job.state === "cancelled";
   const kids = [el("strong", {}, done ? "Finished" : "Next step")];
-  for (const n of notes || []) kids.push(el("p", { class: "note warn" }, n));
-  if (ns.say) kids.push(el("p", { id: "job-say" }, ns.say));
+  for (const n of notes || []) kids.push(el("p", { class: "note warn" }, peopleText(n)));
+  if (ns.say || ns.show) kids.push(el("p", { id: "job-say" }, sayFor(ns)));
+  // U6 (2026-12-04): the next step is one line; the total, limits and warnings are notices under it
+  if (!done && noticesOf(ns).length) {
+    kids.push(el("div", { id: "job-notices" }, noticesOf(ns).map(n => noticeEl(n, j.job.module_id))));
+  }
     if (ns.error) kids.push(el("p", { class: "error" }, "The last step didn't work (" + idWords(ns.error) + ")."));
   const msg = el("div", { id: "job-message", role: "status" });
   if (!done) kids.push(...nextControls(j, ns, msg));
@@ -3275,6 +3798,50 @@ function nextStepBox(box, j, ns, notes) {
   }
   kids.push(msg);
   box.replaceChildren(...kids);
+}
+
+// "Use the sample prices anyway" (2026-12-04, UX review U3): the prices by their line, not the price-book key, and a
+// link to set your own in the Price Book (that trade's samples).
+function samplePricesCheck(box, ns, moduleId) {
+  const named = (ns.sample_items && ns.sample_items.length) ? ns.sample_items : ns.sample_prices;
+  return el("label", { class: "check", id: box.id + "-label" }, box, " Use the sample prices anyway (" + named.join(", ") + ")",
+    " · ", el("a", { href: "#/price_book?" + new URLSearchParams({ module: moduleId || "", samples: "1" }), id: box.id + "-set" },
+      "Set your prices"));
+}
+
+// Good / better / best (2026-12-04, UX review U1): the Director offers options on the quote; this is the button that
+// does it (scenarios=true), then the priced options with "Use this one" (choose_scenario). Returns {button, box} or null.
+function optionsControls(j, ns, msg) {
+  const mids = ns.offer_options || [];
+  if (!mids.length) return null;
+  const box = el("div", { id: "job-options" });
+  const button = el("button", { class: "button", type: "button", id: "job-options-price",
+                                title: "Price a good, better and best version so the customer can choose" },
+    "➕ Add good / better / best options");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    box.replaceChildren(el("p", { class: "muted" }, "Pricing the options…"));
+    try {
+      const r = await api("POST", "/jobs/" + j.job.id + "/next", { scenarios: true, scenario_module: mids[0], rev: j.job.rev });
+      if (r.job) j.job = r.job;
+      const opts = r.scenarios || [];
+      box.replaceChildren(el("table", { class: "list", id: "job-options-table" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Option"), el("th", {}, "Total"), el("th", {}, ""))),
+        el("tbody", {}, opts.map(o => el("tr", { "data-option": o.id }, el("td", {}, o.label),
+          el("td", { class: "money" }, money(o.total_cents)),
+          el("td", {}, o.current || o.chosen ? el("span", { class: "status" }, "this quote")
+            : el("button", { class: "button", type: "button", "data-use-option": o.id,
+                             onclick: () => { j.chose = true; step(j, { choose_scenario: o.id, scenario_module: o.module_id || mids[0] }, msg); } },
+                "Use this one")))))),
+        el("p", { class: "muted small" }, "All the options are shown on the quote, so the customer can pick. " +
+          "“Use this one” makes that option the quote's price."));
+      button.hidden = true;
+    } catch (e) {
+      if (e.status !== 401) box.replaceChildren(errorBox(e));
+      button.disabled = false;
+    }
+  });
+  return { button, box };
 }
 
 // The Director's next step decides which controls show: questions, a module choice, approve, send, won/lost, convert.
@@ -3312,7 +3879,7 @@ function nextControls(j, ns, msg) {
     }
     if (ns.sample_prices && ns.sample_prices.length) {
       samples = el("input", { type: "checkbox", id: "job-samples" });
-      checks.push(el("label", { class: "check" }, samples, " Use the sample prices anyway (" + ns.sample_prices.join(", ") + ")"));
+      checks.push(samplePricesCheck(samples, ns, j.job.module_id));
     }
     const roles = ns.approver_roles || [];
     const mayApprove = !roles.length || roles.includes(state.me.role);
@@ -3320,14 +3887,30 @@ function nextControls(j, ns, msg) {
                                    title: mayApprove ? null : "Only " + roles.join(" or ") + " can approve this" }, "✓ Approve");
     approve.addEventListener("click", () => step(j, { approve: true, checklist_done: checklist ? checklist.checked : false,
                                                       confirm_sample_prices: samples ? samples.checked : false }, msg));
-    out.push(...checks, el("div", { class: "row" }, approve,
+    const opts = optionsControls(j, ns, msg);
+    out.push(...checks, el("div", { class: "row" }, approve, opts ? opts.button : null,
       mayApprove ? null : el("span", { class: "muted" }, "Waiting for " + roles.join(" or ") + " to approve.")));
+    if (opts) out.push(opts.box);
   }
   if (ns.stage === "review" || ns.reviewer_roles) {
     const ok = (ns.reviewer_roles || []).includes(state.me.role);
-    const sign = el("button", { class: "primary", type: "button", id: "job-review", disabled: !ok }, "Sign off the review");
+    // 2026-12-04 (David approved UX review T1): the owner, a manager or a staff member signs off and approves in one step (the Director
+    // allows reviewed + approve together); signing off alone stays as the second choice
+    let samples = null;
+    if (ok && ns.sample_prices && ns.sample_prices.length) {
+      samples = el("input", { type: "checkbox", id: "job-samples" });
+      out.push(samplePricesCheck(samples, ns, j.job.module_id));
+    }
+    const both = el("button", { class: "primary", type: "button", id: "job-review-approve", disabled: !ok },
+      "✓ Sign off and approve");
+    both.addEventListener("click", () => step(j, { reviewed: true, approve: true,
+                                                    confirm_sample_prices: samples ? samples.checked : false }, msg));
+    const sign = el("button", { class: "button", type: "button", id: "job-review", disabled: !ok }, "Sign off the review only");
     sign.addEventListener("click", () => step(j, { reviewed: true }, msg));
-    out.push(el("div", { class: "row" }, sign, ok ? null : el("span", { class: "muted" }, "An owner or reviewer signs this off.")));
+    const opts = ok ? optionsControls(j, ns, msg) : null;
+    out.push(el("div", { class: "row" }, both, sign, opts ? opts.button : null,
+      ok ? null : el("span", { class: "muted" }, "The owner, a manager or a staff member signs this off.")));
+    if (opts) out.push(opts.box);
   }
   if (ns.bid_id && ns.stage !== "follow_up" && !ns.follow_up_on && j.bid && j.bid.status === "draft") {
     const to = el("input", { type: "email", id: "job-send-to", value: ns.send_to || "", placeholder: "customer@example.com",
@@ -3576,13 +4159,19 @@ function followChanges(card, eid) {
 // project page, folded into one line that says the next step; open it for the checklist and the buttons. Open or
 // folded is remembered while the app is open.
 let DIRECTOR_OPEN = true;
-function directorGuide(eid) {
+// 2026-12-05 (human-style step 5): on 📏 Measure the open Director card was ~750 px tall and pushed the plan below the
+// bottom of a laptop screen - the person landed on Measure and saw no plan. There it starts folded (its folded line
+// still shows the next step) and remembers its own open / folded.
+let DIRECTOR_OPEN_MEASURE = false;
+function directorGuide(eid, where) {
+  const onMeasure = where === "measure";
   const panel = directorPanel(eid);
   panel.classList.remove("card", "section");
-  const box = el("details", { class: "card section director-guide", id: "director-guide", open: DIRECTOR_OPEN },
+  const box = el("details", { class: "card section director-guide", id: "director-guide",
+                              open: onMeasure ? DIRECTOR_OPEN_MEASURE : DIRECTOR_OPEN },
     el("summary", {}, el("strong", {}, "🧭 Director"), el("span", { class: "muted", id: "director-guide-next" }, " — next step")),
     panel);
-  box.addEventListener("toggle", () => { DIRECTOR_OPEN = box.open; });
+  box.addEventListener("toggle", () => { if (onMeasure) DIRECTOR_OPEN_MEASURE = box.open; else DIRECTOR_OPEN = box.open; });
   // The folded line shows the next step itself, so it guides even when folded.
   new MutationObserver(() => {
     const say = panel.querySelector("#director-say");
@@ -3670,8 +4259,11 @@ async function loadDirectorPanel(card, eid, notes, last) {
     }
     kids.push(box, msgPc);
   }
-  if (ns.say && !pc) kids.push(el("p", { id: "director-say" }, el("strong", {}, ns.say)));
-  else if (ns.say) kids.push(el("p", { class: "muted small" }, "After that: " + ns.say));
+  if (ns.say && !pc) kids.push(el("p", { id: "director-say" }, el("strong", {}, sayFor(ns))));
+  else if (ns.say) kids.push(el("p", { class: "muted small" }, "After that: " + sayFor(ns)));
+  if (!done && !pc && noticesOf(ns).length) {                      // U6: the warnings under the one-line next step
+    kids.push(el("div", { id: "director-notices" }, noticesOf(ns).map(n => noticeEl(n, null))));
+  }
   // 2026-12-02 (David): an older version points to the one that replaced it
   if (ns.newer_estimate_id) kids.push(el("p", {}, el("a", { href: "#/projects/" + ns.newer_estimate_id,
     id: "director-newer-link" }, "Open the newer version (project #" + ns.newer_estimate_id + ") →")));
@@ -3859,7 +4451,21 @@ async function renderBid(main, id) {
 
 function statusButton(b, status, label, msg) {
   const btn = el("button", { class: status === "won" ? "primary" : "button", type: "button", id: "bid-" + status }, label);
+  // 2026-12-05 (human-style step 5, Q1): "Lost" and "Void this quote" sat beside Won and Send and took one click, with
+  // no way back from the page - they ask first now, saying what happens.
+  const ASK = { lost: "Mark " + b.number + " lost? It stays on record for the win / loss report and can't be sent again.",
+                void: "Void " + b.number + "? The customer can't accept it any more and it can't be sent again." };
   btn.addEventListener("click", async () => {
+    if (ASK[status] && !btn.dataset.sure) {
+      const yes = el("button", { class: "primary", type: "button", id: "bid-" + status + "-yes" }, "Yes, " + label.toLowerCase());
+      const no = el("button", { class: "button", type: "button", id: "bid-" + status + "-no" }, "Cancel");
+      msg.replaceChildren(el("div", { class: "confirm", id: "bid-" + status + "-box" }, el("p", {}, el("strong", {}, ASK[status])),
+        el("div", { class: "row" }, yes, no)));
+      no.addEventListener("click", () => msg.replaceChildren());
+      yes.addEventListener("click", () => { btn.dataset.sure = "1"; msg.replaceChildren(); btn.click(); });
+      yes.focus();
+      return;
+    }
     btn.disabled = true;
     try {
       await api("POST", "/bids/" + b.id + "/status", { status });
@@ -3964,6 +4570,345 @@ function markdown(text) {
   return out;
 }
 
+// ------------------------------------------------------------------ Company assemblies (takeoff parity F5, 2026-12-03)
+// The company's own priced recipes beside the trades' built-in ones, and starter kits to copy. Opened from the Price
+// Book. Saving checks the assembly like a trade module and prices it with the default answers before it asks.
+async function renderAssemblies(main, key) {
+  if (key) return renderAssembly(main, key);
+  const r = await api("GET", "/assemblies");
+  const msg = el("div", { id: "asm-message", role: "status" });
+  const parts = [el("p", {}, el("a", { href: "#/price_book" }, "← Price Book")),
+    el("div", { class: "page-head" }, el("h2", {}, "🧩 Company assemblies"), helpLink("price_book")),
+    el("p", { class: "muted" }, "Your own priced recipes — a deck, an AC pad, a bathroom floor. Each line comes from your price book with a quantity " +
+      "worked out from the answers. Add one from a project (🧩 Add an assembly), the Quick estimate's list, or when the Director offers it. " +
+      "You can also ask the AI: \"draft an assembly for a 10x12 composite deck\".")];
+  if (r.can_save) {
+    const make = el("button", { class: "primary", type: "button", id: "asm-new" }, "＋ New assembly…");
+    make.addEventListener("click", () => assemblyEditor(main, null, {
+      name: "", module_id: null, description: "",
+      inputs: [{ label: "Length", type: "number", unit: "ft", default: 10, min: 1 }],
+      components: [{ price_key: "", quantity: "length" }], options: [] }));
+    parts.push(el("div", { class: "row" }, make));
+  }
+  parts.push(msg, el("h3", {}, "Yours"));
+  parts.push(r.company.length ? el("table", { class: "list clickable", id: "asm-list" },
+    el("thead", {}, el("tr", {}, el("th", {}, "Assembly"), el("th", {}, "Trade"), el("th", {}, "Inputs"), el("th", {}, "Lines"),
+      el("th", {}, "Options"), el("th", {}, "Version"), el("th", {}, "Saved"))),
+    el("tbody", {}, r.company.map(a => el("tr", { "data-key": a.key, onclick: () => go("#/assemblies/" + encodeURIComponent(a.key)) },
+      el("td", {}, el("a", { href: "#/assemblies/" + encodeURIComponent(a.key) }, a.name)),
+      el("td", {}, a.module_id ? words(a.module_id) : "—"), el("td", {}, a.inputs), el("td", {}, a.components),
+      el("td", {}, a.options.join(", ") || "—"), el("td", {}, "v" + a.version), el("td", {}, when(a.saved_at) + " · " + a.saved_by)))))
+    : el("div", { class: "card empty", id: "asm-empty" }, "None yet — copy a starter kit below or make a new one."));
+  parts.push(el("h3", {}, "Starter kits"), el("p", { class: "muted small" }, "Ready-made for common jobs. Copy one to make it yours, then change it to fit how you work."));
+  parts.push(el("table", { class: "list", id: "asm-starters" },
+    el("thead", {}, el("tr", {}, el("th", {}, "Starter"), el("th", {}, "Trade"), el("th", {}, "What it is"), el("th", {}, ""))),
+    el("tbody", {}, r.starters.map(s => {
+      const look = el("a", { class: "button small", href: "#/assemblies/" + encodeURIComponent("starter:" + s.key) }, "Look");
+      const copy = el("button", { class: "button small", type: "button", "data-copy": s.key, disabled: !r.can_save }, s.copied ? "Copy again…" : "Copy…");
+      copy.addEventListener("click", () => askThen(msg, copy, "/assemblies/save", { from_starter: s.key },
+        x => "Copied — " + x.name + " is yours now (v" + x.version + ")", "asm"));
+      return el("tr", { "data-starter": s.key }, el("td", {}, s.name + (s.copied ? " ✓" : "")), el("td", {}, words(s.module_id || "")),
+        el("td", { class: "muted small" }, s.description || ""), el("td", {}, look, " ", copy));
+    }))));
+  parts.push(el("h3", {}, "Built into the trades"), el("p", { class: "muted small" },
+    "Each trade is an assembly too (its questions and lines). They're priced from the Quick estimate and the estimate page: ",
+    r.built_in.map(b => b.name).join(", ") + "."));
+  main.replaceChildren(...parts);
+}
+
+function assemblyTables(a) {
+  const inputs = el("table", { class: "list", id: "asm-inputs" },
+    el("thead", {}, el("tr", {}, el("th", {}, "Input"), el("th", {}, "Type"), el("th", {}, "Default"), el("th", {}, "Filled from"))),
+    el("tbody", {}, a.inputs.map(i => el("tr", {}, el("td", {}, i.label + " (" + i.id + ")"),
+      el("td", {}, i.type + (i.unit ? ", " + i.unit : "") + (i.choices ? ": " + i.choices.map(c => c.label).join(" / ") : "")),
+      el("td", {}, String(i.default)), el("td", {}, i.from_measurement ? "takeoff: " + i.from_measurement : "—")))));
+  const comps = el("table", { class: "list", id: "asm-components" },
+    el("thead", {}, el("tr", {}, el("th", {}, "Line"), el("th", {}, "Price book"), el("th", {}, "Quantity"), el("th", {}, "Waste"), el("th", {}, "Only when"))),
+    el("tbody", {}, a.components.map(c => el("tr", {}, el("td", {}, c.description), el("td", {}, el("code", {}, c.price_key)),
+      el("td", {}, el("code", {}, c.quantity), " " + c.unit), el("td", {}, Math.round(parseFloat(c.waste) * 100) + "%"),
+      el("td", {}, c.when ? el("code", {}, c.when) : "—")))));
+  const prev = (a.preview || []);
+  const preview = el("table", { class: "list", id: "asm-preview" },
+    el("thead", {}, el("tr", {}, el("th", {}, "With the default answers"), el("th", {}, "Quantity"), el("th", { class: "money" }, "Cost"))),
+    el("tbody", {}, prev.map(l => el("tr", {}, el("td", {}, l.description + (l.sample_price ? " (sample price)" : "")),
+      el("td", {}, l.quantity + " " + l.unit), el("td", { class: "money" }, money(l.cost_cents))))),
+    el("tfoot", {}, el("tr", {}, el("td", {}, el("strong", {}, "Total before markup")), el("td", {}),
+      el("td", { class: "money" }, el("strong", {}, money(prev.reduce((s, l) => s + l.cost_cents, 0)))))));
+  return [el("h3", {}, "Inputs"), inputs, el("h3", {}, "Lines"), comps,
+    a.options && a.options.length ? el("p", {}, el("strong", {}, "Options: "), a.options.map(o => o.label).join(" · ")) : null,
+    el("h3", {}, "Priced"), preview];
+}
+
+async function renderAssembly(main, key) {
+  const a = await api("GET", "/assemblies/" + encodeURIComponent(key));
+  const msg = el("div", { id: "asm-message", role: "status" });
+  const canSave = state.me && ["owner", "manager", "staff"].includes(state.me.role);
+  const parts = [el("p", {}, el("a", { href: "#/assemblies" }, "← Company assemblies")),
+    el("div", { class: "page-head" }, el("h2", {}, (a.starter ? "Starter: " : "") + a.name), helpLink("price_book")),
+    el("p", { class: "muted" }, (a.module_id ? words(a.module_id) + " · " : "") + (a.description || "") +
+      (a.version ? " · version " + a.version + (a.status === "archived" ? " (archived)" : "") : ""))];
+  if (a.problem) parts.push(el("p", { class: "note warn", id: "asm-problem" }, "It can't be priced right now: " + a.problem));
+  if (a.warnings && a.warnings.length) parts.push(el("p", { class: "note warn" }, a.warnings.join(" · ")));
+  if (canSave) {
+    const row = el("div", { class: "row", id: "asm-actions" });
+    if (a.starter) {
+      const copy = el("button", { class: "primary", type: "button", id: "asm-copy" }, "Copy to my assemblies…");
+      copy.addEventListener("click", () => askThen(msg, copy, "/assemblies/save", { from_starter: key.replace("starter:", "") },
+        x => "Copied — " + x.name + " is yours now", "asm"));
+      row.append(copy);
+    } else {
+      const edit = el("button", { class: "primary", type: "button", id: "asm-edit" }, "Edit…");
+      edit.addEventListener("click", () => assemblyEditor(main, key, a));
+      const arch = el("button", { class: "button", type: "button", id: "asm-archive" }, a.status === "archived" ? "Bring back…" : "Archive…");
+      arch.addEventListener("click", () => askThen(msg, arch, "/assemblies/save",
+        a.status === "archived" ? { key } : { key, archive: true }, () => a.status === "archived" ? "Brought back" : "Archived", "asm"));
+      row.append(edit, arch);
+    }
+    parts.push(row);
+  }
+  parts.push(msg, ...assemblyTables(a).filter(Boolean));
+  if (a.versions && a.versions.length > 1) parts.push(el("h3", {}, "Versions"), el("ul", { id: "asm-versions" },
+    a.versions.map(v => el("li", {}, "v" + v.version + " — " + when(v.saved_at) + " by " + v.saved_by + (v.status === "archived" ? " (archived)" : "")))));
+  main.replaceChildren(...parts);
+}
+
+// The editor: the assembly as text (JSON), checked by the server exactly like a trade module before it asks to save.
+function assemblyEditor(main, key, a) {
+  const spec = { name: a.name || "", module_id: a.module_id || null, description: a.description || "",
+    inputs: a.inputs || [], components: (a.components || []).map(c => {
+      const o = { id: c.id, price_key: c.price_key, quantity: c.quantity };
+      if (c.description) o.description = c.description;
+      if (c.waste && c.waste !== "0") o.waste = c.waste;
+      if (c.when) o.when = c.when;
+      return o;
+    }), options: a.options || [] };
+  assemblyForm(main, key, a, spec);
+}
+
+// 2026-12-05 (A2, human-style step 5): the assembly as a form - what it asks (a table) and the lines it makes (a table,
+// each line a price book item picked by name, its quantity built with the input buttons) - instead of JSON text. The
+// text is still there under "Advanced" (options, and anything the form doesn't show).
+const ASM_TYPES = [["number", "Number"], ["integer", "Whole number"], ["boolean", "Yes / no"], ["choice", "Choice"]];
+
+function asmSlug(text, taken) {
+  let s = String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30) || "input";
+  if (!/^[a-z]/.test(s)) s = "x_" + s;
+  let k = s, n = 2;
+  while (taken.has(k)) k = s + "_" + n++;
+  taken.add(k);
+  return k;
+}
+
+async function assemblyForm(main, key, a, spec) {
+  let book = [], mods = [];
+  try { book = ((await api("GET", "/price-book")).prices || []).slice().sort((x, y) => String(x.description).localeCompare(String(y.description))); } catch (e) { book = []; }
+  try { mods = ((await api("GET", "/modules")).modules || []).slice().sort((x, y) => x.name.localeCompare(y.name)); } catch (e) { mods = []; }
+  const msg = el("div", { id: "asm-message", role: "status" });
+  const name = el("input", { id: "asm-name", maxlength: 120, value: spec.name, "aria-label": "Name" });
+  const trade = el("select", { id: "asm-trade", "aria-label": "Trade" }, el("option", { value: "" }, "— no trade —"),
+    mods.map(m => el("option", { value: m.id, selected: m.id === spec.module_id }, m.name)));
+  const desc = el("input", { id: "asm-desc", maxlength: 300, value: spec.description, "aria-label": "Description", class: "wide" });
+
+  // What it asks
+  let measured = [];                                 // the trade's measured questions an input can be filled from
+  const loadMeasured = async () => {
+    measured = [];
+    if (!trade.value) return;
+    try {
+      const qs = (await api("GET", "/modules/" + encodeURIComponent(trade.value) + "/questions")).questions || [];
+      measured = qs.filter(q => q.type === "number" && q.unit).map(q => ({ value: trade.value + "." + q.id, label: q.label + " (" + q.unit + ")" }));
+    } catch (e) { measured = []; }
+  };
+  const inBody = el("tbody", {});
+  const inRow = i => {
+    const f = (n, node) => { node.dataset.f = n; return node; };
+    const type = f("type", el("select", { "aria-label": "Kind" }, ASM_TYPES.map(([v, l]) => el("option", { value: v, selected: v === (i.type || "number") }, l))));
+    const choices = f("choices", el("input", { maxlength: 300, placeholder: "e.g. Broom, Stamped, Exposed", "aria-label": "Choices",
+      value: (i.choices || []).map(c => c.label).join(", ") }));
+    const dflt = f("default", el("input", { maxlength: 40, "aria-label": "Default",
+      value: i.type === "choice" ? ((i.choices || []).find(c => c.value === i.default) || {}).label || ""
+        : i.type === "boolean" ? (i.default ? "yes" : "no") : (i.default ?? "") }));
+    const unit = f("unit", el("input", { maxlength: 12, value: i.unit || "", "aria-label": "Unit", placeholder: "sqft, lf, ea…" }));
+    const meas = f("measured", el("select", { "aria-label": "Fill from the takeoff" }));
+    const fillMeas = () => {
+      const opts = [el("option", { value: "" }, "— typed —"), ...measured.map(o => el("option", { value: o.value }, o.label))];
+      if (i.from_measurement && !measured.some(o => o.value === i.from_measurement)) opts.push(el("option", { value: i.from_measurement }, words(i.from_measurement)));
+      meas.replaceChildren(...opts);
+      meas.value = i.from_measurement || "";
+    };
+    fillMeas();
+    meas._refill = () => { i.from_measurement = meas.value || i.from_measurement; fillMeas(); };
+    const label = f("label", el("input", { maxlength: 80, value: i.label || "", "aria-label": "Question", placeholder: "e.g. Deck length" }));
+    const del = el("button", { class: "button small", type: "button", title: "Remove this input", "aria-label": "Remove" }, "✕");
+    const row = el("tr", { "data-in-row": i.id || "" }, el("td", {}, label), el("td", {}, type), el("td", {}, unit),
+      el("td", {}, dflt), el("td", {}, choices), el("td", {}, meas), el("td", {}, del));
+    row._orig = i;
+    const showFor = () => { choices.hidden = type.value !== "choice"; unit.hidden = meas.hidden = type.value !== "number"; };
+    type.addEventListener("change", showFor);
+    label.addEventListener("change", chips);
+    del.addEventListener("click", () => { row.remove(); chips(); });
+    showFor();
+    return row;
+  };
+  const addIn = el("button", { class: "button small", type: "button", id: "asm-in-add" }, "＋ Add a question");
+  addIn.addEventListener("click", () => { inBody.append(inRow({ type: "number", default: 1 })); chips(); });
+
+  // The lines it makes
+  const chipBox = el("div", { class: "row", id: "asm-chips" });
+  let lastFormula = null;
+  const lnBody = el("tbody", {});
+  const lnRow = c => {
+    const f = (n, node) => { node.dataset.f = n; node.addEventListener("focus", () => { if (n === "quantity" || n === "when") lastFormula = node; }); return node; };
+    const opts = [el("option", { value: "" }, "— pick a price book item —"), ...book.map(p => el("option", { value: p.price_key, selected: p.price_key === c.price_key },
+      p.description + " — per " + p.unit + (p.sample ? " (sample price)" : "")))];
+    if (c.price_key && !book.some(p => p.price_key === c.price_key)) opts.push(el("option", { value: c.price_key, selected: true }, words(c.price_key)));
+    const item = f("price_key", el("select", { "aria-label": "Price book item" }, opts));
+    const qty = f("quantity", el("input", { maxlength: 300, value: c.quantity || "", "aria-label": "Quantity", placeholder: "e.g. length × width", class: "formula" }));
+    const waste = f("waste", el("input", { maxlength: 6, inputmode: "decimal", "aria-label": "Waste percent",
+      value: c.waste ? String(Math.round(parseFloat(c.waste) * 1000) / 10) : "" , placeholder: "0" }));
+    const when = f("when", el("input", { maxlength: 200, value: c.when || "", "aria-label": "Only when", placeholder: "always", class: "formula" }));
+    const del = el("button", { class: "button small", type: "button", title: "Remove this line", "aria-label": "Remove" }, "✕");
+    const row = el("tr", { "data-line-row": c.id || "" }, el("td", {}, item), el("td", {}, qty), el("td", {}, waste, " %"), el("td", {}, when), el("td", {}, del));
+    row._orig = c;
+    del.addEventListener("click", () => row.remove());
+    return row;
+  };
+  const addLn = el("button", { class: "button small", type: "button", id: "asm-line-add" }, "＋ Add a line");
+  addLn.addEventListener("click", () => { const r = lnRow({}); lnBody.append(r); r.querySelector("select").focus(); });
+
+  // The input buttons: click one to put it in the quantity (or "only when") box you were last in.
+  function chips() {
+    const ins = [...inBody.querySelectorAll("tr")];
+    const taken = new Set();
+    for (const r of ins) if (r._orig.id && !r._auto) taken.add(r._orig.id);
+    const btns = ins.map(r => {
+      // a question added here gets its name from its label (and follows it while the label changes)
+      if (r._auto || !r._orig.id) {
+        const was = r._orig.id;
+        r._auto = true;
+        r._orig.id = asmSlug(r.querySelector("[data-f=label]").value, taken);
+        if (was && was !== r._orig.id) {                // the quantities that used the old name follow the new one
+          const rx = new RegExp("\\b" + was + "\\b", "g");
+          lnBody.querySelectorAll("[data-f=quantity], [data-f=when]").forEach(b => { b.value = b.value.replace(rx, r._orig.id); });
+        }
+      }
+      r.dataset.inRow = r._orig.id;
+      const b = el("button", { class: "button small chip", type: "button", "data-insert": r._orig.id,
+        title: "Put " + (r.querySelector("[data-f=label]").value || r._orig.id) + " in the quantity box" }, r._orig.id);
+      b.addEventListener("click", () => {
+        const box = lastFormula || lnBody.querySelector("[data-f=quantity]");
+        if (!box) return;
+        const s = box.selectionStart ?? box.value.length, e2 = box.selectionEnd ?? s;
+        const ins2 = (s > 0 && !/[\s(]$/.test(box.value.slice(0, s)) ? " " : "") + r._orig.id;
+        box.value = box.value.slice(0, s) + ins2 + box.value.slice(e2);
+        box.focus();
+      });
+      return b;
+    });
+    const ops = ["+", "−", "×", "÷", "(", ")"].map(o => {
+      const b = el("button", { class: "button small", type: "button", "data-insert-op": o }, o);
+      b.addEventListener("click", () => {
+        const box = lastFormula || lnBody.querySelector("[data-f=quantity]");
+        if (!box) return;
+        box.value = (box.value + " " + ({ "−": "-", "×": "*", "÷": "/" }[o] || o) + " ").replace(/\s+/g, " ");
+        box.focus();
+      });
+      return b;
+    });
+    chipBox.replaceChildren(el("span", { class: "muted small" }, "Use in a quantity: "), ...btns, el("span", { class: "muted small" }, " "), ...ops);
+  }
+
+  // Advanced: the whole assembly as text (options, and anything the form doesn't cover)
+  const text = el("textarea", { id: "asm-json", rows: 20, spellcheck: "false", "aria-label": "Assembly as text", class: "code-box" });
+  let textEdited = false;
+  text.addEventListener("input", () => { textEdited = true; });
+  const adv = el("details", { class: "card section", id: "asm-advanced" },
+    el("summary", {}, "Advanced: edit as text (good / better / best options, formulas)"),
+    el("p", { class: "muted small" }, "Quantities can use + − × ÷, min, max, ceil, floor, round, ceil_to(x, step), sqrt and 'a if b else c'. " +
+      "A choice counts as its position (1, 2, 3…) in a formula. If you change the text here, the text is what's saved."), text);
+  adv.addEventListener("toggle", () => { if (adv.open && !textEdited) text.value = JSON.stringify(gather(), null, 2); });
+
+  function gather() {
+    chips();                                         // gives new inputs their ids
+    const inputs = [...inBody.querySelectorAll("tr")].map(r => {
+      const g = n => r.querySelector("[data-f=" + n + "]");
+      const o = { ...r._orig, label: g("label").value.trim(), type: g("type").value };
+      delete o.from_measurement; delete o.unit; delete o.choices;
+      const d = g("default").value.trim();
+      if (o.type === "number" || o.type === "integer") {
+        o.default = d === "" ? 0 : Number(d);
+        if (o.type === "number" && g("unit").value.trim()) o.unit = g("unit").value.trim();
+        if (o.type === "number" && g("measured").value) o.from_measurement = g("measured").value;
+      } else if (o.type === "boolean") {
+        o.default = /^(yes|true|1|y)$/i.test(d);
+        delete o.min; delete o.max;
+      } else {
+        const old = r._orig.choices || [];
+        const taken = new Set(old.map(c => c.value));
+        let top = Math.max(0, ...old.map(c => Number(c.factor) || 0));
+        o.choices = g("choices").value.split(",").map(s => s.trim()).filter(Boolean).map(lbl => {
+          const was = old.find(c => c.label.toLowerCase() === lbl.toLowerCase());
+          return was ? { ...was, label: lbl } : { value: asmSlug(lbl, taken), label: lbl, factor: ++top };
+        });
+        const pick = o.choices.find(c => c.label.toLowerCase() === d.toLowerCase()) || o.choices[0];
+        o.default = pick ? pick.value : "";
+        delete o.min; delete o.max;
+      }
+      return o;
+    });
+    const taken = new Set();
+    const components = [...lnBody.querySelectorAll("tr")].map(r => {
+      const g = n => r.querySelector("[data-f=" + n + "]");
+      const o = { id: r._orig.id || null, price_key: g("price_key").value, quantity: g("quantity").value.trim()
+        .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-") };
+      const item = book.find(p => p.price_key === o.price_key);
+      if (!o.id) o.id = asmSlug(item ? item.description : o.price_key || "line", taken); else taken.add(o.id);
+      if (r._orig.description) o.description = r._orig.description;
+      const w = parseFloat(g("waste").value);
+      if (w > 0) o.waste = String(Math.round(w * 10) / 1000);
+      if (g("when").value.trim()) o.when = g("when").value.trim();
+      return o;
+    });
+    return { name: name.value.trim(), module_id: trade.value || null, description: desc.value.trim(), inputs, components,
+             options: spec.options || [] };
+  }
+
+  for (const i of spec.inputs) inBody.append(inRow(i));
+  for (const c of spec.components) lnBody.append(lnRow(c));
+  if (!spec.components.length) lnBody.append(lnRow({}));
+  trade.addEventListener("change", async () => { await loadMeasured(); inBody.querySelectorAll("[data-f=measured]").forEach(s => s._refill()); });
+  await loadMeasured();
+  inBody.querySelectorAll("[data-f=measured]").forEach(s => s._refill());
+
+  const save = el("button", { class: "primary", type: "button", id: "asm-save" }, "Check and save…");
+  const back = el("a", { class: "button", href: key ? "#/assemblies/" + encodeURIComponent(key) : "#/assemblies" }, "Cancel");
+  main.replaceChildren(el("p", {}, el("a", { href: "#/assemblies" }, "← Company assemblies")),
+    el("h2", {}, key ? "Edit: " + a.name : "New assembly"),
+    el("p", { class: "muted" }, "An assembly asks a few questions and makes priced lines from your price book. " +
+      "Saving checks it, prices it with the defaults and asks first; it becomes a new version (estimates that used the old one keep their lines)."),
+    el("div", { class: "card section" }, el("div", { class: "row" }, el("label", {}, "Name ", name), el("label", {}, "Trade ", trade)),
+      el("label", {}, "What it is ", desc)),
+    el("h3", {}, "What it asks"),
+    el("table", { class: "list", id: "asm-inputs-edit" },
+      el("thead", {}, el("tr", {}, ...["Question", "Kind", "Unit", "Default", "Choices", "Fill from the takeoff", ""].map(h => el("th", {}, h)))), inBody),
+    el("div", { class: "row" }, addIn),
+    el("h3", {}, "The lines it makes"), chipBox,
+    el("table", { class: "list", id: "asm-lines-edit" },
+      el("thead", {}, el("tr", {}, ...["Price book item", "Quantity", "Waste", "Only when", ""].map(h => el("th", {}, h)))), lnBody),
+    el("div", { class: "row" }, addLn),
+    adv, el("div", { class: "row" }, save, back), msg);
+  chips();
+  save.addEventListener("click", () => {
+    let body;
+    if (adv.open && textEdited) {
+      try { body = JSON.parse(text.value); } catch (e) { msg.replaceChildren(el("p", { class: "error" }, "The text isn't valid: " + e.message)); return; }
+    } else body = gather();
+    askThen(msg, save, "/assemblies/save", { assembly: body, key: key || null },
+      x => "Saved " + x.name + " v" + x.version, "asm");
+  });
+  name.focus();
+}
+
 function renderComing(main, screen) {
   main.replaceChildren(el("div", { class: "coming-page" },
     el("h2", {}, screen.icon + " " + screen.label),
@@ -3972,10 +4917,120 @@ function renderComing(main, screen) {
     el("ul", {}, screen.tools.map(t => el("li", {}, el("code", {}, t))))));
 }
 
+// ------------------------------------------------------------------ Working together (2026-12-04, takeoff parity F9)
+// Presence: the sheet page says who else is on which sheet, from a heartbeat every 20 s while it's open.
+function startPresence(estimateId, sheetId) {
+  clearInterval(state.presenceTimer);
+  // 2026-12-05 (human-style step 5, C1): the first beat ran before the sheet page was drawn, found no presence line,
+  // and stopped the timer for good - so nobody was ever shown on a sheet. Now only leaving the sheet stops it; the first
+  // beat waits for the page.
+  const beat = async () => {
+    if (state.page !== "sheet" || String(state.pageArg) !== String(sheetId)) { clearInterval(state.presenceTimer); return; }
+    const line = $("presence-line");
+    if (!line) { setTimeout(beat, 300); return; }                     // the page is still being drawn
+    try {
+      const r = await api("POST", "/estimates/" + estimateId + "/presence", { sheet_id: sheetId });
+      line.textContent = r.text ? "👥 " + r.text : "";
+    } catch (e) { /* presence is a nicety: never an error on the page */ }
+  };
+  setTimeout(beat, 300);
+  state.presenceTimer = setInterval(beat, 20000);
+}
+
+// Comments pinned to a spot on a sheet: 📍 then click the drawing; anyone who can see the plans can add one.
+function sheetComments(sheetId, stage) {
+  const card = el("section", { class: "card section", id: "sheet-comments" }, el("h3", {}, "💬 Comments"));
+  const list = el("ul", { class: "plain", id: "comment-list" });
+  const text = el("textarea", { id: "comment-text", rows: "2", maxlength: "1000", placeholder: "What should someone look at here?" });
+  const spot = el("span", { class: "muted small", id: "comment-spot" }, "No spot picked - the comment goes on the whole sheet.");
+  let pick = null, picking = false;
+  const pinBtn = el("button", { class: "button", type: "button", id: "comment-pin" }, "📍 Pick a spot…");
+  const add = el("button", { class: "button primary", type: "button", id: "comment-add" }, "Add comment");
+  const msg = el("div", { role: "status" });
+  const pins = [];
+  const draw = async () => {
+    try {
+      const r = await api("GET", "/sheets/" + sheetId + "/comments");
+      pins.splice(0).forEach(p => p.remove());
+      list.replaceChildren(...(r.comments.length ? r.comments.map((c, i) => {
+        if (stage && c.x != null && c.y != null) {
+          const pin = el("span", { class: "comment-pin", title: c.text, "data-comment": c.id }, String(i + 1));
+          pin.style.left = (c.x * 100) + "%"; pin.style.top = (c.y * 100) + "%";
+          stage.append(pin); pins.push(pin);
+        }
+        const done = el("button", { class: "button small", type: "button", "data-resolve": c.id }, "✓ Resolve");
+        done.addEventListener("click", async () => {
+          try { await api("POST", "/comments/" + c.id + "/resolve", {}); draw(); } catch (e) { msg.replaceChildren(errorBox(e)); }
+        });
+        return el("li", {}, el("b", {}, (i + 1) + ". "), c.text,
+          el("span", { class: "muted small" }, " — " + (c.author_name || c.author) + ", " + when(c.created_at)), r.can_resolve ? done : "");
+      }) : [el("li", { class: "muted" }, "No open comments.")]));
+    } catch (e) { list.replaceChildren(errorBox(e)); }
+  };
+  if (stage) {
+    pinBtn.addEventListener("click", () => {
+      picking = !picking;
+      stage.classList.toggle("picking", picking);
+      pinBtn.textContent = picking ? "Click the drawing…" : "📍 Pick a spot…";
+    });
+    stage.addEventListener("click", ev => {
+      if (!picking) return;
+      const box = stage.getBoundingClientRect();
+      pick = { x: Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width)),
+               y: Math.min(1, Math.max(0, (ev.clientY - box.top) / box.height)) };
+      picking = false; stage.classList.remove("picking"); pinBtn.textContent = "📍 Pick a spot…";
+      spot.textContent = "Spot picked (" + Math.round(pick.x * 100) + "% across, " + Math.round(pick.y * 100) + "% down).";
+      ev.stopPropagation();
+    }, true);
+  }
+  add.addEventListener("click", async () => {
+    if (!text.value.trim()) { msg.replaceChildren(errorBox(new Error("Write the comment first."))); return; }
+    try {
+      await api("POST", "/sheets/" + sheetId + "/comments", Object.assign({ text: text.value.trim() }, pick || {}));
+      text.value = ""; pick = null; spot.textContent = "No spot picked - the comment goes on the whole sheet.";
+      msg.replaceChildren(); draw();
+    } catch (e) { msg.replaceChildren(errorBox(e)); }
+  });
+  card.append(list, text, el("div", { class: "row" }, stage ? pinBtn : "", add, spot), msg);
+  draw();
+  state.redrawComments = () => { if ($("sheet-comments") === card) draw(); };   // a comment someone else adds shows live
+  return card;
+}
+
+// The change feed and "What changed since I left?" (the AI writes it when the Reviewer agent is on).
+function changeFeedCard(estimateId) {
+  const box = el("details", { class: "card section", id: "change-feed" }, el("summary", {}, "🔔 Changes by the team"));
+  const out = el("div", { id: "change-summary" });
+  const list = el("ul", { class: "plain", id: "change-list" });
+  const ask = el("button", { class: "button", type: "button", id: "since-i-left" }, "What changed since I left?");
+  ask.addEventListener("click", async () => {
+    ask.disabled = true;
+    out.replaceChildren(el("p", { class: "muted" }, "Reading the changes…"));
+    try {
+      const r = await api("POST", "/estimates/" + estimateId + "/changes/since-i-left", {});
+      out.replaceChildren(el("p", {}, r.summary),
+        el("p", { class: "muted small" }, r.by === "ai" ? "Summary by the AI from the change list." :
+          "Summary by the app" + (r.ai_why_not && r.count ? " (" + r.ai_why_not + ")" : "") + "."));
+    } catch (e) { out.replaceChildren(errorBox(e)); }
+    ask.disabled = false;
+  });
+  box.addEventListener("toggle", async () => {
+    if (!box.open || box.dataset.loaded) return;
+    box.dataset.loaded = "1";
+    try {
+      const r = await api("GET", "/estimates/" + estimateId + "/changes?limit=50");
+      list.replaceChildren(...(r.items.length ? r.items.slice().reverse().map(i => el("li", {}, when(i.at) + " — " + i.text))
+        : [el("li", { class: "muted" }, "No changes yet.")]));
+    } catch (e) { list.replaceChildren(errorBox(e)); }
+  });
+  box.append(el("div", { class: "row" }, ask), out, list);
+  return box;
+}
+
 const SCREENS = { quick: (m) => renderQuick(m, null), jobs: (m) => renderJobs(m, null), dashboard: renderDashboard, projects: renderProjects, plans: renderPlans, price_book: renderPriceBook,
                   bids: renderBids, help: renderHelp };
 const PAGES = { project: renderProject, quick: renderQuick, start: renderStart, jobs: renderJobs, job: renderJob, bid: renderBid, guide: renderGuide,
-                plan_set: renderPlanSet, sheet: renderSheet };
+                plan_set: renderPlanSet, sheet: renderSheet, assemblies: renderAssemblies };
 
 // ------------------------------------------------------------------ live updates
 function setLive(cls, title) { const l = $("live"); l.className = "live " + cls; l.title = title; }
@@ -3987,17 +5042,24 @@ function onChange(ev) {
   if (ev.actor && state.me && ev.actor !== state.me.user_id) {
     toast("Updated by " + ev.actor + (ev.estimate_id ? " (estimate " + ev.estimate_id + ")" : ""));
   }
+  // 2026-12-04 F9: a comment added or resolved by anyone shows on the open sheet within a second or two
+  if (/^comment_/.test(ev.action || "") && state.page === "sheet" && state.redrawComments) state.redrawComments();
   const listScreen = (!state.page && ["dashboard", "projects", "bids", "jobs"].includes(state.screen)) || state.page === "jobs";
   const thisProject = state.page === "project" && ev.estimate_id === state.pageArg;
   const thisJob = state.page === "job" && ev.estimate_id === state.jobEstimate;   // e.g. approved in chat
   if (!listScreen && !thisProject && !thisJob) return;             // never redraw the quick-estimate form under the user
   // One redraw for a burst of changes (e.g. an agent pricing many lines).
   clearTimeout(refreshTimer);
+  const scheduledOn = location.hash;
   refreshTimer = setTimeout(() => {
+    // 2026-12-05 (human-style step 5): a change seen on the project page, redrawn 0.4 s later, redrew whatever page
+    // the person had moved on to - an assembly's "Add these lines?" question on the estimate page vanished under them.
+    if (location.hash !== scheduledOn) return;
     if (state.busy) return;                             // an upload is waiting for "Attach"
     const a = document.activeElement;                   // never wipe a form someone is typing in
     if (a && $("main").contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
     if (document.querySelector("form[data-unsaved='1']")) return;   // answers still being saved (2026-12-01)
+    if ($("main").querySelector(".confirm")) return;    // a yes/no question is waiting for the person (2026-12-05)
     route();
   }, 400);
 }

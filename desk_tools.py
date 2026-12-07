@@ -1235,6 +1235,9 @@ SETTING_HELP = {
     "staff_booking_all_services": "staff can book any Services & Pricing item, not only the ones offered online",
     "staff_booking_notify": "'Send the customer a confirmation' starts ticked on the staff booking form",
     "booking_area_miles": "service area radius in miles from the Jobs app's Start/End Address (0 = no radius; a ZIP on booking_area_zips is always in)",
+    "booking_cluster_miles": "offer the days a visit is already booked within this many miles of the customer first "
+                             "(booking page, phone and chat; 0 = off, default 10) - any open time in the service area "
+                             "can still be booked",
     "booking_full_pct": "a day this full (percent of the workday) shows no booking windows",
     "backup_dir": "folder where Service Desk backups are saved (blank = standard place) — changed only in AI-Prowler on this PC",
     # Service Desk Agent (2026-10-29) — a named VIRTUAL ASSISTANT, never shown as a person

@@ -1,0 +1,26 @@
+{
+  "feature": "autorun",
+  "trade": "excavation",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "786289fe739bd9136a02fec3ada1996bfde99d2298ffd0bc01532d5cd65bbd9c",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "excavation_sheet_id": 1,
+    "digs": [],
+    "fills": [],
+    "grading": [],
+    "trenches": [],
+    "silt_fence": [],
+    "confidence": 0.85,
+    "notes": "Sheet shows only a site outline (80'-0\" x 120'-0\"), a house and a 20'x30' concrete driveway; no cut, fill, grading, trench or silt fence quantities are printed.",
+    "evidence": {
+      "cut_cy": "No excavation areas or cut depths printed.",
+      "fill_cy": "No fill areas or fill depths printed.",
+      "grade_sqft": "No fine grading areas labeled; only the lot boundary 80'-0\" x 120'-0\" is dimensioned.",
+      "trench_lf": "No utility or drain trench runs shown.",
+      "silt_lf": "No silt fence runs shown."
+    }
+  },
+  "sheet": "C-101 SITE PLAN"
+}

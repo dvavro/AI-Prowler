@@ -27,6 +27,7 @@ STEPS = (
     ("llm_takeoff", "AI measuring", "Takeoff"),
     ("takeoff", "Measuring agents", "Takeoff"),
     ("inspector", "Inspector", "Estimate"),
+    ("tax_collector", "Tax collector", "Estimate"),
     ("reviewer", "Reviewer", "Review"),
     ("bid_writer", "Bid writer", "Bid"),
     ("follow_up", "Follow-up", "Follow-up"),
@@ -44,6 +45,10 @@ STEP_HELP = {
     "inspector": "Reviews an electrical estimate against residential code requirements (NEC) for the job's zip code "
                "before the quote goes out: a checklist of what passes, what's flagged and what's missing, with "
                "items you can add to the estimate. It never changes the estimate itself. A complex step.",
+    "tax_collector": "Reviews the tax an estimate collects against the sales-tax rules for the job's zip code: "
+                     "per trade whether the tax is right, what should be collected, and what mismatches - with "
+                     "the building type (residential or nonresidential) it assumed and why. It never changes tax "
+                     "settings or line prices. A complex step.",
     "reviewer": "Writes notes for the human reviewer on estimates waiting for review: missing items, odd quantities, "
                 "unit costs that look off. It never approves or changes prices. An internal step.",
     "bid_writer": "Drafts the scope, inclusions and exclusions for an approved estimate; a person sees it in the bid "
@@ -59,6 +64,7 @@ _STATE_X = {s: 10 + i * 92 for i, s in enumerate(STATES)}
 _STATE_Y = 120
 _STEP_XY = {"plan_reader": (_STATE_X["Plans"] - 3, 20), "llm_takeoff": (_STATE_X["Takeoff"] - 3, 20),
             "takeoff": (_STATE_X["Takeoff"] - 3, 192), "inspector": (_STATE_X["Estimate"] - 3, 20),
+            "tax_collector": (_STATE_X["Estimate"] - 3, 192),
             "reviewer": (_STATE_X["Review"] - 3, 20),
             "bid_writer": (_STATE_X["Bid"] - 3, 20), "follow_up": (_STATE_X["Follow-up"] - 3, 20)}
 COLORS = {"off": "#9ca3af", "chat_only": "#7c3aed", "on": "#d97706", "waiting": "#9ca3af"}
@@ -136,8 +142,10 @@ def flow(modes: dict, works_now: dict | None = None, runner: str = "claude_api",
                        "color": color, "tint": TINTS.get(color, "#ffffff") if s in lit else "#ffffff"})
     # The Director runs the whole job - it isn't an AI agent (no API key, no model): rules, the pricing engine and your
     # approvals, driven by your chat AI through its est_director tools. Shown as one band under the job, not a step.
-    states.append({"id": "director", "label": "🧑‍💼 Director runs every step (rules, no AI)", "x": 200, "y": 196,
-                   "w": 350, "h": _SH, "lit": False, "color": "#64748b", "tint": "#f8fafc"})
+      # 2026-12-06: the band starts at x=290, not 200 - the Estimate column now has a second step below the state
+      # (Tax collector, like Measuring agents under Takeoff), and the band must clear its box (191-277).
+    states.append({"id": "director", "label": "🧑‍💼 Director runs every step (rules, no AI)", "x": 290, "y": 196,
+                   "w": 260, "h": _SH, "lit": False, "color": "#64748b", "tint": "#f8fafc"})
     for a, b in zip(STATES, STATES[1:]):
         edges.append({"x1": _STATE_X[a] + _SW, "y1": _STATE_Y + _SH / 2, "x2": _STATE_X[b], "y2": _STATE_Y + _SH / 2,
                       "kind": "state", "color": "#94a3b8", "dash": False, "both": False})

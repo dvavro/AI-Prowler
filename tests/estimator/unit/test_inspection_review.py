@@ -19,7 +19,8 @@ from estimator.estimating import quick, service
 from estimator.estimating.zip_lookup import code_edition, nec_edition
 
 CTX = personal_context()
-OFFICE = RequestContext(user_id="olga", role="office")
+MANAGER = RequestContext(user_id="olga", role="manager")
+FIELD = RequestContext(user_id="fred", role="field")
 NOW = "2026-11-18T10:00:00+00:00"
 ON_DATE = date(2026, 11, 18)          # Florida is on the 2020 NEC / FBC 8th Edition that day
 ELEC = {"outlets": 10, "switches": 4, "lights": 6, "gfci": 0}
@@ -500,7 +501,7 @@ def test_run_review_refuses_when_the_budget_is_used_up(db, elec, fake):
 def test_run_review_requires_an_edit_role(db, elec, fake):
     _on(db)
     with pytest.raises(PermissionDenied):
-        ir.run_review(db, OFFICE, elec["id"], on_date=ON_DATE)
+        ir.run_review(db, FIELD, elec["id"], on_date=ON_DATE)
 
 
 def test_run_review_with_an_unusable_answer_logs_the_failure(db, elec, fake):

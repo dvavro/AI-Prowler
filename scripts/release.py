@@ -730,6 +730,7 @@ MANIFEST_FILES = [
     "estimator/**/*.html",
     "estimator/**/*.png",
     "estimator/**/*.svg",          # 2026-11-30: a trade's built-in drawings (windows_doors/pictures)
+    "estimator/estimating/assembly_starters.json",   # 2026-12-03: the company assemblies' starter kits
     # NOTE: rag_icon.ico and python-3.11.8-amd64.exe are intentionally excluded.
     # rag_icon.ico rarely changes and is large binary noise in the update.
     # python-3.11.8-amd64.exe is the bundled Python installer — it is never

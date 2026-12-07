@@ -45,23 +45,26 @@ questions:
     choices:
       - {value: one, label: "One story", factor: "10"}
       - {value: two, label: "Two stories", factor: "20"}
-  - {id: outside_corners, label: "Outside corners", type: integer, default: 4, min: 0, max: 100, help: "Number of corners that stick out."}
-  - {id: inside_corners, label: "Inside corners", type: integer, default: 0, min: 0, max: 100, help: "Number of corners that go in."}
+  # more: true = under the collapsed "More options" on the form (2026-12-04, David approved UX review T5): most siding
+  # jobs keep these at their defaults
+  - {id: outside_corners, label: "Outside corners", type: integer, default: 4, min: 0, max: 100, more: true, help: "Number of corners that stick out."}
+  - {id: inside_corners, label: "Inside corners", type: integer, default: 0, min: 0, max: 100, more: true, help: "Number of corners that go in."}
   - {id: eave_lf, label: "Eaves (soffit and fascia)", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Feet of roof edge getting new soffit and fascia."}
   - id: soffit_depth
     help: "How far the roof hangs over the wall. Deeper soffits use more material."
     label: "Soffit depth"
     type: choice
+    more: true
     default: "12"
     # factor is the depth in feet
     choices:
       - {value: "12", label: "12 in", factor: "1"}
       - {value: "18", label: "18 in", factor: "1.5"}
       - {value: "24", label: "24 in", factor: "2"}
-  - {id: house_wrap, label: "New house wrap or paper?", type: boolean, default: true, help: "Weather barrier behind the siding to keep water and air out."}
+  - {id: house_wrap, label: "New house wrap or paper?", type: boolean, default: true, more: true, help: "Weather barrier behind the siding to keep water and air out."}
   - {id: remove_old, label: "Remove the old siding?", type: boolean, default: true, help: "Tear off and haul away the old siding first."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Siding replacement often needs a permit. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, label: "Pull a permit?", type: boolean, default: false, more: true, help: "Siding replacement often needs a permit. Adds the permit fee."}
+  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, more: true, help: "Inspection or re-inspection fees not already in the permit."}
 
 scenarios:
   - {id: good, label: "Good: vinyl", answers: {material: vinyl}}

@@ -18,8 +18,8 @@ from estimator.modules.registry import ModuleRegistry
 CTX = personal_context()
 REG = ModuleRegistry().load()
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
-MARIA = RequestContext(user_id="maria", role="estimator")
-OFFICE = RequestContext(user_id="olga", role="office")
+MANAGER = RequestContext(user_id="maria", role="manager")
+STAFF = RequestContext(user_id="olga", role="staff")
 FIELD = RequestContext(user_id="fred", role="field")
 
 
@@ -34,23 +34,23 @@ def test_assign_notifies_and_shows_in_my_work(db):  # S18-W01
     e = _roof(db, title="Garcia roof")
     out = team.assign(db, CTX, "maria", estimate_id=e["id"], note="Customer wants it by Friday")
     assert out["assigned_to"] == "maria" and service.get_estimate(db, CTX, e["id"])["assigned_to"] == "maria"
-    work = team.my_work(db, MARIA)
+    work = team.my_work(db, MANAGER)
     assert [x["id"] for x in work["estimates"]] == [e["id"]]
     assert "assigned to you by owner" in work["notices"][0]["message"] and "Friday" in work["notices"][0]["message"]
-    inbox = watch.inbox(db, MARIA)                                 # maria sees her notice...
+    inbox = watch.inbox(db, MANAGER)                                 # maria sees her notice...
     assert inbox["count"] == 1 and inbox["notices"][0]["kind"] == "assigned"
-    assert watch.inbox(db, OFFICE)["count"] == 0                   # ...nobody else does
-    assert watch.unread_count(db, OFFICE) == 0 and watch.unread_count(db, MARIA) == 1
+    assert watch.inbox(db, STAFF)["count"] == 0                   # ...nobody else does
+    assert watch.unread_count(db, STAFF) == 0 and watch.unread_count(db, MANAGER) == 1
 
 
 def test_assign_follows_the_director_job(db):  # S18-W02
     job = engine.start(db, CTX, "replace the roof", answers=ROOF, registry=REG)["job"]
-    out = team.assign(db, OFFICE, "maria", job_id=job["id"])
+    out = team.assign(db, STAFF, "maria", job_id=job["id"])
     assert out["estimate_id"] == job["estimate_id"]
     assert db.execute("SELECT assigned_to FROM director_jobs WHERE id = ?", (job["id"],)).fetchone()[0] == "maria"
-    assert [j["id"] for j in team.my_work(db, MARIA)["jobs"]] == [job["id"]]
+    assert [j["id"] for j in team.my_work(db, MANAGER)["jobs"]] == [job["id"]]
     team.assign(db, CTX, "", estimate_id=job["estimate_id"])                       # clear it
-    assert team.my_work(db, MARIA)["jobs"] == [] and team.my_work(db, MARIA)["estimates"] == []
+    assert team.my_work(db, MANAGER)["jobs"] == [] and team.my_work(db, MANAGER)["estimates"] == []
 
 
 def test_assign_rules(db):  # S18-W03
@@ -66,17 +66,17 @@ def test_assign_rules(db):  # S18-W03
     team.assign(db, CTX, "owner", estimate_id=e["id"])                             # to yourself: no notice
     assert db.execute("SELECT COUNT(*) FROM director_notices WHERE kind = 'assigned'").fetchone()[0] == 0
     with pytest.raises(PermissionDenied):
-        team.my_work(db, MARIA, "olga")                                            # an estimator can't look at others
-    assert team.my_work(db, OFFICE, "maria")["user"] == "maria"
+        team.my_work(db, FIELD, "olga")                                            # field crew can't look at others
+    assert team.my_work(db, STAFF, "maria")["user"] == "maria"
 
 
 # ---------------------------------------------------------------- "someone else is editing"
 
 def test_editing_warning(db):  # S18-W04
-    e = _roof(db, MARIA)                                                           # maria just changed it
+    e = _roof(db, MANAGER)                                                           # maria just changed it
     seen = service.get_estimate(db, CTX, e["id"])
     assert "maria changed this estimate just now" in seen["editing_warning"]
-    assert "editing_warning" not in service.get_estimate(db, MARIA, e["id"])        # not about your own changes
+    assert "editing_warning" not in service.get_estimate(db, MANAGER, e["id"])        # not about your own changes
     old = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(timespec="seconds")
     db.execute("UPDATE estimates SET updated_at = ? WHERE id = ?", (old, e["id"]))
     assert "editing_warning" not in service.get_estimate(db, CTX, e["id"])          # half an hour ago: not "now"
@@ -106,7 +106,7 @@ def test_practice_stays_out_of_history_and_my_work(db):  # S18-P02
     history.record_actuals(db, CTX, e["id"], [{"total": "1"}])
     assert history.compare_history(db, CTX)["jobs_with_actuals"] == 0
     team.assign(db, CTX, "maria", estimate_id=e["id"])
-    work = team.my_work(db, MARIA)
+    work = team.my_work(db, MANAGER)
     assert work["estimates"] == []                                                   # real work stays real
     assert [p["id"] for p in work["practice"]] == [e["id"]]                          # but she can find the practice job
     assert work["practice"][0]["practice"] is True and "practice" in work["practice"][0]["label"]
@@ -139,7 +139,7 @@ def test_practice_delete_removes_what_was_made(db, fake_host):  # S18-P03
 def test_modules_list_for_the_tab(db):  # S18-M01
     from estimator.ui import model
     mods = model.modules()
-    assert len(mods) == 26 and {m["category"] for m in mods} == {"construction", "service"}   # +1 car_detailing (2026-11-14); +2 carpet cleaning, garage doors (2026-11-27)
+    assert len(mods) == 30 and {m["category"] for m in mods} == {"construction", "service"}   # +1 car_detailing (2026-11-14); +2 carpet cleaning, garage doors (2026-11-27)
     roof = next(m for m in mods if m["id"] == "roofing")
     assert roof["how"] == "quick or plans" and roof["version"]
     ok, msg = model.practice_create()

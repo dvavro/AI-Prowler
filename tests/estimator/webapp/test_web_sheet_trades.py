@@ -95,9 +95,9 @@ def test_toggle_needs_a_boolean(call, plans):                                   
                 {"module_id": "concrete", "active": "yes"}).status == 400
 
 
-def test_reviewer_cannot_toggle(call, plans, session_for):                                  # ST-A06
+def test_field_cannot_toggle(call, plans, session_for):                                  # ST-A06
     r = call("POST", f"{API}/sheets/{plans['elev']}/trade-active",
-             {"module_id": "concrete", "active": False}, headers=session_for("reviewer"))
+             {"module_id": "concrete", "active": False}, headers=session_for("field"))
     assert r.status == 403, r.json()
 
 

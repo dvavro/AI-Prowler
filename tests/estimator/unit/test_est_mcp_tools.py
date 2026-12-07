@@ -17,7 +17,7 @@ def j(s):
 def test_list_modules():  # S2-T01
     r = j(t.est_list_modules())
     assert r["ok"] and {m["id"] for m in r["modules"]} >= {"pressure_washing", "house_cleaning"}
-    assert j(t.est_list_modules("construction"))["count"] == 16      # + garage_doors (2026-11-27)
+    assert j(t.est_list_modules("construction"))["count"] == 20      # + garage_doors (2026-11-27), the 4 F8 trades (2026-12-04)
 
 
 def test_full_quick_flow():  # S2-T02
@@ -79,7 +79,7 @@ def test_register_on_fastmcp(monkeypatch):  # S2-T07
     server = FastMCP("estimator-test")
     names = t.register(server)
     listed = {tool.name for tool in asyncio.run(server.list_tools())}
-    assert set(names) <= listed and len(names) == len(t.TOOLS) == 111       # +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18), +1 est_project_trades (2026-11-14), +6 assemblies, line edits, add/remove trade, design firm (Coder 1 S25), +4 revisions/server queue (Coder 1 S24), +5 symbol_* tools (Coder 2 S10-11), +2 plan_get_rooms_walls / plan_trade_answers (S12)
+    assert set(names) <= listed and len(names) == len(t.TOOLS) == 121       # -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +4 assembly_list/draft/save/apply (2026-12-03, company assemblies), +3 takeoff_import, plan_rename_sheets, plan_scale_from_dimension (2026-12-03, takeoff parity), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18), +1 est_project_trades (2026-11-14), +6 assemblies, line edits, add/remove trade, design firm (Coder 1 S25), +4 revisions/server queue (Coder 1 S24), +5 symbol_* tools (Coder 2 S10-11), +2 plan_get_rooms_walls / plan_trade_answers (S12)
     tool = next(x for x in asyncio.run(server.list_tools()) if x.name == "est_quick_answer")
     assert {"estimate_id", "module_id", "answers", "rev"} <= set(tool.inputSchema["properties"])
 
@@ -125,6 +125,21 @@ def test_bid_tools(fake_host):  # S4-T01
     out = j(t.bid_convert_to_job(bid_id, confirm=True))
     assert out["job_id"] == "JOB-0001" and j(t.bid_list(status="won"))["count"] == 1
     assert j(t.bid_set_status(bid_id, "sent"))["error"] == "invalid_input"
+
+
+def test_pricebook_update_records_supplier(fake_host):
+    """Prices found while shopping keep where they came from (2026-12-03, David: prices are supplier based)."""
+    ask = j(t.pricebook_update({"ps_visit_ea": {"cost": "33.50", "supplier": "Leslie's Pool", "source": "quote 88"}}))
+    assert ask["error"] == "needs_confirmation" and "from Leslie's Pool (quote 88)" in ask["message"]
+    r = j(t.pricebook_update({"ps_visit_ea": {"cost": "33.50", "supplier": "Leslie's Pool", "source": "quote 88"}},
+                             confirm=True))
+    assert r["changed"][0]["new_cents"] == 3350
+    row = next(p for p in j(t.pricebook_get(module_id="pool_service"))["prices"] if p["price_key"] == "ps_visit_ea")
+    assert row["supplier"] == "Leslie's Pool (quote 88)" and row["source"] == "yours"
+    # a call-level supplier applies to every price that doesn't name its own
+    r = j(t.pricebook_update({"ps_visit_ea": "34"}, confirm=True, supplier="Pool Supply World"))
+    assert r["changed"][0]["supplier"] == "Pool Supply World"
+    assert j(t.pricebook_update({"ps_visit_ea": {"supplier": "x"}}, confirm=True))["error"] == "invalid_input"
 
 
 def test_sprint6_tools(fake_host):  # S6-T01

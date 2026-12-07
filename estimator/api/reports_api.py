@@ -1,10 +1,12 @@
 """Reports screen and the revision overlay - Coder 2 Sprint 17 (spec: Screens and controls, Reports; Plan revisions).
 
-Reports (owner, estimator, reviewer, office; read only unless noted):
+Reports (owner, manager, staff; read only unless noted):
   GET  /reports/summary?months=12          win/loss: estimates by status, win rate, value won and lost, by month and trade
   GET  /reports/takeoff/<estimate_id>      the takeoff report: every measurement by trade, with approved and waiting totals
   GET  /reports/actuals?estimate_id=       estimate vs actual (est_compare_history): prices against real job costs
   POST /reports/export {estimate_id?, status?, format: csv|xlsx}   est_export: writes a file to the exports folder
+       {kind: "takeoff", estimate_id, format: pdf|html|xlsx|csv, summary?, include_waiting?}   the takeoff report (F7)
+  GET  /reports/takeoff/<estimate_id>/summary   the takeoff report's drafted scope summary, to edit before export
   GET  /reports/files/<name>               download a file from the exports folder (only that folder, plain names only)
 Plan revisions (the overlay):
   GET  /reports/revisions?estimate_id=     saved revision reports, and revised plan sets not compared yet
@@ -25,7 +27,10 @@ _TAKEOFF = re.compile(r"^/reports/takeoff/(\d+)$")
 _REVISION = re.compile(r"^/reports/revisions/(\d+)$")
 _FILE = re.compile(r"^/reports/files/([A-Za-z0-9_.-]{1,120})$")
 FILE_TYPES = {".csv": "text/csv; charset=utf-8",
-              ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+              ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              ".pdf": "application/pdf",                                   # 2026-12-03: the takeoff report
+              ".html": "text/html; charset=utf-8"}
+_TAKEOFF_SUMMARY = re.compile(r"^/reports/takeoff/(\d+)/summary$")
 CLOSED = ("won", "lost")
 OPEN_BIDS = ("sent",)
 
@@ -60,9 +65,29 @@ def route(m: str, sub: str, req, ctx, conn):
         eid = _int(q.get("estimate_id"), None, 1)
         return _json(200, history.compare_history(conn, ctx, eid, None, (q.get("module_id") or "").strip() or None))
 
+    mm = _TAKEOFF_SUMMARY.match(sub)
+    if mm and m == "GET":                       # the takeoff report's drafted scope summary, to edit before export
+        from estimator.takeoff import takeoff_report as tr
+        data = tr.gather(conn, ctx, int(mm.group(1)), q.get("waiting") == "1")
+        return _ok(summary=tr.draft_summary(data), measurements=data["count"], totals=data["totals"])
+
     if sub == "/reports/export" and m == "POST":
         from estimator import exports
         b = _body(req)
+        if str(b.get("kind") or "estimate") == "takeoff":
+            from estimator.takeoff import takeoff_report as tr
+            eid = _int(b.get("estimate_id"), None, 1)
+            if not eid:
+                raise _refuse("pick a project for the takeoff report")
+            fmt = str(b.get("format") or "pdf").lower()
+            if fmt not in tr.FORMATS:
+                raise _refuse("a takeoff report can be pdf, html, xlsx or csv")
+            text = b.get("summary")
+            if text is not None and not isinstance(text, str):
+                raise _refuse("summary must be text")
+            out = tr.export(conn, ctx, eid, fmt, summary=text, include_waiting=b.get("include_waiting") is True)
+            return _ok(file=out["file"], format=out["format"], what=out["what"], summary=out["summary"],
+                       note=out.get("note"), url=f"/estimator-api/reports/files/{out['file']}")
         fmt = str(b.get("format") or "csv").lower()
         if fmt not in exports.FORMATS:
             raise _refuse("format must be csv or xlsx")
@@ -177,6 +202,15 @@ def summary(conn, ctx, months: int = 12) -> dict:
     won, lost = by_status.get("won", 0), by_status.get("lost", 0)
     for d in list(by_month.values()) + list(by_trade.values()):
         d["win_rate"] = round(d["won"] / (d["won"] + d["lost"]), 3) if d["won"] + d["lost"] else None
+    # the trade by its name ("Roofing", "House Cleaning"), not its id (2026-12-05, human-style step 5, R1)
+    try:
+        from estimator.modules import get_registry
+        mods = get_registry().modules
+    except Exception:  # noqa: BLE001 - names only
+        mods = {}
+    for d in by_trade.values():
+        m = mods.get(d["module_id"])
+        d["name"] = m.name if m else ("Other lines" if d["module_id"] == "custom" else d["module_id"].replace("_", " ").capitalize())
     return {"by_status": by_status, "total": len(rows), "won": won, "lost": lost,
             "win_rate": round(won / (won + lost), 3) if won + lost else None, **value,
             "by_month": list(by_month.values()), "by_trade": sorted(by_trade.values(), key=lambda d: -(d["won"] + d["lost"])),
@@ -221,10 +255,30 @@ def takeoff_report(conn, ctx, estimate_id: int) -> dict:
             qty = 0.0
         qd["approved_qty" if r["status"] == "approved" else "waiting_qty"] += qty
         qd["count"] += 1
+    # 2026-12-05 (human-style step 5, R2): the trade and each quantity by name ("Flooring: Floor area"), never the
+    # ids ("flooring", "area sqft") the report used to print
+    try:
+        from estimator.modules import get_registry
+        mods = get_registry().modules
+    except Exception:  # noqa: BLE001 - names only
+        mods = {}
+    METHOD = {"manual": "drawn on the plan", "typed": "typed", "raster": "from a scan or photo", "vector": "read from the plan",
+              "import": "imported", "ai": "measured by the AI", "engine": "read from the plan", "symbol": "counted"}
+
+    def q_name(mid, feeds, label):
+        m = mods.get(mid)
+        q = next((x for x in (m.questions if m else []) if x.id == feeds), None)
+        return (q.label if q else None) or label or (feeds or "other").replace("_", " ")
     out_trades = []
     for t in trades.values():
-        t["questions"] = [{**q, "approved_qty": round(q["approved_qty"], 2), "waiting_qty": round(q["waiting_qty"], 2)}
+        m = mods.get(t["module_id"])
+        t["name"] = m.name if m else str(t["module_id"]).replace("_", " ").capitalize()
+        t["questions"] = [{**q, "name": q_name(t["module_id"], q["feeds"], q["label"]),
+                           "approved_qty": round(q["approved_qty"], 2), "waiting_qty": round(q["waiting_qty"], 2)}
                           for q in t["questions"].values()]
+        for r in t["measurements"]:
+            r["name"] = r["label"] or q_name(t["module_id"], r["feeds"], None)
+            r["how"] = METHOD.get(r["method"], (r["method"] or "").replace("_", " "))
         out_trades.append(t)
     totals = {"measurements": len(rows) - len(rejected), "approved": sum(t["approved"] for t in out_trades),
               "waiting": sum(t["waiting"] for t in out_trades), "remeasure": sum(t["remeasure"] for t in out_trades),

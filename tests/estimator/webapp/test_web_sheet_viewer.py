@@ -47,7 +47,7 @@ def test_field_crew_can_view_the_sheet_and_its_picture(call, sheet, session_for)
     assert img.status == 200 and img.content_type == "image/png"
 
 
-@pytest.mark.parametrize("role", ["field", "reviewer", "office"])
+@pytest.mark.parametrize("role", ["field"])
 def test_every_plan_change_is_refused_for_view_only_roles(call, sheet, session_for, role):
     h = session_for(role)
     ps, sid, vp = sheet["plan_set_id"], sheet["sheet_id"], sheet["viewport_id"]

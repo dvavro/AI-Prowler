@@ -34,6 +34,7 @@ questions:
       - {value: coating_poly, label: "Concrete coating: polyurea / polyaspartic (garage)", factor: "7"}
   # --- concrete coatings only (flooring type 6 or 7); they change nothing for the other flooring types
   - id: coat_prep
+    show_if: {material: [coating_epoxy, coating_poly]}
     help: "Coatings only. Diamond grinding opens the concrete so the coating bonds - the pro standard. Acid etching is cheaper but bonds less well."
     label: "Coating: concrete prep"
     type: choice
@@ -43,6 +44,7 @@ questions:
       - {value: etch, label: "Acid etch and rinse", factor: "2"}
       - {value: none, label: "None (already prepared)", factor: "0"}
   - id: coat_chips
+    show_if: {material: [coating_epoxy, coating_poly]}
     help: "Coatings only. Paint chips (flakes) broadcast into the base coat: a full broadcast covers the floor solid, a light one is a sprinkle."
     label: "Coating: paint chips (flakes)"
     type: choice
@@ -51,10 +53,11 @@ questions:
       - {value: full, label: "Full broadcast", factor: "2"}
       - {value: light, label: "Light broadcast", factor: "1"}
       - {value: none, label: "No chips (solid color)", factor: "0"}
-  - {id: coat_topcoat, label: "Coating: clear top coat?", type: boolean, default: true, help: "Coatings only. A clear polyaspartic top coat over the chips - glossy, UV-stable and easy to clean."}
-  - {id: coat_crack_lf, label: "Coating: cracks and joints to fill", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Coatings only. Feet of cracks and control joints to fill before coating."}
-  - {id: coat_stem_lf, label: "Coating: stem wall / cove", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Coatings only. Feet of garage stem wall (the low concrete curb) or cove base to coat as well."}
+  - {id: coat_topcoat, show_if: {material: [coating_epoxy, coating_poly]}, label: "Coating: clear top coat?", type: boolean, default: true, help: "Coatings only. A clear polyaspartic top coat over the chips - glossy, UV-stable and easy to clean."}
+  - {id: coat_crack_lf, show_if: {material: [coating_epoxy, coating_poly]}, label: "Coating: cracks and joints to fill", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Coatings only. Feet of cracks and control joints to fill before coating."}
+  - {id: coat_stem_lf, show_if: {material: [coating_epoxy, coating_poly]}, label: "Coating: stem wall / cove", type: number, unit: lf, default: 0, min: 0, max: 5000, help: "Coatings only. Feet of garage stem wall (the low concrete curb) or cove base to coat as well."}
   - id: pattern
+    more: true
     help: "Straight is standard. Diagonal or herringbone takes more cuts and about 5% more material."
     label: "Layout"
     type: choice
@@ -72,12 +75,12 @@ questions:
       - {value: none, label: "No", factor: "0"}
       - {value: carpet, label: "Carpet or vinyl", factor: "1"}
       - {value: hard, label: "Tile or hardwood", factor: "2"}
-  - {id: subfloor_prep, label: "Level / patch the subfloor?", type: boolean, default: false, help: "Patch and level the floor underneath so the new flooring lies flat and doesn't crack or squeak."}
+  - {id: subfloor_prep, more: true, label: "Level / patch the subfloor?", type: boolean, default: false, help: "Patch and level the floor underneath so the new flooring lies flat and doesn't crack or squeak."}
   - {id: baseboard_lf, label: "New baseboard", type: number, unit: lf, default: 0, min: 0, max: 10000, help: "Feet of new baseboard trim around the room edges."}
   - {id: stairs, label: "Stairs (steps)", type: integer, default: 0, min: 0, max: 100, help: "Number of steps to cover. Each step is extra labor."}
-  - {id: transitions, label: "Transition strips", type: integer, default: 0, min: 0, max: 100, help: "Strips where the new floor meets another floor type or a doorway."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Flooring rarely needs a permit, but some buildings or HOAs require one."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: transitions, more: true, label: "Transition strips", type: integer, default: 0, min: 0, max: 100, help: "Strips where the new floor meets another floor type or a doorway."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Flooring rarely needs a permit, but some buildings or HOAs require one."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 lines:
   - {id: remove_soft, description: "Remove old carpet / vinyl", kind: labor, unit: sqft, quantity: "area_sqft",

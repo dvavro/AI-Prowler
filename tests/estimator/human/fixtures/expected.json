@@ -1,0 +1,622 @@
+{
+  "imports": {
+    "bluebeam_summary.csv": {
+      "columns": {
+        "name": "Subject",
+        "page": "Page Label",
+        "qty": "Measurement"
+      },
+      "rows": [
+        [
+          "Concrete Slab",
+          "1120.00",
+          "sqft",
+          "S-101"
+        ],
+        [
+          "Thickened Edge Footing",
+          "136.0000",
+          "ft",
+          "S-101"
+        ],
+        [
+          "Anchor Bolts",
+          "24",
+          "ea",
+          "S-101"
+        ],
+        [
+          "Sod",
+          "1500",
+          "sqft",
+          "L-101"
+        ]
+      ],
+      "skipped": [
+        "Revision note"
+      ],
+      "to_import": [
+        [
+          "Concrete Slab",
+          "1120.00",
+          "sqft",
+          "concrete",
+          "area_sqft",
+          null
+        ],
+        [
+          "Sod",
+          "1500.00",
+          "sqft",
+          "landscaping",
+          "sod_sqft",
+          null
+        ],
+        [
+          "Thickened Edge Footing",
+          "136.00",
+          "ft",
+          "concrete",
+          "footing_lf",
+          null
+        ]
+      ],
+      "unmapped": [
+        "Anchor Bolts"
+      ]
+    },
+    "planswift_export_by_page.csv": {
+      "columns": {
+        "name": "Digitizer Item",
+        "page": "Page",
+        "qty": "Qty",
+        "unit": "Units"
+      },
+      "rows": [
+        [
+          "Floor Area",
+          "1120",
+          "sqft",
+          "A-101 First Floor Plan"
+        ],
+        [
+          "Exterior Wall",
+          "136",
+          "ft",
+          "A-101 First Floor Plan"
+        ],
+        [
+          "Interior Wall",
+          "78",
+          "ft",
+          "A-101 First Floor Plan"
+        ],
+        [
+          "Duplex Receptacles",
+          "12",
+          "ea",
+          "E-101 Power Plan"
+        ],
+        [
+          "GFCI Receptacles",
+          "3",
+          "ea",
+          "E-101 Power Plan"
+        ],
+        [
+          "Roof Area",
+          "1408",
+          "sqft",
+          "A-301 Roof Plan"
+        ]
+      ],
+      "skipped": [],
+      "to_import": [
+        [
+          "Duplex Receptacles",
+          "12.00",
+          "ea",
+          "electrical",
+          "outlets",
+          null
+        ],
+        [
+          "Exterior Wall",
+          "136.00",
+          "ft",
+          "framing",
+          "wall_lf",
+          "A-101"
+        ],
+        [
+          "Floor Area",
+          "1120.00",
+          "sqft",
+          "flooring",
+          "area_sqft",
+          "A-101"
+        ],
+        [
+          "GFCI Receptacles",
+          "3.00",
+          "ea",
+          "electrical",
+          "gfci",
+          null
+        ],
+        [
+          "Interior Wall",
+          "78.00",
+          "ft",
+          "framing",
+          "wall_lf",
+          "A-101"
+        ],
+        [
+          "Roof Area",
+          "1408.00",
+          "sqft",
+          "roofing",
+          "roof_area_sqft",
+          "A-301"
+        ]
+      ],
+      "unmapped": []
+    },
+    "zztakeoff_report.csv": {
+      "columns": {
+        "name": "Name",
+        "page": "Sheet",
+        "qty": "Qty",
+        "unit": "Unit"
+      },
+      "rows": [
+        [
+          "Toilets",
+          "1",
+          "ea",
+          "P-101"
+        ],
+        [
+          "Bathroom Sinks",
+          "2",
+          "ea",
+          "P-101"
+        ],
+        [
+          "Kitchen Sinks",
+          "1",
+          "ea",
+          "P-101"
+        ],
+        [
+          "Hose Bibs",
+          "2",
+          "ea",
+          "P-101"
+        ],
+        [
+          "Water Heater",
+          "1",
+          "ea",
+          "P-101"
+        ],
+        [
+          "Supply Registers",
+          "6",
+          "ea",
+          "M-101"
+        ],
+        [
+          "Return Grilles",
+          "2",
+          "ea",
+          "M-101"
+        ]
+      ],
+      "skipped": [
+        "Total",
+        "Plumbing",
+        "Mechanical"
+      ],
+      "to_import": [
+        [
+          "Bathroom Sinks",
+          "2.00",
+          "ea",
+          "plumbing",
+          "sinks",
+          null
+        ],
+        [
+          "Hose Bibs",
+          "2.00",
+          "ea",
+          "plumbing",
+          "hose_bibs",
+          null
+        ],
+        [
+          "Kitchen Sinks",
+          "1.00",
+          "ea",
+          "plumbing",
+          "kitchen_sinks",
+          null
+        ],
+        [
+          "Return Grilles",
+          "2.00",
+          "ea",
+          "hvac",
+          "returns",
+          null
+        ],
+        [
+          "Supply Registers",
+          "6.00",
+          "ea",
+          "hvac",
+          "registers",
+          null
+        ],
+        [
+          "Toilets",
+          "1.00",
+          "ea",
+          "plumbing",
+          "toilets",
+          null
+        ]
+      ],
+      "unmapped": [
+        "Water Heater"
+      ]
+    }
+  },
+  "plans": {
+    "A": [
+      {
+        "discipline": "architectural",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "A-101",
+        "symbols": {},
+        "title": "FIRST FLOOR PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 2,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1048.25",
+            "count": 5,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 28,
+            "length_ft": "500.00"
+          }
+        }
+      },
+      {
+        "discipline": "architectural",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "A-201",
+        "symbols": {},
+        "title": "EXTERIOR ELEVATIONS",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 1,
+            "length_ft": "0.00"
+          },
+          "polygon": {
+            "area_sqft": "359.99",
+            "count": 1,
+            "length_ft": "0.00"
+          }
+        }
+      },
+      {
+        "discipline": "roof",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "A-301",
+        "symbols": {},
+        "title": "ROOF PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 1,
+            "length_ft": "12.00"
+          },
+          "polygon": {
+            "area_sqft": "1408.00",
+            "count": 1,
+            "length_ft": "0.00"
+          }
+        }
+      }
+    ],
+    "CL": [
+      {
+        "discipline": "civil",
+        "scale": [
+          "1\" = 20'-0\""
+        ],
+        "sheet_no": "C-101",
+        "symbols": {},
+        "title": "SITE PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 4,
+            "length_ft": "80.00"
+          },
+          "polygon": {
+            "area_sqft": "1720.00",
+            "count": 2,
+            "length_ft": "0.00"
+          }
+        }
+      },
+      {
+        "discipline": "landscape",
+        "scale": [
+          "1\" = 20'-0\""
+        ],
+        "sheet_no": "L-101",
+        "symbols": {
+          "SHRUB, 5 GAL": 8,
+          "TREE, 24\" BOX": 2
+        },
+        "title": "LANDSCAPE PLAN",
+        "totals": {
+          "polygon": {
+            "area_sqft": "1500.00",
+            "count": 1,
+            "length_ft": "0.00"
+          },
+          "symbol": {
+            "area_sqft": "0.00",
+            "count": 10,
+            "length_ft": "0.00"
+          }
+        }
+      }
+    ],
+    "D": [
+      {
+        "discipline": "other",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "D-101",
+        "symbols": {},
+        "title": "DEMOLITION PLAN",
+        "totals": {
+          "room": {
+            "area_sqft": "411.25",
+            "count": 1,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 12,
+            "length_ft": "300.00"
+          }
+        }
+      }
+    ],
+    "E": [
+      {
+        "discipline": "electrical",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "E-101",
+        "symbols": {
+          "DUPLEX RECEPTACLE": 12,
+          "DUPLEX RECEPTACLE, GFCI": 3,
+          "THERMOSTAT": 1
+        },
+        "title": "POWER PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 2,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1048.25",
+            "count": 5,
+            "length_ft": "0.00"
+          },
+          "symbol": {
+            "area_sqft": "0.00",
+            "count": 16,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 28,
+            "length_ft": "500.00"
+          }
+        }
+      },
+      {
+        "discipline": "electrical",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "E-102",
+        "symbols": {
+          "SMOKE DETECTOR": 3
+        },
+        "title": "LIGHTING PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 2,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1048.25",
+            "count": 5,
+            "length_ft": "0.00"
+          },
+          "symbol": {
+            "area_sqft": "0.00",
+            "count": 3,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 28,
+            "length_ft": "500.00"
+          }
+        }
+      }
+    ],
+    "M": [
+      {
+        "discipline": "mechanical",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "M-101",
+        "symbols": {
+          "RETURN GRILLE": 2,
+          "SUPPLY REGISTER": 6,
+          "THERMOSTAT": 1
+        },
+        "title": "MECHANICAL PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 2,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1048.25",
+            "count": 5,
+            "length_ft": "0.00"
+          },
+          "symbol": {
+            "area_sqft": "0.00",
+            "count": 9,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 28,
+            "length_ft": "500.00"
+          }
+        }
+      }
+    ],
+    "P": [
+      {
+        "discipline": "plumbing",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "P-101",
+        "symbols": {
+          "BATHTUB": 1,
+          "HOSE BIB": 2,
+          "KITCHEN SINK": 1,
+          "LAVATORY": 2,
+          "WATER CLOSET": 1,
+          "WATER HEATER": 1
+        },
+        "title": "PLUMBING PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 2,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1048.25",
+            "count": 5,
+            "length_ft": "0.00"
+          },
+          "symbol": {
+            "area_sqft": "0.00",
+            "count": 8,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 28,
+            "length_ft": "500.00"
+          }
+        }
+      }
+    ],
+    "S": [
+      {
+        "discipline": "structural",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "S-101",
+        "symbols": {
+          "ANCHOR BOLT": 24
+        },
+        "title": "FOUNDATION PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 3,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1120.00",
+            "count": 1,
+            "length_ft": "0.00"
+          },
+          "symbol": {
+            "area_sqft": "0.00",
+            "count": 24,
+            "length_ft": "0.00"
+          }
+        }
+      },
+      {
+        "discipline": "structural",
+        "scale": [
+          "1/4\" = 1'-0\""
+        ],
+        "sheet_no": "S-201",
+        "symbols": {},
+        "title": "FRAMING PLAN",
+        "totals": {
+          "dimension": {
+            "area_sqft": "0.00",
+            "count": 3,
+            "length_ft": "40.00"
+          },
+          "room": {
+            "area_sqft": "1048.25",
+            "count": 5,
+            "length_ft": "0.00"
+          },
+          "wall": {
+            "area_sqft": "0.00",
+            "count": 28,
+            "length_ft": "500.00"
+          }
+        }
+      }
+    ]
+  }
+}

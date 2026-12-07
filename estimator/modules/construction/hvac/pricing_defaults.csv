@@ -15,3 +15,27 @@ hv_seal_sqft,Duct sealing per sq ft served (sample),labor,sqft,0.50
 hv_thermostat_ea,Thermostat (sample),material,ea,180.00
 hv_permit_ea,Mechanical permit (sample),other,ea,300.00
 hv_inspect_ea,Mechanical inspection fee (sample),other,ea,100.00
+hv_hp_goodman_2t,Goodman 2-ton heat pump and air handler system (sample),material,ea,3484.99
+hv_hp_goodman_3t,Goodman 3-ton heat pump and air handler system (sample),material,ea,4932.88
+hv_hp_goodman_4t,Goodman 4-ton heat pump and air handler system (sample),material,ea,5444.00
+hv_hp_goodman_5t,Goodman 5-ton heat pump and air handler system (sample),material,ea,6064.80
+hv_hp_trane_2t,Trane RunTru 2-ton heat pump and air handler system (sample),material,ea,3015.00
+hv_hp_trane_3t,Trane RunTru 3-ton heat pump and air handler system (sample),material,ea,3239.00
+hv_hp_trane_4t,Trane RunTru 4-ton heat pump and air handler system (sample),material,ea,3693.00
+hv_hp_trane_5t,Trane RunTru 5-ton heat pump and air handler system (sample),material,ea,3927.00
+hv_hp_carrier_2t,Carrier 2-ton heat pump and air handler system (sample),material,ea,4180.00
+hv_hp_carrier_3t,Carrier 3-ton heat pump and air handler system (sample),material,ea,5920.00
+hv_hp_carrier_4t,Carrier 4-ton heat pump and air handler system (sample),material,ea,6530.00
+hv_hp_carrier_5t,Carrier 5-ton heat pump and air handler system (sample),material,ea,7280.00
+hv_gas_goodman_2t,"Goodman 2-ton AC, coil and gas furnace system (sample)",material,ea,3470.00
+hv_gas_goodman_3t,"Goodman 3-ton AC, coil and gas furnace system (sample)",material,ea,4078.00
+hv_gas_goodman_4t,"Goodman 4-ton AC, coil and gas furnace system (sample)",material,ea,5909.00
+hv_gas_goodman_5t,"Goodman 5-ton AC, coil and gas furnace system (sample)",material,ea,6045.00
+hv_gas_trane_2t,"Trane RunTru 2-ton AC, coil and gas furnace system (sample)",material,ea,3845.00
+hv_gas_trane_3t,"Trane RunTru 3-ton AC, coil and gas furnace system (sample)",material,ea,4301.00
+hv_gas_trane_4t,"Trane RunTru 4-ton AC, coil and gas furnace system (sample)",material,ea,4817.00
+hv_gas_trane_5t,"Trane RunTru 5-ton AC, coil and gas furnace system (sample)",material,ea,5937.00
+hv_gas_carrier_2t,"Carrier 2-ton AC, coil and gas furnace system (sample)",material,ea,4160.00
+hv_gas_carrier_3t,"Carrier 3-ton AC, coil and gas furnace system (sample)",material,ea,4890.00
+hv_gas_carrier_4t,"Carrier 4-ton AC, coil and gas furnace system (sample)",material,ea,7090.00
+hv_gas_carrier_5t,"Carrier 5-ton AC, coil and gas furnace system (sample)",material,ea,7250.00

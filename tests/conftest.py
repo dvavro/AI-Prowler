@@ -258,6 +258,28 @@ def _installed_files_guard(request):
                     "AI-Prowler files:\n  " + "\n  ".join(refused + restored), pytrace=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_leftover_tk_default_root():
+    """2026-12-03 (full regression, David): a test that opens a Tk window and never closes it leaves it as Tk's
+    default window. Every later tk.StringVar() / BooleanVar() made without a window (the settings builders do this)
+    then lives in that dead test's interpreter, while the boxes live in the new test's - so a box and the value it
+    saves read two different variables, and tests fail only in a long run, in whatever order. After each test, a
+    default window that test left behind is closed and the default put back."""
+    tkm = sys.modules.get("tkinter")
+    before = getattr(tkm, "_default_root", None) if tkm else None
+    yield
+    tkm = sys.modules.get("tkinter")
+    if tkm is None:
+        return
+    now = getattr(tkm, "_default_root", None)
+    if now is not None and now is not before:
+        try:
+            now.destroy()
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+        tkm._default_root = before if before is not None else None
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Last line of defence: anything still changed at the end is put back."""
     installed_files_guard.set_current_test("(end of run)")

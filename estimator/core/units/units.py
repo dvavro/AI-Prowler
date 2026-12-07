@@ -65,6 +65,20 @@ _ALIASES = {
 }
 
 
+def unit_code(text) -> str:
+    """The canonical code for a unit as a person typed it ("Each" -> ea, "sq ft" -> sqft), or the text itself, trimmed
+    and lower-cased, when it isn't a unit the Estimator knows ("box"). For comparing units; never raises (2026-12-04:
+    a Price Book item added "per each" didn't fit a trade's "ea" line)."""
+    key = " ".join(str(text or "").strip().lower().rstrip(".").split())
+    key = _ALIASES.get(key, key)
+    return key if key in UNITS else _MORE_ALIASES.get(key, key)
+
+
+_MORE_ALIASES = {"square foot": "sqft", "square feet": "sqft", "linear foot": "lf", "linear feet": "lf", "lin. ft": "lf",
+                 "lnft": "lf", "piece": "ea", "pieces": "ea", "unit": "ea", "units": "ea", "cubic yard": "cuyd",
+                 "cubic yards": "cuyd", "hour": "hr", "day": "day", "days": "day"}
+
+
 def normalize_unit(code: str) -> str:
     """Return the canonical unit code for a code or common alias (case-insensitive)."""
     if not isinstance(code, str):

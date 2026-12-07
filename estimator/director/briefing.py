@@ -100,7 +100,7 @@ def briefing(conn, ctx: RequestContext, today: date | None = None, mine: bool = 
     if approvals:
         lines.append(f"- {len(approvals)} quote(s) waiting for your approval.")
     if reviews:
-        lines.append(f"- {len(reviews)} estimate(s) waiting for a reviewer.")
+        lines.append(f"- {len(reviews)} estimate(s) waiting for a second check.")
     if to_send:
         lines.append(f"- {len(to_send)} approved quote(s) ready to send.")
     if needs_answers:

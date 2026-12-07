@@ -1,0 +1,9 @@
+{
+  "feature": "text",
+  "trade": "reviewer",
+  "date": "2026-12-06",
+  "model": "claude-haiku-5-5",
+  "prompt_hash": "34f96154da5bac88190ec086e771cc4183d277f5c09efba47a38399579db3aea",
+  "source": "Set B paid run 20261206_124532 (claude-haiku-5-5); live reply, re-recorded 2026-12-06",
+  "reply": "Maria approved a measurement of 12 outlets, Ed added a roof area measurement of 1408 sq ft, and Pat left a comment on a sheet, all logged at 18:08 on 2026-12-06. The roof area addition is the largest change in this set. Pat's comment doesn't say what it covers, so it's worth opening that sheet to see what they flagged."
+}

@@ -26,7 +26,7 @@ from estimator.director import engine as director
 from estimator.director import overrides as director_overrides
 from estimator.director import settings as director_settings
 from estimator.director import watch as director_watch
-from estimator.estimating import assemblies, bom, inspection_review, quick, scenarios, service, setup, validate
+from estimator.estimating import assemblies, bom, change_orders, inspection_review, quick, scenarios, service, setup, tax_review, validate
 from estimator import agent_manager
 from estimator.runner import runner
 from estimator.agents import queue as agent_queue
@@ -41,6 +41,8 @@ from estimator.drawing_model import store as plans
 from estimator.takeoff import measurements as takeoffs
 from estimator.takeoff import reviews
 from estimator.takeoff import from_plans as plan_takeoffs
+from estimator.takeoff import auto_calibrate
+from estimator.takeoff import takeoff_import as takeoff_importer
 from estimator.drawing_model import crops, revisions, server_jobs
 
 # Server mode will replace this with the API key / signed-in user's context.
@@ -275,7 +277,8 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
                       confirm_sample_prices: bool = False, rev: int | None = None,
                       customer: dict | str | None = None, send: bool = False, send_to: str = "",
                       outcome: str = "", convert: bool = False, service_date: str = "",
-                      revise: bool = False, change_summary: str = "", reprice: bool = False,
+                      revise: bool = False, change_summary: str = "", change_order: bool = False,
+                      reprice: bool = False,
                       reviewed: bool = False, scenarios: bool = False, choose_scenario: str = "",
                       scenario_module: str = "", checklist_done: bool = False,
                       trades: list | str | None = None, confirm: bool = False, ready: bool = False,
@@ -291,8 +294,10 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
     and call again with confirm=true only once they say yes. approve=true, send=true and confirm=true can go
     together for a one-tap quote after the user said yes to sending it.
     revise=true (with change_summary) when the customer wants changes to an approved or sent quote: makes a new
-    version and goes back to the questions. reprice=true re-prices a not-yet-approved quote after price changes.
-    reviewed=true when an owner or reviewer has checked a standard estimate over the review limit (can go with
+    version and goes back to the questions. change_order=true (with change_summary) when the customer wants
+    more work after accepting a quote: makes a change order on the won estimate and hands over its own Director
+    job; the accepted quote stays as signed. reprice=true re-prices a not-yet-approved quote after price changes.
+    reviewed=true when the owner, a manager or a staff member has checked a standard estimate over the review limit (can go with
     approve=true). scenarios=true prices good/better/best options (they go on the bid); choose_scenario=<id> switches
     the quote to that option (scenario_module when several trades have options). checklist_done=true when the
     person confirms the company's approval checklist. trades=["framing", "drywall", ...] says which trades are in a
@@ -308,7 +313,8 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
                                   customer=_opt_obj(customer, "customer"), send=bool(send),
                                   send_to=send_to or None, outcome=outcome or None, convert=bool(convert),
                                   service_date=service_date or None, revise=bool(revise),
-                                  change_summary=change_summary or None, reprice=bool(reprice),
+                                  change_summary=change_summary or None, change_order=bool(change_order),
+                                  reprice=bool(reprice),
                                   reviewed=bool(reviewed), scenarios=bool(scenarios),
                                   choose_scenario=choose_scenario or None, scenario_module=scenario_module or None,
                                   checklist_done=bool(checklist_done), trades=_list(trades, "trades"),
@@ -319,7 +325,7 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
 
 def est_director_change_lane(job_id: int, lane: str, module_id: str = "", reason: str = "") -> str:
     """Move a Director job to another lane, keeping its estimate, answers and customer: quick_quote (one-tap
-    service quote) or standard_estimate (measurements plus a Reviewer check by job size). Use it when a quick quote
+    service quote) or standard_estimate (measurements plus a second check by job size). Use it when a quick quote
     turns out bigger than expected, or to pick the trade module for a standard job (module_id)."""
     return _run(lambda c: director.change_lane(c, _ctx(), int(job_id), lane, module_id=module_id or None,
                                                reason=reason or None))
@@ -329,7 +335,7 @@ def est_director_add_trade(job_id: int, module_id: str, answers: dict | str | No
                            remove: bool = False) -> str:
     """Add another service or trade to a Director job so it's priced, approved and bid together (e.g. pressure washing
     plus window cleaning, or roofing plus flooring). Call again to change its answers; remove=true takes it off.
-    Adding a construction trade to a quick quote makes it a standard estimate (with a Reviewer check)."""
+    Adding a construction trade to a quick quote makes it a standard estimate (with a second check)."""
     return _run(lambda c: director.add_trade(c, _ctx(), int(job_id), module_id, _opt_obj(answers, "answers"),
                                              remove=bool(remove)))
 
@@ -431,6 +437,17 @@ def est_inspection_review(estimate_id: int, zip_code: str = "", module_id: str =
     trade on the estimate with a checklist is reviewed. The Inspector role must be on (an API provider); the zip
     defaults to the one in the estimate's address."""
     return _run(lambda c: inspection_review.run_review(c, _ctx(), int(estimate_id), zip_code or None, module_id or None))
+
+
+def est_tax_review(estimate_id: int, zip_code: str = "", building_type: str = "") -> str:
+    """Run the Tax collector agent's tax review on an estimate: checks the tax collected on each trade against the
+    sales-tax rules for the job's zip code and returns, per trade, whether the tax is right, what should be collected,
+    and what mismatches - with the building type (residential or nonresidential) it assumed and why. building_type
+    sets it ("residential" / "nonresidential"); without it the review says which it assumes from the address. The
+    Tax collector role must be on (an API provider); the zip defaults to the one in the estimate's address. Read-only:
+    it never changes tax settings or line prices."""
+    return _run(lambda c: tax_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
+                                               building_type or None))
 
 
 def est_bom(estimate_id: int) -> str:
@@ -557,7 +574,7 @@ def est_followups_due(mine: bool = False) -> str:
 
 
 def est_director_inbox(unread_only: bool = True, mark_read: bool = False, limit: int = 50) -> str:
-    """What the Director noticed on its own: follow-ups due, quotes expiring or expired, jobs waiting on a reviewer
+    """What the Director noticed on its own: follow-ups due, quotes expiring or expired, jobs waiting on a second check
     or approval too long, jobs that haven't moved, jobs near or past their due date, and the daily briefing.
     mark_read=true marks the ones shown as read."""
     return _run(lambda c: director_watch.inbox(c, _ctx(), bool(unread_only), bool(mark_read), int(limit)))
@@ -584,17 +601,24 @@ def est_director_briefing(mine: bool = False) -> str:
 # ---------------------------------------------------------------- Price book and revisions
 
 def pricebook_get(module_id: str = "", samples_only: bool = False) -> str:
-    """The company's prices (cost per unit, in cents), marked "yours" or "sample". Filter by module_id (e.g.
-    pressure_washing) or samples_only=true to see which prices still need setting."""
+    """The company's prices (cost per unit, in cents), marked "yours" or "sample", with the supplier each came from.
+    Filter by module_id (e.g. pressure_washing) or samples_only=true to see which prices still need setting.
+    Estimates price only from this price book. To shop around when the user asks: read the prices here, look the
+    items up at the user's suppliers (or ones they name), then save what they pick with pricebook_update."""
     return _run(lambda c: price_book.list_prices(c, _ctx().company_id, module_id or None, bool(samples_only)))
 
 
-def pricebook_update(prices: dict | str, confirm: bool = False, effective_date: str = "") -> str:
+def pricebook_update(prices: dict | str, confirm: bool = False, effective_date: str = "", supplier: str = "",
+                     source: str = "") -> str:
     """Set your own costs: {"price_key": "dollars"}, e.g. {"pw_driveway_sqft": "0.18", "hc_labor_hr": "45"}.
+    After shopping, record where each price came from: {"hv_hp_goodman_5t": {"cost": "6064.80", "supplier":
+    "Ferguson", "source": "https://... or quote #123"}}; supplier/source given to the call apply to every price
+    that doesn't name its own. Prices are the company's cost from its suppliers; the user picks which supplier.
     Without confirm=true it returns needs_confirmation listing old -> new: show the user, then call again.
     Bids already made keep their prices; use est_director_next(reprice=true) to re-price an open quote."""
     return _run(lambda c: price_book.update_prices(c, _ctx(), _obj(prices, "prices"), confirm=bool(confirm),
-                                                   effective_date=effective_date or None))
+                                                   effective_date=effective_date or None,
+                                                   supplier=supplier or None, source=source or None))
 
 
 def pricebook_import(file_path: str = "", csv_text: str = "", mapping: dict | str | None = None, sheet: str = "",
@@ -632,16 +656,28 @@ def est_compare_history(estimate_id: int = 0, price_key: str = "", module_id: st
                                                   module_id or None))
 
 
-def est_export(estimate_id: int = 0, status: str = "", format: str = "csv") -> str:  # noqa: A002 - tool argument name
-    """Export to a CSV or Excel (format="xlsx") file in the Estimator's exports folder. With estimate_id: its line items
-    (trade, kind, quantity, unit cost, cost, price) and totals. Without: a list of estimates (optionally one status,
-    e.g. "won"). Returns the file path for send_file or get_file_download_url."""
+def est_export(estimate_id: int = 0, status: str = "", format: str = "csv", kind: str = "estimate",  # noqa: A002
+               summary: str = "", include_waiting: bool = False) -> str:
+    """Export to a file in the Estimator's exports folder. kind="estimate" (CSV or Excel, format="xlsx"): with
+    estimate_id its line items and totals; without, a list of estimates (optionally one status, e.g. "won").
+    kind="takeoff" (format pdf, html, xlsx or csv; estimate_id needed): the takeoff report - a scope summary, then per
+    trade and sheet every approved measurement (quantity, slope and true quantity, source, approver, date) with a picture
+    of the sheet area it covers. summary is the scope paragraph printed at the top: leave it out and the report drafts
+    one from the approved totals and returns it as "summary" - write a better one from that and the measurements, show
+    it to the person, then export again with it. include_waiting adds the not-yet-approved ones, marked.
+    Returns the file path for send_file or get_file_download_url."""
+    if (kind or "estimate").lower() == "takeoff":
+        from estimator.takeoff import takeoff_report
+        if not int(estimate_id or 0):
+            return json.dumps({"ok": False, "error": "invalid_input", "message": "a takeoff report needs estimate_id"})
+        return _run(lambda c: takeoff_report.export(c, _ctx(), int(estimate_id), format, summary=summary or None,
+                                                    include_waiting=bool(include_waiting)))
     return _run(lambda c: exports.export(c, _ctx(), int(estimate_id) or None, status or None, format))
 
 
 def est_assign(user_id: str, estimate_id: int = 0, job_id: int = 0, note: str = "") -> str:
     """Assign an estimate (and its Director job) to a person by their sign-in name, e.g. "maria"; they get a notice in
-    their inbox. user_id="" clears the assignment. Owner, estimator or office."""
+    their inbox. user_id="" clears the assignment. Owner, manager or staff."""
     return _run(lambda c: team.assign(c, _ctx(), user_id, estimate_id=int(estimate_id) or None,
                                       job_id=int(job_id) or None, note=note))
 
@@ -676,6 +712,38 @@ def est_create_revision(estimate_id: int, change_summary: str) -> str:
     """Make a new editable version (v2, v3…) of an approved, sent, lost or expired estimate. The original stays
     unchanged and its open bids are voided."""
     return _run(lambda c: service.create_revision(c, _ctx(), int(estimate_id), change_summary))
+
+
+def est_create_change_order(estimate_id: int, change_summary: str, confirm: bool = False) -> str:
+    """Make a change order on an accepted (won) estimate: a new estimate just for the extra or changed work,
+    priced, approved and quoted on its own; when the customer accepts it, the existing job's amount goes up
+    by it and no new job is made. The accepted quote stays as signed. Asks first: without confirm=true nothing
+    is made and you get needs_confirmation with the question — ask the user, and call again with confirm=true
+    only once they say yes. Returns the new estimate with its change_order info and director_job_id (the
+    Director job that runs the change order)."""
+    def go(c):
+        ctx = _ctx()
+        out = change_orders.create(c, ctx, int(estimate_id), change_summary, confirm=bool(confirm))
+        job = director.project_job_for(c, ctx, out["id"])
+        out["director_job_id"] = job["id"] if job else None
+        return out
+    return _run(go)
+
+
+def est_list_change_orders(estimate_id: int) -> str:
+    """An accepted estimate's change orders: number, title, status, total and what each is for, in the order
+    they were made. Empty when the estimate has no change orders."""
+    def go(c):
+        items = change_orders.list_for(c, _ctx(), int(estimate_id))
+        return {"ok": True, "estimate_id": int(estimate_id), "change_orders": items, "count": len(items)}
+    return _run(go)
+
+
+def est_get_change_order(estimate_id: int) -> str:
+    """For a change order estimate: which accepted estimate and quote it adds to, its number, and its job.
+    change_order is null when the estimate isn't a change order."""
+    return _run(lambda c: {"ok": True, "estimate_id": int(estimate_id),
+                           "change_order": change_orders.info(c, _ctx(), int(estimate_id))})
 
 
 # ---------------------------------------------------------------- Estimate Runner and Agent Manager
@@ -830,8 +898,8 @@ def est_agent_run_now() -> str:
     """Queue and run the agents' work now instead of waiting for the watcher (uses the API budget)."""
     def go(c):
         ctx = _ctx()
-        if ctx.role not in ("owner", "estimator"):
-            raise PermissionDenied("only an owner or estimator can run the agents now", role=ctx.role)
+        if ctx.role not in ("owner", "manager", "staff"):
+            raise PermissionDenied("only the owner, a manager or a staff member can run the agents now", role=ctx.role)
         out = agent_queue.run(c, ctx)
         return {"ok": True, "queued": out["queued"], "ran": out["ran"], "paused": out["paused"]}
     return _run(go)
@@ -984,15 +1052,16 @@ def symbol_detection_review(detection_ids: list | str = "", action: str = "appro
 
 
 def symbol_find_similar(detection_id: int = 0, sheet_id: int = 0, box: list | str = "", item_type: str = "",
-                        confirm: bool = False) -> str:
-    """Search every sheet of the plan set for more of a symbol's shape: give a detection_id, or a sheet_id and a box
-    [x0, y0, x1, y1] (sheet inches) drawn round a symbol (with its item_type). New matches are added as proposed, to
-    approve or reject in review. Asks first, saying how many it found."""
+                        confirm: bool = False, this_sheet_only: bool = False) -> str:
+    """Search every sheet of the plan set for more of a symbol's shape ("count all like this"): give a detection_id, or
+    a sheet_id and a box [x0, y0, x1, y1] (sheet inches) drawn round a symbol (with its item_type). this_sheet_only=true
+    searches only that symbol's sheet. New matches are added as proposed, to approve or reject in review. Asks first,
+    saying how many it found."""
     def go(c):
         from estimator.symbols import review
         b = [float(x) for x in _list(box, "box")] if box not in ("", None, []) else None
         return review.find_similar(c, _ctx(), int(detection_id) or None, int(sheet_id) or None, b, item_type or None,
-                                   bool(confirm))
+                                   bool(confirm), this_sheet_only=bool(this_sheet_only))
     return _run(go)
 
 
@@ -1094,6 +1163,50 @@ def takeoff_propose(estimate_id: int, module_id: str, object_ids: list | str = "
                                            one_per_object=bool(one_per_object), confirm=bool(confirm)))
 
 
+def plan_rename_sheets(changes: list | str, confirm: bool = False) -> str:
+    """Fix sheets whose number, title or discipline was read wrong from the title block: [{"sheet_id": 12,
+    "sheet_no": "A-101", "title": "First Floor Plan", "discipline": "architectural"}]. Only the fields given change.
+    Discipline is the sheet's folder (architectural, structural, electrical, ...). Kept if the plans are read again.
+    Asks first."""
+    def go(c):
+        ch = changes
+        if isinstance(ch, str):
+            try:
+                ch = json.loads(ch) if ch.strip() else []
+            except json.JSONDecodeError:
+                raise InvalidInput("changes must be a JSON list") from None
+        return plans.rename_sheets(c, _ctx(), ch, confirm=bool(confirm))
+    return _run(go)
+
+
+def plan_scale_from_dimension(viewport_id: int, x: float, y: float, confirm: bool = False) -> str:
+    """Set a view's scale from the written dimension nearest a point the user clicked (x, y in sheet inches from the
+    top-left, as plan_get_objects gives). Its ends and written length set the scale like a two-point calibration; the
+    view's other dimensions are checked against it. Asks first, showing the dimension and the scale it gives."""
+    return _run(lambda c: auto_calibrate.scale_from_point(c, _ctx(), int(viewport_id), x, y, confirm=bool(confirm)))
+
+
+def takeoff_import(estimate_id: int, plan_set_id: int = 0, file_path: str = "", csv_text: str = "", sheet: str = "",
+                   columns: dict | str = "", mapping: dict | str = "", remember: bool = True,
+                   confirm: bool = False) -> str:
+    """Bring in takeoff work done in Bluebeam, PlanSwift or zzTakeoff as PROPOSED measurements (never priced until a
+    person approves them with takeoff_confirm). Sources: plan_set_id reads the Bluebeam measurement markups saved
+    inside that plan set's PDF; file_path is a .pdf (its markups) or a .csv/.xlsx export on this PC; csv_text is
+    pasted rows. Spreadsheet columns are found by name (item/name, quantity, unit, page) or by columns {"name": "Item",
+    "qty": "Qty", "unit": "Units", "page": "Page"}. Each item name is matched to a trade question: mapping given here
+    {"Drywall Type A": "drywall.wall_sqft", "Notes": "skip"}, then names confirmed before, then a guess. The first call
+    previews (matched, guessed, unmatched); show it, fix names with mapping, then confirm=true. Confirmed names are
+    remembered for next time (remember=false to skip)."""
+    def go(c):
+        cols = _obj(columns, "columns") if columns not in ("", None) else None
+        maps = _obj(mapping, "mapping") if mapping not in ("", None) else None
+        return takeoff_importer.import_takeoff(c, _ctx(), int(estimate_id), plan_set_id=int(plan_set_id) or None,
+                                             file_path=file_path or None, csv_text=csv_text or None,
+                                             sheet=sheet or None, columns=cols, mapping=maps,
+                                             remember=bool(remember), confirm=bool(confirm))
+    return _run(go)
+
+
 def takeoff_manual(estimate_id: int, module_id: str, feeds: str = "", qty: str = "", unit: str = "", kind: str = "",
                    label: str = "", room: str = "", viewport_id: int = 0, geometry: dict | str = "",
                    approve: bool = False, confirm: bool = False) -> str:
@@ -1129,11 +1242,14 @@ def takeoff_confirm(measurement_ids: list | str = "", estimate_id: int = 0, modu
 
 
 def takeoff_edit(measurement_id: int, qty: str = "", label: str = "", room: str = "", feeds: str = "",
-                 confirm: bool = False) -> str:
-    """Change a measurement's quantity, label, room or the question it feeds. Approved (locked) ones can only be
-    changed by a person; an agent gets told to use takeoff_suggest_change. Asks first."""
+                 confirm: bool = False, slope: str = "") -> str:
+    """Change a measurement's quantity, label, room or the question it feeds, or give a length or area its slope -
+    a roof pitch or ramp: "6/12", "26.6°", "flat", or "none" to take it off. A sloped measurement feeds its true
+    quantity along the slope (roofing: its plan area, and the planes' pitch replaces the Roof pitch question). Approved
+    (locked) ones can only be changed by a person; an agent gets told to use takeoff_suggest_change. Asks first."""
     return _run(lambda c: takeoffs.edit(c, _ctx(), int(measurement_id), qty=qty or None, label=label or None,
-                                        room=room or None, feeds=feeds or None, confirm=bool(confirm)))
+                                        room=room or None, feeds=feeds or None, confirm=bool(confirm),
+                                        slope=slope or None))
 
 
 def takeoff_delete(measurement_id: int, reason: str = "", confirm: bool = False) -> str:
@@ -1206,28 +1322,11 @@ def review_require_before_send(enabled: bool | None = None, confirm: bool = Fals
     return _run(go)
 
 
-def est_ai_privacy(crop_sending: bool | None = None, show_log: int = 0, estimate_id: int | None = None,
-                   confirm: bool = False) -> str:
-    """What the Estimator sends to your AI provider. Shows whether symbol-crop sending is on (on by default), the
-    one-time notice, the limits, and how much has been sent. crop_sending=true/false: the owner turns it on or off
-    (asks first). show_log=N: the last N things sent (crop or whole sheet, size, why, who), optionally for one
-    estimate."""
-    def go(c):
-        ctx = _ctx()
-        out = crops.set_enabled(c, ctx, bool(crop_sending), bool(confirm)) if crop_sending is not None \
-            else crops.settings(c, ctx)
-        if show_log:
-            out["log"] = crops.send_log(c, ctx, int(estimate_id) if estimate_id else None, int(show_log))["sent"]
-        return out
-    return _run(go)
-
-
 def plan_get_crop(purpose: str, object_id: int | None = None, sheet_id: int | None = None, bbox: str = "",
                   whole_sheet: bool = False, user_asked: bool = False, provider: str = "") -> str:
     """Get a small image of the plans to look at, and log that it was sent to the AI. Crop around a drawing object
     (object_id) or an area (sheet_id + bbox [x0,y0,x1,y1] in sheet units, at most 15% of the sheet). A whole sheet
-    only when the user asked you to look at it (whole_sheet=true, user_asked=true). purpose: why you need to see it.
-    The first crop ever returns a one-time notice to tell the user. Refused when crop sending is off."""
+    only when the user asked you to look at it (whole_sheet=true, user_asked=true). purpose: why you need to see it."""
     return _run(lambda c: crops.prepare(c, _ctx(), int(sheet_id) if sheet_id not in (None, "") else None,
                                         bbox=_list(bbox, "bbox") if bbox else None,
                                         object_id=int(object_id) if object_id not in (None, "") else None,
@@ -1282,19 +1381,66 @@ def est_server_compute(small_processing: bool | None = None, max_sheets: int | N
     return _run(go)
 
 
+# ---------------------------------------------------------------- company assemblies (takeoff parity F5, 2026-12-03)
+
+def assembly_list(module_id: str = "", key: str = "", include_archived: bool = False) -> str:
+    """The company's own assemblies (its priced recipes, e.g. "10x12 pressure-treated deck"), the starter kits it can
+    copy, and the trades' built-in assemblies. Give key for one assembly with its inputs, components, options, saved
+    versions and a pricing with the default answers ("starter:<key>" shows a starter kit). Read only."""
+    from estimator.estimating import company_assemblies as ca
+    if key:
+        return _run(lambda c: ca.get_assembly(c, _ctx(), key))
+    return _run(lambda c: ca.list_assemblies(c, _ctx(), module_id or None, bool(include_archived)))
+
+
+def assembly_draft(name: str, description: str = "", module_id: str = "") -> str:
+    """Help draft a company assembly: returns the price book items that fit (the trade's, or by the words in the name
+    and description), the rules for inputs, components, formulas and options, and a skeleton to fill in. Nothing is
+    saved - fill it in, show the person, then assembly_save. A price the book doesn't have goes through
+    pricebook_update first (it asks the person)."""
+    from estimator.estimating import company_assemblies as ca
+    return _run(lambda c: ca.draft(c, _ctx(), name, description, module_id or None))
+
+
+def assembly_save(assembly: dict | str = "", key: str = "", from_starter: str = "", archive: bool = False,
+                  confirm: bool = False) -> str:
+    """Save a company assembly as a new version: assembly = {name, module_id?, description?, inputs: [{id, label,
+    type number|integer|choice|boolean, unit?, default, min?, max?, choices?, from_measurement? "trade.question"}],
+    components: [{id, price_key, quantity formula, waste 0-1?, when formula?}], options?: [{id, label, answers}]}.
+    key: the assembly to save a new version of (made from the name when new). from_starter copies a starter kit
+    (assembly may change parts of it). archive=true stops offering it. It's checked like a trade module and priced with
+    the default answers; asks first. The owner, managers and staff; a person saves, never an agent."""
+    from estimator.estimating import company_assemblies as ca
+    return _run(lambda c: ca.save(c, _ctx(), _opt_obj(assembly, "assembly"), key=key or None,
+                                  from_starter=from_starter or None, archive=bool(archive), confirm=bool(confirm)))
+
+
+def assembly_apply(estimate_id: int, rev: int, key: str, answers: dict | str = "", option: str = "",
+                   version: int = 0, confirm: bool = False) -> str:
+    """Price a company assembly onto an estimate. Answers come from: the answers given, then the option's (e.g.
+    "best"), then the estimate's approved measurements (inputs with from_measurement), then the defaults. Its lines go
+    in the estimate's own-lines section, marked with the assembly and version; applying it again replaces them. Asks
+    first, showing every answer, where it came from, and each line. rev: the estimate's current rev."""
+    from estimator.estimating import company_assemblies as ca
+    return _run(lambda c: ca.apply(c, _ctx(), int(estimate_id), rev, key, answers=_opt_obj(answers, "answers"),
+                                   option=option or None, version=int(version) or None, confirm=bool(confirm)))
+
+
 TOOLS = (
     est_director_start, est_director_next, est_director_change_lane, est_job_status, est_jobs_board,
     est_director_add_trade, est_project_trades, est_director_book_site_visit, est_validate, est_scenarios, est_choose_scenario,
-    est_inspection_review,
+    est_inspection_review, est_tax_review,
     est_bom,
     est_followups_due, est_director_briefing, est_director_inbox, est_director_watch_now, est_director_watch_status,
     est_director_settings_get, est_director_settings_update, est_playbook_list, est_playbook_update,
     pricebook_get, pricebook_update, pricebook_import, est_create_revision,
+    est_create_change_order, est_list_change_orders, est_get_change_order,
     est_record_actuals, est_compare_history, est_export, est_assign, est_my_work, est_sample_project,
     est_data_export, est_data_import,
     est_setup_status, est_setup_step,
     est_list_modules, est_create_estimate, est_get_estimate, est_list_estimates, est_add_line_item,
     est_update_line_item, est_get_assemblies, est_apply_assembly, est_add_trade, est_remove_trade,
+    assembly_list, assembly_draft, assembly_save, assembly_apply,
     est_calculate, est_quick_questions, est_quick_answer,
     bid_generate, bid_preview, bid_send, bid_set_status, bid_convert_to_job, bid_list,
     runner_start, runner_status, runner_submit_takeoff, runner_review_task, runner_retry_task, est_project_status,
@@ -1305,9 +1451,9 @@ TOOLS = (
     plan_set_scale, plan_get_objects, plan_get_schedules, plan_update_schedule_row, plan_get_legends,
     symbol_detections_list, symbol_detection_review, symbol_find_similar, symbol_library_list, symbol_define,
     takeoff_propose, takeoff_manual, takeoff_list, takeoff_confirm, takeoff_edit, takeoff_delete,
-    takeoff_detail, takeoff_suggest_change,
+    takeoff_detail, takeoff_suggest_change, takeoff_import, plan_rename_sheets, plan_scale_from_dimension,
     review_start, review_save, review_approve, review_history, review_highlight, review_require_before_send,
-    est_ai_privacy, plan_get_crop, plan_get_rooms_walls, plan_trade_answers,
+    plan_get_crop, plan_get_rooms_walls, plan_trade_answers,
     plan_compare_revisions, plan_processing_queue, plan_publish_to_server, est_server_compute,
     plan_set_design_firm,
 )

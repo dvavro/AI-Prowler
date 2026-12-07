@@ -1,8 +1,9 @@
 # Roof replacement from the plan (top-down) area, pitch and roof shape (no plans needed).
-# Squares = plan area x pitch factor / 100. Waste: 10% gable, 15% hip or complex.
+# Squares = plan area x pitch factor / 100 (the measured planes' factor when the takeoff gives one,
+# 2026-12-03, else Roof pitch). Waste: 10% gable, 15% hip or complex.
 id: roofing
 name: Roofing
-version: 0.1.0
+version: 0.2.0
 category: construction
 path: both
 description: Roof replacement priced in squares from the top-down roof area and pitch, with tear-off, underlayment, shingles, tile, metal or flat roofing, edges, ridge, decking and permit.
@@ -37,6 +38,10 @@ questions:
       - {value: "9/12", label: "9 in 12", factor: "1.250"}
       - {value: "10/12", label: "10 in 12", factor: "1.302"}
       - {value: "12/12", label: "12 in 12", factor: "1.414"}
+  - {id: measured_pitch_factor, more: true, label: "Pitch factor from the measured roof planes", type: number, default: 0,
+     min: 0, max: 6,
+     help: "Filled in from the takeoff when every roof plane was measured with its pitch (e.g. 6/12); it then
+       replaces Roof pitch. Leave 0 to use Roof pitch."}
   - id: shape
     help: "Gable roofs have two sides. Hip and complex roofs have more angles and waste."
     label: "Roof shape"
@@ -63,7 +68,7 @@ questions:
      help: "Leave 0 to estimate from the roof area."}
   - {id: ridge_lf, label: "Ridges and hips", type: number, unit: lf, default: 0, min: 0, max: 5000,
      help: "Leave 0 to estimate from the roof area."}
-  - {id: decking_sheets, label: "Decking sheets to replace", type: integer, default: 0, min: 0, max: 500, help: "Sheets of rotted or damaged plywood under the roof to replace."}
+  - {id: decking_sheets, more: true, label: "Decking sheets to replace", type: integer, default: 0, min: 0, max: 500, help: "Sheets of rotted or damaged plywood under the roof to replace."}
   - id: stories
     help: "Two-story roofs take more time and safety equipment."
     label: "Stories"
@@ -72,35 +77,35 @@ questions:
     choices:
       - {value: one, label: "One story", factor: "1"}
       - {value: two, label: "Two or more stories", factor: "2"}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: true, help: "Roof replacement usually needs a permit. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: true, help: "Roof replacement usually needs a permit. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 lines:
   - {id: tearoff, description: "Tear off and haul away old roofing (per layer)", kind: labor, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100 * layers", price_key: rf_tearoff_sq, when: "layers > 0"}
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100 * layers", price_key: rf_tearoff_sq, when: "layers > 0"}
   - {id: decking, description: "Replace decking sheets", kind: material, unit: ea, quantity: "decking_sheets",
      price_key: rf_deck_ea, when: "decking_sheets > 0"}
   - {id: underlayment, description: "Synthetic underlayment", kind: material, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100", waste: "0.10", price_key: rf_underlay_sq, when: "material != 3"}
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100", waste: "0.10", price_key: rf_underlay_sq, when: "material != 3"}
   - {id: tile_underlayment, description: "Tile underlayment (two layers)", kind: material, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100", waste: "0.10", price_key: rf_tile_underlay_sq, when: "material == 3"}
-  - {id: three_tab, description: "3-tab shingles", kind: material, unit: sq, quantity: "roof_area_sqft * pitch / 100",
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100", waste: "0.10", price_key: rf_tile_underlay_sq, when: "material == 3"}
+  - {id: three_tab, description: "3-tab shingles", kind: material, unit: sq, quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100",
      waste: "shape", price_key: rf_3tab_sq, when: "material == 1"}
   - {id: architectural, description: "Architectural shingles", kind: material, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100", waste: "shape", price_key: rf_arch_sq, when: "material == 2"}
-  - {id: tile, description: "Concrete roof tile", kind: material, unit: sq, quantity: "roof_area_sqft * pitch / 100",
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100", waste: "shape", price_key: rf_arch_sq, when: "material == 2"}
+  - {id: tile, description: "Concrete roof tile", kind: material, unit: sq, quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100",
      waste: "shape", price_key: rf_tile_sq, when: "material == 3"}
   - {id: metal, description: "Standing seam metal panels", kind: material, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100", waste: "shape", price_key: rf_metal_sq, when: "material == 4"}
-  - {id: tpo, description: "TPO membrane", kind: material, unit: sq, quantity: "roof_area_sqft * pitch / 100",
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100", waste: "shape", price_key: rf_metal_sq, when: "material == 4"}
+  - {id: tpo, description: "TPO membrane", kind: material, unit: sq, quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100",
      waste: "0.05", price_key: rf_tpo_sq, when: "material == 5"}
-  - {id: install_shingle, description: "Install shingles", kind: labor, unit: sq, quantity: "roof_area_sqft * pitch / 100",
+  - {id: install_shingle, description: "Install shingles", kind: labor, unit: sq, quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100",
      price_key: rf_lab_shingle_sq, when: "material <= 2"}
-  - {id: install_tile, description: "Install tile", kind: labor, unit: sq, quantity: "roof_area_sqft * pitch / 100",
+  - {id: install_tile, description: "Install tile", kind: labor, unit: sq, quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100",
      price_key: rf_lab_tile_sq, when: "material == 3"}
   - {id: install_metal, description: "Install metal roofing", kind: labor, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100", price_key: rf_lab_metal_sq, when: "material == 4"}
-  - {id: install_flat, description: "Install flat roofing", kind: labor, unit: sq, quantity: "roof_area_sqft * pitch / 100",
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100", price_key: rf_lab_metal_sq, when: "material == 4"}
+  - {id: install_flat, description: "Install flat roofing", kind: labor, unit: sq, quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100",
      price_key: rf_lab_flat_sq, when: "material == 5"}
   - {id: drip_edge, description: "Drip edge", kind: material, unit: lf,
      quantity: "edges_lf if edges_lf > 0 else ceil(4 * sqrt(roof_area_sqft))", waste: "0.05", price_key: rf_drip_lf}
@@ -111,6 +116,6 @@ lines:
      quantity: "ridge_lf if ridge_lf > 0 else ceil(sqrt(roof_area_sqft))", waste: "0.05", price_key: rf_ridge_lf,
      when: "material != 5"}
   - {id: two_story, description: "Two-story access and safety", kind: labor, unit: sq,
-     quantity: "roof_area_sqft * pitch / 100", price_key: rf_access_sq, when: "stories == 2"}
+     quantity: "roof_area_sqft * (measured_pitch_factor if measured_pitch_factor > 0 else pitch) / 100", price_key: rf_access_sq, when: "stories == 2"}
   - {id: permit, description: "Permit", kind: other, unit: ea, quantity: "1", price_key: rf_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: rf_inspect_ea, when: "inspections > 0"}

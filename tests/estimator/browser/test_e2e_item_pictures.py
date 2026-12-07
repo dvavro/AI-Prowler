@@ -93,9 +93,9 @@ def test_E2E_item_pictures_price_book_add_and_remove_your_photo(page, db, tmp_pa
     page.goto(page.base + "#/price_book?module=windows_doors")
     page.wait_for_selector("#prices")
     dismiss_tour(page)
-    # material items show their built-in drawing; labor has no picture column entry
+    # material items show their built-in drawing; every other item can take a picture too (2026-12-04)
     assert page.locator("#prices tr[data-key=wd_shutter_bahama_ea] img.pb-pic").count() == 1
-    assert page.locator("#prices tr[data-key=wd_labor_hr] [data-picture-add]").count() == 0
+    assert page.locator("#prices tr[data-key=wd_labor_hr] [data-picture-add]").count() == 1
     # the choices panel: every style and shutter type, built-in drawings to start
     assert page.locator("#pb-choice-pictures [data-choice]").count() >= 14
     assert "built-in drawing" in page.inner_text("#pb-choice-pictures [data-choice='choice:windows_doors/openings/style/casement']")
@@ -111,6 +111,36 @@ def test_E2E_item_pictures_price_book_add_and_remove_your_photo(page, db, tmp_pa
     page.click(row + " [data-picture-remove]")
     page.wait_for_function("s => !document.querySelector(s + ' img.pb-pic')", arg=row)
     assert page.locator(row + " [data-picture-add]").inner_text().strip() == "🖼 Add picture"
+
+
+PUT_ON_CLIPBOARD = """async () => {          // what a snip (Win+Shift+S) or "Copy image" leaves on the clipboard: a PNG
+    const c = document.createElement("canvas");
+    c.width = 40; c.height = 30;
+    const g = c.getContext("2d"); g.fillStyle = "#c00"; g.fillRect(0, 0, 40, 30);
+    const png = await new Promise(ok => c.toBlob(ok, "image/png"));
+    await navigator.clipboard.write([new ClipboardItem({"image/png": png})]);
+}"""
+
+
+def test_E2E_item_pictures_paste_a_snipped_picture(page, db):
+    """2026-12-04 (David): pictures on any price book item, and Ctrl+V to paste a picture snipped from the web."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.base.split("/estimator")[0])
+    page.goto(page.base + "#/price_book?module=windows_doors")
+    page.wait_for_selector("#prices")
+    dismiss_tour(page)
+    page.evaluate(PUT_ON_CLIPBOARD)
+    # Ctrl+V on a labor item: click its picture area (it outlines), then paste
+    row = "#prices tr[data-key=wd_labor_hr]"
+    page.click(row + " .pic-controls", position={"x": 2, "y": 2})
+    page.keyboard.press("Control+V")
+    page.wait_for_selector(row + " img.pb-pic")
+    assert page.locator(row + " [data-picture-remove]").count() == 1
+    # 📋 Paste on a material item does the same without the keyboard
+    row = "#prices tr[data-key=wd_crank_ea]"
+    page.click(row + " [data-picture-paste]")
+    page.wait_for_selector(row + " img.pb-pic")
+    assert db.execute("SELECT COUNT(*) FROM item_pictures WHERE ref IN ('price:wd_labor_hr', 'price:wd_crank_ea')"
+                      ).fetchone()[0] == 2
 
 
 def test_E2E_item_pictures_your_style_photo_shows_in_the_list(page, db, tmp_path):

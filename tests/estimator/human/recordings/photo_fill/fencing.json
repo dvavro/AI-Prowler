@@ -1,0 +1,37 @@
+{
+  "feature": "photo_fill",
+  "trade": "fencing",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "dcd3b6b82f3ec0870208e0f076c84a045fba0f3461f32afe9022d6bd07b5d88f",
+  "source": "Photo fill is services-only, so this is a pressure_washing fill from the C-101 site plan PNG; the site plan shows no fence, so fence_lf is not_shown (the fence length comes from ai_design/plans.json); driveway from plans.DESIGN site (driveway_sqft 600); template estimator/estimating/photo_fill.py SYSTEM lines 31-34 + SHAPE lines 36-40 + RULES lines 42-48 + prompt_for lines 105-110",
+  "reply": {
+    "summary": "Site plan for the Smith residence: 80 by 120 ft lot, 40 by 28 ft house, 20 by 30 ft concrete driveway.",
+    "answers": {
+      "driveway_sqft": {
+        "value": 600,
+        "why": "driveway is 20 ft by 30 ft on the site plan"
+      },
+      "house_size": {
+        "value": "small",
+        "why": "house is 40 by 28 ft, 1,120 sq ft, under 1,500 sq ft"
+      }
+    },
+    "not_shown": [
+      "house_siding_sqft",
+      "deck_sqft",
+      "roof_sqft",
+      "roof_type",
+      "fence_lf",
+      "fence_type",
+      "stories",
+      "condition",
+      "oil_stains",
+      "seal_driveway",
+      "gutters_lf",
+      "windows",
+      "solar_panels"
+    ]
+  },
+  "module_id": "pressure_washing"
+}

@@ -20,10 +20,10 @@ from estimator.takeoff import measurements as m
 from estimator.takeoff import reviews as rv
 
 CTX = personal_context()
-AGENT = RequestContext(role="estimator", agent="agent:takeoff")
+AGENT = RequestContext(role="owner", agent="agent:takeoff")
 FIELD = RequestContext(user_id="fred", role="field")
-REVIEWER = RequestContext(user_id="rita", role="reviewer")
-ESTIMATOR = RequestContext(user_id="ed", role="estimator")
+STAFF = RequestContext(user_id="rita", role="staff")
+MANAGER = RequestContext(user_id="ed", role="manager")
 OTHER = RequestContext(company_id="other-co", user_id="zed", role="owner")
 REG = ModuleRegistry().load()
 
@@ -151,9 +151,9 @@ def test_only_a_person_approves(db, elec):  # S23-A01
     with pytest.raises(PermissionDenied):
         rv.approve(db, FIELD, v["id"], confirm=True)
     with pytest.raises(ConfirmationRequired) as ask:
-        rv.approve(db, REVIEWER, v["id"])
+        rv.approve(db, STAFF, v["id"])
     assert ask.value.details["was"] == "6.00" and ask.value.details["now"] == "4.00"
-    out = rv.approve(db, REVIEWER, v["id"], confirm=True)
+    out = rv.approve(db, STAFF, v["id"], confirm=True)
     assert out["status"] == "approved" and out["review"]["approver"] == "rita"
     row = m._load(db, CTX, elec["count"])
     assert row["qty"] == "4.00" and row["status"] == "approved" and row["locked"] and row["approved_by"] == "rita"
@@ -164,10 +164,10 @@ def test_only_a_person_approves(db, elec):  # S23-A01
     with pytest.raises(NotEditable):
         rv.approve(db, CTX, v["id"], confirm=True)                              # already approved
     with pytest.raises(PermissionDenied, match="someone other"):
-        rv.approve(db, REVIEWER, v["id"], second_check=True, confirm=True)
+        rv.approve(db, STAFF, v["id"], second_check=True, confirm=True)
     assert rv.approve(db, CTX, v["id"], second_check=True, confirm=True)["review"]["second_check_by"] == "owner"
     with pytest.raises(NotEditable):
-        rv.approve(db, ESTIMATOR, v["id"], second_check=True, confirm=True)
+        rv.approve(db, MANAGER, v["id"], second_check=True, confirm=True)
     nxt = rv.start(db, CTX, "count", elec["count"])["review"]                   # a later review builds on it
     assert nxt["version"] == v["version"] + 1 and nxt["result_qty"] == "4.00"
     events = [r[0] for r in db.execute("SELECT action FROM estimate_events WHERE action LIKE 'review_%' ORDER BY id")]
@@ -214,7 +214,7 @@ def test_schedule_row_review(db, elec):  # S23-S01
     rid = rv.start(db, CTX, "schedule", row["id"])["review"]["id"]
     v = rv.save(db, CTX, rid, remove=elec["o"]["D1"][:1], add=elec["o"]["D2"])["review"]
     assert v["result_qty"] == "2" and v["unit"] == "ea"
-    rv.approve(db, REVIEWER, v["id"], confirm=True)
+    rv.approve(db, STAFF, v["id"], confirm=True)
     after = store.schedules(db, CTX, elec["ps"])["schedules"][0]["rows"][0]
     assert sorted(after["linked_object_ids"]) == sorted(elec["o"]["D1"][1:] + elec["o"]["D2"])
     assert after["reviewed_by"] == "rita"
@@ -248,7 +248,7 @@ def test_require_reviews_before_send(db, fake_host):  # S23-B01
         bids.send(db, CTX, b["id"])
     assert rv.require_before_send(db, CTX) is False
     with pytest.raises(PermissionDenied):
-        rv.set_require_before_send(db, ESTIMATOR, True, confirm=True)
+        rv.set_require_before_send(db, MANAGER, True, confirm=True)
     with pytest.raises(ConfirmationRequired):
         rv.set_require_before_send(db, CTX, True)
     rv.set_require_before_send(db, CTX, True, confirm=True)
@@ -262,16 +262,13 @@ def test_require_reviews_before_send(db, fake_host):  # S23-B01
 
 # ---------------------------------------------------------------- what's sent to the AI
 
-def test_crops_notice_and_log(db, elec):  # S23-P01
-    s = crops.settings(db, CTX)
-    assert s["crop_sending_enabled"] and s["notice_shown_at"] is None and s["sent_so_far"] == 0
+def test_crops_prepare_and_log(db, elec):  # S23-P01
     first = crops.prepare(db, AGENT, object_id=elec["outlets"][0], purpose="is this a duplex or a GFI?",
                           provider="claude_api")
-    assert first["kind"] == "crop" and Path(first["file_path"]).is_file() and "notice" in first
+    assert first["kind"] == "crop" and Path(first["file_path"]).is_file()
+    assert "notice" not in first and "show_notice" not in first    # no one-time notice any more
     assert first["width_px"] <= crops.CROP_MAX_PX and first["sheet_no"] == "E-101"
     assert "ai_sent" in first["file_path"]
-    inbox = db.execute("SELECT message FROM director_notices WHERE kind = 'privacy'").fetchall()
-    assert len(inbox) == 1 and "small crops" in inbox[0][0]
     second = crops.prepare(db, CTX, elec["sheet"], bbox=[1, 1, 9, 6], purpose="what's this hatch?")
     assert "notice" not in second and second["bbox"] == [1.0, 1.0, 9.0, 6.0]
     with pytest.raises(InvalidInput, match="at most 15%"):
@@ -294,18 +291,13 @@ def test_crops_notice_and_log(db, elec):  # S23-P01
         crops.send_log(db, FIELD)
 
 
-def test_crop_sending_off_sends_nothing(db, elec):  # S23-P02
-    with pytest.raises(PermissionDenied):
-        crops.set_enabled(db, ESTIMATOR, False, confirm=True)
-    with pytest.raises(ConfirmationRequired):
-        crops.set_enabled(db, CTX, False)
-    assert crops.set_enabled(db, CTX, False, confirm=True)["crop_sending_enabled"] is False
-    before = list(Path(elec["img"]).parent.rglob("*.png"))
-    with pytest.raises(NotAvailable, match="turned off"):
-        crops.prepare(db, AGENT, object_id=elec["outlets"][0], purpose="what is it")
-    assert crops.settings(db, CTX)["sent_so_far"] == 0 and list(Path(elec["img"]).parent.rglob("*.png")) == before
-    assert crops.set_enabled(db, CTX, True, confirm=True)["crop_sending_enabled"]
-    assert crops.prepare(db, AGENT, object_id=elec["outlets"][0], purpose="what is it")["kind"] == "crop"
+def test_crops_send_with_no_setting(db, elec):  # S23-P02 (2026-12-07: the AI and privacy setting was removed)
+    # No company profile row at all, and no flag anywhere: a crop is still prepared and logged.
+    assert not hasattr(crops, "set_enabled") and not hasattr(crops, "settings")   # the setting is gone, not just off
+    db.execute("DELETE FROM company_profile WHERE company_id = ?", (CTX.company_id,))
+    got = crops.prepare(db, AGENT, object_id=elec["outlets"][0], purpose="what is it")
+    assert got["kind"] == "crop" and "notice" not in got
+    assert crops.send_log(db, CTX, elec["est"])["count"] == 1
 
 
 def test_crops_need_an_image(db, elec):  # S23-P03
@@ -316,10 +308,10 @@ def test_crops_need_an_image(db, elec):  # S23-P03
         crops.prepare(db, OTHER, elec["sheet"], bbox=[1, 1, 2, 2], purpose="x")
     with pytest.raises(InvalidInput):
         crops.prepare(db, CTX, elec["sheet"], bbox=[5, 5, 1, 1], purpose="x")
-    assert crops.settings(db, CTX)["sent_so_far"] == 0
+    assert crops.send_log(db, CTX)["count"] == 0
 
 
-def test_review_and_privacy_tools(db, elec):  # S23-T01
+def test_review_and_crop_tools(db, elec):  # S23-T01
     st = j(t.review_start("count", elec["count"]))
     rid = st["review"]["id"]
     sv = j(t.review_save(rid, remove=str(elec["outlets"][0]), relabel=json.dumps({str(elec["outlets"][1]): "GFI"})))
@@ -332,10 +324,7 @@ def test_review_and_privacy_tools(db, elec):  # S23-T01
     assert j(t.review_require_before_send())["require_reviews_before_send"] is False
     assert j(t.review_require_before_send(True, confirm=True))["require_reviews_before_send"] is True
     crop = j(t.plan_get_crop("what is this?", object_id=elec["outlets"][2]))
-    assert crop["kind"] == "crop" and crop["show_notice"]
-    p = j(t.est_ai_privacy(show_log=5))
-    assert p["crop_sending_enabled"] and len(p["log"]) == 1 and p["notice_shown_at"]
-    assert j(t.est_ai_privacy(crop_sending=False))["error"] == "needs_confirmation"
+    assert crop["kind"] == "crop" and "show_notice" not in crop and "notice" not in crop
     assert j(t.plan_get_crop("x", sheet_id=elec["sheet"], bbox="[1,1,2,2]"))["kind"] == "crop"
     bad = {"review_start": ("count", 999), "review_save": (999,), "review_approve": (999,),
            "review_history": ("count", 999), "review_highlight": ("count", 999),

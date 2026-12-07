@@ -162,8 +162,8 @@ def _ask(conn, ctx: RequestContext, system: str, prompt: str, images: list, *, p
     from estimator.agents import ai_log, providers, roles
     cfg = roles.get_role(conn, ctx.company_id, ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
-        raise NotAvailable("the AI is off - turn on AI measuring in 🤖 AI agents (Setup) with the agent API key, so "
-                           "the AI can read drawings and photos")
+        raise NotAvailable("the AI is off - turn on AI measuring in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and"
+                           " budget, with the agent API key, so the AI can read drawings and photos")
     ok, why = roles.budget_left(conn, ctx.company_id)
     if not ok:
         raise NotAvailable(f"the AI can't read the picture: {why}")

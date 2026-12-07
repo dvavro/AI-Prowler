@@ -1,0 +1,95 @@
+{
+  "feature": "inspector",
+  "trade": "asphalt",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with any local amendments",
+        "code_ref": "Florida Building Code 8th Edition (2023) - Building; state adoption under F.S. 553.73",
+        "status": "flag",
+        "note": "Florida has a statewide code, so the likely governing edition is the Florida Building Code, 8th Edition (2023), with the Building volume as the reference for the permit rules below. The edition that applies is set by the permit application date, so confirm it. Volusia County and the City of New Smyrna Beach may have local amendments or their own land-development and right-of-way standards for driveways and aprons. Confirm all of this with the City of New Smyrna Beach building department (or Volusia County if the address is outside city limits)."
+      },
+      {
+        "id": "accessible_count",
+        "description": "Accessible parking space count for the lot total, with 1 van space per 6 accessible spaces",
+        "code_ref": "2010 ADA Standards 208.2, 208.2.4",
+        "status": "pass",
+        "note": "Not applicable. This is a 600 sq ft residential paving job at a Shadow Pines Dr address, not a public or commercial parking lot. If the site is actually a public or commercial lot, re-review."
+      },
+      {
+        "id": "accessible_size",
+        "description": "Accessible space and access aisle widths",
+        "code_ref": "2010 ADA Standards 502.2, 502.3",
+        "status": "pass",
+        "note": "Not applicable to a residential driveway or paving job. No accessible spaces or striping are included (striping is 0)."
+      },
+      {
+        "id": "accessible_slope",
+        "description": "Accessible spaces and aisles no steeper than 1:48",
+        "code_ref": "2010 ADA Standards 502.4",
+        "status": "pass",
+        "note": "Not applicable to a residential driveway. It applies only to public or commercial parking lots."
+      },
+      {
+        "id": "right_of_way",
+        "description": "Driveway apron or curb cut onto a public road permitted by the city, county or state road department",
+        "code_ref": "Local ordinance",
+        "status": "flag",
+        "note": "The estimate doesn't say whether the new paving connects to a public road through an apron or curb cut. If it does, work in the right-of-way normally needs separate approval from the City of New Smyrna Beach public works or engineering office. It could be Volusia County or FDOT if the road is a county or state road. Apron width, flare and setback rules vary, so verify with the AHJ. No right-of-way permit is on the estimate."
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for zip 32168",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "If the address is inside city limits, the likely office is the City of New Smyrna Beach building department (permitting). If it is outside city limits, it is Volusia County's building and permitting office. Zip 32168 can include both city and unincorporated areas, so confirm the address is in or out of city limits before applying."
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "flag",
+        "note": "The estimate has 'Pull a permit?: no' and no permit line. Whether a building permit is required depends on the exemption in the next item. Even if the on-site paving is exempt, an apron or right-of-way connection may need its own permit. Confirm with the building department before work starts."
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit (state exempt list and any local exemption)",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "The FBC-B 105.2 exempt list generally covers on-grade sidewalks and driveways, which may cover new residential asphalt paving. Local adoptions and amendments, and any apron work in the right-of-way, can change that. Don't assume exemption. Verify with the AHJ (City of New Smyrna Beach building department or Volusia County) and get the answer in writing."
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "No permit fee line is on the estimate. If the AHJ requires a paving, driveway or apron permit, a permit line is needed. The price-book permit item is only a sample price, and the actual fee comes from the jurisdiction's fee schedule, so ask the permitting office. Remove the line if the AHJ confirms no permit is needed.",
+        "suggested_action": {
+          "price_key": "ap_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Paving or driveway apron permit (sample price - confirm the actual fee with the permitting office)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or by the owner as owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate doesn't show who would pull the permit or the contractor's license. If a permit is needed, it must be pulled by a contractor properly licensed for this work, or by the owner under the owner-builder exemption. Confirm the license and who applies with the permitting office."
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The estimate shows no prices, so the contract total can't be compared to the statutory threshold. If the total is over the amount in F.S. 713.13, a Notice of Commencement must be recorded with the Volusia County Clerk of Court/recording office before work starts and posted on site. Confirm the threshold and whether it applies to this contract."
+      }
+    ]
+  }
+}

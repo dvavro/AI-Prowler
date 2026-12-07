@@ -141,7 +141,9 @@ def test_which_views_are_site_plans(label, discipline, yes):                  # 
     ("ARTIFICIAL TURF", "turf"), ("SYNTHETIC GRASS", "turf"), ('3/4" RIVER ROCK 3" DEEP', "rock"),
     ("DECOMPOSED GRANITE", "rock"), ("D.G. PATH", "rock"), ("STONE MULCH", "rock"), ("PINE STRAW", "mulch"),
     ("SHREDDED BARK MULCH", "mulch"), ("CONCRETE PAVERS", "pavers"), ("PLANTING BED", "bed"), ("GROUNDCOVER", "bed"),
-    ("6' WOOD FENCE", None), ("4' GATE", None), ("HOUSE", None), ("DRIVEWAY", None),
+    # 2026-12-04 (human-style fixtures F2): the house footprint and a driveway are site areas now (site work, not the
+    # landscaper's: building.site keeps them out of the Landscaping answers)
+    ("6' WOOD FENCE", None), ("4' GATE", None), ("HOUSE", "building"), ("DRIVEWAY", "concrete"),
     ("ALL DISTURBED AREAS TO RECEIVE BERMUDA SOD PER SPECIFICATION SECTION 32 92 23", None)])
 def test_zone_words(text, kind):                                                 # C2S15-W02
     assert site.zone_kind(text) == kind
@@ -170,7 +172,8 @@ def test_fence_and_gate_notes():                                                
 
 def test_zones_by_kind_with_the_house_left_out(db, tmp_path):                   # C2S15-S01
     _eid, ps = read(db, tmp_path, [yard()])
-    assert zones(db, ps) == {"sod": 5632, "pavers": 256, "rock": 512}            # the house and patio are a hole in the lawn
+    # the house and patio are a hole in the lawn; the house is its own (building) area since 2026-12-04 (F2)
+    assert zones(db, ps) == {"sod": 5632, "pavers": 256, "rock": 512, "building": 1280}
     rock = next(o for o in objects(db, ps, "SITE-ZONE") if o["label"].startswith("rock"))
     assert rock["label"] == 'rock · 3/4" RIVER ROCK 3" DEEP' and rock["kind"] == "polygon"
     assert not objects(db, ps, kind="wall") and not objects(db, ps, kind="room")   # a site plan has no rooms or walls
@@ -228,7 +231,7 @@ def test_fencing_and_landscaping_answers(db, tmp_path):                         
     assert land == {"sod_sqft": 5632.0, "rock_sqft": 512.0, "rock_depth": "3", "pavers_sqft": 256.0, "trees": 5,
                     "shrubs": 14}
     every = trades.all_answers(db, CTX, estimate_id=eid)["trades"]
-    assert {"fencing", "landscaping"} <= set(every) and len(every) == len(trades.TRADES) == 12
+    assert {"fencing", "landscaping"} <= set(every) and len(every) == len(trades.TRADES) == 13   # + asphalt (2026-12-04)
 
 
 def test_a_second_kind_of_fence_and_an_old_fence_to_remove(db, tmp_path):     # C2S15-T02

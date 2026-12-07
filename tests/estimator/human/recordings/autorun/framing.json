@@ -1,0 +1,50 @@
+{
+  "feature": "autorun",
+  "trade": "framing",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "16ecb9642dce4f7d4bb8bf9af638b595b17b601020520afa76ab834105c568d1",
+  "source": "plans.DESIGN house (floor_sqft 1120, exterior_wall_lf 136, interior_wall_lf 78) + plans.py ROOMS; corners/openings/trusses are honest zeros — the fixture draws no openings or trusses; template estimator/takeoff/llm_framing.py:read_prompt lines 78-100",
+  "reply": {
+    "framing_sheet_id": 1,
+    "corners": 4,
+    "openings": 0,
+    "trusses": 0,
+    "rooms": [
+      {
+        "name": "LIVING",
+        "width_ft": "24'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "KITCHEN",
+        "width_ft": "16'-0\"",
+        "length_ft": "18'-0\""
+      },
+      {
+        "name": "BED 1",
+        "width_ft": "20'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BED 2",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      },
+      {
+        "name": "BATH",
+        "width_ft": "10'-0\"",
+        "length_ft": "10'-0\""
+      }
+    ],
+    "confidence": 0.8,
+    "notes": "S-201 is the floor plan drawn as a framing plan: 4 exterior corners; no door or window openings are drawn on it and no roof framing (trusses) is shown, so both count 0. Room sizes are the fixture's room geometry (plans.py ROOMS).",
+    "evidence": {
+      "corners": "4 exterior corners of the 40 x 28 house on S-201",
+      "openings": "No door or window openings drawn on S-201",
+      "floor_sqft": "Five rooms from plans.py ROOMS geometry, 1,120 sq ft in total",
+      "trusses": "No roof framing plan shown on S-201"
+    }
+  },
+  "sheet": "S-201 FRAMING PLAN"
+}

@@ -110,6 +110,45 @@ def windows(jobs_db: str, settings: dict, service_code: str, edition: str, *, no
                                        from_date=from_date, to_date=to_date))
 
 
+def cluster_miles(settings: dict) -> float:
+    """Web forms → 'Group visits within N miles' (booking_cluster_miles); 0 = off."""
+    try:
+        return max(0.0, float((settings or {}).get("booking_cluster_miles", 10) or 0))
+    except (TypeError, ValueError):
+        return 10.0
+
+
+def nearby_first(jobs_db: str, settings: dict, wins: list, address: dict | None = None, *, place=None) -> list:
+    """2026-12-03 (David: "if someone calls from Daytona, the AI should try and line up an open spot when other jobs
+    are being performed in the same area within 10 miles; if that's not possible, default to the allowed radius").
+    The same open windows, with the days we're already near the customer first: each window gets "nearby" (a visit
+    that day within cluster_miles) and "near_miles" (the closest one, or None). Within each group the order stays by
+    date and time. No address, nothing placed on the map, or grouping off: the windows come back as they were, each
+    with nearby=False - every open time inside the service area can still be booked."""
+    out = [dict(w, nearby=False, near_miles=None) for w in wins or []]
+    miles = cluster_miles(settings)
+    if not out or miles <= 0:
+        return out
+    if place is None and address:
+        place = bdb._geocode(bdb.address_line(address))
+    if not place:
+        return out
+    days = sorted({w["date"] for w in out})
+    try:
+        visits = bdb.visits_by_day(jobs_db, dt.date.fromisoformat(days[0]), dt.date.fromisoformat(days[-1]))
+    except Exception:  # noqa: BLE001 - grouping is a nicety: never stop a booking over it
+        return out
+    closest = {}
+    for day, spots in visits.items():
+        closest[day] = min(bs._miles(place[0], place[1], la, lo) for la, lo in spots)
+    for w in out:
+        d = closest.get(w["date"])
+        if d is not None:
+            w["near_miles"] = round(d, 1)
+            w["nearby"] = d <= miles
+    return sorted(out, key=lambda w: not w["nearby"])          # stable: date order kept inside each group
+
+
 def _hold(jobs_db, settings, service_code, key, *, kind, minutes, edition, now, job_id="", who="",
           online_only=True):
     return bdb.hold_window(jobs_db, service_code, key, kind=kind, minutes_to_live=minutes, contact_hash=who,

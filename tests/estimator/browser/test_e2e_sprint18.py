@@ -341,7 +341,7 @@ def test_E2E_S18_M8_tours_for_each_role(browser, site):
         pg.on("pageerror", lambda e: problems.append(str(e)))
         pg.base = site
     try:
-        with sign_in_many([(p2, "estimator")]):
+        with sign_in_many([(p2, "manager")]):
             # Both roles can ask for a tour; nothing pops up by itself for either.
             p1.goto(p1.base + "#/dashboard")
             show_me(p1)

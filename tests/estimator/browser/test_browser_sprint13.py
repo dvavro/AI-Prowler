@@ -167,7 +167,7 @@ def test_pictures_load_with_the_jobs_app_token(phone, job, monkeypatch):        
     (localStorage ap_auth), the page and its pictures still load."""
     from estimator.api import auth
     monkeypatch.setenv("ESTIMATOR_MODE", "server")
-    auth.set_app_token_resolver(lambda tok: {"user_id": "maria", "role": "reviewer", "name": "Maria",
+    auth.set_app_token_resolver(lambda tok: {"user_id": "maria", "role": "staff", "name": "Maria",
                                              "company_id": CTX.company_id} if tok == "phone-token" else None)
     try:
         phone.add_init_script("localStorage.setItem('ap_auth', " + json.dumps(json.dumps(
@@ -175,7 +175,7 @@ def test_pictures_load_with_the_jobs_app_token(phone, job, monkeypatch):        
         open_reviews(phone, "?kind=symbol")
         picture_loaded(phone)
         assert phone.evaluate("document.querySelector('img#mrev-picture').src").startswith("blob:")
-        assert phone.locator("#mrev-approve").count() == 1                         # a reviewer decides
+        assert phone.locator("#mrev-approve").count() == 1                         # a staff member decides
     finally:
         auth.set_app_token_resolver(None)
 

@@ -54,9 +54,10 @@ questions:
       - {value: xlarge, label: "Extra large (over 35,000 gal)", factor: "1.5"}
   - {id: chemicals, label: "Include chemicals?", type: boolean, default: true, help: "Include chlorine, acid and balancing chemicals in the monthly price. Most companies include them; leave unchecked to bill chemicals separately."}
   - {id: salt, label: "Salt water pool?", type: boolean, default: false, help: "Salt pools make their own chlorine but the salt cell needs checking and cleaning, which adds a little each month."}
-  - {id: debris, label: "Trees or heavy debris?", type: boolean, default: false, help: "Trees, palms or bushes over the pool drop leaves and seeds, so every visit takes longer to skim and empty baskets."}
-  - {id: filter_clean, label: "Filter cleaning this month?", type: boolean, default: false, help: "Take apart and clean the pool filter. Usually done every few months."}
+  - {id: debris, more: true, label: "Trees or heavy debris?", type: boolean, default: false, help: "Trees, palms or bushes over the pool drop leaves and seeds, so every visit takes longer to skim and empty baskets."}
+  - {id: filter_clean, more: true, label: "Filter cleaning this month?", type: boolean, default: false, help: "Take apart and clean the pool filter. Usually done every few months."}
   - id: cleanup
+    more: true
     help: "Cloudy or green water needs a one-time cleanup before regular service starts."
     label: "Does the pool need a one-time cleanup first?"
     type: choice
@@ -65,10 +66,10 @@ questions:
       - {value: none, label: "No, it's clear", factor: "0"}
       - {value: cloudy, label: "Cloudy", factor: "1"}
       - {value: green, label: "Green", factor: "2.5"}
-  - {id: acid_wash, label: "Acid wash (one time)?", type: boolean, default: false, help: "Drain the pool and wash the plaster with acid to remove stains and algae. Usually every few years."}
-  - {id: tile_clean, label: "Tile cleaning (one time)?", type: boolean, default: false, help: "Remove the white calcium line from the waterline tile, usually with bead blasting."}
-  - {id: drain_refill, label: "Drain and refill (one time)?", type: boolean, default: false, help: "Drain old water and refill when the water has too many dissolved minerals to balance. Water cost is extra."}
-  - {id: repair_hours, label: "Repair hours", type: number, unit: hr, default: 0, min: 0, max: 100, help: "Hours for repairs or special projects, like a pump, heater or leak. Parts are quoted separately."}
+  - {id: acid_wash, more: true, label: "Acid wash (one time)?", type: boolean, default: false, help: "Drain the pool and wash the plaster with acid to remove stains and algae. Usually every few years."}
+  - {id: tile_clean, more: true, label: "Tile cleaning (one time)?", type: boolean, default: false, help: "Remove the white calcium line from the waterline tile, usually with bead blasting."}
+  - {id: drain_refill, more: true, label: "Drain and refill (one time)?", type: boolean, default: false, help: "Drain old water and refill when the water has too many dissolved minerals to balance. Water cost is extra."}
+  - {id: repair_hours, more: true, label: "Repair hours", type: number, unit: hr, default: 0, min: 0, max: 100, help: "Hours for repairs or special projects, like a pump, heater or leak. Parts are quoted separately."}
 
 lines:
   - {id: service, description: "Monthly pool service (visits, size adjusted)", kind: other, unit: ea,

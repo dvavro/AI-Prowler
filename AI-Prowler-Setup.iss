@@ -511,6 +511,10 @@ Source: "estimator\drawing_model\uploads.py"; DestDir: "{app}\estimator\drawing_
 Source: "estimator\errors.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\estimating\__init__.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\assemblies.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\company_assemblies.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\assembly_starters.json"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\api\assemblies_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\collab_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\estimating\change_orders.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\inspection_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\bom.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -521,6 +525,8 @@ Source: "estimator\estimating\reopen.py"; DestDir: "{app}\estimator\estimating";
 Source: "estimator\estimating\scenarios.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\service.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\setup.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\tax_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\tax_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\validate.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\zip_lookup.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\inspection_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -538,6 +544,18 @@ Source: "estimator\modules\__init__.py"; DestDir: "{app}\estimator\modules"; Fla
 Source: "estimator\modules\construction\concrete\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\concrete"; Flags: ignoreversion
 Source: "estimator\modules\construction\concrete\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\concrete"; Flags: ignoreversion
 Source: "estimator\modules\construction\concrete\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\concrete\tests"; Flags: ignoreversion
+Source: "estimator\modules\construction\asphalt\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\asphalt"; Flags: ignoreversion
+Source: "estimator\modules\construction\asphalt\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\asphalt"; Flags: ignoreversion
+Source: "estimator\modules\construction\asphalt\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\asphalt\tests"; Flags: ignoreversion
+Source: "estimator\modules\construction\excavation\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\excavation"; Flags: ignoreversion
+Source: "estimator\modules\construction\excavation\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\excavation"; Flags: ignoreversion
+Source: "estimator\modules\construction\excavation\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\excavation\tests"; Flags: ignoreversion
+Source: "estimator\modules\construction\steel\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\steel"; Flags: ignoreversion
+Source: "estimator\modules\construction\steel\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\steel"; Flags: ignoreversion
+Source: "estimator\modules\construction\steel\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\steel\tests"; Flags: ignoreversion
+Source: "estimator\modules\construction\masonry\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\masonry"; Flags: ignoreversion
+Source: "estimator\modules\construction\masonry\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\masonry"; Flags: ignoreversion
+Source: "estimator\modules\construction\masonry\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\masonry\tests"; Flags: ignoreversion
 Source: "estimator\modules\construction\demolition\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\demolition"; Flags: ignoreversion
 Source: "estimator\modules\construction\demolition\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\demolition"; Flags: ignoreversion
 Source: "estimator\modules\construction\demolition\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\demolition\tests"; Flags: ignoreversion
@@ -674,6 +692,7 @@ Source: "estimator\plan_engine\ocr.py"; DestDir: "{app}\estimator\plan_engine"; 
 Source: "estimator\plan_engine\pdf_objects.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\pdf_pages.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\schedules.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
+Source: "estimator\plan_engine\roof.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\site.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\raster.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\dwg.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
@@ -730,6 +749,10 @@ Source: "estimator\takeoff\llm_plumbing.py"; DestDir: "{app}\estimator\takeoff";
 Source: "estimator\takeoff\llm_quantities.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_roofing.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_siding.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\llm_masonry.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\llm_asphalt.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\llm_excavation.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\llm_steel.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_windows_doors.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_takeoff.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\footer_section.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
@@ -739,7 +762,10 @@ Source: "estimator\takeoff\plan_delete.py"; DestDir: "{app}\estimator\takeoff"; 
 Source: "estimator\takeoff\reviews.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\sheet_trades.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\slab_find.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\takeoff_import.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\takeoff_report.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\team.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
+Source: "estimator\collab.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\ui\__init__.py"; DestDir: "{app}\estimator\ui"; Flags: ignoreversion
 Source: "estimator\ui\agents_flow.py"; DestDir: "{app}\estimator\ui"; Flags: ignoreversion
 Source: "estimator\ui\gui_tab.py"; DestDir: "{app}\estimator\ui"; Flags: ignoreversion
@@ -797,6 +823,8 @@ Source: "estimator\ui\web\symbol_art.js"; DestDir: "{app}\estimator\ui\web"; Fla
 ;             desk_voice_http.py, desk_voice_quote.py, desk_voice_relay.py,
 ;             desk_voice_settings.py, desk_voice_store.py, desk_voicemail.py and
 ;             desk_transcribe.py (local Whisper via faster-whisper) — also by the wildcard.
+;             2026-12-03 Twilio setup wizard: desk_twilio_api.py, desk_twilio_wizard.py,
+;             desk_twilio_fake.py (practice mode) and desk_gui_twilio_wizard.py — also by the wildcard.
 ; desk\     : the Service Desk app (/desk/) and the customer request / status
 ;             page (/support/). Required by ai_prowler_mcp.py once Service Desk
 ;             is switched on in Settings -> MCP Tool Configuration.

@@ -122,10 +122,10 @@ def test_import_safety(db, monkeypatch, tmp_path):  # S19-D04
     _personal_company(db)
     path = data_move.export_data(db, CTX)["path"]
     with pytest.raises(PermissionDenied):
-        data_move.export_data(db, RequestContext(user_id="maria", role="estimator"))
+        data_move.export_data(db, RequestContext(user_id="maria", role="staff"))
     with _fresh(monkeypatch, tmp_path) as srv:
         with pytest.raises(PermissionDenied):
-            data_move.import_data(srv, RequestContext(company_id="acme", user_id="olga", role="office"), path)
+            data_move.import_data(srv, RequestContext(company_id="acme", user_id="olga", role="manager"), path)
         with pytest.raises(InvalidInput, match="zip"):
             data_move.import_data(srv, ACME, str(tmp_path / "nope.zip"))
         newer = tmp_path / "newer.zip"

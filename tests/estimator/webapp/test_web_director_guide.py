@@ -91,5 +91,6 @@ def test_the_director_follows_the_user():                                       
                    "parts.splice(2, 0, directorGuide(r.estimate.id))", "director-plans-update", "director-plans-approve",
                    "/\\/director$/.test(path)"):
         assert needed in app, needed
-    assert "head.push(directorGuide(estimateId))" in review
+    assert 'head.push(directorGuide(estimateId, "measure"))' in review          # folded on Measure (M5, 2026-12-05)
+    assert "let DIRECTOR_OPEN_MEASURE = false;" in app
     assert "Click 🤖 AI Auto Measure/Count" in review and "Pick a tool (📏 Length" not in review

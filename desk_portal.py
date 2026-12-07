@@ -1424,7 +1424,18 @@ def _route(method, sub, q, raw, ctype, ip, db, edition, base_url, business, now)
                                      to_date=(frm + datetime.timedelta(days=13)) if frm else None)
         except booking_flow.BookingError as e:
             raise desk_db.DeskError(str(e)) from None
-        return _j(200, {"ok": True, "windows": w})
+        # 2026-12-03 (David: screen the address before booking, and line up visits in the same area): with the
+        # address typed in, the page is told at once if it's outside the service area (it then offers a call back),
+        # and the days we're already near the customer come first, marked.
+        a = {k: str(q.get(k) or "").strip()[:120] for k in ("street", "city", "state", "zip")}
+        area = None
+        if a["street"] and (a["city"] or a["zip"]):            # the whole address, as the form asks for it
+            import booking_db
+            ok, why = booking_db.area_check(_jobs_db(), s, a)
+            area = {"in_area": ok, "why": why}
+            w = booking_flow.nearby_first(_jobs_db(), s, w, a) if ok else []
+        return _j(200, {"ok": True, "windows": w, "area": area,
+                        "cluster_miles": booking_flow.cluster_miles(s)})
     if sub == "/hold" and method == "POST":
         s = _booking_on(db)
         b = _body(raw)

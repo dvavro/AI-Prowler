@@ -1,0 +1,27 @@
+# Golden cases: sample prices, no markups. Totals in cents.
+- name: basement beam - 24 ft of W8x21 on two 8 ft columns, crane day, permit
+  answers: {beam_lf: 24, beam_plf: 21, column_lf: 16, column_plf: 15, column_bases: 2, crane_days: 1, permit: true}
+  # (24 x 21 + 16 x 15) / 2,000 = 0.372 tons
+  expected_lines: {material: 37200, fabrication: 29760, erection: 26040, bases: 24000, crane: 200000, permit: 15000}
+  expected_total_cents: 332000
+- name: small commercial frame - 18 tons, 12 columns, 4,800 sq ft of deck, fireproofed, 3 crane days
+  answers: {beam_lf: 600, beam_plf: 40, column_lf: 240, column_plf: 50, column_bases: 12, deck_sqft: 4800,
+            fireproof: true, crane_days: 3}
+  # (600 x 40 + 240 x 50) / 2,000 = 18 tons
+  expected_lines: {material: 1800000, fabrication: 1440000, erection: 1260000, fireproofing: 540000, bases: 144000,
+                   deck: 1920000, deck_install: 1440000, crane: 600000}
+  expected_total_cents: 9144000
+- name: deck only, 2,000 sq ft on existing steel
+  answers: {deck_sqft: 2000, fireproof: true}
+  # no tons, so no steel, fabrication, erection or fireproofing lines
+  expected_lines: {deck: 800000, deck_install: 600000}
+  expected_total_cents: 1400000
+- name: plan takeoff measured 6,000 lb - it wins over the typed lengths and weights
+  answers: {measured_lb: 6000, beam_lf: 999, beam_plf: 50}
+  expected_lines: {material: 300000, fabrication: 240000, erection: 210000}
+  expected_total_cents: 750000
+- name: 100 ft of W12x30 with two special inspections
+  answers: {beam_lf: 100, beam_plf: 30, inspections: 2}
+  # 3,000 lb = 1.5 tons
+  expected_lines: {material: 150000, fabrication: 120000, erection: 105000, inspections: 20000}
+  expected_total_cents: 395000

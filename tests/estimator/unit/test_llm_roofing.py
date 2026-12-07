@@ -113,8 +113,29 @@ def _parsed(sheet_id, **over):
 def test_parse_roofing_reading_full():
     got = lr.parse_roofing_reading(_reading(4), 4)
     assert got == {"roofing_sheet_id": 4, "roof_width_ft": "40'-0\"", "roof_length_ft": "50'-0\"",
-                   "ridge_ft": "24'-0\"", "evidence": dict(EVIDENCE), "confidence": 0.9,
+                   "ridge_ft": "24'-0\"", "pitch": None, "evidence": dict(EVIDENCE), "confidence": 0.9,
                    "notes": "roof plan clear"}
+
+
+@pytest.mark.parametrize("printed, want", [("6/12", "6/12"), ("6:12", "6/12"), ("8 in 12", "8/12"),
+                                           ("steep", None), (None, None), (6, None)])
+def test_parse_roofing_reading_pitch(printed, want):
+    """2026-12-03 takeoff parity F4: the pitch printed on the plan; one the app can't read is dropped, never guessed."""
+    assert lr.parse_roofing_reading(_reading(4, pitch=printed), 4)["pitch"] == want
+
+
+def test_a_printed_pitch_rides_on_the_proposed_roof_area(db, plans):
+    """The roof area is proposed with the printed pitch; edges and ridge stay flat (eaves and ridges are level)."""
+    from estimator.takeoff import measurements as ms
+    reading = lr.parse_roofing_reading(_reading(plans["s1"], pitch="6/12"), plans["s1"])
+    q = lr.quantities_from_reading(reading)
+    assert q["slopes"] == {"roof_area_sqft": (6.0, 12.0)}
+    run = autorun_api._load_run(db, CTX, _run(db, plans))
+    ids = lq.create_measurements(db, CTX, run, reading, q, "claude_api", "m", lr.SPEC)
+    rows = {r["feeds"]: ms._out(dict(r)) for r in db.execute("SELECT * FROM measurements WHERE id IN (%s)"
+                                                             % ",".join("?" * len(ids)), ids)}
+    assert rows["roof_area_sqft"]["slope"] == "6/12" and rows["roof_area_sqft"]["true_qty"] == "2236.07"
+    assert rows["edges_lf"]["slope"] is None and rows["roof_area_sqft"]["status"] == "proposed"
 
 
 def test_parse_roofing_reading_fenced_with_nulls():

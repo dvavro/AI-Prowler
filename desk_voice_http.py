@@ -17,7 +17,8 @@ import desk_voicemail as vm
 log = logging.getLogger("desk_voice_http")
 
 PATHS = ("/voice-webhook", "/voice-gather", "/voice-dial-done", "/voice-status", "/voice-recording",
-         "/voice-recording-done", "/voice-connect-action")
+         "/voice-recording-done", "/voice-connect-action",
+         "/twilio-usage-alert")      # 2026-12-03: the Twilio setup wizard's spending alert (desk_twilio_wizard)
 XML = b"text/xml"
 
 
@@ -55,6 +56,10 @@ def _handle(path: str, params: dict, *, signature: str, url: str, auth_token: st
         log.warning("voice: refused %s — missing or bad Twilio signature", path)
         return 403, b"text/plain", b"Forbidden"
     try:
+        if path == "/twilio-usage-alert":
+            import desk_twilio_wizard as tw
+            tw.on_usage_alert(params, notify=lambda subject, text: tw.notify_owner(db, subject, text))
+            return 204, b"text/plain", b""
         if app_off and path == "/voice-webhook":
             return 200, XML, dv._doc(dv._say("Sorry, this line isn't taking calls right now."), "<Hangup/>").encode()
         if path == "/voice-webhook":

@@ -480,7 +480,12 @@ def answer(conn, ctx: RequestContext, estimate_id: int, module_id: str, answers:
         if carried:
             warnings.append(f"kept the price book item you picked on {carried} line(s)")
         if sample_keys:
-            warnings.append("These prices are samples, not yours yet: " + ", ".join(dict.fromkeys(sample_keys))
+            # named as the Price Book shows them, not by key (2026-12-04, David: UX review U3 - people read this)
+            def _named(k):
+                pr = get_price(conn, ctx.company_id, k)
+                return (getattr(pr, "description", None) or k) if pr is not None else k
+            warnings.append("These prices are samples, not yours yet: "
+                            + ", ".join(dict.fromkeys(_named(k) for k in sample_keys))
                             + ". Set your own in the price book before sending this bid.")
         service._log(conn, ctx, estimate_id, "quick_estimate_answered",
                      {"module_id": module_id, "answers": stored, "lines": len(planned),

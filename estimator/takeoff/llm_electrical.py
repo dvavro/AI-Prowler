@@ -328,7 +328,7 @@ def run_llm_electrical(conn, ctx: RequestContext, run: dict, on_step=None) -> di
 
     cfg = roles.get_role(conn, ctx.company_id, lt.ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
-        raise lt.LlmTakeoffError("AI measuring is off - turn it on in \U0001f916 AI agents (Setup) to let the AI"
+        raise lt.LlmTakeoffError("AI measuring is off - turn it on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget to let the AI"
                                  " count the devices on the plan")
     ok_budget, why = roles.budget_left(conn, ctx.company_id)
     if not ok_budget:

@@ -318,6 +318,11 @@ def gui(isolated_env, dialogs, monkeypatch, _tk_root):
         monkeypatch.setattr(gui_mod._rag_engine, "CHROMA_DB_PATH", rag.CHROMA_DB_PATH)
 
     root = _tk_root
+    # 2026-12-03 (full regression): the GUI makes many tk variables without a window, so they join Tk's DEFAULT
+    # window. The session root is only the default if no other Tk window existed when it was made - after a unit
+    # test that made its own, it isn't, and those variables land in another interpreter (a box and the value it
+    # saves then differ; 13 tests failed only when tests\unit ran first). This root is the default for each test.
+    monkeypatch.setattr(tk, "_default_root", root)
 
     # Wipe any leftover children from the previous test before instantiating
     # the new RAGGui (it builds many widgets as children of root).

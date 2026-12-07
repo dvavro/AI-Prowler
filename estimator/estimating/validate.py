@@ -55,8 +55,12 @@ def validate(conn, ctx: RequestContext, estimate_id: int, registry=None) -> dict
         add("error", "no_lines", "The estimate has no line items yet.")
     samples = sorted({ln["price_key"] for _, ln in lines if ln["calc"].get("sample_price")})
     if samples:
-        add("warning", "sample_prices", "Uses sample prices, not yours: " + ", ".join(samples)
-            + ". Set your own with pricebook_update, or confirm them knowingly.", price_keys=samples)
+        # people read this (the Director's review step, the estimate check): the lines by name, not the price-book
+        # keys or the tool name - the keys stay in price_keys for the AI (2026-12-04, UX review U3)
+        named = list(dict.fromkeys(ln["description"] for _, ln in lines if ln["calc"].get("sample_price")))
+        add("warning", "sample_prices", "Uses sample prices, not yours: " + ", ".join(named[:8])
+            + (f" and {len(named) - 8} more" if len(named) > 8 else "")
+            + ". Set your own in the Price Book, or confirm them knowingly.", price_keys=samples)
     for sec, ln in lines:
         mod = reg.modules.get(sec["module_id"])
         sp = mod.sample_prices.get(ln["price_key"]) if mod and ln["price_key"] else None

@@ -1,0 +1,9 @@
+{
+  "feature": "text",
+  "trade": "follow_up",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "c841da596c3095c0d3bcca23d3aa94d92879805728bf9584861451ed67463c63",
+  "source": "Project named (Smith residence); no prices and no invented quote number; template estimator/agents/prompts/follow_up.md + rules.md (queue.prompt)",
+  "reply": "{\n  \"actions\": [\n    {\n      \"action\": \"draft_message\",\n      \"subject\": \"Your quote for the Smith residence\",\n      \"body\": \"Hi, just checking in on your quote for the Smith residence \\u2014 the roof, electrical and concrete work we priced for you. It is valid until the date shown on the quote. Please let us know if you have any questions or would like to adjust the options. Thank you.\"\n    }\n  ],\n  \"summary\": \"Follow-up draft for the Smith residence quote.\"\n}"
+}

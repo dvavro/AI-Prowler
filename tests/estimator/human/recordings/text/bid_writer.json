@@ -1,0 +1,9 @@
+{
+  "feature": "text",
+  "trade": "bid_writer",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "062ff91f7f3a22b129409a16aac31a5203da6d12cf5a31fcd47ac4d7b45707dd",
+  "source": "Quantities from plans.DESIGN (roof plan_sqft 1408, pitch 6/12; electrical duplex 12, GFCI 3, smoke 3; foundation slab_sqft 1120, slab_in 4); no prices quoted; template estimator/agents/prompts/bid_writer.md + rules.md (queue.prompt)",
+  "reply": "{\n  \"actions\": [\n    {\n      \"action\": \"draft_bid\",\n      \"scope_text\": \"For the Smith residence: re-roof 1,408 sq ft with architectural shingles at a 6/12 pitch; new electrical work \\u2014 12 duplex outlets, 3 GFCI outlets and 3 hardwired smoke detectors; and a 4-inch slab on grade, 40 by 28 feet (1,120 sq ft).\",\n      \"inclusions\": \"All materials and labour for the roofing, electrical and concrete work listed above; permit and inspections where they are priced on the estimate.\",\n      \"exclusions\": \"Unforeseen damage found once work starts; work by others.\"\n    }\n  ],\n  \"summary\": \"Draft scope for the Smith residence (roofing, electrical, concrete).\"\n}"
+}

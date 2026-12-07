@@ -198,7 +198,7 @@ def test_takeoff_report_unknown_estimate_is_404(call):                          
 # ------------------------------------------------------------------ actuals
 
 def test_actuals_open_to_the_roles_that_see_margins(call, session_for):         # C2S17-W06
-    for h in (None, session_for("reviewer"), session_for("office")):
+    for h in (None, session_for("manager"), session_for("staff")):
         b = call("GET", f"{API}/reports/actuals", headers=h).json()
         assert b["jobs_with_actuals"] == 0 and "No job costs recorded yet" in b["note"]
 
@@ -208,7 +208,7 @@ def test_actuals_refuses_field_and_a_role_without_margins(call, session_for, mon
     assert r.status == 403 and "can't open reports" in r.json()["message"]
     real = nav.permissions
     monkeypatch.setattr(nav, "permissions", lambda role: {**real(role), "see_margins": False})
-    r = call("GET", f"{API}/reports/actuals", headers=session_for("reviewer"))
+    r = call("GET", f"{API}/reports/actuals", headers=session_for("manager"))
     assert r.status == 403 and "can't see costs" in r.json()["message"]
 
 
@@ -306,13 +306,12 @@ def test_revision_compare_bad_input(call):                                      
     assert r.status == 404 and "not found" in r.json()["message"]
 
 
-def test_revision_compare_is_owner_or_estimator_only(db, call, revs, session_for):  # C2S17-W16
-    for role in ("reviewer", "field"):
-        r = call("POST", f"{API}/reports/revisions", {"new_plan_set_id": revs["b"]},
-                 headers=session_for(role))
-        assert r.status == 403 and r.json()["error"] == "permission_denied", role
+def test_revision_compare_needs_an_edit_role(db, call, revs, session_for):  # C2S17-W16
+    r = call("POST", f"{API}/reports/revisions", {"new_plan_set_id": revs["b"]},
+             headers=session_for("field"))
+    assert r.status == 403 and r.json()["error"] == "permission_denied"
     ask = call("POST", f"{API}/reports/revisions", {"new_plan_set_id": revs["b"]},
-               headers=session_for("estimator")).json()
+               headers=session_for("manager")).json()
     assert ask["needs_confirmation"] is True and ask["totals"] == TOTALS
 
 
@@ -330,7 +329,8 @@ def test_settings_reads_everything(call):                                       
     assert s["bid_template"]["price_detail"] == "lines" and "lines" in s["bid_template"]["price_details"]
     assert set(s["approvals"]) == {"review_required_over_cents", "quick_send_limit_cents",
                                    "follow_up_days", "review_reminder_days", "auto_expire_bids"}
-    assert isinstance(s["ai_privacy"], dict) and isinstance(s["roles"], list) and len(s["roles"]) == 5
+    assert "ai_privacy" not in s and isinstance(s["roles"], list) and len(s["roles"]) == 4   # four roles (David, 2026-12-07)
+    assert next(r for r in s["roles"] if r["role"] == "field")["screens"] == ["Dashboard", "Projects", "Plans", "Reviews", "Estimates", "Help"]
     assert "Settings" in next(r["screens"] for r in s["roles"] if r["role"] == "owner")
     assert isinstance(s["roles_note"], str) and s["mode"] == "personal"
     assert s["backups"] == [] and s["backup_count"] == 0
@@ -338,16 +338,17 @@ def test_settings_reads_everything(call):                                       
     assert s["kinds"] == ["material", "labor", "equipment", "sub", "other"]
 
 
-@pytest.mark.parametrize("role", ["reviewer", "estimator", "office", "field"])
-def test_settings_is_owner_only(call, session_for, role):                       # C2S17-W18
+@pytest.mark.parametrize("role", ["field"])
+def test_settings_is_not_for_field_crew(call, session_for, role):                       # C2S17-W18
     h = session_for(role)
     r = call("GET", f"{API}/settings", headers=h)
-    assert r.status == 403 and "only the owner can open Settings" in r.json()["message"]
+    assert r.status == 403 and "only the owner, a manager or a staff member can open Settings" in r.json()["message"]
     r = call("POST", f"{API}/settings/tax", {"data": {"tax_pct": "7"}}, headers=h)
     assert r.status == 403
     me = call("GET", f"{API}/me", headers=h).json()["me"]
     assert "settings" not in [s["id"] for s in me["menu"]]
     assert me["permissions"]["settings"] is False
+    assert call("GET", f"{API}/settings", headers=session_for("manager")).status == 200
 
 
 def test_settings_company_profile_asks_first_then_saves(call):                  # C2S17-W19
@@ -383,6 +384,19 @@ def test_settings_unknown_section_and_no_change(call):                          
     for body in ({"data": {}}, {"data": {"tax_pct": "0"}}):
         r = call("POST", f"{API}/settings/tax", body)
         assert r.status == 400 and "nothing changed" in r.json()["message"], body
+
+
+def test_settings_ai_privacy_section_is_gone(call):                              # C2S17-W21b (2026-12-07)
+    # The AI and privacy setting was removed (David): no payload, no save path, and the
+    # Settings page has no such tab (a stale ?section=ai falls back to Company in settings.js).
+    s = call("GET", f"{API}/settings").json()
+    assert "ai_privacy" not in s
+    r = call("POST", f"{API}/settings/ai_privacy", {"data": {"crop_sending": False}})
+    assert r.status == 404 and "no settings section 'ai_privacy'" in r.json()["message"]
+    settings = (WEB / "settings.js").read_text(encoding="utf-8")
+    assert "AI and privacy" not in settings and "settingsAi" not in settings
+    assert '["ai", ' not in settings and "ai: settingsAi" not in settings
+    assert '? q.get("section") : "company"' in settings   # stale ?section=ai falls back to Company
 
 
 def test_settings_backup_asks_first(call):                                     # C2S17-W22
@@ -450,8 +464,8 @@ def test_price_book_markups_follow_settings(call, session_for):                 
     assert b["labor_burden_pct"] == "0" and b["tax_pct"] == "0"
     assert b["taxable_kinds"] == ["material"] and b["tax_base"] == "cost"
     assert b["minimum_charge_cents"] is None and b["can_change"] is True
-    est = call("GET", f"{API}/price-book/markups", headers=session_for("estimator")).json()
-    assert est["can_change"] is False
+    mgr = call("GET", f"{API}/price-book/markups", headers=session_for("manager")).json()
+    assert mgr["can_change"] is True
     assert call("GET", f"{API}/price-book/markups", headers=session_for("field")).status == 403
     call("POST", f"{API}/settings/tax", {"data": {"tax_pct": "7"}, "confirm": True})
     assert call("GET", f"{API}/price-book/markups").json()["tax_pct"] == "7"
@@ -504,14 +518,14 @@ def test_reports_and_settings_are_ready_in_the_menu(call, session_for):         
     assert next(s for s in nav.SCREENS if s["id"] == "reports")["sprint"] == 17
     assert next(s for s in nav.SCREENS if s["id"] == "settings")["status"] == "ready"
     assert next(s for s in nav.PAGES if s["id"] == "revision")["from"] == "reports"
-    assert nav.can_open("office", "reports") and not nav.can_open("field", "reports")
-    assert nav.can_open("owner", "settings") and not nav.can_open("estimator", "settings")
+    assert nav.can_open("manager", "reports") and not nav.can_open("field", "reports")
+    assert nav.can_open("owner", "settings") and not nav.can_open("field", "settings")
     me = call("GET", f"{API}/me").json()["me"]
     by_id = {s["id"]: s for s in me["menu"]}
     assert by_id["reports"]["status"] == "ready" and by_id["settings"]["status"] == "ready"
-    for role in ("estimator", "reviewer", "office"):
+    for role in ("manager", "staff"):
         ids = [s["id"] for s in call("GET", f"{API}/me", headers=session_for(role)).json()["me"]["menu"]]
-        assert "reports" in ids and "settings" not in ids, role
+        assert "reports" in ids and "settings" in ids, role
     field_ids = [s["id"] for s in call("GET", f"{API}/me", headers=session_for("field")).json()["me"]["menu"]]
     assert "reports" not in field_ids and "settings" not in field_ids
 
@@ -547,3 +561,57 @@ def test_guides_cover_reports_settings_and_revisions():                         
     revisions = (HELP / "compare_plan_revisions.md").read_text(encoding="utf-8")
     assert "# Replace plans with a new revision" in revisions and "measure the new plans from scratch" in revisions
     assert "Update from the plans" in revisions and "Plan revisions" in revisions
+
+
+# ------------------------------------------------------------------ markup notes, labor groups (2026-12-06)
+
+def test_settings_labor_rates_name_their_trade(call, db):                 # C2S17-W33
+    """2026-12-06 (Items B/C): every labor rate names the trade or service it belongs to (the module its
+    price key comes from), and the payload lists the module names the page groups by."""
+    from estimator.pricing import price_book
+    expected = {}
+    for m in REG.list():
+        for key, sp in m.sample_prices.items():
+            if sp.kind == "labor":
+                expected.setdefault(key, m.id)
+    s = call("GET", f"{API}/settings").json()
+    labor = s["labor_rates"]
+    assert labor and all(p["kind"] == "labor" for p in labor)
+    assert {p["price_key"] for p in labor} == set(expected)
+    for p in labor:
+        assert p["module_id"] == expected[p["price_key"]], p["price_key"]
+    modules = {m["id"]: m["name"] for m in s["modules"]}
+    assert modules == {m.id: m.name for m in REG.list()}
+    assert modules["concrete"] == "Concrete" and modules["house_cleaning"] == "House Cleaning"
+    assert any(p["module_id"] == "concrete" for p in labor)        # a construction trade
+    assert any(p["module_id"] == "house_cleaning" for p in labor)   # a service
+    # A company labor price with no module comes back with none, so the page puts it under "Other".
+    price_book.set_price(db, "default", "zz_misc_labor_hr", description="Misc labor", kind="labor",
+                         unit="hr", cost_cents=5000)
+    db.commit()
+    after = call("GET", f"{API}/settings").json()["labor_rates"]
+    misc = next(p for p in after if p["price_key"] == "zz_misc_labor_hr")
+    assert misc["module_id"] is None and misc["description"] == "Misc labor"
+
+
+def test_settings_markup_notes_and_labor_groups_in_the_page():            # C2S17-W34
+    """2026-12-06 (Items B/C): the markups form explains each field on hover, and the labor table groups
+    by trade or service."""
+    settings = (WEB / "settings.js").read_text(encoding="utf-8")
+    # Item B: one hover note per markup field, via the app's hoverLabel (the question explanations' pop-up).
+    assert settings.count('markupLabel("') == 5
+    for key in ("overhead_pct", "profit_pct", "labor_burden_pct", "minimum_charge", "round_to_cents"):
+        assert f'markupLabel("{key}"' in settings, key
+    assert "hoverLabel({ help: MARKUP_HELP[key] }, text)" in settings
+    for phrase in ("a % of each line's cost", "a % of cost + overhead", "labor lines only",
+                   "raised to this amount", "to the nearest step"):
+        assert phrase in settings, phrase
+    # The old static hints stay where they were.
+    assert "Payroll taxes and insurance on labor" in settings and "Blank: none" in settings
+    # Item C: grouped by the module name from the payload, "Other" for a rate with no module.
+    for part in ("s.modules", "modName.get(p.module_id)", '"Other"', 'class: "labor-group"', '"data-group"',
+                 "groupNames", "laborGroups"):
+        assert part in settings, part
+    # The save still maps every rate by price_key, grouped or not.
+    assert "rates[p.price_key]" in settings
+

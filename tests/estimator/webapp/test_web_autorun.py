@@ -381,11 +381,11 @@ def test_run_says_whose_scale_it_measured_with(call, db, slab):                 
     assert call("GET", f"{API}/auto-run/{rid}").json()["run"]["scale"] is None
 
 
-def test_reviewer_cannot_stamp_a_calibration(call, db, slab, session_for):                    # AR-A22
+def test_field_cannot_stamp_a_calibration(call, db, slab, session_for):                    # AR-A22
     rid = _run(db, slab)
     _calibrated(db, slab["vp"])
     assert call("POST", f"{API}/viewports/{slab['vp']}/mark-agent", {"auto_run_id": rid},
-                headers=session_for("reviewer")).status == 403
+                headers=session_for("field")).status == 403
 
 
 def test_auto_calibrate_route(call, db, slab, session_for):                                    # AR-A23
@@ -398,20 +398,20 @@ def test_auto_calibrate_route(call, db, slab, session_for):                     
     vp = call("GET", f"{API}/sheets/{slab['sheet']}").json()["viewports"][0]
     assert vp["auto_calibration"]["status"] == "manual_required"
     assert call("POST", f"{API}/viewports/{slab['vp']}/auto-calibrate", {"confirm": True},
-                headers=session_for("reviewer")).status == 403
+                headers=session_for("field")).status == 403
     assert call("POST", f"{API}/viewports/9999/auto-calibrate", {"confirm": True}).status == 404
 
 
 # ---------------------------------------------------------------- roles
 
-def test_reviewer_reads_but_cannot_start(call, slab, session_for):                            # AR-A15
+def test_field_cannot_read_candidates_or_start(call, slab, session_for):                            # AR-A15
     assert call("GET", f"{API}/viewports/{slab['vp']}/slab-candidates",
-                headers=session_for("reviewer")).status == 200
-    assert call("POST", f"{API}/auto-run",
-                {"estimate_id": slab["est"], "sheet_id": slab["sheet"], "viewport_id": slab["vp"],
-                 "module_id": "concrete"}, headers=session_for("reviewer")).status == 403
+                headers=session_for("staff")).status == 200
     assert call("GET", f"{API}/viewports/{slab['vp']}/slab-candidates",
                 headers=session_for("field")).status == 403
+    assert call("POST", f"{API}/auto-run",
+                {"estimate_id": slab["est"], "sheet_id": slab["sheet"], "viewport_id": slab["vp"],
+                 "module_id": "concrete"}, headers=session_for("field")).status == 403
 
 
 # ---------------------------------------------------------------- list rows carry the calc (UI follow-up)

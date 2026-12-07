@@ -1039,6 +1039,128 @@ ALTER TABLE zip_cache ADD COLUMN longitude TEXT;
 ALTER TABLE zip_cache ADD COLUMN county TEXT;
 ALTER TABLE zip_cache ADD COLUMN county_fips TEXT
 """),
+    # 2026-12-03 (David: takeoff parity with zzTakeoff, Phase 1). A person's fix to a sheet's number, title or
+    # discipline is kept by plan set and page, so reading the plans again keeps it. Takeoff import remembers which
+    # trade question a Bluebeam/PlanSwift/zzTakeoff item name feeds once a person has confirmed it.
+    (34, "sheet name fixes and remembered takeoff import names", """
+CREATE TABLE sheet_name_fixes (
+    company_id   TEXT NOT NULL,
+    plan_set_id  INTEGER NOT NULL REFERENCES plan_sets (id) ON DELETE CASCADE,
+    page_no      INTEGER NOT NULL,
+    sheet_no     TEXT,
+    title        TEXT,
+    discipline   TEXT,
+    set_by       TEXT NOT NULL,
+    set_at       TEXT NOT NULL,
+    PRIMARY KEY (company_id, plan_set_id, page_no)
+);
+CREATE TABLE takeoff_import_names (
+    company_id    TEXT NOT NULL,
+    name_key      TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    source        TEXT,
+    module_id     TEXT,
+    feeds         TEXT,
+    skip          INTEGER NOT NULL DEFAULT 0,
+    confirmed_by  TEXT NOT NULL,
+    confirmed_at  TEXT NOT NULL,
+    PRIMARY KEY (company_id, name_key)
+)
+"""),
+    # 2026-12-03 takeoff parity F4: a length or area measured on a plan (seen from above) can carry its slope - a roof
+    # pitch like 6/12, a ramp. NULL = not given (flat as drawn). The true quantity is qty x sqrt(rise^2 + run^2) / run.
+    (35, "slope on measurements (roof pitch, ramps)", """
+ALTER TABLE measurements ADD COLUMN slope_rise REAL;
+ALTER TABLE measurements ADD COLUMN slope_run REAL
+"""),
+    # 2026-12-03 takeoff parity F5: the company's own assemblies ("10x12 pressure-treated deck", "Bathroom exhaust fan
+    # install"): inputs, components priced from the price book with quantity formulas, options. Every save is a new
+    # version (the newest active one is used); applying one records the version on its lines.
+    (36, "company assemblies", """
+CREATE TABLE company_assemblies (
+    id               INTEGER PRIMARY KEY,
+    company_id       TEXT NOT NULL,
+    key              TEXT NOT NULL,
+    version          INTEGER NOT NULL,
+    name             TEXT NOT NULL,
+    module_id        TEXT,
+    description      TEXT,
+    inputs_json      TEXT NOT NULL,
+    components_json  TEXT NOT NULL,
+    options_json     TEXT NOT NULL,
+    shared           INTEGER NOT NULL DEFAULT 1 CHECK (shared IN (0, 1)),
+    status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    source           TEXT,
+    created_by       TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    UNIQUE (company_id, key, version)
+);
+CREATE INDEX ix_company_assemblies_key ON company_assemblies (company_id, key)
+"""),
+    # 2026-12-04 takeoff parity F9 (collaboration): who's on which sheet right now (one row per person, refreshed by a
+    # heartbeat), how far each person has read an estimate's change feed (for "what changed since I left?"), and
+    # comments pinned to a spot on a sheet - what a markup seat adds.
+    (37, "collaboration", """
+CREATE TABLE sheet_presence (
+    company_id   TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    estimate_id  INTEGER NOT NULL,
+    sheet_id     INTEGER,
+    seen_at      TEXT NOT NULL,
+    PRIMARY KEY (company_id, user_id)
+);
+CREATE TABLE estimate_visits (
+    company_id     TEXT NOT NULL,
+    user_id        TEXT NOT NULL,
+    estimate_id    INTEGER NOT NULL,
+    last_event_id  INTEGER NOT NULL DEFAULT 0,
+    visited_at     TEXT NOT NULL,
+    PRIMARY KEY (company_id, user_id, estimate_id)
+);
+CREATE TABLE sheet_comments (
+    id           INTEGER PRIMARY KEY,
+    company_id   TEXT NOT NULL,
+    estimate_id  INTEGER NOT NULL,
+    sheet_id     INTEGER NOT NULL,
+    x            REAL,
+    y            REAL,
+    text         TEXT NOT NULL,
+    author       TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    resolved_by  TEXT,
+    resolved_at  TEXT
+);
+CREATE INDEX ix_sheet_comments_sheet ON sheet_comments (company_id, sheet_id)
+"""),
+    # 2026-12-06 (David): the AI Tax collector review - an AI review of the tax an estimate collects, per
+    # trade, against the sales-tax rules for the job's zip code. One row per run (one LLM call per estimate,
+    # not per trade); the UI shows the latest. building_type is what the review used (residential or
+    # nonresidential) and assumption says why - estimates carry no building-type flag, so the review must
+    # state its assumption, or the owner's pick from the review card.
+    (38, "tax collector reviews", """
+CREATE TABLE tax_reviews (
+    id               INTEGER PRIMARY KEY,
+    company_id       TEXT NOT NULL,
+    estimate_id      INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    zip_code         TEXT NOT NULL,
+    jurisdiction_json TEXT NOT NULL DEFAULT '{}',
+    building_type    TEXT NOT NULL,
+    assumption       TEXT NOT NULL DEFAULT '',
+    checklist_json   TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'complete',
+    created_by       TEXT,
+    created_at       TEXT NOT NULL
+);
+CREATE INDEX ix_tax_reviews_estimate ON tax_reviews (company_id, estimate_id, id)
+"""),
+    # 2026-12-07 (David): the AI and privacy setting is removed - crops are always sent (best-in-class
+    # operation). The setting only ever gated crops, never whole sheets, and it scared users into thinking
+    # there is a security concern with AI. Drop both of its columns (v1 created crop_sending_enabled,
+    # v13 added crop_notice_shown_at). The ai_send_log audit trail is untouched.
+    (39, "drop crop sending setting", """
+ALTER TABLE company_profile DROP COLUMN crop_sending_enabled;
+ALTER TABLE company_profile DROP COLUMN crop_notice_shown_at;
+"""),
 ]
 
 

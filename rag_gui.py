@@ -11127,9 +11127,31 @@ or from the Help menu."""
             padding=10)
         sms_frame.pack(fill='x', padx=20, pady=(0, 10))
 
+        # 🧙 Twilio setup wizard (2026-12-03, David: "move that twillow ai-wizzard to setting tab SMS texting
+        # section"). It sets up a Twilio account in the owner's name and everything the Service Desk's texting
+        # and phone assistant need from Twilio; the boxes below reload when it closes (it saves the keys here).
+        _wiz_row = ttk.Frame(sms_frame)
+        _wiz_row.grid(row=0, column=0, columnspan=3, sticky='w', **_sp)
+
+        def _open_twilio_wizard():
+            try:
+                import desk_gui_agent as _dga
+                import desk_gui_twilio_wizard as _dgtw
+                _wdb, _wed = _dga.db_and_edition()
+                _dgtw.open_wizard(sms_frame.winfo_toplevel(), _wdb, _wed, on_close=_load_sms_cfg)
+            except Exception as _e:
+                _sms_status_var.set(f"❌ Couldn't open the Twilio setup wizard: {_e}")
+                _sms_enabled_var.set(True); _toggle_sms_fields()
+        ttk.Button(_wiz_row, text='🧙 Twilio setup wizard',
+                   command=_open_twilio_wizard).pack(side='left')
+        ttk.Label(_wiz_row, font=('Segoe UI', 8), foreground='gray', justify='left',
+                  text='New to Twilio? The AI wizard sets up your own Twilio account, phone number and texting\n'
+                       'approval, and everything the Service Desk\'s phone assistant and texts need.'
+                  ).pack(side='left', padx=8)
+
         # Provider selector
         _prov_row = ttk.Frame(sms_frame)
-        _prov_row.grid(row=0, column=0, columnspan=3, sticky='w', **_sp)
+        _prov_row.grid(row=1, column=0, columnspan=3, sticky='w', **_sp)
         ttk.Label(_prov_row, text='Provider:').pack(side='left')
         _prov_combo = ttk.Combobox(
             _prov_row, textvariable=_sms_provider_var,
@@ -11140,7 +11162,7 @@ or from the Help menu."""
         # Enable toggle
         _sms_enabled_var = tk.BooleanVar(value=False)
         _enable_row = ttk.Frame(sms_frame)
-        _enable_row.grid(row=1, column=0, columnspan=3, sticky='w', **_sp)
+        _enable_row.grid(row=2, column=0, columnspan=3, sticky='w', **_sp)
         ttk.Checkbutton(
             _enable_row, text='Enable SMS Messaging',
             variable=_sms_enabled_var,
@@ -11149,7 +11171,7 @@ or from the Help menu."""
 
         # Collapsible credential block
         _sms_fields_frame = ttk.Frame(sms_frame)
-        _sms_fields_frame.grid(row=2, column=0, columnspan=3, sticky='w')
+        _sms_fields_frame.grid(row=3, column=0, columnspan=3, sticky='w')
 
         # Sign-up link row
         _sms_signup_row = ttk.Frame(_sms_fields_frame)

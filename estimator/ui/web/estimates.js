@@ -82,6 +82,8 @@ async function renderEstimate(main, id) {
   // The project's Director: what to do next and why, and the Approve / Send buttons (2026-11-12, David).
   if (!est.practice && typeof directorPanel === "function") parts.push(directorPanel(est.id));
   parts.push(estimateActions(d, msg), msg);
+  const stale = d.can_edit ? stalePricesCard(d, book, msg) : null;
+  if (stale) parts.push(stale);
   // Where each trade's quantities come from (measured / differs / typed / waiting), then its lines.
   const tradesWithoutLines = links.trades.filter(tr => !est.sections.some(s => s.module_id === tr.module_id));
   for (const sec of est.sections) {
@@ -89,6 +91,8 @@ async function renderEstimate(main, id) {
     parts.push(sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book));
   }
   for (const tr of tradesWithoutLines) parts.push(sectionBlock(d, { id: null, module_id: tr.module_id, lines: [], subtotal_cents: 0 }, tr, lineLinks, meas, focusLine, msg, book));
+  // The Tax collector's review is one card for the whole estimate, not per trade (unlike the Inspector's).
+  if (est.sections.some(s => s.lines.length)) parts.push(taxReviewCard(d, msg));
   // The Inspector's code review lives inside each trade's section now (sectionBlock).
   if (!est.sections.length && !tradesWithoutLines.length) {
     const next = d.can_edit
@@ -98,7 +102,11 @@ async function renderEstimate(main, id) {
   }
   if (est.sections.length) parts.push(totalsCard(d, links));
   if (d.can_edit) parts.push(addLineForm(d, msg, book));
+  const wantAssembly = q.get("assembly");                         // 2026-12-05 (A1): ?assembly=1 or ?assembly=<key>
+  const asmBox = d.can_edit ? companyAssemblyForm(d, wantAssembly && wantAssembly !== "1" ? wantAssembly : null) : null;
+  if (asmBox) parts.push(asmBox);                                 // 2026-12-03 takeoff parity F5
   main.replaceChildren(...parts);
+  if (asmBox && wantAssembly) { asmBox.open = true; asmBox.scrollIntoView({ block: "start" }); }
   if (focusLine) {
     const row = main.querySelector('[data-line="' + focusLine + '"]');
     if (row) { row.classList.add("focus"); row.scrollIntoView({ block: "center" }); const b = row.querySelector(".link-chip"); if (b) b.click(); }
@@ -112,6 +120,45 @@ async function renderEstimate(main, id) {
     const b = main.querySelector("#edit-answers-" + CSS.escape(editTrade));
     if (b) { b.click(); b.scrollIntoView({ block: "start" }); }
   }
+}
+
+// 2026-12-05 (human-style step 5, P1): a price changed in the Price Book reaches an estimate only when its trade is priced
+// again - and nothing on the estimate said so, so a draft could go out at last month's prices. On an estimate that can
+// still be changed, this says which trades use older prices (with an example) and prices each again in one click, with
+// the same answers. A line whose cost was set by hand is the person's own and isn't counted.
+function stalePricesCard(d, book, msg) {
+  const est = d.estimate;
+  const byKey = new Map(((book && book.prices) || []).map(p => [p.price_key, p]));
+  const trades = [];
+  for (const sec of est.sections) {
+    if (sec.module_id === "custom" || !sec.answers) continue;
+    const old = sec.lines.filter(ln => {
+      const p = ln.price_key && byKey.get(ln.price_key);
+      const handCost = ln.override && ln.override.changed && ("unit_cost_cents" in ln.override.changed || "price_key" in ln.override.changed);
+      return p && !handCost && p.cost_cents !== ln.unit_cost_cents;
+    });
+    if (old.length) trades.push({ sec, old });
+  }
+  if (!trades.length) return null;
+  const tradeName = sec => ((d.links.trades || []).find(t => t.module_id === sec.module_id) || {}).name || words(sec.module_id);
+  const rows = trades.map(({ sec, old }) => {
+    const ln = old[0], p = byKey.get(ln.price_key);
+    const btn = el("button", { class: "button", type: "button", id: "reprice-" + sec.module_id }, "↻ Price " + tradeName(sec) + " with today's prices");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const r = await api("POST", "/quick", { module_id: sec.module_id, answers: sec.answers, estimate_id: est.id, rev: est.rev });
+        toast(tradeName(sec) + " priced with today's prices" + (r && r.totals ? " — total " + money(r.totals.total_cents) : ""));
+        route();
+      } catch (e) { btn.disabled = false; if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
+    });
+    return el("li", { "data-stale-trade": sec.module_id }, el("strong", {}, tradeName(sec)), ": " + old.length + " line" + (old.length === 1 ? "" : "s")
+      + " (e.g. " + ln.description + " " + money(ln.unit_cost_cents) + " → " + money(p.cost_cents) + " / " + p.unit + ") ", btn);
+  });
+  return el("div", { class: "card section note warn", id: "estimate-stale-prices" },
+    el("strong", {}, "💲 Your Price Book has changed since this was priced"),
+    el("ul", { class: "plain" }, rows),
+    el("p", { class: "muted small" }, "Pricing a trade again uses its same answers and keeps any line you changed by hand."));
 }
 
 function estimateActions(d, msg) {
@@ -230,6 +277,15 @@ function sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book) {
   if (sec.id && d.can_options && sec.module_id !== "custom") box.append(optionsBlock(d, sec, msg));
   const bom = bomBlock(d, sec, msg); if (bom) box.append(bom);
   if (sec.id && (d.reviewable_trades || []).includes(sec.module_id) && ((d.inspector || {}).enabled || (d.inspection_reviews || []).some(r => r.module_id === sec.module_id))) box.append(inspectionReviewCard(d, sec, msg));
+  // 2026-12-05 (I1, human walk): with the Inspector off the card never drew, so nobody could find out the code check
+  // exists. Now the first trade it could check says so in one line, once per estimate, to people who can edit.
+  else if (sec.id && d.can_edit && !d._inspectorHint && (d.reviewable_trades || []).includes(sec.module_id) &&
+           !(d.inspector || {}).enabled && !(d.inspection_reviews || []).length) {
+    d._inspectorHint = true;
+    box.append(el("p", { class: "muted small", id: "inspector-off-hint" },
+      "🔍 The Inspector agent can check this estimate against the building code and permits for its zip code. " +
+      "It's off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Inspector)."));
+  }
   if (!sec.lines.length) { box.append(el("p", { class: "muted" }, "No lines priced for this trade yet.")); return box; }
   const see = d.see_margins;
   const cols = 4 + (see ? 3 : 0) + (d.can_edit ? 1 : 0);
@@ -241,7 +297,19 @@ function sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book) {
       el("th", {}, "From the plans"),
       d.can_edit ? el("th", {}, "") : null)));
   const body = el("tbody", {});
+  // 2026-12-06 (David): in "Other lines", lines that came from a company assembly sit under the assembly's
+  // name, so the estimate shows what it contains. Grouped by calc.company_assembly.key (the stable identity);
+  // the name shown is calc.company_assembly.name. Hand-entered lines carry no company_assembly and keep
+  // "entered by hand" - never misattributed. Only the custom section groups; other sections never carry it.
+  const assemblyOf = ln => (sec.module_id === "custom" && ln.calc && ln.calc.company_assembly) ? ln.calc.company_assembly : null;
+  let lastAsmKey = null;
   for (const ln of sec.lines) {
+    const asm = assemblyOf(ln);
+    if (asm && asm.key !== lastAsmKey) {
+      body.append(el("tr", { class: "assembly-group", "data-assembly-group": asm.key },
+        el("td", { colspan: cols }, el("strong", {}, "🧩 " + (asm.name || asm.key)))));
+    }
+    lastAsmKey = asm ? asm.key : null;
     const lk = lineLinks.get(ln.id) || { measurement_ids: [], proposed_ids: [], questions: [] };
     const ids = lk.measurement_ids.concat(lk.proposed_ids);
     const sub = el("tr", { class: "line-links", hidden: true }, el("td", { colspan: cols }, lineMeasurementList(est, ln, lk, meas, d)));
@@ -250,11 +318,17 @@ function sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book) {
       chip = el("button", { class: "link-chip", type: "button", "data-line-chip": ln.id, title: "Show the measurements behind this line" },
         "📏 " + lk.measurement_ids.length + (lk.proposed_ids.length ? " (+" + lk.proposed_ids.length + " to review)" : ""));
       chip.addEventListener("click", () => { sub.hidden = !sub.hidden; chip.classList.toggle("open", !sub.hidden); });
+    } else if (asm) {
+      chip = el("span", { class: "muted small" }, "🧩 company assembly");
     } else {
       chip = el("span", { class: "muted small" }, lk.questions.length ? "not measured" : "entered by hand");
     }
+    // 2026-12-05 (human-style step 5, E1): a line changed by hand says so, with who and why, and can be put back
+    const changedByHand = ln.override && sec.module_id !== "custom";
     const row = el("tr", { "data-line": ln.id },
-      el("td", {}, ln.description, el("span", { class: "muted small" }, " · " + words(ln.kind))),
+      el("td", {}, ln.description, el("span", { class: "muted small" }, " · " + words(ln.kind)),
+        changedByHand ? el("div", { class: "small warn", "data-line-override": ln.id },
+          "✎ changed by hand" + (ln.override.by ? " by " + ln.override.by : "") + (ln.override.reason ? ": " + ln.override.reason : "")) : null),
       el("td", {}, num2(ln.quantity) + " " + ln.unit),
       see ? el("td", { class: "money" }, ln.unit_cost_cents !== undefined ? money(ln.unit_cost_cents) : "—") : null,
       see ? el("td", {}, Math.round(parseFloat(ln.waste_pct || 0) * 1000) / 10 + "%") : null,
@@ -269,10 +343,33 @@ function sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book) {
       const editBtn = el("button", { class: "button", type: "button", "data-line-edit": ln.id }, "Edit\u2026");
       const delBtn = el("button", { class: "button", type: "button", "data-line-del": ln.id }, "Delete\u2026");
       cell.append(editBtn, " ", delBtn);
+      let formRow = null, formSeq = 0;
+      const closeForm = () => { formSeq++; if (formRow) { formRow.remove(); formRow = null; } };
+      if (changedByHand) {
+        const backBtn = el("button", { class: "button", type: "button", "data-line-revert": ln.id, title: "Put this line back to how the trade priced it" }, "↩ Put back…");
+        cell.append(" ", backBtn);
+        backBtn.addEventListener("click", () => {
+          closeForm();
+          const ask = el("div", {});
+          const cancel = el("button", { class: "button", type: "button" }, "Cancel");
+          cancel.addEventListener("click", closeForm);
+          formRow = el("tr", { class: "line-edit" }, el("td", { colspan: cols }, ask, el("div", { class: "row" }, cancel)));
+          row.after(formRow);
+          askThen(ask, backBtn, "/estimates/" + est.id + "/lines/" + ln.id, { rev: est.rev, revert: true }, () => "Line put back as priced", "line-revert");
+        });
+      }
       row.append(cell);
-      let formRow = null;
-      const closeForm = () => { if (formRow) { formRow.remove(); formRow = null; } };
-      editBtn.addEventListener("click", () => { closeForm(); formRow = lineEditRow(d, sec, ln, cols, closeForm, book); row.after(formRow); });
+      editBtn.addEventListener("click", async () => {
+        closeForm();
+        const seq = formSeq;
+        // The price book is fetched fresh when the form opens, so an item added since this page loaded is in the
+        // list (2026-12-06, David); a failed fetch falls back to the copy the page loaded, so editing still works.
+        let fresh = book;
+        try { fresh = await api("GET", "/price-book"); } catch (e) { fresh = book; }
+        if (seq !== formSeq) return;
+        formRow = lineEditRow(d, sec, ln, cols, closeForm, fresh);
+        row.after(formRow);
+      });
       delBtn.addEventListener("click", () => { closeForm(); formRow = lineDeleteRow(d, sec, ln, cols, closeForm); row.after(formRow); });
     }
   }
@@ -515,8 +612,8 @@ function inspectionReviewCard(d, sec, msg) {
   // it's working (with the seconds), and the result or the error shows right here.
   const runStatus = el("div", { class: "muted small", id: "inspection-status-" + sec.module_id, "aria-live": "polite" });
   let whyDisabled = "";
-  if (!d.can_edit) whyDisabled = "Only owners and estimators can run a review.";
-  else if (!insp.enabled) whyDisabled = "Turn on the Inspector agent in 🤖 AI agents to run a code review.";
+  if (!d.can_edit) whyDisabled = "Only the owner, a manager or a staff member can run a review.";
+  else if (!insp.enabled) whyDisabled = "The Inspector is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Inspector).";
   else if (!insp.ready) whyDisabled = "The Inspector agent can't run yet: " + (insp.why_not || "its provider is not ready.");
   run.disabled = !!whyDisabled;
   if (whyDisabled) runRow.append(el("span", { class: "muted small" }, whyDisabled));
@@ -673,6 +770,212 @@ function inspectionReviewCard(d, sec, msg) {
   return box;
 }
 
+// The Tax collector's review of the tax on the whole estimate: run it, read the per-trade verdicts.
+function taxReviewCard(d, msg) {
+  const est = d.estimate, tax = d.tax_collector || {},
+    review = d.tax_review || null;
+  const box = el("div", { class: "card section", id: "tax-review" },
+    el("h3", {}, "🧾 Tax collector review"));
+  const zips = (est.address || "").match(/\b\d{5}\b/g) || [];
+  const zipFromAddress = zips.length ? zips[zips.length - 1] : "";
+  const zip = (review && review.zip_code) || zipFromAddress;
+  if (review) {
+    const j = review.jurisdiction || {};
+    const place = (j.city ? j.city + ", " + j.state_abbr : "Zip " + review.zip_code) + (j.county ? " (" + j.county + ")" : "");
+    box.append(el("p", { class: "muted", id: "tax-jurisdiction" },
+      place + (j.verified === false ? " (unverified — the zip lookup was unreachable)" : ""),
+      " · reviewed " + when(review.created_at)));
+    // The building type the review used, and why - estimates carry no such flag, so the review must say.
+    box.append(el("p", { class: "muted", id: "tax-building-type" },
+      "Building type: " + words(review.building_type || "") + " — " + (review.assumption || "")));
+  }
+  const runRow = el("div", { class: "row" });
+  let zipInput = null;
+  if (!zipFromAddress) {
+    zipInput = el("input", { id: "tax-zip", maxlength: 5, inputmode: "numeric", value: zip || "",
+      placeholder: "Zip code", "aria-label": "Zip code" });
+    runRow.append(el("label", {}, "Zip code", zipInput));
+  } else if (!review) {
+    runRow.append(el("span", { class: "muted" }, "Zip " + zipFromAddress + " (from the address)"));
+  }
+  // The building type for the review: the owner picks it, or leaves it for the review to say.
+  const pick = el("select", { id: "tax-building-type-pick", "aria-label": "Building type" },
+    el("option", { value: "unknown" }, "Building type: not sure — let the review say"),
+    el("option", { value: "residential" }, "Residential"),
+    el("option", { value: "nonresidential" }, "Nonresidential"));
+  pick.value = (review && review.building_type) || "unknown";
+  runRow.append(el("label", {}, "Building type ", pick));
+  const run = el("button", { class: "button", type: "button", id: "tax-run" },
+    review ? "Run the review again" : "Run tax review");
+  runRow.append(run);
+  // 2026-12-06 (like I1 for the Inspector): with the Tax collector off the card still shows, so the owner can
+  // find out the check exists - the run button says where to turn it on.
+  const runStatus = el("div", { class: "muted small", id: "tax-status", "aria-live": "polite" });
+  let whyDisabled = "";
+  if (!d.can_edit) whyDisabled = "Only the owner, a manager or a staff member can run a review.";
+  else if (!tax.enabled) whyDisabled = "The Tax collector is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax collector).";
+  else if (!tax.ready) whyDisabled = "The Tax collector agent can't run yet: " + (tax.why_not || "its provider is not ready.");
+  run.disabled = !!whyDisabled;
+  if (whyDisabled) runRow.append(el("span", { class: "muted small" }, whyDisabled));
+  if (!tax.enabled && !review) {
+    box.append(el("p", { class: "muted small", id: "tax-collector-off-hint" },
+      "🧾 The Tax collector agent can check the tax on this estimate against Florida's sales-tax rules for its zip code. " +
+      "It's off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax collector)."));
+  }
+  run.addEventListener("click", async () => {
+    const z = zipInput ? zipInput.value.trim() : zipFromAddress;
+    if (!z) { if (zipInput) zipInput.focus(); return; }
+    run.disabled = true;
+    const label = run.textContent, started = Date.now();
+    run.textContent = "⏳ Reviewing…";
+    const tick = () => {
+      const s = Math.round((Date.now() - started) / 1000);
+      runStatus.replaceChildren("The Tax collector is checking the tax on each trade for zip " + z +
+        " — this usually takes about a minute (" + s + " s so far).");
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    try {
+      await api("POST", "/estimates/" + est.id + "/tax-review", { zip_code: z, building_type: pick.value });
+      clearInterval(timer);
+      runStatus.replaceChildren("✓ Review done — loading it…");
+      toast("Tax review done");
+      route();
+    } catch (e) {
+      clearInterval(timer);
+      run.textContent = label;
+      run.disabled = false;
+      if (e.status !== 401) runStatus.replaceChildren(errorBox(e));
+    }
+  });
+  box.append(runRow, runStatus);
+  if (review) {
+    const icon = { ok: "✓", over: "↑", under: "↓", flag: "⚠" };
+    const rows = (review.checklist || []).map(item => el("tr", { "data-tax-item": item.id },
+      el("td", {}, icon[item.status] || "?"),
+      el("td", {}, item.trade === "company" ? "Tax rate" : words(item.trade || ""),
+        el("div", { class: "muted small" }, item.description)),
+      el("td", {}, item.tax_ref),
+      el("td", { class: "money" }, money(item.tax_charged_cents || 0)),
+      el("td", { class: "money" }, money(item.tax_should_be_cents || 0)),
+      el("td", {}, item.note || "")));
+    box.append(el("table", { class: "list", id: "tax-checklist" },
+      el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "Trade"), el("th", {}, "Rule"),
+        el("th", {}, "Tax collected"), el("th", {}, "Should be"), el("th", {}, "Note"))),
+      el("tbody", {}, rows)));
+    box.append(el("p", { class: "muted", id: "tax-totals" },
+      "Tax collected " + money(review.tax_charged_cents || 0) + " · should be " + money(review.tax_should_be_cents || 0)));
+  }
+  box.append(el("p", { class: "muted small" },
+    "Sales-tax rules vary by county and state — confirm with the Florida Department of Revenue (or your state's revenue department) before changing what you collect. This review reports; it never changes tax settings or line prices."));
+  return box;
+}
+
+// ------------------------------------------------------------------ company assemblies (takeoff parity F5, 2026-12-03)
+// Pick one of the company's own assemblies, answer its inputs (an option fills several; a measured input comes from the
+// estimate's approved measurements when left blank), see every line priced, then add it. Applying it again replaces
+// the lines it added before. The assemblies themselves are made and edited on the Price Book's Assemblies page.
+function companyAssemblyForm(d, preselect) {
+  const est = d.estimate;
+  const out = el("div", { id: "ca-form" });
+  const box = el("details", { class: "card section", id: "add-assembly" },
+    el("summary", {}, "🧩 Add a company assembly"), out);
+  let loaded = false;
+  box.addEventListener("toggle", async () => {
+    if (!box.open || loaded) return;
+    loaded = true;
+    out.replaceChildren(el("p", { class: "muted" }, "Loading your assemblies…"));
+    let list;
+    try { list = await api("GET", "/assemblies"); } catch (e) { if (e.status !== 401) out.replaceChildren(errorBox(e)); return; }
+    if (!list.company.length) {
+      out.replaceChildren(el("p", { class: "muted", id: "ca-none" }, "No company assemblies yet. ",
+        el("a", { href: "#/assemblies" }, "Make one or copy a starter kit"), " (deck, AC pad, bathroom floor, bedroom paint…)."));
+      return;
+    }
+    const pick = el("select", { id: "ca-pick", "aria-label": "Assembly" },
+      [el("option", { value: "" }, "— choose an assembly —"),
+        ...list.company.map(a => el("option", { value: a.key }, a.name + (a.module_id ? " (" + words(a.module_id) + ")" : "")))]);
+    const formBox = el("div", { id: "ca-inputs" });
+    pick.addEventListener("change", () => assemblyInputs(est, pick.value, formBox));
+    out.replaceChildren(el("div", { class: "row" }, el("label", {}, "Assembly ", pick),
+      el("a", { class: "small", href: "#/assemblies" }, "Manage assemblies")), formBox);
+    if (preselect && list.company.some(a => a.key === preselect)) {       // picked in the Quick estimate (A1)
+      pick.value = preselect;
+      assemblyInputs(est, preselect, formBox);
+    } else pick.focus();
+  });
+  return box;
+}
+
+async function assemblyInputs(est, key, formBox) {
+  formBox.replaceChildren();
+  if (!key) return;
+  let a;
+  try { a = await api("GET", "/assemblies/" + encodeURIComponent(key)); } catch (e) { if (e.status !== 401) formBox.replaceChildren(errorBox(e)); return; }
+  const fields = {};
+  const rows = a.inputs.map(i => {
+    let f;
+    if (i.type === "choice") {
+      f = el("select", { "data-input": i.id, "aria-label": i.label },
+        i.choices.map(c => el("option", { value: c.value, selected: c.value === i.default }, c.label)));
+    } else if (i.type === "boolean") {
+      f = el("input", { type: "checkbox", "data-input": i.id, checked: !!i.default, "aria-label": i.label });
+    } else {
+      f = el("input", { "data-input": i.id, inputmode: "decimal", maxlength: 20, "aria-label": i.label,
+        placeholder: i.from_measurement ? "from the takeoff, else " + i.default : String(i.default) });
+    }
+    fields[i.id] = { i, f };
+    return el("label", {}, i.label + (i.unit ? " (" + i.unit + ")" : "") + " ", f,
+      i.from_measurement ? el("span", { class: "muted small" }, " measured") : null);
+  });
+  const opt = a.options.length ? el("select", { id: "ca-option", "aria-label": "Option" },
+    [el("option", { value: "" }, "— no option —"), ...a.options.map(o => el("option", { value: o.id }, o.label))]) : null;
+  const go1 = el("button", { class: "primary", type: "button", id: "ca-preview" }, "Price it…");
+  const ask = el("div", { id: "ca-ask" });
+  formBox.replaceChildren(el("p", { class: "muted small" }, a.description || ""),
+    el("div", { class: "qgrid" }, ...rows, opt ? el("label", {}, "Option ", opt) : null),
+    el("p", { class: "muted small" }, "Leave a box empty to use the option, the takeoff (measured inputs) or the default."),
+    el("div", { class: "row" }, go1), ask);
+  const body = () => {
+    const answers = {};
+    for (const [id, { i, f }] of Object.entries(fields)) {
+      if (i.type === "boolean") { if (f.checked !== !!i.default) answers[id] = f.checked; }
+      else if (i.type === "choice") { if (f.value !== i.default) answers[id] = f.value; }
+      else if (f.value.trim() !== "") answers[id] = f.value.trim();
+    }
+    return { rev: est.rev, key, answers, option: opt && opt.value ? opt.value : null };
+  };
+  go1.addEventListener("click", async () => {
+    go1.disabled = true;
+    ask.replaceChildren();
+    try {
+      const r = await api("POST", "/estimates/" + est.id + "/company-assembly", body());
+      if (!r.needs_confirmation) { toast("Added"); route(); return; }
+      const yes = el("button", { class: "primary", type: "button", id: "ca-confirm" }, "Add these lines");
+      const no = el("button", { class: "button", type: "button", id: "ca-cancel" }, "Cancel");
+      ask.replaceChildren(el("div", { class: "confirm", id: "ca-confirm-box" }, el("p", {}, el("strong", {}, r.question)),
+        el("table", { class: "list", id: "ca-lines" },
+          el("thead", {}, el("tr", {}, el("th", {}, "Line"), el("th", {}, "Quantity"), el("th", {}, "Waste"), el("th", { class: "money" }, "Cost"))),
+          el("tbody", {}, r.lines.map(l => el("tr", {}, el("td", {}, l.description + (l.sample_price ? " (sample price)" : "")),
+            el("td", {}, l.quantity + " " + l.unit), el("td", {}, Math.round(parseFloat(l.waste) * 100) + "%"),
+            el("td", { class: "money" }, money(l.cost_cents)))))),
+        el("p", { class: "muted small" }, "Answers: " + Object.entries(r.answers).map(([k, v]) =>
+          words(k) + " " + (v === true ? "yes" : v === false ? "no" : v) + " (" + r.sources[k] + ")").join(" · ")),
+        el("div", { class: "row" }, yes, no)));
+      no.addEventListener("click", () => ask.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing added.")));
+      yes.addEventListener("click", async () => {
+        yes.disabled = no.disabled = true;
+        try {
+          const done = await api("POST", "/estimates/" + est.id + "/company-assembly", { ...body(), confirm: true });
+          toast(a.name + " added" + (done.applied && done.applied.replaced ? " (replaced its earlier lines)" : ""));
+          route();
+        } catch (e) { yes.disabled = no.disabled = false; if (e.status !== 401) ask.append(errorBox(e)); }
+      });
+    } catch (e) { if (e.status !== 401) ask.replaceChildren(errorBox(e)); }
+    finally { go1.disabled = false; }
+  });
+}
+
 function addLineForm(d, msg, book) {
   const est = d.estimate;
   const kind = el("select", { id: "line-kind", "aria-label": "Kind" }, d.line_kinds.map(k => el("option", { value: k }, words(k))));
@@ -720,10 +1023,14 @@ function addLineForm(d, msg, book) {
     try { await api("POST", "/estimates/" + est.id + "/lines", body); toast("Line added"); route(); }
     catch (e) { if (e.status !== 401) out.replaceChildren(errorBox(e)); } finally { add.disabled = false; }
   });
+  // 2026-12-05 (human-style step 5, E2): the price book item comes first (it fills the rest), and the key - an
+  // internal name - is tucked under "Type a price book key" for the few who know theirs.
   return el("details", { class: "card section", id: "add-line" }, el("summary", {}, "＋ Add a line by hand"),
+    pick ? el("div", { class: "qgrid" }, el("label", {}, "Price book item (fills the rest)", pick)) : null,
     el("div", { class: "qgrid" }, el("label", {}, "Kind", kind), el("label", {}, "Description", desc), el("label", {}, "Quantity", qty),
-      el("label", {}, "Unit", unit), el("label", {}, "Unit cost ($)", cost), el("label", {}, "Price book key", key), el("label", {}, "Waste %", waste),
-      pick ? el("label", {}, "Price book item", pick) : null),
+      el("label", {}, "Unit", unit), el("label", {}, "Unit cost ($)", cost), el("label", {}, "Waste %", waste)),
+    el("details", { class: "small", id: "line-key-box" }, el("summary", { class: "muted" }, "Type a price book key instead"),
+      el("label", {}, "Price book key", key)),
     el("div", { class: "row" }, add), out);
 }
 
@@ -731,7 +1038,7 @@ function addLineForm(d, msg, book) {
 // Change one priced line in place (quantity, unit cost, waste, description, price book item), with the reason the
 // override needs; the server asks first, showing the change, then applies it. Picking another price book item fills
 // the description and cost from it, and the picked item stays on the line when the trade is priced again;
-// "Back to the module default" clears a pick back to the trade's own item.
+// "Back to the trade's own item" clears a pick back to the trade's own item.
 function lineEditRow(d, sec, ln, cols, close, book) {
   const est = d.estimate, see = d.see_margins, fromAssembly = sec.module_id !== "custom";
   const desc = el("input", { maxlength: 200, value: ln.description, "aria-label": "Description" });
@@ -741,21 +1048,22 @@ function lineEditRow(d, sec, ln, cols, close, book) {
   const waste = el("input", { inputmode: "decimal", maxlength: 6, value: Math.round(parseFloat(ln.waste_pct || 0) * 1000) / 10, "aria-label": "Waste percent" });
   const reason = el("input", { maxlength: 300, placeholder: fromAssembly ? "Why this changes (needed)" : "Why (optional)", "aria-label": "Reason" });
   // Pick a price book item instead of the one the line has: fills description and cost, and sets the price key.
-  // Only items priced per this line's unit can be picked (the line's unit doesn't change here); the line's
-  // current item is selected. A picked item can be cleared back to the trade's own item.
+  // Every price book item is offered, whatever its unit (2026-12-06, David: no unit comparison here). The line
+  // keeps its own unit, and each option shows the item's unit, so a per-sqft pick on a per-ea line is visible.
+  // The line's current item is selected. A picked item can be cleared back to the trade's own item.
   const swapped = !!(ln.override && ln.override.changed && ln.override.changed.price_key);
-  const prices = ((book && book.prices) || []).filter(p => p.unit === ln.unit)
+  const prices = ((book && book.prices) || [])
     .slice().sort((a, b) => String(a.description).localeCompare(String(b.description)));
   let picked = null, toDefault = false, pick = null;
   if (prices.length || (fromAssembly && swapped)) {
     const options = [];
     if (!ln.price_key) options.push(el("option", { value: "" }, "Pick a price book item\u2026"));
     if (ln.price_key && !prices.some(p => p.price_key === ln.price_key)) {
-      options.push(el("option", { value: ln.price_key, selected: true }, ln.price_key + " (not in the price book)"));
+      options.push(el("option", { value: ln.price_key, selected: true }, ln.description + " (no longer in the price book)"));
     }
     for (const p of prices) options.push(el("option", { value: p.price_key, selected: p.price_key === ln.price_key },
       p.description + " \u2014 " + money(p.cost_cents) + " / " + p.unit + (p.sample ? " (sample)" : "")));
-    if (fromAssembly && swapped) options.push(el("option", { value: "__default__" }, "\u21A9 Back to the module default item"));
+    if (fromAssembly && swapped) options.push(el("option", { value: "__default__" }, "\u21A9 Back to the trade's own item"));
     pick = el("select", { id: "line-edit-pick-" + ln.id, "aria-label": "Price book item" }, ...options);
     pick.addEventListener("change", () => {
       toDefault = pick.value === "__default__";
@@ -815,7 +1123,7 @@ function lineEditRow(d, sec, ln, cols, close, book) {
       useIt.disabled = true;
     });
     drift = el("p", { class: "note", "data-line-drift": ln.id },
-      "The price book's " + ln.price_key + " is now “" + mine.description + "”" + (see ? " at " + money(mine.cost_cents) + " / " + mine.unit : "")
+      "This line's price book item is now “" + mine.description + "”" + (see ? " at " + money(mine.cost_cents) + " / " + mine.unit : "")
       + "; this line still has “" + ln.description + "”" + (see ? " at " + money(ln.unit_cost_cents) : "") + ". ", useIt);
   }
   return el("tr", { class: "line-edit" }, el("td", { colspan: cols },

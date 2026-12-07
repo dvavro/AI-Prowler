@@ -1,0 +1,72 @@
+# Asphalt paving (2026-12-04, takeoff parity F8): new paving, tear-out and repave, overlay, and sealcoating, priced
+# from the paved area. Hot-mix tons = sq ft x inches x 0.006 (about 145 lb per cubic foot compacted); crushed stone
+# base tons = sq ft x inches x 0.0043 (about 1.4 tons per cubic yard compacted). Both rounded up to whole tons.
+id: asphalt
+name: Asphalt Paving
+version: 0.1.0
+category: construction
+path: both
+description: Asphalt driveways and parking lots - new paving on a stone base, tear-out and repave, overlay (with milling) and sealcoating, with crack filling and line striping - priced from the paved area.
+minimum_charge: "500.00"
+keywords: [asphalt, blacktop, asphalt driveway, asphalt paving, paving, repave, parking lot, overlay, resurface, sealcoat, seal coat, sealcoating, crack fill, crack sealing, striping, line striping, milling]
+notes:
+  - "New asphalt shouldn't be sealcoated for about 6 to 12 months while it cures."
+  - "Hot mix needs to go down warm: most plants close or the mix won't compact below about 50 F."
+  - "A driveway apron onto a city or county road usually needs a right-of-way permit."
+
+questions:
+  - {id: area_sqft, label: "Paved area", type: number, unit: sqft, required: true, min: 20, max: 1000000,
+     help: "The area to pave, overlay or seal, in square feet."}
+  - id: work
+    help: "New paving on a fresh stone base, tear out the old asphalt and repave, an overlay on top of the old, or sealcoating."
+    label: "Work"
+    type: choice
+    required: true
+    # factor is a code: 1 new, 2 tear out and repave, 3 overlay, 4 sealcoat
+    choices:
+      - {value: new, label: "New paving", factor: "1"}
+      - {value: replace, label: "Tear out and repave", factor: "2"}
+      - {value: overlay, label: "Overlay (resurface)", factor: "3"}
+      - {value: sealcoat, label: "Sealcoat", factor: "4"}
+  - {id: thickness_in, label: "Asphalt thickness (compacted)", type: number, unit: in, default: 2, min: 1, max: 8,
+     help: "2 in is usual for a driveway, 3 in or more for a parking lot; 1.5 to 2 in for an overlay."}
+  - {id: base_in, label: "Stone base depth", type: number, unit: in, default: 6, min: 0, max: 18,
+     help: "New paving and repave only: compacted crushed stone under the asphalt. 0 when the old base is reused as is."}
+  - {id: mill, label: "Mill the old surface first?", type: boolean, default: false,
+     help: "Overlay only: grind off the top of the old asphalt so the new layer keeps the same height at edges and doors."}
+  - {id: crack_lf, label: "Cracks to fill", type: number, unit: lf, default: 0, min: 0, max: 100000,
+     help: "Length of cracks to clean and fill with hot rubberized filler."}
+  - {id: stripe_lf, label: "Line striping", type: number, unit: lf, default: 0, min: 0, max: 100000,
+     help: "Total length of 4 in parking lines and markings to paint."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "A driveway apron or a new lot usually needs one. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+
+scenarios:
+  - {id: good, label: "Good: sealcoat", answers: {work: sealcoat}}
+  - {id: better, label: "Better: overlay", answers: {work: overlay}}
+  - {id: best, label: "Best: tear out and repave", answers: {work: replace}}
+
+lines:
+  - {id: removal, description: "Tear out and haul away the old asphalt", kind: labor, unit: sqft, quantity: "area_sqft",
+     price_key: ap_remove_sqft, when: "work == 2"}
+  - {id: grading, description: "Grade and compact the subgrade", kind: labor, unit: sqft, quantity: "area_sqft",
+     price_key: ap_grade_sqft, when: "work <= 2"}
+  - {id: base, description: "Crushed stone base, compacted", kind: material, unit: ton, quantity: "ceil(area_sqft * base_in * 0.0043)",
+     price_key: ap_base_ton, when: "work <= 2 and base_in > 0"}
+  - {id: milling, description: "Mill the old asphalt surface", kind: labor, unit: sqft, quantity: "area_sqft",
+     price_key: ap_mill_sqft, when: "work == 3 and mill"}
+  - {id: tack, description: "Tack coat", kind: material, unit: sqft, quantity: "area_sqft",
+     price_key: ap_tack_sqft, when: "work == 3"}
+  - {id: hot_mix, description: "Hot-mix asphalt", kind: material, unit: ton, quantity: "ceil(area_sqft * thickness_in * 0.006)",
+     price_key: ap_hma_ton, when: "work <= 3"}
+  - {id: paving, description: "Lay and roll the asphalt (crew and equipment)", kind: labor, unit: sqft, quantity: "area_sqft",
+     price_key: ap_pave_sqft, when: "work <= 3"}
+  - {id: sealcoat, description: "Clean and sealcoat", kind: labor, unit: sqft, quantity: "area_sqft",
+     price_key: ap_seal_sqft, when: "work == 4"}
+  - {id: cracks, description: "Clean and fill cracks", kind: labor, unit: lf, quantity: "crack_lf",
+     price_key: ap_crack_lf, when: "crack_lf > 0"}
+  - {id: striping, description: "Paint parking lines and markings", kind: labor, unit: lf, quantity: "stripe_lf",
+     price_key: ap_stripe_lf, when: "stripe_lf > 0"}
+  - {id: permit, description: "Paving permit", kind: other, unit: ea, quantity: "1", price_key: ap_permit_ea, when: "permit"}
+  - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ap_inspect_ea,
+     when: "inspections > 0"}

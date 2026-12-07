@@ -41,6 +41,7 @@ button.bad{background:var(--bad)}
 /* booking (2026-10-30): arrival windows, grouped by day */
 .day{margin:10px 0 4px;font-size:13px;font-weight:600;color:var(--mute)}
 .wins{display:flex;flex-wrap:wrap;gap:6px}
+.near{margin:12px 0 0;font-size:14px;font-weight:700;color:var(--ok)}.near.other{color:var(--mute)}
 .win{background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:500;padding:9px 12px;position:relative}
 .win.pick{background:var(--acc);color:#fff;border-color:var(--acc)}
 .win .n{position:absolute;top:-8px;right:-6px;background:var(--ok);color:#fff;border-radius:999px;font-size:11px;padding:0 6px}
@@ -462,6 +463,7 @@ function showForm(path, opts) {
   if (path === 'book') {
     P.picks = []; P.hold = null;
     $('#fSvc').addEventListener('change', () => { P.picks = []; loadWins(); });
+    ['#fStreet', '#fCity', '#fState', '#fZip'].forEach(i => $(i).addEventListener('change', addressChanged));
     if ($('#toNew')) $('#toNew').addEventListener('click', e => { e.preventDefault(); toQuote(); });
     $('#wins').addEventListener('click', e => { if (e.target.closest('[data-tonew]')) { e.preventDefault(); toQuote(); } });
     if (P.wantSvc && [...$('#fSvc').options].some(o => o.value === P.wantSvc)) $('#fSvc').value = P.wantSvc;
@@ -618,6 +620,13 @@ function askUsToCall() {
 }
 function winList(ws, picks, max) {
   if (!ws.length) return `<p class="muted">No open times in the next few weeks — ${askUsToCall()}.</p>`;
+  // 2026-12-03 (David): days we're already working near the customer come first, under their own heading
+  const near = ws.filter(w => w.nearby), rest = ws.filter(w => !w.nearby);
+  if (near.length) return `<div class="near">★ We're already in your area these days</div>${winDays(near, picks, max)}`
+    + (rest.length ? `<div class="near other">Other open times</div>${winDays(rest, picks, max)}` : '');
+  return winDays(ws, picks, max);
+}
+function winDays(ws, picks, max) {
   const days = []; let cur = null;
   for (const w of ws) {
     const day = w.label.split(',')[0];
@@ -633,14 +642,29 @@ function winList(ws, picks, max) {
 async function loadWins() {
   const box = $('#wins'), code = $('#fSvc') && $('#fSvc').value;
   if (!code) { box.innerHTML = `<p class="muted">Online booking has no services yet — ${askUsToCall()}.</p>`; return; }
-  try { P.wins = (await call('GET', '/windows?service=' + encodeURIComponent(code))).windows; }
+  // 2026-12-03: with the address typed in, the server checks the service area and puts nearby days first
+  const a = { street: $('#fStreet') ? $('#fStreet').value.trim() : '', city: $('#fCity') ? $('#fCity').value.trim() : '',
+              state: $('#fState') ? $('#fState').value.trim() : '', zip: $('#fZip') ? $('#fZip').value.trim() : '' };
+  const qs = Object.entries(a).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
+  let got;
+  try { got = await call('GET', '/windows?service=' + encodeURIComponent(code) + qs); }
   catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   if (!$('#wins')) return;                                        // the customer has moved on to another form
+  P.wins = got.windows; P.area = got.area;
   P.picks = P.picks.filter(k => P.wins.some(w => w.key === k));
   drawWins();
 }
+let winTimer = null;
+function addressChanged() { clearTimeout(winTimer); winTimer = setTimeout(() => { if ($('#wins')) loadWins(); }, 600); }
 function drawWins() {
-  const box = $('#wins'); box.innerHTML = winList(P.wins, P.picks, P.backups);
+  const box = $('#wins');
+  if (P.area && !P.area.in_area) {                // outside the service area: no times - we call them instead
+    box.innerHTML = `<p class="err">That address looks outside our service area, so we can't book it online — ${
+      askUsToCall()} and we'll see what we can do.</p>`;
+    box.querySelectorAll('[data-tonew]').forEach(x => x.addEventListener('click', e => { e.preventDefault(); toQuote(); }));
+    return;
+  }
+  box.innerHTML = winList(P.wins, P.picks, P.backups);
   box.querySelectorAll('[data-win]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.win, i = P.picks.indexOf(k);
     if (i >= 0) P.picks.splice(i, 1);

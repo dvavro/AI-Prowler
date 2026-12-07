@@ -42,8 +42,9 @@ HIGH_KEYS = re.compile(r"^(?:H|HT|HGT|HEIGHT)\.?$", re.I)
 SIZE_KEYS = re.compile(r"SIZE|DIM", re.I)
 WALL_TRADES = ("framing", "drywall", "painting", "insulation", "flooring")
 # Sprint 14: the other trades the model answers - windows and doors (schedule linking), siding (elevations), HVAC (area).
-MODEL_TRADES = WALL_TRADES + ("windows_doors", "siding", "hvac", "fencing", "landscaping")
-SITE_TRADES = ("fencing", "landscaping")            # Sprint 15: from the site and landscape plans (building.site)
+MODEL_TRADES = WALL_TRADES + ("windows_doors", "siding", "hvac", "fencing", "landscaping", "asphalt")
+SITE_TRADES = ("fencing", "landscaping", "asphalt")  # Sprint 15: from the site and landscape plans (building.site);
+#                                                      asphalt 2026-12-04 (F2: paving drawn on the site plan)
 TYPE_KEYS = re.compile(r"TYPE|DESC|REMARK|OPERATION|STYLE|MATERIAL", re.I)
 QTY_KEYS = re.compile(r"^(?:QTY|QUANTITY|NO\.?|COUNT)$", re.I)
 WINDOW_SMALL_SQFT = 15.0                    # the windows and doors trade's line between small and large windows
@@ -702,7 +703,9 @@ def answers_for(model: dict, module_id: str) -> dict:
         h, n = _choice_height(t["height_ft"])
         ans = {"wall_lf": t["wall_lf"], "wall_height": h, "corners": t["corners"], "openings": t["openings"],
                "exterior": t["exterior_wall_lf"] > 0}
-        src = {"wall_lf": "exterior + interior wall centerlines", "corners": "wall ends and corners",
+        # 2026-12-06 (human-style test, quantities walk): wall_lf is the face lengths (_join_faces measures
+        # exterior walls on the room side and interior walls at the longer face), not the centrelines.
+        src = {"wall_lf": "exterior + interior wall faces", "corners": "wall ends and corners",
                "openings": "door and window tags on a wall", "exterior": "walls with a room on one side",
                "wall_height": "most common ceiling height"}
         notes += [n] if n else []
@@ -774,7 +777,8 @@ def answers_for(model: dict, module_id: str) -> dict:
     elif module_id in SITE_TRADES:
         # Sprint 15: from the site and landscape plans; the house's room and wall notes don't apply to them.
         from estimator.building import site as site_mod
-        fn = site_mod.fencing_answers if module_id == "fencing" else site_mod.landscaping_answers
+        fn = {"fencing": site_mod.fencing_answers, "asphalt": site_mod.asphalt_answers}.get(module_id,
+                                                                                            site_mod.landscaping_answers)
         ans, src, notes = fn(model["site"])
         raster = [RASTER_NOTE] if model.get("needs_review") else []
         return {"ok": True, "module_id": module_id, "model_key": model["model_key"], "answers": ans, "from": src,

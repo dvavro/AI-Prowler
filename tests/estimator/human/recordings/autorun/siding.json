@@ -1,0 +1,36 @@
+{
+  "feature": "autorun",
+  "trade": "siding",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "64d6f0c6b6d6f56419413e596668641716c146bd37f7eebacf3107bc798f8975",
+  "source": "plans.DESIGN house (exterior_wall_lf 136, wall_height_ft 9) + plans.py set_a() A-201 (PLATE HEIGHT 9'-0\", SIDING: FIBER CEMENT LAP); template estimator/takeoff/llm_siding.py:read_prompt lines 127-147",
+  "reply": {
+    "siding_sheet_id": 1,
+    "elevations": [
+      {
+        "name": "Front",
+        "width_ft": "40'-0\"",
+        "height_ft": "9'-0\""
+      },
+      {
+        "name": "Side",
+        "width_ft": "28'-0\"",
+        "height_ft": "9'-0\""
+      }
+    ],
+    "openings": 0,
+    "outside_corners": 4,
+    "inside_corners": 0,
+    "confidence": 0.9,
+    "notes": "A-201 shows a front elevation (40 ft wide) and a side elevation (28 ft wide), both 9 ft to the plate; no windows or doors are drawn in them. Wall area 612 sq ft; eaves 68 lf (the two elevation widths).",
+    "evidence": {
+      "wall_sqft": "Front 40'-0\" x 9'-0\" and side 28'-0\" x 9'-0\" on A-201",
+      "openings": "No windows or doors drawn on A-201",
+      "outside_corners": "4 corners of the 40 x 28 house",
+      "inside_corners": "No inside corners on the elevations",
+      "eave_lf": "The eaves run the full width of each elevation shown (40 + 28 ft)"
+    }
+  },
+  "sheet": "A-201 EXTERIOR ELEVATIONS"
+}

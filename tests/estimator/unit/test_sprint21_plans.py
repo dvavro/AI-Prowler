@@ -19,7 +19,7 @@ from estimator.mcp_tools import est_tools as t
 
 CTX = personal_context()
 FIELD = RequestContext(user_id="fred", role="field")
-OFFICE = RequestContext(user_id="olga", role="office")
+STAFF = RequestContext(user_id="olga", role="staff")
 OTHER = RequestContext(company_id="other-co", user_id="zed", role="owner")
 
 
@@ -193,7 +193,7 @@ def test_upload_kinds_revisions_and_roles(db, tmp_path, monkeypatch):  # S21-U03
     dwg.write_bytes(b"AC1032" + b"\x00" * 64)
     first = store.upload(db, CTX, est["id"], str(dxf), confirm=True)
     assert first["file_type"] == "dxf"
-    photo = store.upload(db, OFFICE, est["id"], str(png), confirm=True)
+    photo = store.upload(db, STAFF, est["id"], str(png), confirm=True)
     assert photo["file_type"] == "image"
     if "PIL" in sys.modules:
         assert "DPI" in photo["warnings"][0]

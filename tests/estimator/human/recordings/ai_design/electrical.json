@@ -1,0 +1,408 @@
+{
+  "feature": "ai_design",
+  "trade": "electrical",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "69ba3232b2e361771c6638bcef0eac36a597d51ed3d245e45dde044aa676430e",
+  "source": "Smith residence floor plan (plans.py ROOMS: LIVING 24x18, KITCHEN 16x18, BED 1 20x10, BED 2 10x10, BATH 10x10; house 40x28 ft); device counts from the design itself (outlets 18, GFCI 3, range 1, WP 1, LED lights 5, exterior lights 2, switches 5, smoke 3, exhaust fan 1); template estimator/design/electrical.py:design_prompt lines 88-106 + SHAPE lines 57-74 + CODE_RULES lines 30-54",
+  "reply": {
+    "summary": "Electrical layout for the Smith residence (40 x 28 ft, one storey, five rooms): 200 A main panel in the kitchen, 20 A receptacle and lighting circuits, GFCI protection in the kitchen and bath, a 30 A range circuit, and hardwired smoke detectors in both bedrooms and outside the sleeping area.",
+    "panel": {
+      "kind": "main",
+      "amps": 200,
+      "floor": 0,
+      "x": 39.3,
+      "y": 9.0,
+      "fed_from": "",
+      "feeder": "",
+      "feeder_breaker_amps": null
+    },
+    "circuits": [
+      {
+        "id": "C-1",
+        "description": "Living room receptacles",
+        "amps": 20,
+        "poles": 1,
+        "wire": "12/2",
+        "floor": 0
+      },
+      {
+        "id": "C-2",
+        "description": "Kitchen small-appliance circuit 1",
+        "amps": 20,
+        "poles": 1,
+        "wire": "12/2",
+        "floor": 0
+      },
+      {
+        "id": "C-3",
+        "description": "Kitchen small-appliance circuit 2",
+        "amps": 20,
+        "poles": 1,
+        "wire": "12/2",
+        "floor": 0
+      },
+      {
+        "id": "C-4",
+        "description": "Bedroom receptacles",
+        "amps": 20,
+        "poles": 1,
+        "wire": "12/2",
+        "floor": 0
+      },
+      {
+        "id": "C-5",
+        "description": "Bathroom receptacle circuit",
+        "amps": 20,
+        "poles": 1,
+        "wire": "12/2",
+        "floor": 0
+      },
+      {
+        "id": "C-6",
+        "description": "Lighting, switches and smoke detectors",
+        "amps": 20,
+        "poles": 1,
+        "wire": "12/2",
+        "floor": 0
+      },
+      {
+        "id": "RANGE",
+        "description": "Range circuit",
+        "amps": 30,
+        "poles": 2,
+        "wire": "10/2",
+        "floor": 0
+      }
+    ],
+    "devices": [
+      {
+        "type": "outlet",
+        "x": 6,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 12,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 18,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 0,
+        "y": 6,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 0,
+        "y": 12,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 6,
+        "y": 18,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 18,
+        "y": 18,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 24,
+        "y": 6,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 24,
+        "y": 12,
+        "floor": 0,
+        "circuit": "C-1",
+        "note": ""
+      },
+      {
+        "type": "outlet_gfci",
+        "x": 30,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-2",
+        "note": "first on C-2"
+      },
+      {
+        "type": "outlet",
+        "x": 36,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-2",
+        "note": ""
+      },
+      {
+        "type": "outlet_gfci",
+        "x": 28,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-3",
+        "note": "first on C-3"
+      },
+      {
+        "type": "outlet",
+        "x": 34,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-3",
+        "note": ""
+      },
+      {
+        "type": "range_outlet",
+        "x": 33,
+        "y": 1,
+        "floor": 0,
+        "circuit": "RANGE",
+        "note": ""
+      },
+      {
+        "type": "outlet_wp",
+        "x": 40,
+        "y": 9,
+        "floor": 0,
+        "circuit": "C-2",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 0,
+        "y": 23,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 6,
+        "y": 28,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 14,
+        "y": 28,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 10,
+        "y": 18,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 20,
+        "y": 23,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 25,
+        "y": 28,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet",
+        "x": 30,
+        "y": 23,
+        "floor": 0,
+        "circuit": "C-4",
+        "note": ""
+      },
+      {
+        "type": "outlet_gfci",
+        "x": 35,
+        "y": 28,
+        "floor": 0,
+        "circuit": "C-5",
+        "note": "first on C-5"
+      },
+      {
+        "type": "light_led",
+        "x": 12,
+        "y": 9,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "switch",
+        "x": 23,
+        "y": 1,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "light_led",
+        "x": 32,
+        "y": 9,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "switch",
+        "x": 25,
+        "y": 1,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "light_led",
+        "x": 10,
+        "y": 23,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "switch",
+        "x": 19,
+        "y": 19,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "light_led",
+        "x": 25,
+        "y": 23,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "switch",
+        "x": 21,
+        "y": 19,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "light_led",
+        "x": 35,
+        "y": 23,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "switch",
+        "x": 31,
+        "y": 19,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "light_exterior",
+        "x": 20,
+        "y": 0,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "light_exterior",
+        "x": 20,
+        "y": 28,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "smoke",
+        "x": 10,
+        "y": 24,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "smoke",
+        "x": 25,
+        "y": 24,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "smoke",
+        "x": 15,
+        "y": 18,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      },
+      {
+        "type": "exhaust_fan",
+        "x": 38,
+        "y": 25,
+        "floor": 0,
+        "circuit": "C-6",
+        "note": ""
+      }
+    ],
+    "wiring": {
+      "method": "nm",
+      "structure": "wood",
+      "temp_swing_indoor_f": 50
+    },
+    "assumptions": [
+      "200 A main panel on the kitchen east wall, where it has working space",
+      "Range is a 30 A 240 V load on its own 2-pole circuit",
+      "No laundry circuit — the house has no laundry room on the plan"
+    ],
+    "code_notes": [
+      "All 120 V receptacles in the kitchen and bath are GFCI protected, first on each circuit",
+      "Smoke detectors hardwired and interconnected in each bedroom and outside the sleeping area"
+    ],
+    "changes": []
+  }
+}

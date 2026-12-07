@@ -38,7 +38,7 @@ The Estimator supports **one user in Personal mode** and **many users in Server 
 
 | | **Personal mode** | **Server mode** |
 | --- | --- | --- |
-| Who it's for | A solo contractor or solo service business | A company with several estimators, reviewers, office staff and field staff |
+| Who it's for | A solo contractor or solo service business | A company with a team — owner, managers, staff and field crew |
 | Where the Estimator runs | The user's own Windows PC | The AI-Prowler server box; every seat uses the same Estimator, database and project files |
 | Compute | Everything, including heavy plan processing, runs on the PC (Windows 11, 16 GB RAM gaming laptop) | **Low-compute work only** on the server; heavy plan processing runs on an estimator's own PC and the results are published to the server (see Server mode compute limits) |
 | Users | One user, who owns everything | Many users with their own logins |
@@ -52,8 +52,8 @@ The Estimator supports **one user in Personal mode** and **many users in Server 
 
 **Multi-user behaviour (Server mode)**
 
-- **Users and roles** come from AI-Prowler's existing accounts and scoping. Default roles: **Owner/Admin** (everything), **Estimator** (create and edit estimates, takeoffs, bids), **Reviewer** (review and approve counts and measurements), **Office** (bids, follow-up, jobs, invoices; no margin editing), **Field** (quick estimates, photos, mobile reviews; margins hidden). Admins can adjust permissions per role.
-  - **From AI-Prowler's accounts** (2026-11-09, David): owner → Owner; manager and staff → Office; field crew → Field. Estimating is a **scope**, not a role: a manager or staff member with the **Estimating** scope (Admin → Manage Scopes) is an Estimator; field crews stay Field with or without it. Office and above approve plan symbols and measurements (desktop and phone) and see the plans they approve from (Plans, Blueprint Review, Plan quantities; scales, schedule fixes, reading plans and drawing measurements stay Owner and Estimator); Field looks at symbols and never approves. Approving a whole estimate stays Owner, Estimator and Reviewer.
+- **Users and roles** come from AI-Prowler's existing accounts. There are four roles: **Owner** (everything), **Manager** and **Staff** (full access — create and edit estimates, takeoffs, bids and prices, approve, send bids, settings), **Field crew** (view plans and estimates only, with no margins or profits shown; no creating, editing, approving or sending). Scopes are company data-access groups, not roles: they decide which directories and records a person can see, never what they can do in the Estimator.
+  - **From AI-Prowler's accounts** (2026-12-07, David — supersedes the 2026-11-09 mapping): owner → Owner; manager → Manager; staff → Staff; field crew → Field crew. There is no Estimator role and no Estimating scope grant: a manager or staff member is a full Estimator user by role alone. Owner, manager and staff approve plan symbols and measurements (desktop and phone) and see the plans they approve from (Plans, Blueprint Review, Plan quantities); field crew look at symbols and never approve. Approving a whole estimate stays owner, manager and staff, and a second check by another person can be required on bigger estimates.
 - **Working at the same time**: several users can work on the same project. Each edit carries the estimate's revision number, so a stale edit is rejected with a "this changed, reload" message instead of overwriting someone's work. While a user edits a measurement or line item, others see "Maria is editing" on it.
 - **Live updates**: changes made by other users, by chat or by API-key agents appear on everyone's screen without refreshing.
 - **Assignments**: projects, trades and review-queue items can be assigned to a user; each user's dashboard shows "assigned to me".
@@ -562,13 +562,13 @@ The style comes from the user's role and company settings; the engine is the sam
 - The final bid total and sending the bid.
 - Converting a won bid to a job.
 
-How strict they are depends on job size: under the company's **quick-send limit** (default **$100**, configurable) a quick quote goes out after one tap ("Send this $85 quote?"); larger jobs must pass the Reviewer and get a named approver. In Personal mode an approval is a one-click confirm.
+How strict they are depends on job size: under the company's **quick-send limit** (default **$100**, configurable) a quick quote goes out after one tap ("Send this $85 quote?"); larger jobs must pass a second check and get a named approver. In Personal mode an approval is a one-click confirm.
 
 **Director settings** (per company, in the Estimator tab under AI and agents and in the web app Settings; changes are logged)
 
 | Setting | Default | What it controls |
 | --- | --- | --- |
-| Quick-send limit | $100 | Quotes at or under this total can be sent with one tap; above it the Reviewer and an approver are required. $0 means every quote needs full approval |
+| Quick-send limit | $100 | Quotes at or under this total can be sent with one tap; above it a second check and an approver are required. $0 means every quote needs full approval |
 | Book site visits on the calendar | Off | When on, the Director can propose and book site visits on AI-Prowler's calendar for staff (`get_working_days`, calendar tools); a person still confirms each booking |
 | Customer-facing intake | Off (staff only) | Reserved for a later release: lets customers talk to the Director through a web form or text |
 | Follow-up after | 5 days | When a sent bid with no reply goes to Follow-up |
@@ -657,7 +657,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 
 ## MCP tool catalog
 
-111 tools, prefixed by area so the AI can find them, registered in the same MCP server as AI-Prowler's existing tools. All return JSON with ids, units and a `warnings` list.
+121 tools, prefixed by area so the AI can find them, registered in the same MCP server as AI-Prowler's existing tools. All return JSON with ids, units and a `warnings` list.
 
 | Area | Tool | Purpose | Writes? |
 | --- | --- | --- | --- |
@@ -669,7 +669,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Director | `est_director_briefing` | Daily briefing for the user (or company view for owners) | No |
 | Director | `est_director_add_trade` | Add another service or trade to a Director job so it is priced, approved and bid together | Yes |
 | Director | `est_director_book_site_visit` | Book a site visit to measure, as a scheduled job in AI-Prowler (only when the Director setting allows it) | Yes |
-| Director | `est_director_inbox` | What the Director noticed on its own: follow-ups due, quotes expiring, jobs waiting on a reviewer | No |
+| Director | `est_director_inbox` | What the Director noticed on its own: follow-ups due, quotes expiring, jobs waiting on a second check | No |
 | Director | `est_director_watch_now` | Run the Director's background check right now | Yes |
 | Director | `est_director_watch_status` | Whether the Director watcher is on, how often it runs, its last run and what it found | No |
 | Director | `est_followups_due` | Quotes that need a follow-up today, quotes about to expire, and jobs waiting | No |
@@ -677,10 +677,13 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Director | `est_director_settings_get` / `est_director_settings_update` | Quick-send limit, calendar booking, customer-facing intake, follow-up days, briefing, reminders | Update needs confirm |
 | Setup | `est_setup_status` | Setup wizard progress: completed, skipped and remaining steps | No |
 | Setup | `est_setup_step` | Save one setup step (company profile, trades, tax, labor, markups, price book, template, roles, AI) | Needs confirm |
-| Setup | `est_ai_privacy` | What the Estimator sends to your AI provider: symbol-crop sending on/off, the one-time notice, and the send log | Update needs confirm |
 | Setup | `est_sample_project` | Create or delete the practice project | Yes |
 | Modules | `est_list_modules` | Installed trades, versions, takeoff types | No |
 | Modules | `est_get_assemblies` | Assemblies and parameters for a trade | No |
+| Assemblies | `assembly_list` | The company's own assemblies (newest version of each), the starter kits, the trades' built-in ones; one assembly with `key` (2026-12-03, takeoff parity F5) | No |
+| Assemblies | `assembly_draft` | Price book items that fit, the rules and a skeleton for drafting an assembly; saves nothing | No |
+| Assemblies | `assembly_save` | Save a new version (checked like a module manifest and priced with the defaults), copy a starter kit, or archive; owner/estimator, a person (database v36 `company_assemblies`) | Yes |
+| Assemblies | `assembly_apply` | Price a company assembly onto an estimate's own-lines section (answers → option → approved measurements → defaults); applying again replaces its lines | Yes |
 | Estimate | `est_create_estimate` | New estimate tied to customer and address | Yes |
 | Estimate | `est_get_estimate` / `est_list_estimates` | Read one or search estimates | No |
 | Estimate | `est_add_trade` / `est_remove_trade` | Add or drop a trade section | Yes |
@@ -691,6 +694,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Estimate | `est_scenarios` | Good/better/best or alternate pricing | Yes |
 | Estimate | `est_choose_scenario` | Switch an estimate to one of its priced options (re-prices that trade; not once approved) | Yes |
 | Estimate | `est_inspection_review` | The Inspector agent's code review of an estimate: a code checklist per construction trade for the job's zip code, with items that can be added to the estimate | Yes |
+| Estimate | `est_tax_review` | The Tax collector agent's review of the tax collected on an estimate: per trade whether the tax is right, what should be collected, and what mismatches, for the job's zip code, with the building type it assumed and why | No |
 | Estimate | `est_bom` | The bill of materials: per construction trade, the material lines to order, with quantities (waste included), suppliers, and what's ordered already | No |
 | Estimate | `est_compare_history` | Compare unit costs to past estimates and actuals | No |
 | Estimate | `est_record_actuals` | Record what a sold job really cost, line by line, for the learning loop | Yes |
@@ -702,6 +706,8 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Plans | `plan_get_crop` | A small image of part of the plans for the AI to look at; the send is logged | No |
 | Plans | `plan_set_scale` | Set scale or two-point calibration for a viewport | Yes |
 | Plans | `plan_set_design_firm` | Record the architect or engineer who drew a plan set, so symbol learning stays per firm | Yes |
+| Plans | `plan_rename_sheets` | Fix a sheet's number, title or discipline (its folder) when the title block was read wrong; kept when the plans are read again | Yes |
+| Plans | `plan_scale_from_dimension` | Set a view's scale from the written dimension nearest a clicked point; the view's other dimensions are checked against it | Yes |
 | Plans | `plan_get_viewports` | Viewports on a sheet with scale and confidence | No |
 | Plans | `plan_get_objects` | Query the drawing model by sheet, kind, layer, tag or area | No |
 | Plans | `plan_get_schedules` / `plan_update_schedule_row` | Read extracted schedules; correct a row | Update: Yes |
@@ -711,7 +717,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Symbols | `symbol_detections_list` | Detections by type, sheet, room, status and confidence, with counts | No |
 | Symbols | `symbol_detection_review` | Approve, relabel or reject a detection (applies to all matches on request) | Yes |
 | Review | `review_highlight` | Locations of every item behind a count or quantity, for highlighting on the plan | No |
-| Review | `symbol_find_similar` | Search all sheets for more matches of a selected symbol | Yes |
+| Review | `symbol_find_similar` | Search all sheets (or, with `this_sheet_only`, just the symbol's sheet) for more matches of a selected symbol — "Count all like this" | Yes |
 | Review | `review_start` / `review_save` / `review_approve` | Open a review on a count or measurement, save changes as a new version, approve it | Yes |
 | Review | `review_history` | All versions of a count with who changed what | No |
 | Review | `review_require_before_send` | Owner setting: a quote can only be sent once every count and measurement on it is approved | Needs confirm |
@@ -722,10 +728,11 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Server | `est_server_compute` | Server-mode compute limits: the server does light work only; the owner can allow small plan processing on it (off by default, capped) | Update needs confirm |
 | Takeoff | `takeoff_propose` | Detected regions for a trade on a sheet | Yes |
 | Takeoff | `takeoff_list` | Measurements with status and confidence | No |
-| Takeoff | `takeoff_confirm` / `takeoff_edit` / `takeoff_delete` | Review actions | Yes |
+| Takeoff | `takeoff_confirm` / `takeoff_edit` / `takeoff_delete` | Review actions; `takeoff_edit` also sets a length or area's `slope` (roof pitch "6/12", degrees, "flat", "none" — database v35; a sloped measurement feeds its true quantity, roofing its plan area plus the planes' `measured_pitch_factor`) | Yes |
 | Takeoff | `takeoff_manual` | Add a typed or drawn measurement | Yes |
 | Takeoff | `takeoff_detail` | Calculation, scale, viewport, source page and objects, confidence, approval history | No |
 | Takeoff | `takeoff_suggest_change` | Propose a new value for an approved (locked) measurement; never overwrites it | Yes |
+| Takeoff | `takeoff_import` | Bring in Bluebeam measurement markups (read from the plan PDF) or a PlanSwift/zzTakeoff export as proposed measurements; item names mapped to trade questions and remembered | Yes |
 | Runner | `runner_start` / `runner_status` / `runner_retry_task` | Start the multi-trade run, poll task states, retry a failed or blocked trade | Yes |
 | Runner | `runner_review_task` | A person checks a trade's submitted quantities; approving prices them onto the estimate | Yes |
 | Runner | `runner_submit_takeoff` | Hand in one trade's quantities, measured from the plans | Yes |
@@ -743,6 +750,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Agents | `est_agent_submit` | Hand in the actions for one agent task; they are checked before being applied | Yes |
 | Agents | `est_agent_tasks` | Agent work by state: queued, waiting for AI, paused on budget, done | No |
 | Estimate | `est_create_revision` | New revision of a finalized estimate with change summary | Yes |
+| Estimate | `est_create_change_order` / `est_list_change_orders` / `est_get_change_order` | Change orders on an accepted estimate: make one, list them, and say which accepted quote one adds to | Create needs confirm |
 | Pricing | `pricebook_get` / `pricebook_update` | Company prices, labor rates, markups | Update needs confirm |
 | Pricing | `pricebook_import` | Import CSV or Excel price lists | Needs confirm |
 | Bid | `bid_generate` / `bid_preview` | Build proposal PDF and HTML preview | Yes |
@@ -750,7 +758,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Bid | `bid_set_status` | Draft, sent, viewed, won, lost, expired | Yes |
 | Bid | `bid_list` | List bids, newest first; filter by status or estimate | No |
 | Bid | `bid_convert_to_job` | Won bid → `create_quote` + `create_job` | Needs confirm |
-| Export | `est_export` | Excel, CSV, QuickBooks CSV via existing exporters | No |
+| Export | `est_export` | Excel, CSV, QuickBooks CSV via existing exporters; `kind="takeoff"` (2026-12-03, takeoff parity F7): the takeoff report as PDF/HTML/Excel/CSV - an editable scope summary (`summary`, drafted from the approved totals when left out), then every approved measurement by trade and sheet with slope, source, approver and a picture of the plan area (`estimator/takeoff/takeoff_report.py`) | No |
 | Export | `est_data_export` | Pack all of this company's Estimator data (estimates, quotes and PDFs, prices, settings, Director jobs) into a .zip | No |
 | Export | `est_data_import` | Load a .zip made by est_data_export into this company; imported estimates get new numbers | Yes |
 
@@ -776,7 +784,7 @@ A new SQLite database, `estimator.db`, sits beside the existing job and ticket d
 | `symbol_examples` | id, definition_id, image_path, source_sheet_id, source (legend/confirmed/standard) | Template crops for matching |
 | `symbol_detections` | id, drawing_object_id, definition_id, sheet_id, viewport_id, room_id, location_json, rotation, scores_json (legend/vision/ocr/ai), confidence, evidence_crop, status, reviewed_by | Standardized symbol result |
 | `reviews` | id, estimate_id, target_type (count/measurement/detection_set/schedule), target_id, version, base_version, status (unreviewed/in_review/approved), changes_json (added/removed/relabelled/edited), result_qty, reviewer_id, approver_id, second_check_by, created_at, approved_at | Approved review versions; originals never overwritten |
-| `company_profile` | company_id, name, logo_path, address, phone, license_no, colors_json, service_area_json, tax_rules_json, crop_sending_enabled | Filled by the setup wizard |
+| `company_profile` | company_id, name, logo_path, address, phone, license_no, colors_json, service_area_json, tax_rules_json | Filled by the setup wizard |
 | `setup_progress` | company_id, step, status (not_started/done/skipped), data_json, updated_by, updated_at | Wizard progress and hub checklist |
 | `help_progress` | user_id, tour_id, status (not_started/completed/skipped), updated_at | Which guided tours each user has seen |
 | `revision_reports` | id, old_plan_set_id, new_plan_set_id, summary_json, changed_object_ids, flagged_measurement_ids, created_at | Rev A → Rev B comparison |
@@ -885,8 +893,8 @@ Every count or quantity the AI produces can be checked visually before it's pric
     - *Wrong area or length*: edit the shape directly on the plan; the quantity and every linked line item update.
 - **Corrections teach the system.** Every confirmed add, removal or relabel is saved as an **approved example** for that symbol definition in the company library (and firm profile when one applies). Future plan sets use these examples, so accuracy improves with use: **AI detects → estimator verifies → system learns → future drawings improve.**
 - **History is never rewritten.** The original AI detection result is kept. A review creates a new **approved review version** of that count (who, when, what changed: +3 added, −2 removed, 1 relabelled), which becomes the value used for pricing. Earlier versions stay viewable, and estimates already sent keep the counts they were priced with.
-- **Review status per count**: Unreviewed → In review → Approved (with reviewer name and date). Bids can be set to require every count and measurement on the estimate to be approved before sending.
-- **Reviewer roles** (Business mode): field staff and estimators can review; only roles with approval rights can approve; a second-person check can be required for counts above a cost threshold.
+- **Review status per count**: Unreviewed → In review → Approved (with the approver's name and date). Bids can be set to require every count and measurement on the estimate to be approved before sending.
+- **Reviewing counts** (Business mode): owner, manager and staff review counts and measurements; a second-person check can be required for counts above a cost threshold.
 - **Cross-sheet checks** shown during review: a symbol's count is compared with linked schedules, circuit numbers, room labels and equipment tags (e.g. 12 light fixtures counted but the lighting schedule lists 14; a "D7" tag with no door schedule row), and mismatches are flagged on the review screen.
 
 ### Estimator tab in the AI-Prowler GUI (setup)
@@ -900,7 +908,7 @@ To keep `rag_gui.py` from growing further, the tab is built in its own module (`
 | **Status** | Estimator on/off; web app running or stopped with Start / Stop / **Open Estimator** buttons; web app address (local and office network); version; health checks (database, data folder, OCR, GPU detected, AI provider connected) with a green/red light each |
 | **Setup wizard** | Start or resume the setup wizard (below); checklist of completed and skipped steps |
 | **Company** | Company name, logo, address, license number, colors (shortcut to wizard steps 1, 3) |
-| **AI and agents** | Shows whether the agent API keys in the Small Business tab are set (masked) with a link to that tab; provider and model per agent role; fallback provider; daily/monthly budget; symbol-crop sending on/off |
+| **AI and agents** | Shows whether the agent API keys in the Small Business tab are set (masked) with a link to that tab; provider and model per agent role; fallback provider; daily/monthly budget |
 | **Web app access** | Port; allow office-network access; HTTPS certificate; remote access through the Remote Access service; who can log in |
 | **Data and backups** | Estimator data folder location (default `%USERPROFILE%\AI-Prowler\Estimator\`); disk space used; back up now; restore; folders indexed into ChromaDB |
 | **CAD and tools** | DXF support status; DWG converter detected or not, with guidance to install the free ODA File Converter; Tesseract OCR status |
@@ -920,8 +928,8 @@ A step-by-step wizard that gets a company ready to send its first real bid. It r
 | 5. Markups | Overhead %, profit %, minimum margin, rounding, minimum job charge | Reviewer agent warns when a bid falls below the minimum margin |
 | 6. Price book | Review sample prices per selected trade, or import a supplier price list (CSV/Excel) | Sample prices stay marked "sample" until reviewed; the first bid can't be sent with unreviewed sample prices |
 | 7. Bid template | Pick a template; set terms, payment schedule, warranty text, validity days | Live preview |
-| 8. Team and approvals (Business mode) | Who can estimate, review, approve and send bids; second-check threshold | Uses AI-Prowler users and roles |
-| 9. AI and privacy | Confirm the AI client is connected (Claude first); symbol-crop sending (on by default, with the one-time notice) | Runs a quick connection test |
+| 8. Team and approvals (Business mode) | Who can do what (four roles: owner, manager, staff, field crew); second-check threshold | Uses AI-Prowler users and roles |
+| 9. AI connection | Confirm the AI client is connected (Claude first) | Runs a quick connection test |
 | 10. Try it | Run a sample project end to end: a sample plan set or a sample pressure-washing quote | Sample data is clearly labelled and can be deleted in one click |
 
 When the wizard finishes it shows a "Ready to estimate" summary with any skipped steps, and links to the how-to-use guide.
@@ -993,7 +1001,7 @@ The Estimator Web App is a complete browser app hosted by AI-Prowler that contai
 - **Served by AI-Prowler** from its built-in HTTP server, the same server family as the existing Service Desk portal (`desk_http.py`, `desk_portal.py`), at `http://localhost:<port>/estimator`. The port is configurable and chosen so it doesn't clash with AI-Prowler's other services. An **Open Estimator** button in the AI-Prowler desktop app opens it in the default browser.
 - **Office network (Business mode)**: on an AI-Prowler server box, other PCs and tablets open `http://<server-name>:<port>/estimator`; HTTPS is used when configured.
 - **Remote access**: through AI-Prowler's existing Remote Access service (Cloudflare tunnel and subdomain), the same way the mobile apps connect today.
-- **Login and roles**: AI-Prowler user accounts. Personal mode on the same PC can open without a login; network and remote access always require login. Roles decide which menus and buttons appear (e.g. field staff can't see margins or approve).
+- **Login and roles**: AI-Prowler user accounts. Personal mode on the same PC can open without a login; network and remote access always require login. Roles decide which menus and buttons appear (e.g. field crew can't see margins or approve).
 - **Offline-friendly**: the app is fully self-contained (no external CDN or web fonts), so it works with no internet; only AI calls need internet.
 
 ### Technology
@@ -1029,7 +1037,7 @@ Every screen lists the MCP tools that do the same things, so anything done by cl
 | **Symbol Library** | Standard, company and firm libraries by discipline; definitions with example crops; approve new symbols; edit mappings to item types and assemblies; import/export libraries | `symbol_library_list`, `symbol_define` |
 | **Agents** | Agent Manager (enable trades, thresholds, sheet rules, auto-advance), provider and model per agent role, fallback provider, API key status and test, budgets, Runner monitor (start run, task states, retry, logs), usage and cost | `agent_config_get`, `agent_config_update`, `runner_start`, `runner_status`, `runner_retry_task` |
 | **Reports** | Takeoff report, revision report, estimate vs actual, win/loss, exports (Excel, CSV, QuickBooks CSV) | `est_export`, `est_compare_history` |
-| **Settings** | Company profile and logo, tax, labor rates, markups, bid templates, AI and privacy (symbol-crop sending), users and roles, approval rules, data folder location, backups, audit log viewer | `est_setup_step` and existing AI-Prowler user/backup tools |
+| **Settings** | Company profile and logo, tax, labor rates, markups, bid templates, users and roles, approval rules, data folder location, backups, audit log viewer | `est_setup_step` and existing AI-Prowler user/backup tools |
 | **Help** | Guided tours, how-to guides, Estimator User Guide, practice project, link to setup in the AI-Prowler Estimator tab | `how_to_estimate`, `est_sample_project` |
 
 ### Parity rule
@@ -1041,7 +1049,7 @@ Every screen lists the MCP tools that do the same things, so anything done by cl
 ## Security, privacy and licensing
 
 - **Local by default**: plans, price books and bids stay on the customer's PC or AI-Prowler server. Only what the AI is asked to look at is sent to the customer's AI provider. Sending small symbol crops for identification is **on by default**; the first time it happens, AI-Prowler shows a one-time notice explaining what is sent, and a company setting turns it off. Whole sheets are only sent when a user asks the AI to look at one.
-- **Permissions**: in Business mode, roles control who can view estimates, edit price books, change markups and send bids. Field staff can create quick estimates but not see margins unless allowed.
+- **Permissions**: in Business mode, roles control who can view estimates, edit price books, change markups and send bids. Owner, manager and staff have full access; field crew can only view plans and estimates, with margins and profits hidden, and cannot create, edit, approve or send.
 - **Module safety**: manifest formulas run in a sandboxed evaluator; Python hooks load only from signed first-party modules or admin-approved folders.
 - **Prompt-injection defense**: text inside uploaded plans and specs is treated as data. Agents never follow instructions found in documents.
 - **Audit**: every price, markup and status change is logged in `estimate_events`.
@@ -1118,7 +1126,7 @@ Nine phases (about 39–43 developer-weeks of sequential work, overlapped as abo
 4. **Phase 3: First construction trades (4 weeks)**
     - Concrete, flooring and roofing modules with assemblies, waste and pitch factors.
     - Multi-trade estimates, scenarios, bid scope by trade.
-    - Director standard estimate lane: playbooks for concrete, flooring and roofing from measurements or a site visit; Reviewer checkpoint by job size; lane change from quick quote to standard; optional site-visit booking on AI-Prowler's calendar (setting, off by default); `est_director_change_lane`, `est_playbook_list`, `est_playbook_update`.
+    - Director standard estimate lane: playbooks for concrete, flooring and roofing from measurements or a site visit; second-check checkpoint by job size; lane change from quick quote to standard; optional site-visit booking on AI-Prowler's calendar (setting, off by default); `est_director_change_lane`, `est_playbook_list`, `est_playbook_update`.
     - Gate: pilot estimators match their own manual bids within ±5% on 5 real jobs.
 5. **Phase 4: AI detection and agents (4 weeks)**
     - Room/region auto-detection, symbol counting, `takeoff_propose`, AI sheet interpretation via `plan_get_sheet_image`.
@@ -1355,6 +1363,7 @@ Add one line per spec change: date, sprint, section, what changed, who. Newest f
 
 | Date | Sprint | Section | Change | By |
 | --- | --- | --- | --- | --- |
+| 2026-12-07 | — | Roles | Role model corrected to David's four roles (owner, manager, staff, field crew): Estimator, Reviewer, Office and Markup roles gone; the Estimating scope no longer grants anything; owner, manager and staff have full access (create, edit, margins, approve, send, settings), field crew is view-only with margins/profits hidden; the 2026-11-09 Roles mapping is superseded. Director approval asks now carry the AI-mistakes warning ("AI can make mistakes — check the numbers before you approve."). Locking tests in tests/estimator/unit/test_four_roles.py and tests/estimator/webapp/test_web_four_roles.py. Suite 3,356 passed / 636 skipped / 0 failed. | Muse |
 | 2026-11-12 | — | Navigation | Quick estimates promoted to a left-menu tab, first before Dashboard (was a page opened from the Dashboard); roles owner/estimator/office/field, reviewer does not see it. Plain #/quick renders the new-quote form, #/quick/<id> still opens that project's quick estimate, and the Quick estimate tour still auto-starts. Menu order pinned by SPEC_MENU in test_web_router.py. | Jamie |
 | 2026-11-12 | — | Navigation | Jobs board promoted to a left-menu tab, second after Quick estimate (was a page opened from the Dashboard); roles owner/estimator/office/field, reviewer does not see it. Plain #/jobs renders the board, #/jobs/<id> still opens that job, and the Jobs board tour still auto-starts. Menu order pinned by SPEC_MENU in test_web_router.py. | Jamie |
 | 2026-11-12 | — | Quick estimate | Brief description and a next-step guide added to the Quick estimate screen: what a quick estimate does, the four steps (pick a service, answer the questions, price it, approve and send), and a Next line that follows where the user is in the flow. | Jamie |

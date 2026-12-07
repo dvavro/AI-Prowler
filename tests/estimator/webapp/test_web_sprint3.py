@@ -94,8 +94,8 @@ def test_import_bad_input(call):
     assert r.status == 400 and "cost" in r.json()["message"]
 
 
-@pytest.mark.parametrize("role", ["reviewer", "office", "field"])
-def test_only_owner_and_estimator_see_costs(call, session_for, role):
+@pytest.mark.parametrize("role", ["field"])
+def test_only_owner_manager_and_staff_see_costs(call, session_for, role):
     h = session_for(role)
     assert call("GET", f"{API}/price-book", headers=h).status == 403
     assert call("POST", f"{API}/price-book", {"prices": {KEY: "1"}}, headers=h).status == 403
@@ -104,8 +104,8 @@ def test_only_owner_and_estimator_see_costs(call, session_for, role):
     assert "price_book" not in [s["id"] for s in me["menu"]]
 
 
-def test_estimator_can_change_prices(call, session_for):
-    h = session_for("estimator")
+def test_manager_can_change_prices(call, session_for):
+    h = session_for("manager")
     r = call("POST", f"{API}/price-book", {"prices": {KEY: "0.25"}, "confirm": True}, headers=h)
     assert r.status == 200 and r.json()["changed"][0]["new_cents"] == 25
 

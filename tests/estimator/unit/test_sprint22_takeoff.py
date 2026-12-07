@@ -16,9 +16,9 @@ from estimator.runner import runner
 from estimator.takeoff import measurements as m
 
 CTX = personal_context()
-AGENT = RequestContext(role="estimator", agent="agent:takeoff")
+AGENT = RequestContext(role="owner", agent="agent:takeoff")
 FIELD = RequestContext(user_id="fred", role="field")
-REVIEWER = RequestContext(user_id="rita", role="reviewer")
+STAFF = RequestContext(user_id="rita", role="staff")
 OTHER = RequestContext(company_id="other-co", user_id="zed", role="owner")
 
 
@@ -126,8 +126,8 @@ def test_only_a_person_approves(db, roof):  # S22-C01
     with pytest.raises(PermissionDenied):
         m.confirm_measurements(db, FIELD, ids, confirm=True)
     with pytest.raises(ConfirmationRequired):
-        m.confirm_measurements(db, REVIEWER, ids)
-    bulk = m.confirm_measurements(db, REVIEWER, estimate_id=roof["est"], module_id="roofing", above_confidence="0.9",
+        m.confirm_measurements(db, STAFF, ids)
+    bulk = m.confirm_measurements(db, STAFF, estimate_id=roof["est"], module_id="roofing", above_confidence="0.9",
                                   confirm=True)
     assert len(bulk["done"]) == 1                                                   # only the 0.95 one
     row = m._load(db, CTX, bulk["done"][0])

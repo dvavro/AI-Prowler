@@ -72,10 +72,11 @@ def test_legends_show_how_many_of_each_were_found(call, plan_set):              
 
 def test_symbols_roles_and_errors(call, plan_set, session_for):                     # C2S10-W03
     ps = plan_set["plan_set_id"]
-    for role in ("reviewer", "field"):
+    for role in ("field",):
         got = call("GET", f"{API}/plan-sets/{ps}/symbols", headers=session_for(role)).json()
         assert got["count"] == 4 and got["can_edit"] is False
-    assert call("GET", f"{API}/plan-sets/{ps}/symbols", headers=session_for("office")).status == 200   # 2026-11-09
+    assert call("GET", f"{API}/plan-sets/{ps}/symbols", headers=session_for("manager")).json()["can_edit"] is True
+    assert call("GET", f"{API}/plan-sets/{ps}/symbols", headers=session_for("staff")).json()["can_edit"] is True
     assert call("GET", f"{API}/plan-sets/{ps}/symbols", headers=session_for("owner", company="acme")).status == 404
     assert call("GET", f"{API}/plan-sets/999/symbols").status == 404
 

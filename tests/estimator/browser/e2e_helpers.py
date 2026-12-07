@@ -19,10 +19,10 @@ CTX = personal_context()
 # The browser track signs in as owner via same-PC only. For the other roles the
 # tests mint a Jobs-app token: estimator/api/auth.py resolves it through
 # set_app_token_resolver (the same mechanism test_browser_sprint13.py uses for
-# the reviewer phone token), and app.js sends it as Authorization: Bearer from
+# a staff phone token), and app.js sends it as Authorization: Bearer from
 # localStorage "ap_auth". No production change, no password, no server-mode
 # user seeding. The resolver maps one token per role.
-ROLE_TOKENS = {role: f"e2e-{role}-token" for role in ("owner", "estimator", "reviewer", "office", "field")}
+ROLE_TOKENS = {role: f"e2e-{role}-token" for role in ("owner", "manager", "staff", "field")}
 
 # token -> who, registered by sign_in_as / sign_in_many (a second company is a
 # different company_id under the same token scheme, e.g. S11 M5's import target).

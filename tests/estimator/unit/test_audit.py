@@ -136,7 +136,7 @@ def test_without_removing_rejected_the_old_counts_stay_as_history(db, est9):
 
 def test_only_a_person_who_approves_applies(db, est9):
     ids = [x["id"] for x in audit.audit(db, CTX, est9["est"])["findings"] if x["selected"]]
-    agent = RequestContext(company_id="default", user_id="bot", role="estimator", mode=CTX.mode, agent="director")
+    agent = RequestContext(company_id="default", user_id="bot", role="owner", mode=CTX.mode, agent="director")
     with pytest.raises(PermissionDenied):
         audit.apply(db, agent, est9["est"], ids, confirm=True)
     with pytest.raises(InvalidInput):

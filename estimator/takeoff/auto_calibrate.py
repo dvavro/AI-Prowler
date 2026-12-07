@@ -374,7 +374,7 @@ def auto_calibrate(conn, ctx: RequestContext, viewport_id: int, *, confirm: bool
         return _manual(conn, ctx, vp, why_drawing + ".")
     if cfg["provider"] not in providers.API_PROVIDERS:
         return _manual(conn, ctx, vp, why_drawing + ", and the AI can't read the plan because AI measuring is off "
-                       "(turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents: AI measuring → Suggest).")
+                       "(turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget: AI measuring → Suggest).")
     if ctx.agent and run is None:
         return _manual(conn, ctx, vp, why_drawing + ", and an agent working on its own can't show the sheet to the AI.")
     person = replace(ctx, agent=None)
@@ -399,3 +399,106 @@ def auto_calibrate(conn, ctx: RequestContext, viewport_id: int, *, confirm: bool
     # The scale is set from a dimension whose ends were pinned in close-ups when there is one; the others check it.
     used = next((d for d in group if d.get("pinned") is not False), group[0])
     return _apply(conn, ctx, vp, used, group, "ai", notes=notes or None, auto_run_id=run_like["id"])
+
+
+# ------------------------------------------------------------------ scale from a clicked dimension (2026-12-03)
+# Takeoff parity F2 (David: match zzTakeoff's "highlight a dimension and the page is scaled"). The person clicks a
+# written dimension in a view; the nearest dimension line the plan engine read is used, its ends and written length
+# set the scale exactly like a two-point calibration, and the view's other dimensions are checked against it.
+
+CLICK_NEAR_IN = 0.6                  # a click this close (paper inches) to a dimension line picks it
+CLICK_AGREE = 0.015                  # other dimensions in the view off by more than this are reported
+
+
+def _to_segment(p, a, b) -> float:
+    """Distance from point p to the segment a-b (paper inches)."""
+    ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
+    dx, dy = bx - ax, by - ay
+    if dx == 0 and dy == 0:
+        return _dist(p, a)
+    t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return _dist(p, (ax + t * dx, ay + t * dy))
+
+
+def _scale_name(ratio: float) -> str:
+    from estimator.plan_engine.dimensions import STANDARD
+    for name, r in STANDARD.items():
+        if abs(r - ratio) <= 0.01 * r:
+            return name
+    return f"1 paper inch = {ratio:.4g} real inches"
+
+
+def scale_from_point(conn, ctx: RequestContext, viewport_id: int, x, y, *, confirm: bool = False) -> dict:
+    """Set a view's scale from the written dimension nearest a click (x, y in sheet inches from the top-left)."""
+    from estimator.drawing_model import store
+    from estimator.errors import InvalidInput
+    store._role(ctx, store.EDIT_ROLES, "set plan scales")
+    vp = store._load_viewport(conn, ctx, viewport_id)
+    sheet = store._load_sheet(conn, ctx, vp["sheet_id"])
+    label = vp["label"] or f"view {vp['id']}"
+    if sheet["units"] != "paper_in":
+        raise InvalidInput(f"{label} is a CAD drawing in real {sheet['units']}; it has no paper scale to set")
+    try:
+        p = (float(x), float(y))
+    except (TypeError, ValueError):
+        raise InvalidInput("x and y must be numbers (sheet inches from the top-left corner)") from None
+    box = json.loads(vp["bbox_json"]) if vp.get("bbox_json") else None
+    best, best_d, too_short = None, None, None
+    others = []
+    for o in conn.execute("SELECT viewport_id, label, geometry_json FROM drawing_objects WHERE company_id = ? AND"
+                          " sheet_id = ? AND kind = 'dimension'", (ctx.company_id, vp["sheet_id"])):
+        g = json.loads(o["geometry_json"] or "{}")
+        pts = g.get("points") or []
+        if g.get("type") != "line" or len(pts) < 2:
+            continue
+        a, b = pts[0], pts[-1]
+        mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        if o["viewport_id"] != vp["id"] and not (o["viewport_id"] is None and box and _inside(mid, box)):
+            continue
+        text = o["label"] or g.get("label")
+        real = parse_feet_inches(text)
+        if real is None:
+            continue
+        d = _dim(text, real, a, b, "click")
+        dist = _to_segment(p, a, b)
+        if d is None:
+            if dist <= CLICK_NEAR_IN and (too_short is None or dist < too_short[1]):
+                too_short = (text, dist)
+            continue
+        others.append(d)
+        if dist <= CLICK_NEAR_IN and (best_d is None or dist < best_d):
+            best, best_d = d, dist
+    if best is None:
+        if too_short:
+            raise InvalidInput(f"the dimension {too_short[0]} there is too short on paper to set the scale precisely; "
+                               "click a longer one", viewport_id=vp["id"])
+        raise InvalidInput(f"no written dimension line was found near that point in {label}. Click on a dimension "
+                           "line, or calibrate by hand: click both ends of a dimension and type its length",
+                           viewport_id=vp["id"])
+    off = [{"label": d["label"], "off_pct": round(abs(d["ratio"] - best["ratio"]) / best["ratio"] * 100, 2)}
+           for d in others if (d["p1"], d["p2"]) != (best["p1"], best["p2"])]
+    disagree = [o for o in off if o["off_pct"] > CLICK_AGREE * 100]
+    name = _scale_name(best["ratio"])
+    if not confirm:
+        msg = (f"Use {best['label']} ({best['paper_in']:.3f} in on paper) to scale {label}: {name}?")
+        if vp["scale_ratio"] and not vp["is_nts"]:
+            msg += f" It replaces the current scale (1 paper inch = {float(vp['scale_ratio']):g} real inches)."
+        if disagree:
+            msg += " Other dimensions in this view don't agree: " + ", ".join(
+                f"{o['label']} is {o['off_pct']:g}% off" for o in disagree[:5]) + "."
+        raise ConfirmationRequired(msg + " Call again with confirm=true.", viewport_id=vp["id"],
+                                   dimension=best["label"], p1=best["p1"], p2=best["p2"],
+                                   scale_ratio=round(best["ratio"], 4), scale=name, disagree=disagree)
+    from estimator.estimating import service
+    out = store.set_scale(conn, ctx, vp["id"], calibration={"p1": best["p1"], "p2": best["p2"],
+                                                            "distance": best["label"]}, confirm=True)
+    agree = [o for o in off if o["off_pct"] <= CLICK_AGREE * 100]
+    result = {"ok": True, "status": "calibrated" if agree else "calibrated_unchecked", "viewport_id": vp["id"],
+              "method": "click", "scale_ratio": out["viewport"]["scale_ratio"], "scale": name, "at": _now(),
+              "used": {k: best[k] for k in ("label", "real_in", "paper_in", "p1", "p2")}, "check": agree,
+              "disagree": disagree}
+    with service.transaction(conn):
+        conn.execute("UPDATE viewports SET scale_set_by = ? WHERE id = ?", (ctx.actor, vp["id"]))
+        _save_result(conn, vp["id"], result)
+    result["viewport"] = store._vp_out(store._load_viewport(conn, ctx, vp["id"]))
+    return result

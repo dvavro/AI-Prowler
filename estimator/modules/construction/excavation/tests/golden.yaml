@@ -1,0 +1,20 @@
+# Golden cases: sample prices, no markups. Totals in cents.
+- name: dig out 200 cy for a basement and haul it away
+  answers: {cut_cy: 200, haul_off: true}
+  # haul ceil(200 x 1.25) = 250 loose cy x $25
+  expected_lines: {mobilize: 75000, excavate: 240000, haul: 625000}
+  expected_total_cents: 940000
+- name: build up an 80 cy house pad, grade 3,000 sq ft, 300 lf of silt fence
+  answers: {fill_cy: 80, grade_sqft: 3000, silt_lf: 300}
+  # fill ordered ceil(80 x 1.2) = 96 cy x $20
+  expected_lines: {mobilize: 75000, fill: 192000, compact: 64000, grading: 225000, silt: 150000}
+  expected_total_cents: 706000
+- name: 150 lf utility trench with a permit
+  answers: {trench_lf: 150, permit: true}
+  expected_lines: {mobilize: 75000, trench: 120000, permit: 25000}
+  expected_total_cents: 220000
+- name: clear 20,000 sq ft, dig 40 cy with 10 cy of rock, spread on site
+  answers: {clear_sqft: 20000, cut_cy: 40, rock_cy: 10}
+  # no haul line: the dirt stays on site
+  expected_lines: {mobilize: 75000, clearing: 200000, excavate: 48000, rock: 75000}
+  expected_total_cents: 398000

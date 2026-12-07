@@ -1,0 +1,61 @@
+# Excavation and sitework (2026-12-04, takeoff parity F8): dig (bank cubic yards), rock, haul-off (dug dirt swells
+# 25% once loose), fill brought in (order 20% over the compacted volume), place and compact, fine grading, clearing,
+# trenching, silt fence, and one machine mobilization whenever there's machine work.
+id: excavation
+name: Excavation and Sitework
+version: 0.1.0
+category: construction
+path: both
+description: Digging, rock, haul-off, fill and compaction, fine grading, land clearing, trenching and silt fence, with machine mobilization - priced from cubic yards, square feet and linear feet.
+minimum_charge: "800.00"
+keywords: [excavation, excavate, excavating, dig out, digging, grading, regrade, site work, sitework, site prep, land clearing, lot clearing, fill dirt, haul off, trenching, trench, silt fence, erosion control, backfill]
+notes:
+  - "Call 811 a few working days before digging so the utilities are marked."
+  - "A trench 5 ft deep or more needs shoring, a trench box or sloped sides."
+  - "Disturbing an acre or more usually needs a stormwater (NPDES) construction permit and an erosion plan."
+
+questions:
+  - {id: cut_cy, label: "Dirt to dig out", type: number, unit: cy, default: 0, min: 0, max: 1000000,
+     help: "Cubic yards measured in the ground (length x width x depth in feet / 27)."}
+  - {id: rock_cy, label: "Rock to break out", type: number, unit: cy, default: 0, min: 0, max: 100000,
+     help: "Cubic yards of rock or ledge that needs a hammer. Leave 0 for ordinary dirt."}
+  - {id: haul_off, label: "Haul the dug dirt away?", type: boolean, default: false,
+     help: "Truck the spoils off site. Dug dirt swells about 25% once loose, and the haul is priced on the loose yards. No = spread it on site."}
+  - {id: fill_cy, label: "Fill to bring in and compact", type: number, unit: cy, default: 0, min: 0, max: 1000000,
+     help: "Compacted cubic yards of fill. 20% more is ordered, since loose fill shrinks when it's compacted."}
+  - {id: grade_sqft, label: "Fine grading", type: number, unit: sqft, default: 0, min: 0, max: 10000000,
+     help: "Area to bring to final grade: a building pad, a yard sloped away from the house, under a slab or drive."}
+  - {id: clear_sqft, label: "Land clearing", type: number, unit: sqft, default: 0, min: 0, max: 10000000,
+     help: "Brush and small trees to clear and haul. Big trees and stumps are priced separately."}
+  - {id: trench_lf, label: "Trenching", type: number, unit: lf, default: 0, min: 0, max: 100000,
+     help: "Utility or drain trench, dug and backfilled."}
+  - {id: silt_lf, label: "Silt fence", type: number, unit: lf, default: 0, min: 0, max: 100000,
+     help: "Erosion control fence around the disturbed area."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Grading, land-disturbance or site permit. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+
+lines:
+  - {id: mobilize, description: "Move the machine to the site and back", kind: equipment, unit: ea, quantity: "1",
+     price_key: ex_mobilize_ea,
+     when: "cut_cy > 0 or rock_cy > 0 or fill_cy > 0 or grade_sqft > 0 or clear_sqft > 0 or trench_lf > 0"}
+  - {id: clearing, description: "Clear brush and small trees", kind: labor, unit: sqft, quantity: "clear_sqft",
+     price_key: ex_clear_sqft, when: "clear_sqft > 0"}
+  - {id: excavate, description: "Dig out (bank yards)", kind: labor, unit: cy, quantity: "cut_cy",
+     price_key: ex_dig_cy, when: "cut_cy > 0"}
+  - {id: rock, description: "Break out rock", kind: labor, unit: cy, quantity: "rock_cy",
+     price_key: ex_rock_cy, when: "rock_cy > 0"}
+  - {id: haul, description: "Haul off the dug dirt (loose yards, 25% swell)", kind: other, unit: cy,
+     quantity: "ceil(cut_cy * 1.25)", price_key: ex_haul_cy, when: "haul_off and cut_cy > 0"}
+  - {id: fill, description: "Fill dirt delivered (20% over for compaction)", kind: material, unit: cy,
+     quantity: "ceil(fill_cy * 1.2)", price_key: ex_fill_cy, when: "fill_cy > 0"}
+  - {id: compact, description: "Place and compact the fill in lifts", kind: labor, unit: cy, quantity: "fill_cy",
+     price_key: ex_compact_cy, when: "fill_cy > 0"}
+  - {id: grading, description: "Fine grade", kind: labor, unit: sqft, quantity: "grade_sqft",
+     price_key: ex_grade_sqft, when: "grade_sqft > 0"}
+  - {id: trench, description: "Dig and backfill trench", kind: labor, unit: lf, quantity: "trench_lf",
+     price_key: ex_trench_lf, when: "trench_lf > 0"}
+  - {id: silt, description: "Silt fence", kind: material, unit: lf, quantity: "silt_lf",
+     price_key: ex_silt_lf, when: "silt_lf > 0"}
+  - {id: permit, description: "Grading / site permit", kind: other, unit: ea, quantity: "1", price_key: ex_permit_ea, when: "permit"}
+  - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ex_inspect_ea,
+     when: "inspections > 0"}

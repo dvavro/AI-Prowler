@@ -1,0 +1,188 @@
+{
+  "about": "Starter kits (takeoff parity F5, 2026-12-03): common jobs as company assemblies, priced from the trades' price book keys. A company copies one (assembly_save from_starter) and edits it; the copy is theirs. Roofing, concrete, flooring, painting and HVAC first.",
+  "assemblies": [
+    {
+      "key": "rf_leak_repair",
+      "name": "Roof leak repair (shingles)",
+      "module_id": "roofing",
+      "description": "Open up and re-shingle a small leaking area, with underlayment and any rotted decking.",
+      "inputs": [
+        {"id": "squares", "label": "Area to redo (squares, 100 sq ft each)", "type": "number", "unit": "sq", "default": 1, "min": 0.25, "max": 10},
+        {"id": "decking_sheets", "label": "Decking sheets to replace", "type": "integer", "default": 0, "min": 0, "max": 20}
+      ],
+      "components": [
+        {"id": "tearoff", "price_key": "rf_tearoff_sq", "quantity": "squares"},
+        {"id": "underlayment", "price_key": "rf_underlay_sq", "quantity": "squares", "waste": "0.10"},
+        {"id": "shingles", "price_key": "rf_arch_sq", "quantity": "squares", "waste": "0.15"},
+        {"id": "labor", "price_key": "rf_lab_shingle_sq", "quantity": "max(squares, 1)"},
+        {"id": "decking", "price_key": "rf_deck_ea", "quantity": "decking_sheets", "when": "decking_sheets > 0"}
+      ]
+    },
+    {
+      "key": "rf_ridge_cap",
+      "name": "Replace ridge cap",
+      "module_id": "roofing",
+      "description": "New ridge cap shingles along the ridges and hips.",
+      "inputs": [
+        {"id": "ridge_lf", "label": "Ridges and hips", "type": "number", "unit": "lf", "default": 40, "min": 1, "from_measurement": "roofing.ridge_lf"}
+      ],
+      "components": [
+        {"id": "ridge_cap", "price_key": "rf_ridge_lf", "quantity": "ridge_lf", "waste": "0.05"},
+        {"id": "labor", "price_key": "rf_lab_shingle_sq", "quantity": "max(ridge_lf / 100, 0.5)"}
+      ]
+    },
+    {
+      "key": "cc_ac_pad",
+      "name": "Concrete pad for an AC unit",
+      "module_id": "concrete",
+      "description": "Formed 4 in pad on gravel for an outdoor condenser.",
+      "inputs": [
+        {"id": "pads", "label": "Pads", "type": "integer", "default": 1, "min": 1, "max": 10},
+        {"id": "side_ft", "label": "Pad size (feet per side)", "type": "number", "unit": "ft", "default": 3, "min": 2, "max": 6}
+      ],
+      "components": [
+        {"id": "base", "price_key": "cc_base_sqft", "quantity": "pads * side_ft * side_ft"},
+        {"id": "forms", "price_key": "cc_form_lf", "quantity": "pads * side_ft * 4"},
+        {"id": "concrete", "price_key": "cc_concrete_cy", "quantity": "ceil_to(pads * side_ft * side_ft * 4 / 12 / 27, 0.25)", "waste": "0.05"},
+        {"id": "finish", "price_key": "cc_finish_sqft", "quantity": "pads * side_ft * side_ft"}
+      ]
+    },
+    {
+      "key": "cc_sidewalk",
+      "name": "Concrete sidewalk, 4 in",
+      "module_id": "concrete",
+      "description": "A broom-finished walk on gravel with forms, mesh and control joints.",
+      "inputs": [
+        {"id": "length_ft", "label": "Walk length", "type": "number", "unit": "ft", "default": 30, "min": 1},
+        {"id": "width_ft", "label": "Walk width", "type": "number", "unit": "ft", "default": 4, "min": 2, "max": 12},
+        {"id": "finish", "label": "Finish", "type": "choice", "default": "broom",
+         "choices": [{"value": "broom", "label": "Broom finish", "factor": 1},
+                     {"value": "stamped", "label": "Stamped", "factor": 2},
+                     {"value": "exposed", "label": "Exposed aggregate", "factor": 3}]}
+      ],
+      "components": [
+        {"id": "base", "price_key": "cc_base_sqft", "quantity": "length_ft * width_ft"},
+        {"id": "forms", "price_key": "cc_form_lf", "quantity": "length_ft * 2 + width_ft * 2"},
+        {"id": "mesh", "price_key": "cc_mesh_sqft", "quantity": "length_ft * width_ft", "waste": "0.10"},
+        {"id": "concrete", "price_key": "cc_concrete_cy", "quantity": "ceil_to(length_ft * width_ft * 4 / 12 / 27, 0.25)", "waste": "0.05"},
+        {"id": "finish_labor", "price_key": "cc_finish_sqft", "quantity": "length_ft * width_ft"},
+        {"id": "stamped", "price_key": "cc_stamp_sqft", "quantity": "length_ft * width_ft", "when": "finish == 2"},
+        {"id": "exposed", "price_key": "cc_exposed_sqft", "quantity": "length_ft * width_ft", "when": "finish == 3"},
+        {"id": "joints", "price_key": "cc_joint_sqft", "quantity": "length_ft * width_ft"}
+      ],
+      "options": [
+        {"id": "good", "label": "Good: broom finish", "answers": {"finish": "broom"}},
+        {"id": "better", "label": "Better: exposed aggregate", "answers": {"finish": "exposed"}},
+        {"id": "best", "label": "Best: stamped", "answers": {"finish": "stamped"}}
+      ]
+    },
+    {
+      "key": "fl_bath_lvp",
+      "name": "Bathroom floor, LVP",
+      "module_id": "flooring",
+      "description": "Pull the old vinyl, level, and lay luxury vinyl plank in a small room.",
+      "inputs": [
+        {"id": "area_sqft", "label": "Floor area", "type": "number", "unit": "sqft", "default": 50, "min": 10, "max": 400, "from_measurement": "flooring.area_sqft"},
+        {"id": "transitions", "label": "Doorway transitions", "type": "integer", "default": 1, "min": 0, "max": 4},
+        {"id": "level", "label": "Level the subfloor?", "type": "boolean", "default": false}
+      ],
+      "components": [
+        {"id": "remove", "price_key": "fl_remove_soft_sqft", "quantity": "area_sqft"},
+        {"id": "level", "price_key": "fl_prep_sqft", "quantity": "area_sqft", "when": "level"},
+        {"id": "underlay", "price_key": "fl_underlay_sqft", "quantity": "area_sqft", "waste": "0.05"},
+        {"id": "lvp", "price_key": "fl_lvp_sqft", "quantity": "area_sqft", "waste": "0.10"},
+        {"id": "labor", "price_key": "fl_lab_plank_sqft", "quantity": "max(area_sqft, 40)"},
+        {"id": "transitions", "price_key": "fl_transition_ea", "quantity": "transitions"}
+      ]
+    },
+    {
+      "key": "fl_garage_coating",
+      "name": "Garage floor chip coating",
+      "module_id": "flooring",
+      "description": "Grind, fill cracks, epoxy base, full chip broadcast and clear polyaspartic top coat.",
+      "inputs": [
+        {"id": "area_sqft", "label": "Garage floor area", "type": "number", "unit": "sqft", "default": 400, "min": 100, "max": 2000, "from_measurement": "flooring.area_sqft"},
+        {"id": "crack_lf", "label": "Cracks and joints to fill", "type": "number", "unit": "lf", "default": 20, "min": 0}
+      ],
+      "components": [
+        {"id": "grind", "price_key": "fl_coat_grind_sqft", "quantity": "area_sqft"},
+        {"id": "cracks", "price_key": "fl_coat_crack_lf", "quantity": "crack_lf"},
+        {"id": "base", "price_key": "fl_coat_epoxy_sqft", "quantity": "area_sqft", "waste": "0.05"},
+        {"id": "chips", "price_key": "fl_coat_chip_full_sqft", "quantity": "area_sqft", "waste": "0.05"},
+        {"id": "top", "price_key": "fl_coat_top_sqft", "quantity": "area_sqft", "waste": "0.05"},
+        {"id": "labor", "price_key": "fl_lab_coat_sqft", "quantity": "area_sqft"}
+      ]
+    },
+    {
+      "key": "pt_bedroom",
+      "name": "Paint a bedroom (walls and ceiling)",
+      "module_id": "painting",
+      "description": "Two coats on the walls and ceiling, with the door, in standard or premium paint.",
+      "inputs": [
+        {"id": "wall_sqft", "label": "Wall area", "type": "number", "unit": "sqft", "default": 400, "min": 50, "from_measurement": "painting.wall_sqft"},
+        {"id": "ceiling_sqft", "label": "Ceiling area", "type": "number", "unit": "sqft", "default": 144, "min": 0, "from_measurement": "painting.ceiling_sqft"},
+        {"id": "coats", "label": "Coats", "type": "integer", "default": 2, "min": 1, "max": 3},
+        {"id": "doors", "label": "Doors", "type": "integer", "default": 1, "min": 0, "max": 6},
+        {"id": "grade", "label": "Paint", "type": "choice", "default": "standard",
+         "choices": [{"value": "standard", "label": "Standard", "factor": 1},
+                     {"value": "premium", "label": "Premium", "factor": 2}]}
+      ],
+      "components": [
+        {"id": "prep", "price_key": "pt_prep_sqft", "quantity": "wall_sqft + ceiling_sqft"},
+        {"id": "paint", "price_key": "pt_paint_gal", "quantity": "ceil((wall_sqft + ceiling_sqft) * coats / 350)", "when": "grade == 1"},
+        {"id": "premium_paint", "price_key": "pt_premium_gal", "quantity": "ceil((wall_sqft + ceiling_sqft) * coats / 350)", "when": "grade == 2"},
+        {"id": "supplies", "price_key": "pt_supplies_sqft", "quantity": "wall_sqft + ceiling_sqft"},
+        {"id": "walls", "price_key": "pt_lab_wall_sqft", "quantity": "wall_sqft * coats"},
+        {"id": "ceiling", "price_key": "pt_lab_ceiling_sqft", "quantity": "ceiling_sqft * coats"},
+        {"id": "doors", "price_key": "pt_door_ea", "quantity": "doors"}
+      ],
+      "options": [
+        {"id": "good", "label": "Good: standard paint", "answers": {"grade": "standard"}},
+        {"id": "best", "label": "Best: premium paint", "answers": {"grade": "premium"}}
+      ]
+    },
+    {
+      "key": "pt_doors_trim",
+      "name": "Paint doors and trim",
+      "module_id": "painting",
+      "description": "Doors on both sides and the baseboard and casing around them.",
+      "inputs": [
+        {"id": "doors", "label": "Doors", "type": "integer", "default": 4, "min": 0},
+        {"id": "trim_lf", "label": "Trim and baseboard", "type": "number", "unit": "lf", "default": 120, "min": 0, "from_measurement": "painting.trim_lf"}
+      ],
+      "components": [
+        {"id": "doors", "price_key": "pt_door_ea", "quantity": "doors"},
+        {"id": "trim", "price_key": "pt_trim_lf", "quantity": "trim_lf"}
+      ]
+    },
+    {
+      "key": "hv_thermostat",
+      "name": "Thermostat replacement",
+      "module_id": "hvac",
+      "description": "Swap a thermostat and test the system.",
+      "inputs": [
+        {"id": "thermostats", "label": "Thermostats", "type": "integer", "default": 1, "min": 1, "max": 6}
+      ],
+      "components": [
+        {"id": "thermostat", "price_key": "hv_thermostat_ea", "quantity": "thermostats"},
+        {"id": "labor", "price_key": "hv_labor_hr", "quantity": "1 + (thermostats - 1) * 0.5"}
+      ]
+    },
+    {
+      "key": "hv_add_register",
+      "name": "Add a supply register (new duct run)",
+      "module_id": "hvac",
+      "description": "A new branch run from the trunk with boot and register.",
+      "inputs": [
+        {"id": "runs", "label": "New runs", "type": "integer", "default": 1, "min": 1, "max": 12},
+        {"id": "run_ft", "label": "Average run length", "type": "number", "unit": "ft", "default": 20, "min": 5, "max": 60}
+      ],
+      "components": [
+        {"id": "flex", "price_key": "hv_flex_lf", "quantity": "runs * run_ft", "waste": "0.10"},
+        {"id": "boots", "price_key": "hv_boot_ea", "quantity": "runs"},
+        {"id": "registers", "price_key": "hv_register_ea", "quantity": "runs"},
+        {"id": "labor", "price_key": "hv_labor_hr", "quantity": "runs * 1.5"}
+      ]
+    }
+  ]
+}

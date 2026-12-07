@@ -33,6 +33,22 @@ def test_s29_g04_chapter_covers_the_built_features():
     text = _guide_text()
     chapter = text[text.index(HEADING):text.index("## Appendix A")]
     for needle in ("setup wizard", "Team and approvals", "practice project", "Measure from plans (takeoff)",
-                   "Runner", "Estimating scope", "localhost:8770", "CAD and tools",
+                   "Runner", "four roles", "localhost:8770", "CAD and tools",
                    "ODA File Converter", "Director"):
         assert needle in chapter, needle
+
+def test_s29_g05_chapter_covers_change_orders():
+    text = _guide_text()
+    chapter = text[text.index(HEADING):text.index("## Appendix A")]
+    assert "### Change orders" in chapter
+    for needle in ("Reopen for changes", "Change order 1", "Customer wants more work",
+                   "in addition to that quote", "no new job", "Change order 2"):
+        assert needle in chapter, needle
+
+
+def test_s29_g06_change_order_section_sits_with_quotes_and_approvals():
+    text = _guide_text()
+    chapter = text[text.index(HEADING):text.index("## Appendix A")]
+    assert (chapter.index("### Quotes, approvals and sending")
+            < chapter.index("### Change orders")
+            < chapter.index("### Who can do what"))

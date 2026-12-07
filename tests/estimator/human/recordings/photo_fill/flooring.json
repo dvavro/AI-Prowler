@@ -1,0 +1,32 @@
+{
+  "feature": "photo_fill",
+  "trade": "flooring",
+  "date": "2026-12-05",
+  "model": "seed-handmade",
+  "prompt_hash": "dcd3b6b82f3ec0870208e0f076c84a045fba0f3461f32afe9022d6bd07b5d88f",
+  "source": "Photo fill is services-only, so this is a carpet_cleaning fill from the A-101 floor plan PNG; rooms = the five rooms on plans.py ROOMS; template estimator/estimating/photo_fill.py SYSTEM lines 31-34 + SHAPE lines 36-40 + RULES lines 42-48 + prompt_for lines 105-110",
+  "reply": {
+    "summary": "First floor plan for the Smith residence: five rooms, 1,120 sq ft, single storey, no stairs shown.",
+    "answers": {
+      "rooms": {
+        "value": 5,
+        "why": "five rooms drawn on the floor plan: living, kitchen, two bedrooms, bath"
+      },
+      "stairs": {
+        "value": 0,
+        "why": "single storey house, no stairs drawn on the floor plan"
+      }
+    },
+    "not_shown": [
+      "method",
+      "condition",
+      "area_rugs",
+      "sofas",
+      "chairs",
+      "pet_rooms",
+      "protector",
+      "move_furniture"
+    ]
+  },
+  "module_id": "carpet_cleaning"
+}

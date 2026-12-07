@@ -42,8 +42,8 @@ VERSION = 1
 MAX_BUNDLE_BYTES = 500 * 1024 * 1024
 MAX_DATA_BYTES = 150 * 1024 * 1024
 INTERNET_MAX_BYTES = 95 * 1024 * 1024      # Cloudflare's tunnel refuses uploads over 100 MB
-SEND_ROLES = ("owner", "estimator", "office")
-RECEIVE_ROLES = ("owner", "estimator", "office")
+SEND_ROLES = ("owner", "manager", "staff")
+RECEIVE_ROLES = ("owner", "manager", "staff")
 SETTINGS_FILE = "server_sync.json"
 INBOX_PARTS = ("projects", "inbox")
 
@@ -164,7 +164,7 @@ def build_bundle(conn, ctx: RequestContext, estimate_id: int, out_dir: Path | No
     """Write the project bundle (.zip). Returns its path, size and what's in it."""
     from estimator.database.migrations import current_version
     if ctx.role not in SEND_ROLES:
-        raise PermissionDenied("only the owner, an estimator or the office can send a project to the server",
+        raise PermissionDenied("only the owner, a manager or a staff member can send a project to the server",
                                role=ctx.role)
     est, tables, files = gather(conn, ctx, estimate_id)
     if est.get("is_practice"):
@@ -308,7 +308,7 @@ def receive_bundle(conn, ctx: RequestContext, zip_path, *, replace_anyway: bool 
     from estimator.estimating import service
     from estimator.takeoff import plan_delete
     if ctx.role not in RECEIVE_ROLES:
-        raise PermissionDenied("only the owner, an estimator or the office can receive projects", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can receive projects", role=ctx.role)
     manifest, data, z = _read(Path(str(zip_path)))
     try:
         if int(manifest.get("schema_version") or 0) > current_version(conn):
@@ -529,7 +529,7 @@ def take_in_inbox(conn, ctx: RequestContext) -> list[dict]:
             pc = str(manifest.get("source_pc") or "a PC")[:80]
         except (OSError, ValueError, KeyError, zipfile.BadZipFile):
             who, pc = "a PC", "a PC"
-        sync_ctx = RequestContext(company_id=ctx.company_id, user_id=who, role="estimator", mode=ctx.mode,
+        sync_ctx = RequestContext(company_id=ctx.company_id, user_id=who, role="owner", mode=ctx.mode,
                                   agent=f"sync:{pc}")
         try:
             res = receive_bundle(conn, sync_ctx, f, replace_anyway=flag.is_file(), received_by=f"network share ({who})")

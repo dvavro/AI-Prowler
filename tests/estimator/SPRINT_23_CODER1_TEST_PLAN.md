@@ -32,12 +32,11 @@ Then start AI-Prowler again. The database upgrades itself to version 13. There a
 
 **Quotes wait for approved counts** (`review_require_before_send`, owner, asks first, off by default). When it's on, `bid_send` refuses while any measurement on the estimate isn't approved, needs re-measuring, has a suggested change waiting, or has an open review. It lists what's left. `est_validate` also warns about open reviews.
 
-**What is sent to the AI** (`estimator/drawing_model/crops.py`, `plan_get_crop`, `est_ai_privacy`):
+**What is sent to the AI** (`estimator/drawing_model/crops.py`, `plan_get_crop`):
 - Only small crops: at most 15% of the sheet, scaled to 1024 px. Crops can go around a drawing object or an area of the sheet.
 - A whole sheet only when a person asked the AI to look at it. An agent working on its own can never send one.
-- Symbol-crop sending is **on by default**. The first crop returns a **one-time notice** explaining what is sent and leaves it in the owner's inbox.
-- The owner can turn crop sending off (asks first). Then no crop is made at all.
-- Every crop or sheet prepared for the AI is **logged** (`ai_send_log`): kind, sheet, area, size in pixels and bytes, fingerprint, why, provider and who asked. The image itself is kept in `projects\estimate_NNNN\ai_sent\`. `est_ai_privacy show_log=N` lists them.
+- Crops are always sent: there is no on/off switch for them.
+- Every crop or sheet prepared for the AI is **logged** (`ai_send_log`): kind, sheet, area, size in pixels and bytes, fingerprint, why, provider and who asked. The image itself is kept in `projects\estimate_NNNN\ai_sent\`. the AI Log lists them.
 - Owner, estimator, reviewer and office can prepare crops; field staff can't.
 
 **Also:**
@@ -75,7 +74,7 @@ Test drawing: sheet E-101 (36 x 24 in, with a rendered image) at 1/4" = 1'-0": 6
 
 ## Manual check after deploying
 
-In chat, on an estimate with plans read and a count measured: "Show me where the outlets are" (review_highlight). Then "Remove outlet 12 and add 31" (review_start, review_save): it should say the new number and that a person has to approve it. Say "approve it": it should ask first, then lock the count. Ask "What have you sent to the AI?" (est_ai_privacy show_log).
+In chat, on an estimate with plans read and a count measured: "Show me where the outlets are" (review_highlight). Then "Remove outlet 12 and add 31" (review_start, review_save): it should say the new number and that a person has to approve it. Say "approve it": it should ask first, then lock the count. Ask "What have you sent to the AI?" - the AI Log shows every send.
 
 ## For David (Coder 2)
 

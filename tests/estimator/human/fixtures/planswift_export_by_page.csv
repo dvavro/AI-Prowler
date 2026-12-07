@@ -1,0 +1,7 @@
+Page,Digitizer Item,Item Number,Qty,Units,Color
+A-101 First Floor Plan,Floor Area,09-100,1120,SF,Gray
+A-101 First Floor Plan,Exterior Wall,06-100,136,LF,Blue
+A-101 First Floor Plan,Interior Wall,06-110,78,LF,Green
+E-101 Power Plan,Duplex Receptacles,26-100,12,EA,Red
+E-101 Power Plan,GFCI Receptacles,26-110,3,EA,Red
+A-301 Roof Plan,Roof Area,07-300,1408,SF,Brown

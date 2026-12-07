@@ -170,7 +170,7 @@ def saved_defaults(ctx: RequestContext) -> dict:
 
 
 def save_defaults(ctx: RequestContext, raw: dict) -> dict:
-    """Save routing options as this company's defaults (owners and estimators). Returns what was saved."""
+    """Save routing options as this company's defaults (the owner, managers and staff). Returns what was saved."""
     from estimator.takeoff import measurements as ms
     if ctx.role not in ms.PROPOSE_ROLES:
         from estimator.errors import PermissionDenied

@@ -1,0 +1,21 @@
+# Golden cases: sample prices, no markups. Totals in cents.
+- name: new 600 sq ft driveway, 2 in on 6 in of stone
+  answers: {area_sqft: 600, work: new}
+  # base ceil(600 x 6 x 0.0043 = 15.48) = 16 t x $35; hot mix ceil(600 x 2 x 0.006 = 7.2) = 8 t x $110
+  expected_lines: {grading: 60000, base: 56000, hot_mix: 88000, paving: 180000}
+  expected_total_cents: 384000
+- name: tear out and repave 1,000 sq ft, 3 in on 4 in of stone, permit
+  answers: {area_sqft: 1000, work: replace, thickness_in: 3, base_in: 4, permit: true}
+  # base ceil(17.2) = 18 t; hot mix 1,000 x 3 x 0.006 = 18 t exactly
+  expected_lines: {removal: 150000, grading: 100000, base: 63000, hot_mix: 198000, paving: 300000, permit: 10000}
+  expected_total_cents: 821000
+- name: milled 1.5 in overlay on a 2,000 sq ft lot with 300 lf of striping
+  answers: {area_sqft: 2000, work: overlay, thickness_in: 1.5, mill: true, stripe_lf: 300}
+  # an overlay gets no grading or base, even with the 6 in base default
+  expected_lines: {milling: 150000, tack: 30000, hot_mix: 198000, paving: 600000, striping: 12000}
+  expected_total_cents: 990000
+- name: sealcoat 3,000 sq ft with 200 lf of cracks and 400 lf of lines
+  answers: {area_sqft: 3000, work: sealcoat, crack_lf: 200, stripe_lf: 400, mill: true}
+  # sealcoating never mills, lays asphalt or adds base, whatever the other answers say
+  expected_lines: {sealcoat: 75000, cracks: 30000, striping: 16000}
+  expected_total_cents: 121000

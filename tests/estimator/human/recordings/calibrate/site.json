@@ -1,0 +1,56 @@
+{
+  "feature": "calibrate",
+  "trade": "site",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "8cd6537dd25cfd5a9b5dcbb108ba5f7248dce3bb995c061c2a649501900d5a6b",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "dimensions": [
+      {
+        "text": "80'-0\"",
+        "end1": [
+          400.5,
+          499.5
+        ],
+        "end2": [
+          801.0,
+          499.5
+        ]
+      },
+      {
+        "text": "120'-0\"",
+        "end1": [
+          400.5,
+          499.5
+        ],
+        "end2": [
+          400.5,
+          1102.5
+        ]
+      }
+    ],
+    "notes": "The 80'-0\" and 120'-0\" labels sit beside the lot rectangle, which has no drawn dimension lines. The endpoints are taken from the lot corners. The driveway note '20' X 30' CONC. DRIVEWAY' is a label, not a dimension line."
+  },
+  "sheet": "C-101 SITE PLAN",
+  "pin_prompt_hash": "8031e63fec978749fb411448a54883e5fb9b21c765253508e76d75ebd138b716",
+  "pin_replies": [
+    {
+      "x": 66,
+      "y": 67
+    },
+    {
+      "x": 66,
+      "y": 63
+    },
+    {
+      "x": 66,
+      "y": 67
+    },
+    {
+      "x": 66,
+      "y": 67
+    }
+  ],
+  "endpoints_px_at": "3600x2400 (100 px per paper inch); rescale if the prepared image differs"
+}

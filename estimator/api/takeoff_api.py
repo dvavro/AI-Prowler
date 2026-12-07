@@ -18,7 +18,7 @@ never approve, and every change asks first and is logged.
   POST /measurements/<id>/reject {reason?, confirm?}                           takeoff_delete (asks first)
   POST /measurements/<id>/suggest {qty, reason, confirm?}                       takeoff_suggest_change (asks first)
 
-Who: the Takeoffs screen's roles (owner, estimator, reviewer). Owner and estimator measure; owner, estimator and
+Who: the Measure screen's roles (owner, manager, staff). The owner, a manager or a staff member measures; the owner, a manager or a staff member and
 reviewer approve, correct and reject (the service checks each call again).
 """
 from __future__ import annotations
@@ -93,7 +93,8 @@ def _ask(fn, extra: str = ""):
 def _trade(mod) -> dict:
     return {"module_id": mod.id, "name": mod.name,
             "questions": [{"id": q.id, "label": q.label, "unit": q.unit, "type": q.type}
-                          for q in mod.questions if q.type in ("number", "integer")]}
+                          for q in mod.questions if q.type in ("number", "integer")
+                          and q.id != "measured_pitch_factor"]}       # filled from the planes' slopes, not measured
 
 
 def route(m: str, sub: str, req, ctx, conn):
@@ -106,7 +107,7 @@ def route(m: str, sub: str, req, ctx, conn):
         raise _refuse("your role can't open the Measure screen", 403, "permission_denied")
     can_measure = ctx.role in ms.PROPOSE_ROLES
     can_approve = ctx.role in ms.APPROVE_ROLES and not ctx.agent
-    can_correct = ctx.role in ms.PROPOSE_ROLES + ("reviewer",)
+    can_correct = ctx.role in ms.PROPOSE_ROLES
 
     if sub == "/takeoffs" and m == "GET":
         counts: dict[int, dict] = {}
@@ -259,7 +260,8 @@ def route(m: str, sub: str, req, ctx, conn):
         confirm = b.get("confirm") is True
         if act == "edit":
             return _ask(lambda: ms.edit(conn, ctx, mid, qty=_text(b, "qty") or None, label=_text(b, "label"),
-                                        room=_text(b, "room"), feeds=_text(b, "feeds") or None, confirm=confirm))
+                                        room=_text(b, "room"), feeds=_text(b, "feeds") or None, confirm=confirm,
+                                        slope=_text(b, "slope")))
         if act == "reject":
             return _ask(lambda: ms.reject(conn, ctx, mid, _text(b, "reason") or "", confirm))
         return _ask(lambda: ms.suggest_change(conn, ctx, mid, _text(b, "qty") or "", _text(b, "reason") or "",

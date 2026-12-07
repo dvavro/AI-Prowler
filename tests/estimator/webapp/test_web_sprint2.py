@@ -62,7 +62,7 @@ def test_project_page_for_field_hides_costs_and_upload(call, session_for):
     call("POST", f"{API}/quick", {"estimate_id": e["id"], "rev": e["rev"], "module_id": "pressure_washing",
                                   "answers": {"driveway_sqft": 1000}})
     p = call("GET", f"{API}/estimates/{e['id']}/project", headers=session_for("field")).json()
-    assert p["can_upload"] is False and p["can_quick"] is True
+    assert p["can_upload"] is False and p["can_quick"] is False  # field crew cannot start a quick quote
     text = json.dumps(p["estimate"])
     assert "unit_cost_cents" not in text and "margin" not in text
     assert p["estimate"]["totals"].get("total_cents")              # field still sees the total
@@ -177,7 +177,6 @@ def test_refusals_happen_before_reading_the_body(call, session_for):
     # too big, wrong role, wrong company, bad type, not signed in: none of them read the body
     assert _streamed(e["id"], 300 * 1024 * 1024 + 1, Untouchable()).status == 413
     assert _streamed(e["id"], 10, Untouchable(), headers=session_for("field")).status == 403
-    assert _streamed(e["id"], 10, Untouchable(), headers=session_for("reviewer")).status == 403
     assert _streamed(e["id"], 10, Untouchable(), headers=session_for("owner", company="other-co")).status == 404
     assert _streamed(e["id"], 10, Untouchable(), name="x.exe").status == 400
     assert _streamed(9999, 10, Untouchable()).status == 404
@@ -197,23 +196,23 @@ def test_cut_off_upload_is_refused(call):
     assert staging.count() == 0
 
 
-def test_office_can_upload(call, session_for):
+def test_manager_can_upload(call, session_for):
     e = _create(call)
-    h = session_for("office")
+    h = session_for("manager")
     s = _stage(call, e["id"], headers=h).json()
     assert call("POST", f"{API}/estimates/{e['id']}/plans/attach", {"stage_id": s["stage_id"]}, headers=h).status == 201
 
 
 def test_only_the_uploader_can_attach_or_cancel(call, session_for):
     e = _create(call)
-    s = _stage(call, e["id"], headers=session_for("estimator", user="maria")).json()
-    other = session_for("estimator", user="tom")
+    s = _stage(call, e["id"], headers=session_for("manager", user="maria")).json()
+    other = session_for("manager", user="tom")
     assert call("POST", f"{API}/estimates/{e['id']}/plans/attach", {"stage_id": s["stage_id"]},
                 headers=other).status == 404
     assert call("DELETE", f"{API}/estimates/{e['id']}/plans/stage/{s['stage_id']}", headers=other).status == 404
     e2 = _create(call, "Other job")
     assert call("POST", f"{API}/estimates/{e2['id']}/plans/attach", {"stage_id": s["stage_id"]},
-                headers=session_for("estimator", user="maria")).status == 404      # wrong estimate
+                headers=session_for("manager", user="maria")).status == 404      # wrong estimate
 
 
 def test_stages_expire(call, monkeypatch):
@@ -346,12 +345,9 @@ def test_bad_answers_never_leave_an_empty_project(call):
 
 def test_quick_roles(call, session_for):
     body = {"module_id": "pressure_washing", "answers": {"driveway_sqft": 400}}
-    for role in ("office", "field", "estimator"):
+    for role in ("manager", "staff"):
         assert call("POST", f"{API}/quick", body, headers=session_for(role)).status == 201, role
-    r = call("POST", f"{API}/quick", body, headers=session_for("reviewer"))
-    assert r.status == 403
-    field = call("POST", f"{API}/quick", body, headers=session_for("field")).json()
-    assert "unit_cost_cents" not in json.dumps(field) and field["totals"]["total_cents"] > 0
+    assert call("POST", f"{API}/quick", body, headers=session_for("field")).status == 403
 
 
 def test_quick_estimate_needs_the_app_header(call):

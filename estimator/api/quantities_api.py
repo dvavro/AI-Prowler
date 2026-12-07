@@ -4,7 +4,7 @@
       sets (plan_get_rooms_walls) and every plan-read trade's answers from it (plan_trade_answers). Read only.
       height: ceiling height in feet for rooms the finish schedule doesn't give (4-40; default 8).
       proposed=1 also counts electrical and plumbing symbols still waiting to be checked.
-Owner, estimator and reviewer (the Takeoffs roles); the service checks the company again.
+Owner, manager and staff (the Measure roles); the service checks the company again.
 """
 from __future__ import annotations
 

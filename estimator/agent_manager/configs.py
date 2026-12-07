@@ -35,12 +35,16 @@ DEFAULT_SHEET_RULES = {
     "siding": {"prefixes": ["A"], "titles": ["elevations", "wall sections"]},
     "insulation": {"prefixes": ["A"], "titles": ["wall sections", "insulation", "energy"]},
     "fencing": {"prefixes": ["C", "L", "A"], "titles": ["site plan", "fence"]},
+    "masonry": {"prefixes": ["A", "S"], "titles": ["elevations", "wall sections", "masonry"]},
+    "asphalt": {"prefixes": ["C", "L"], "titles": ["site plan", "paving", "grading", "parking"]},
+    "excavation": {"prefixes": ["C", "L"], "titles": ["grading", "site plan", "erosion", "utility", "earthwork"]},
+    "steel": {"prefixes": ["S"], "titles": ["framing", "structural", "steel", "beam schedule"]},
     "landscaping": {"prefixes": ["L", "C"], "titles": ["landscape", "irrigation", "planting"]},
     "demolition": {"prefixes": ["D", "A"], "titles": ["demolition", "demo plan", "existing", "grinding", "prep plan"]},
 }
 DEFAULTS = {"enabled": True, "confidence_threshold": 85, "auto_advance": False}
 SETTING_KEYS = ("enabled", "confidence_threshold", "auto_advance", "sheet_rules", "defaults")
-CONFIG_ROLES = ("owner",)
+CONFIG_ROLES = ("owner", "manager", "staff")
 
 
 def _now() -> str:
@@ -90,7 +94,7 @@ def set_offered(conn, ctx: RequestContext, module_id: str, on: bool, registry) -
     the same table so trades_off() covers both (2026-11-17, David: "we should be able to limit services as well").
     A construction trade goes through update_config (it has takeoff settings too)."""
     if ctx.role not in CONFIG_ROLES:
-        raise PermissionDenied("only the owner can choose the services and trades the company quotes", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can choose the services and trades the company quotes", role=ctx.role)
     mod = registry.modules.get(module_id)
     if mod is None or module_id == "custom":
         raise NotFound(f"no service called '{module_id}'", module_id=module_id)
@@ -164,7 +168,7 @@ def _defaults(mod, value) -> dict:
 def update_config(conn, ctx: RequestContext, module_id: str, changes: dict, *, confirm: bool = False,
                   registry=None) -> dict:
     if ctx.role not in CONFIG_ROLES:
-        raise PermissionDenied("only the owner can change trade-agent settings", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can change trade-agent settings", role=ctx.role)
     if not isinstance(changes, dict) or not changes:
         raise InvalidInput("changes is an object, e.g. {\"auto_advance\": true}", valid=list(SETTING_KEYS))
     unknown = sorted(set(changes) - set(SETTING_KEYS))

@@ -1,0 +1,22 @@
+{
+  "feature": "autorun",
+  "trade": "fencing",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "ffced850d46b14ca772f21494a2be9d5fb0a5191ae28a936d7adaaf6262545c7",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "fencing_sheet_id": 1,
+    "fence_runs": [],
+    "walk_gates": 0,
+    "drive_gates": 0,
+    "confidence": 0.9,
+    "notes": "The plan shows only the property boundary, house and driveway. There is no fence line, fence legend or gate symbol.",
+    "evidence": {
+      "length_lf": "The only dimensions printed are the 80'-0\" and 120'-0\" lot sides and a 20' x 30' driveway label. None is labeled as fence, so no fence runs were read.",
+      "walk_gates": "No gate symbols or legend entries appear on the sheet.",
+      "drive_gates": "No double-gate symbols appear. The driveway is labeled as a concrete driveway, not a gate."
+    }
+  },
+  "sheet": "C-101 SITE PLAN"
+}

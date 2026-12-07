@@ -1,0 +1,96 @@
+{
+  "feature": "inspector",
+  "trade": "steel",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with local amendments",
+        "code_ref": "Florida Building Code 8th Edition (2023) / state adoption, F.S. 553.73",
+        "status": "flag",
+        "note": "Florida has a statewide code. The 8th Edition (2023) FBC, Building volume with Residential volume for one- and two-family dwellings, should govern if the permit application date falls after its effective date of Dec 31, 2023. It references AISC 360 for structural steel through IBC Chapter 22. The permit application date sets the edition, so confirm it. Local amendments and any coastal or flood-zone requirements for New Smyrna Beach (Volusia County) must be confirmed with the building department. Verify with the AHJ."
+      },
+      {
+        "id": "jurisdiction_design_loads",
+        "description": "Design criteria for the location: wind, wind-borne debris region, snow, frost depth, seismic",
+        "code_ref": "IRC Table R301.2 / FBC-R R301.2",
+        "status": "flag",
+        "note": "Approximate values for coastal Volusia County, to be confirmed. Ultimate design wind speed is roughly 130-150 mph depending on risk category and the ASCE 7 edition, with a likely Exposure C or coastal exposure. The site is in a wind-borne debris region and is not in the High-Velocity Hurricane Zone, which is only Miami-Dade and Broward. Ground snow load is 0 psf. Frost depth is 0. Seismic design category is A or B, which is minimal. The engineer must use the site-specific values from the sealed design. Flood zone and any coastal construction line requirements depend on the exact parcel. Verify all of these with the AHJ and the engineer. Beam-to-column connections and anchor bolts must resist wind uplift and lateral loads."
+      },
+      {
+        "id": "engineered_design",
+        "description": "Beam and column sizes, connections and base plates match the engineer's sealed drawings",
+        "code_ref": "R301.1.3 / IBC 1603",
+        "status": "flag",
+        "note": "The estimate is based on average weights (21 lb/ft beams, 15 lb/ft columns), giving 744 lb or 0.372 ton. 'Steel weight measured from the plans' is 0, so the takeoff has not been checked against sealed drawings. Confirm the shapes, lengths, connections and the 2 base plates and anchor bolts against the engineer's sealed plans, and re-price if the weights differ."
+      },
+      {
+        "id": "aisc_design",
+        "description": "Structural steel designed, fabricated and erected to AISC 360",
+        "code_ref": "IBC 2205.1",
+        "status": "flag",
+        "note": "Shop fabrication, erection and bolt-up are priced, but the estimate does not state that the work will follow AISC 360. Confirm the fabricator and erector build to the engineer's specifications and AISC requirements, including bolt types, welding and primer."
+      },
+      {
+        "id": "special_inspection",
+        "description": "Special inspection of high-strength bolting and welding where required",
+        "code_ref": "IBC 1705.2",
+        "status": "flag",
+        "note": "No inspections are scheduled (0). Special inspection is normally commercial-scope, and a small residential beam and column package often needs none. Confirm with the engineer of record and the building department whether the sealed drawings call for special inspection of bolting or welding. If they do, add the inspection fee. Verify with the AHJ."
+      },
+      {
+        "id": "fire_protection",
+        "description": "Steel in a fire-rated assembly protected per the listed design",
+        "code_ref": "IBC 704",
+        "status": "pass",
+        "note": "Fireproofing is not included (answer 'no'), which is acceptable for a typical single-family house with no rated assembly. Confirm the plans do not call for a fire-resistance rating on this steel, for example at a garage separation or a multifamily or townhouse wall. If they do, add fireproofing."
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code (city or county)",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "Zip 32168 is mainly New Smyrna Beach, so the likely office is the City of New Smyrna Beach Building Department. Parts of the zip may be unincorporated, in which case Volusia County's building and code administration would issue the permit. Confirm whether 1500 Shadow Pines Dr is inside city limits."
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "pass",
+        "note": "A structural permit line is on the estimate (1 ea) and 'pull a permit' is yes. Structural steel framing is normally permitted, usually with the main building permit. Confirm whether it is a separate permit or part of the house permit."
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "Structural beams and columns carrying building loads are generally not exempt under the state's exempt list. Any local exemption varies by jurisdiction. Verify with the AHJ."
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "The estimate has a structural permit line, but it is a sample price. The actual fee comes from the permitting office's fee schedule, which may be based on project valuation. Confirm with that office and update the line."
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not say who pulls the permit. It must be a Florida-licensed contractor qualified for this work, or the owner acting as owner-builder under the statute's conditions. Confirm the license with the permitting office. Steel erection is commonly done by a licensed general or specialty contractor."
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract exceeds the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The job's value is not stated against the statutory threshold, and no NOC cost or step appears on the estimate. If the contract is over the threshold, the owner must record the NOC with the Volusia County Clerk of Court and post a certified copy on site, usually before the first inspection. The permitting office can confirm the threshold and timing. Recording costs are paid to the clerk, not the contractor."
+      }
+    ]
+  }
+}

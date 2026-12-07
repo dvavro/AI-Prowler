@@ -273,7 +273,7 @@ def test_stage_refuses_too_big_wrong_role_and_missing_name(call, session_for):  
     assert r.status == 413 and r.json()["error"] == "too_large"
     assert "the limit is 5 MB" in r.json()["message"]
     assert staging.count() == 0
-    r = _stage_price(call, CSV.encode(), "suppliers.csv", headers=session_for("reviewer"))
+    r = _stage_price(call, CSV.encode(), "suppliers.csv", headers=session_for("field"))
     assert r.status == 403 and r.json()["error"] == "permission_denied"
     r = call("POST", f"{API}/price-book/import/stage", raw=CSV.encode())
     assert r.status == 400 and "the file name is missing" in r.json()["message"]

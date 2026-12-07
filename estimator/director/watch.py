@@ -6,7 +6,7 @@ dedupe key per event), so running it every 15 minutes never repeats itself.
 A tick:
 1. marks sent quotes past their valid-until date as expired (setting auto_expire_bids)
 2. adds notices for follow-ups due and quotes expiring within 3 days
-3. adds notices for jobs waiting on a reviewer or approver too long, jobs that
+3. adds notices for jobs waiting on a second check or an approval too long, jobs that
    haven't moved, and jobs near or past their due date
 4. once a day, after briefing_time, makes the daily briefing and delivers it
    (inbox for chat/pwa, or email through AI-Prowler's send_email)
@@ -36,7 +36,7 @@ from estimator.estimating import service
 
 log = logging.getLogger("estimator.watch")
 MAX_EMAIL_ATTEMPTS = 5
-WAITING_FOR = {"reviewer": "a reviewer", "approver": "an approval", "staff": "staff to make the quote",
+WAITING_FOR = {"review": "a second check", "approver": "an approval", "staff": "staff to make the quote",
                "takeoff": "trade measurements"}
 
 

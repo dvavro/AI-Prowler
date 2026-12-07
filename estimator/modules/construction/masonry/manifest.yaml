@@ -1,0 +1,100 @@
+# Masonry (2026-12-04, takeoff parity F8): block (CMU) walls, brick veneer, manufactured and natural stone veneer, and
+# repointing, priced from the wall face area. Blocks 1.125 per sq ft of face, bricks 6.86 per sq ft (modular, 3/8 in
+# joints); an 80 lb bag of mortar lays about 13 blocks or 37 bricks.
+id: masonry
+name: Masonry
+version: 0.1.0
+category: construction
+path: both
+description: Block (CMU) walls, brick veneer, manufactured and natural stone veneer, and repointing (tuckpointing) old brick, priced from the wall face area with mortar, ties, lath, corners, lintels, footings, scaffolding and tear-off.
+minimum_charge: "750.00"
+keywords: [masonry, mason, brick, brick veneer, brick wall, brick facade, stone veneer, cultured stone, manufactured stone, stacked stone, natural stone, block foundation, tuckpoint, tuckpointing, repoint, repointing, brick repair]
+notes:
+  - "Veneer needs ties, flashing and weep holes at the bottom and over openings; adhered stone needs lath and a scratch coat over a water-resistive barrier."
+  - "A block wall holding back soil, or over 6 ft, usually needs an engineered footing and a permit."
+  - "Don't lay mortar below 40 F without cold-weather protection."
+
+questions:
+  - {id: wall_sqft, label: "Wall face area", type: number, unit: sqft, required: true, min: 4, max: 100000,
+     help: "The face of the wall to build or cover, in square feet: length x height, minus big openings."}
+  - id: material
+    help: "Block for structural and garden walls, brick or stone veneer over a house wall, or repointing to replace worn mortar on existing brick."
+    label: "Work"
+    type: choice
+    required: true
+    # factor is a code: 1 block wall, 2 brick veneer, 3 manufactured stone, 4 natural thin stone, 5 repoint existing
+    choices:
+      - {value: block, label: "Block wall (CMU)", factor: "1"}
+      - {value: brick, label: "Brick veneer", factor: "2"}
+      - {value: stone_mfg, label: "Manufactured stone veneer", factor: "3"}
+      - {value: stone_natural, label: "Natural thin stone veneer", factor: "4"}
+      - {value: repoint, label: "Repoint existing brick (tuckpointing)", factor: "5"}
+  - {id: wall_lf, label: "Block wall length (for the footing)", type: number, unit: lf, default: 0, min: 0, max: 10000,
+     help: "Block walls only: the length of footing to dig and pour. Leave 0 when the wall sits on an existing slab or footing."}
+  - {id: corners_lf, label: "Stone outside corners", type: number, unit: lf, default: 0, min: 0, max: 5000,
+     help: "Stone veneer only: the height of every outside corner added up. Corner pieces wrap the edge so no cut shows."}
+  - {id: openings, label: "Openings needing a lintel", type: integer, default: 0, min: 0, max: 100,
+     help: "Windows and doors in a block wall or brick veneer that need a steel lintel over them."}
+  - id: height
+    help: "Walls over about 6 ft need scaffolding."
+    label: "Wall height"
+    type: choice
+    default: low
+    choices:
+      - {value: low, label: "Up to 6 ft (no scaffolding)", factor: "0"}
+      - {value: high, label: "Over 6 ft (scaffolding)", factor: "1"}
+  - {id: remove_old, label: "Tear off old siding or veneer first?", type: boolean, default: false,
+     help: "Remove and haul away what's on the wall now before the new veneer goes on."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "New walls and veneer over a house usually need a permit. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+
+scenarios:
+  - {id: good, label: "Good: brick veneer", answers: {material: brick}}
+  - {id: better, label: "Better: manufactured stone", answers: {material: stone_mfg}}
+  - {id: best, label: "Best: natural stone", answers: {material: stone_natural}}
+
+lines:
+  - {id: removal, description: "Tear off and haul away the old wall covering", kind: labor, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_removal_sqft, when: "remove_old and material != 5"}
+  # block wall
+  - {id: footing, description: "Dig and pour the block wall footing", kind: other, unit: lf, quantity: "wall_lf",
+     price_key: ms_footing_lf, when: "material == 1 and wall_lf > 0"}
+  - {id: blocks, description: "8x8x16 concrete block", kind: material, unit: ea, quantity: "ceil(wall_sqft * 1.125)",
+     waste: "0.05", price_key: ms_block_ea, when: "material == 1"}
+  - {id: block_mortar, description: "Mortar, Type S 80 lb bags (about 13 blocks a bag)", kind: material, unit: ea,
+     quantity: "ceil(ceil(wall_sqft * 1.125) / 13)", price_key: ms_mortar_bag, when: "material == 1"}
+  - {id: grout, description: "Grout, rebar and cap for the block cells", kind: material, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_grout_sqft, when: "material == 1"}
+  - {id: block_labor, description: "Lay block wall", kind: labor, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_lab_block_sqft, when: "material == 1"}
+  # brick veneer
+  - {id: bricks, description: "Modular face brick (6.86 per sq ft)", kind: material, unit: ea, quantity: "ceil(wall_sqft * 6.86)",
+     waste: "0.05", price_key: ms_brick_ea, when: "material == 2"}
+  - {id: brick_mortar, description: "Mortar, Type S 80 lb bags (about 37 bricks a bag)", kind: material, unit: ea,
+     quantity: "ceil(ceil(wall_sqft * 6.86) / 37)", price_key: ms_mortar_bag, when: "material == 2"}
+  - {id: ties, description: "Veneer ties, flashing and weep vents", kind: material, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_ties_sqft, when: "material == 2"}
+  - {id: brick_labor, description: "Lay brick veneer", kind: labor, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_lab_brick_sqft, when: "material == 2"}
+  # stone veneer
+  - {id: lath, description: "Barrier, lath and scratch coat", kind: material, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_lath_sqft, when: "material == 3 or material == 4"}
+  - {id: stone_mfg, description: "Manufactured stone veneer flats", kind: material, unit: sqft, quantity: "wall_sqft",
+     waste: "0.10", price_key: ms_stone_mfg_sqft, when: "material == 3"}
+  - {id: stone_natural, description: "Natural thin stone veneer flats", kind: material, unit: sqft, quantity: "wall_sqft",
+     waste: "0.10", price_key: ms_stone_nat_sqft, when: "material == 4"}
+  - {id: corners, description: "Stone corner pieces", kind: material, unit: lf, quantity: "corners_lf",
+     price_key: ms_corner_lf, when: "(material == 3 or material == 4) and corners_lf > 0"}
+  - {id: stone_labor, description: "Set stone veneer", kind: labor, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_lab_stone_sqft, when: "material == 3 or material == 4"}
+  # repointing
+  - {id: repoint, description: "Grind out and repoint mortar joints", kind: labor, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_repoint_sqft, when: "material == 5"}
+  # all
+  - {id: lintels, description: "Steel lintels over openings", kind: material, unit: ea, quantity: "openings",
+     price_key: ms_lintel_ea, when: "openings > 0 and material <= 2"}
+  - {id: scaffold, description: "Scaffolding", kind: equipment, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_scaffold_sqft, when: "height == 1"}
+  - {id: permit, description: "Masonry permit", kind: other, unit: ea, quantity: "1", price_key: ms_permit_ea, when: "permit"}
+  - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ms_inspect_ea,
+     when: "inspections > 0"}

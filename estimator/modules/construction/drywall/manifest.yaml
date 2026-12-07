@@ -46,8 +46,8 @@ questions:
       - {value: "4", label: "Level 4 (flat paint)", factor: "4"}
       - {value: "5", label: "Level 5 (skim coat, smooth)", factor: "5"}
   - {id: remove_existing, label: "Tear out the old drywall?", type: boolean, default: false, help: "Tear out and haul away the old drywall before hanging new board."}
-  - {id: permit, label: "Pull a permit?", type: boolean, default: false, help: "Some cities require a permit for drywall, especially fire-rated walls. Adds the permit fee."}
-  - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Some cities require a permit for drywall, especially fire-rated walls. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
 
 scenarios:
   - {id: good, label: "Good: level 3 finish (for texture)", answers: {finish: "3"}}

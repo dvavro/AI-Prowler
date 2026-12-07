@@ -652,12 +652,12 @@ class EstimatorTab:
                                                                  pady=2)
             self.dir_vars[key] = var
 
-        entry(0, 0, "A Reviewer checks estimates over $", "review_required_over_cents",
+        entry(0, 0, "Estimates over ($) need a second check", "review_required_over_cents",
               f"{s['review_required_over_cents'] / 100:.2f}")
         entry(0, 2, "Quotes up to $ can be sent with one tap", "quick_send_limit_cents",
               f"{s['quick_send_limit_cents'] / 100:.2f}")
         entry(1, 0, "Follow up on quotes after (days)", "follow_up_days", str(s["follow_up_days"]))
-        entry(1, 2, "Remind a reviewer after (days)", "review_reminder_days", str(s["review_reminder_days"]))
+        entry(1, 2, "Remind after (days) when a second check is waiting", "review_reminder_days", str(s["review_reminder_days"]))
         check(2, 0, "Daily briefing", "briefing_enabled")
         entry(2, 2, "Briefing time (24-hour)", "briefing_time", s["briefing_time"])
         ttk.Label(grid, text="Briefing by").grid(row=3, column=0, sticky="w", pady=2)

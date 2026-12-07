@@ -1,0 +1,30 @@
+{
+  "feature": "autorun",
+  "trade": "plumbing",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "2fe92a308f3136d44dc234d40a4b642dbb9b61d0d5ef51e6c51802bace9950d4",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "plumbing_sheet_id": 1,
+    "toilets": 1,
+    "sinks": 2,
+    "kitchen_sinks": 1,
+    "showers": 1,
+    "dishwashers": 0,
+    "washers": 0,
+    "hose_bibs": 2,
+    "confidence": 0.93,
+    "notes": "Counted from labeled tags on the plan and checked against the legend. The WH water heater is not a counted fixture.",
+    "evidence": {
+      "toilets": "One WC tag in the BATH room.",
+      "sinks": "Two LAV tags in the BATH room.",
+      "kitchen_sinks": "One KS tag in the KITCHEN.",
+      "showers": "One TUB tag in the BATH room, counted as a shower/bathtub.",
+      "dishwashers": "No dishwasher symbol or label on the plan.",
+      "washers": "No washer box or laundry symbol on the plan.",
+      "hose_bibs": "Two HB tags on the exterior, one at the west wall by the LIVING room and one at the east wall by the KITCHEN."
+    }
+  },
+  "sheet": "P-101 PLUMBING PLAN"
+}

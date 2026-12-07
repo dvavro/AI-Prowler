@@ -252,13 +252,15 @@ def setup_check(db: str, edition: str, *, base: str = "", sms_config: dict | Non
         except Exception:  # noqa: BLE001
             sms_config = {}
     has_twilio = bool(sms_config.get("twilio_account_sid")) and bool(sms_config.get("twilio_auth_token"))
-    lines.append((has_twilio, "Twilio account and auth token saved (Settings → SMS & WhatsApp)" if has_twilio
-                  else "Twilio account / auth token not saved — set them in Settings → SMS & WhatsApp"))
+    lines.append((has_twilio, "Twilio account and auth token saved (Settings → 📱 SMS / Text Messaging)" if has_twilio
+                  else "Twilio account / auth token not saved — run 🧙 Twilio setup wizard in Settings → 📱 SMS / "
+                       "Text Messaging"))
     lines.append((bool(base), f"Public address: {base}" if base
                   else "No public address yet — the remote access tunnel must be set up first"))
     if base:
         lines.append((True, f"In Twilio → your number → Voice → 'A call comes in': Webhook, HTTP POST, "
-                            f"{base}/voice-webhook"))
+                            f"{base}/voice-webhook; 'Call status changes': {base}/voice-status (the Twilio setup "
+                            "wizard sets both and checks them in its step 9)"))
     mode = s.get("voice_mode", "off")
     lines.append((mode != "off", "Calls: " + dict(MODE_LABELS).get(mode, mode)))
     if mode == "assistant":
@@ -425,15 +427,19 @@ def web_load(db: str) -> dict:
 def web_save(db: str, form: dict, edition: str, team: list | None = None,
              baseline: dict | None = None) -> tuple[bool, str]:
     """Save the Web forms tab's routing. form: {"web_unrouted_to": id, "web_topics": [rows]}. Written when it
-    differs from what the tab opened with (baseline), or the first time (so the website keeps its own copy)."""
+    differs from what the tab opened with (baseline); the first change writes both, so the website has its own copy."""
     values = {"web_unrouted_to": str(form.get("web_unrouted_to") or ""),
               "web_topics": [{"path": str(t.get("path") or ""), "name": str(t.get("name") or "").strip(),
                               "employee": str(t.get("employee") or ""), "backup": str(t.get("backup") or ""),
                               "on": t.get("on", True) is not False} for t in (form.get("web_topics") or [])]}
     stored = desk_db.get_settings(db)
     first = not stored.get("web_topics")
-    if not first and baseline is not None:
-        values = {k: v for k, v in values.items() if baseline.get(k) != v}
+    if baseline is not None:
+        changed = {k: v for k, v in values.items() if baseline.get(k) != v}
+        # 2026-12-03: nothing changed - nothing written, even the first time (the tab shows the phone's copy until
+        # then, and desk_db keeps that copy if the phone's routing changes). Something changed the first time -
+        # write both, so the website has its whole own copy.
+        values = (values if changed else {}) if first else changed
     if not values:
         return True, "Website routing saved (nothing changed)."
     old = vs.team_fn
@@ -858,7 +864,12 @@ def build_phone_tab(app, f, db: str, edition: str, *, business: str = "") -> dic
                command=lambda: _try_window(f, db, edition, business, employee=True,
                                            values_fn=on_screen)).pack(side="left", padx=6)
     ttk.Button(b, text="Test my phone setup", command=do_check).pack(side="left")
+
+    # 2026-12-03 (David): the 🧙 Twilio setup wizard moved to Settings → 📱 SMS / Text Messaging — it sets up both
+    # texting and the phone assistant's calls (step 9 checks what this tab needs from Twilio).
     ttk.Label(b, textvariable=msg, font=small, foreground="gray").pack(side="left", padx=8)
+    ttk.Label(f, text="New to Twilio, or setting up the phone number? Use 🧙 Twilio setup wizard in Settings → "
+                      "📱 SMS / Text Messaging.", font=small, foreground="gray").pack(anchor="w", pady=(4, 0))
     return {"get": get, "save": do_save, "topics": topic_rows}
 
 

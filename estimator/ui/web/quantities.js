@@ -14,9 +14,12 @@
 const QTY_TRADES = { framing: "🪵 Framing", drywall: "🧱 Drywall", painting: "🎨 Painting", insulation: "🧶 Insulation",
                      flooring: "🟫 Flooring", windows_doors: "🪟 Windows and doors", siding: "🏠 Siding",
                      hvac: "❄️ HVAC", fencing: "🚧 Fencing", landscaping: "🌳 Landscaping",
+                     asphalt: "🛣️ Asphalt paving",
                      electrical: "⚡ Electrical", plumbing: "🚰 Plumbing" };
 const QTY_ZONES = { sod: "Sod / lawn", turf: "Artificial turf", rock: "Rock / gravel", mulch: "Mulch",
-                    pavers: "Pavers", bed: "Planting beds" };
+                    pavers: "Pavers", bed: "Planting beds",
+                    // 2026-12-04 (F2): the site plan's hard surfaces and the house footprint
+                    asphalt: "Asphalt", concrete: "Concrete (driveway, walks)", building: "House / building footprint" };
 
 function qtyNum(v, unit) {
   if (v === null || v === undefined || v === "") return "—";

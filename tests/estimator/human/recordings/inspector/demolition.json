@@ -1,0 +1,125 @@
+{
+  "feature": "inspector",
+  "trade": "demolition",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address",
+        "code_ref": "FBC 8th Edition (2023) / state adoption",
+        "status": "flag",
+        "note": "Florida adopts the Florida Building Code statewide; this review uses the 8th Edition (2023), but the edition is set by the permit application date. Volusia County and the City of New Smyrna Beach may have local amendments or administrative procedures (e.g., demolition permit and utility sign-off rules). The editions and any local amendments must be confirmed with the New Smyrna Beach building department. Volusia County is taken from the zip center, so confirm the county if the parcel is near a line.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit",
+        "description": "Demolition permit from the building department",
+        "code_ref": "R105.1",
+        "status": "missing",
+        "note": "The 'Pull a demolition permit?' answer is no and there is no permit line on the estimate. Gutting a home to the studs (200 sq ft, cabinets, fixtures, flooring) generally needs a permit unless the AHJ confirms an exemption. Verify with the AHJ.",
+        "suggested_action": {
+          "price_key": "dm_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Demolition permit"
+        }
+      },
+      {
+        "id": "asbestos_survey",
+        "description": "Asbestos survey before demolition starts",
+        "code_ref": "40 CFR 61.145",
+        "status": "missing",
+        "note": "No asbestos/lead test is planned. Single-family homes are federally exempt from NESHAP, but the work is a gut with tile on mortar (mortar, mastic and tile can contain asbestos) and the AHJ or FDEP may require a survey or affidavit with the permit. Dwellings built before 1978 also raise lead concerns. Verify requirements with the AHJ. Note that if the building is part of a multi-unit or non-residential facility, NESHAP applies.",
+        "suggested_action": {
+          "price_key": "dm_test_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Asbestos and lead test before demolition"
+        }
+      },
+      {
+        "id": "engineering_survey",
+        "description": "Engineering survey of the structure before work starts",
+        "code_ref": "OSHA 1926.850(a)",
+        "status": "flag",
+        "note": "No engineering survey is on the estimate. The scope is limited to interior gut with 0 non-bearing walls removed, so collapse risk looks low, but a competent person should check framing and floors before work. Confirm whether the contractor will document this survey. No suitable price-book item exists.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Pre-demolition structural/engineering survey by a competent person (not in the price book; add as a custom item)"
+        }
+      },
+      {
+        "id": "utility_disconnect",
+        "description": "Water, electric and gas disconnected and capped before demolition",
+        "code_ref": "Local ordinance",
+        "status": "flag",
+        "note": "The estimate includes 1 hr to disconnect and remove fixtures, but nothing covers utility disconnect or capping at the service. Disconnect requirements and sign-offs vary by jurisdiction and utility. Verify with the AHJ and the utility providers serving this address.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building Department (Permitting) if the address is inside city limits; otherwise Volusia County's building and code administration. Zip 32168 may cover areas outside the city, so confirm whether 1500 Shadow Pines Dr is in or out of city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "A building permit is required for this work before it starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "missing",
+        "note": "The estimate says no permit will be pulled and has no permit line. Interior demolition to the studs generally requires a permit before it starts. Confirm with the building department.",
+        "suggested_action": {
+          "price_key": "dm_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Demolition permit"
+        }
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "FBC 105.2 lists work exempt from permit, and local exemptions vary. Interior gut demolition is unlikely to be covered, but whether any exemption applies depends on the state list and local amendments adopted by New Smyrna Beach or Volusia County. Verify with the AHJ, and do not skip the permit without written confirmation.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "A permit fee is on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "missing",
+        "note": "No permit fee line is on the estimate. The fee comes from the jurisdiction's fee schedule, so the price-book permit item is only a sample price. Ask the permitting office for the actual fee.",
+        "suggested_action": {
+          "price_key": "dm_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Demolition permit fee (sample price; confirm actual fee with the permitting office)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not say who pulls the permit. It must be a contractor licensed for this work or an owner-builder who meets the statutory conditions (owner-occupied, not for sale or lease within one year). Confirm the license holder or owner-builder status with the permitting office.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The estimate has no total or NOC line. Florida requires a recorded Notice of Commencement for improvements over the statutory threshold (the threshold is set by statute, so confirm the current amount; some work is exempt from the NOC requirement). Check the contract total against it and confirm with the Volusia County Clerk/Official Records and the building department. The NOC is typically required before the first inspection.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

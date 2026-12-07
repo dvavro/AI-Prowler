@@ -40,8 +40,13 @@ ROLES = {
                             "zip code before the quote goes out: a checklist of what passes, what's flagged and what's "
                             "missing, with items you can add to the estimate. It never changes the estimate itself - "
                             "you add what you want."},
+    "tax_collector": {"label": "Tax collector", "works_now": True,
+                      "does": "Reviews the tax an estimate collects against the sales-tax rules for the job's zip "
+                              "code: per trade whether the tax is right, what should be collected, and what "
+                              "mismatches - with the building type (residential or nonresidential) it assumed and "
+                              "why. It never changes tax settings or line prices."},
 }
-CONFIG_ROLES = ("owner",)
+CONFIG_ROLES = ("owner", "manager", "staff")
 DEFAULT_BUDGET = {"daily_cents": 200, "monthly_cents": 2000}
 
 
@@ -122,13 +127,13 @@ def record_usage(conn, ctx, *, task_id, role, provider, model, usage, ok, error=
     return micros
 
 
-def _owner(ctx):
+def _require_config_role(ctx):
     if ctx.role not in CONFIG_ROLES:
-        raise PermissionDenied("only the owner can change the AI agents", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can change the AI agents", role=ctx.role)
 
 
 def update_role(conn, ctx: RequestContext, role: str, changes: dict, *, confirm: bool = False) -> dict:
-    _owner(ctx)
+    _require_config_role(ctx)
     before = get_role(conn, ctx.company_id, role)
     if not isinstance(changes, dict) or not changes:
         raise InvalidInput("changes is an object, e.g. {\"provider\": \"claude_api\"}",
@@ -185,7 +190,7 @@ def update_role(conn, ctx: RequestContext, role: str, changes: dict, *, confirm:
 
 
 def update_budget(conn, ctx: RequestContext, changes: dict, *, confirm: bool = False) -> dict:
-    _owner(ctx)
+    _require_config_role(ctx)
     if not isinstance(changes, dict) or not changes or set(changes) - {"daily_cents", "monthly_cents"}:
         raise InvalidInput("changes is {daily_cents, monthly_cents}, e.g. {\"monthly_cents\": 5000} for $50",
                            valid=["daily_cents", "monthly_cents"])

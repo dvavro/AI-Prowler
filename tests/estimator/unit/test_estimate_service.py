@@ -115,17 +115,19 @@ def test_other_company_cannot_see_estimate(db):  # S2-S09
     assert service.list_estimates(db, CTX)["count"] == 1
 
 
-@pytest.mark.parametrize("role", ["reviewer", "office", "field"])
-def test_read_only_roles_cannot_write(db, role):  # S2-S10 (Sprint 3: office and field may start quick quotes)
+@pytest.mark.parametrize("role", ["manager", "staff", "field"])
+def test_only_field_cannot_write_estimates(db, role):  # S2-S10 (David, 2026-12-07: only field crew cannot write)
     e = service.create_estimate(db, CTX, "x")
     ro = RequestContext(role=role, user_id="u3", mode="server")
     assert service.get_estimate(db, ro, e["id"])["id"] == e["id"]
-    if role == "reviewer":
+    if role == "field":
         with pytest.raises(PermissionDenied):
             service.create_estimate(db, ro, "y")
+        with pytest.raises(PermissionDenied):
+            service.add_line_item(db, ro, e["id"], e["rev"], kind="other", description="d", quantity="1",
+                                  unit="ea", unit_cost_cents=1)
     else:
         assert service.create_estimate(db, ro, "y")["status"] == "draft"
-    with pytest.raises(PermissionDenied):
         service.add_line_item(db, ro, e["id"], e["rev"], kind="other", description="d", quantity="1",
                               unit="ea", unit_cost_cents=1)
 

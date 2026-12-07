@@ -1,0 +1,102 @@
+{
+  "feature": "inspector",
+  "trade": "landscaping",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with any local amendments that matter",
+        "code_ref": "State adoption (F.S. 553.73) / local amendments",
+        "status": "flag",
+        "note": "Florida has a statewide code. For this address (New Smyrna Beach, Volusia County, zip 32168) the Florida Building Code 8th Edition (2023), including the Florida Building Code, Plumbing, is the likely edition. The edition that governs is set by the permit application date. Confirm the edition and any local amendments, including tree, irrigation and stormwater rules, with the City of New Smyrna Beach building department. Verify with the AHJ. Also confirm whether the address is inside city limits or in unincorporated Volusia County, because this zip can cross that line.",
+        "suggested_action": null
+      },
+      {
+        "id": "drainage",
+        "description": "Grade falls at least 6 in within the first 10 ft away from the foundation",
+        "code_ref": "R401.3",
+        "status": "flag",
+        "note": "The estimate prices rough grading for 1,000 sq ft. It does not show that the finished grade falls 6 in in the first 10 ft from the house. The 2 in rock layer and the edging could also change the slope near the foundation. Confirm the slope on site, and where 10 ft is not available, that drainage is by swales or drains. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "irrigation_backflow",
+        "description": "Irrigation connected through an approved backflow preventer",
+        "code_ref": "IPC 608.17 (Florida Building Code, Plumbing)",
+        "status": "missing",
+        "note": "The estimate has 2 drip zones, 18 emitters and a timer, but no backflow preventer on the water supply to the irrigation. Add an approved backflow preventer (for example a pressure vacuum breaker or double check assembly, as the AHJ requires). The price book has no backflow item, so it needs a custom line.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Approved irrigation backflow preventer assembly, installed (add as a custom line; not in the price book)"
+        }
+      },
+      {
+        "id": "tree_protection",
+        "description": "Protected trees kept or removed only with the local permit",
+        "code_ref": "Local ordinance",
+        "status": "flag",
+        "note": "The job clears and hauls 1,200 sq ft, and the estimate has no line for checking existing trees. New Smyrna Beach and Volusia County have tree protection rules that vary. Confirm whether any existing trees on the site are protected and whether a tree removal or protection permit is needed before clearing. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "If the address is inside city limits, the likely office is the City of New Smyrna Beach building / permitting department. If it is outside city limits, it is Volusia County permitting. Confirm whether 1500 Shadow Pines Dr is in or out of city limits before applying.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "A building permit is required for this work before it starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "flag",
+        "note": "The estimate says no permit will be pulled and has no permit line. Landscaping such as planting, rock and grading often does not need a building permit, but the new irrigation (drip zones, timer, backflow preventer), any grading that changes drainage and any tree work may need a local permit. Confirm with the permitting office before starting.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "FBC-B 105.2 lists work exempt from a permit, and the City or County may adopt its own exemptions. Do not assume the exemption covers irrigation work, grading or tree removal. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "A permit fee is on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "The estimate has no permit fee and no inspection fee, because it assumes no permit. If the office says a permit is needed, add the permit item; the fee comes from the permitting office's fee schedule and the price-book amount is only a sample.",
+        "suggested_action": {
+          "price_key": "ls_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Landscaping or irrigation permit, only if the permitting office requires one (sample price; use the actual fee)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "The permit is pulled by a licensed contractor or by the owner as an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "If a permit is needed, confirm who will pull it: a contractor holding the license the office requires for this work (irrigation work may have its own licensing), or the homeowner as an owner-builder under F.S. 489.103. Check the licensing requirements with the permitting office.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "A Notice of Commencement recorded and posted on site when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "A Notice of Commencement is needed when the contract is over the statutory amount and the work is an improvement that needs a permit. The contract total is not shown in this estimate. Check the total against the current threshold in F.S. 713.13 and ask the permitting office whether one must be recorded with the Volusia County Clerk of Court and posted on site.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

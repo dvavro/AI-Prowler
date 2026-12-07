@@ -105,6 +105,18 @@ async function renderMobileReviews(main) {
   const isSym = item.kind === "symbol";
   const canDecide = isSym ? r.can.review_symbols : r.can.approve_measurements;
   const msg = el("div", { id: "mrev-message", role: "status" });
+  // 2026-12-05 (human-style step 5, Mo1): 16 symbols took 32 taps, one Approve and one Yes each. The sure ones (80% or
+  // better, as on the desktop's Reviews) go in one step - it still asks first, saying how many - and the phone is left
+  // with the ones worth a look.
+  const sure = r.can.review_symbols ? items.filter(x => x.kind === "symbol" && (+x.confidence || 0) >= 0.8) : [];
+  if (sure.length >= 2) {
+    const bulk = el("button", { class: "button big", type: "button", id: "mrev-approve-sure" },
+      "✓ Approve the " + sure.length + " sure ones (80%+)…");
+    const bulkMsg = el("div", { id: "mrev-sure-message", role: "status" });
+    bulk.addEventListener("click", () => askThen(bulkMsg, bulk, "/symbol-detections/review",
+      { detection_ids: sure.map(x => x.id), action: "approve" }, res => "Approved " + (res.changed || sure.length), "mrev"));
+    parts.push(el("div", { class: "row" }, bulk), bulkMsg);
+  }
   const pic = item.picture
     ? apiImage(el("img", { class: "mrev-picture", id: "mrev-picture", alt: item.title + " on " + (item.sheet_no || "the plan") }), item.picture)
     : el("div", { class: "mrev-picture none", id: "mrev-picture" }, "Typed in — no place on the plan");
@@ -148,7 +160,7 @@ async function renderMobileReviews(main) {
     parts.push(row, msg, el("p", { class: "small muted" }, "Swipe the picture right to approve, left to take out."));
     mrevSwipe(card, () => approve.click(), () => reject.click());
   } else {
-    parts.push(el("p", { class: "note", id: "mrev-look-only" }, "You can look at these here; an owner, estimator or reviewer approves them."));
+    parts.push(el("p", { class: "note", id: "mrev-look-only" }, "You can look at these here; the owner, a manager or a staff member approves them."));
   }
   parts.push(el("p", { class: "small" }, el("a", { href: item.plan_link, id: "mrev-plan-link" }, "Open on the plan (desktop)")));
   main.replaceChildren(...parts);

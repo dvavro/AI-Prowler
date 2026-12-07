@@ -42,7 +42,7 @@ def route(m: str, sub: str, req, ctx, conn):
 
     if m == "POST" and sub in ("/pictures", "/pictures/remove"):
         if not nav.can_open(ctx.role, "price_book"):
-            raise _Refuse(403, "permission_denied", "only the owner and estimators can add or remove pictures")
+            raise _Refuse(403, "permission_denied", "only the owner, a manager or a staff member can add or remove pictures")
         b = _body(req)
         ref = str(b.get("ref") or "")
         if sub == "/pictures":

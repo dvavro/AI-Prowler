@@ -13,6 +13,13 @@
   expected_lines: {tearoff: 147576, decking: 45000, tile_underlayment: 177091, tile: 771420, install_tile: 482976,
                    drip_edge: 68250, ridge: 33075, two_story: 67080, permit: 35000}
   expected_total_cents: 1827468
+- name: measured planes' pitch factor replaces the Roof pitch answer (2026-12-03, takeoff parity F4)
+  # Every plane measured at 5/12: the takeoff gives measured_pitch_factor 1.083, so the 4/12 answer is not used and the
+  # lines match the 5/12 case above.
+  answers: {roof_area_sqft: 2000, pitch: "4/12", measured_pitch_factor: 1.083, material: architectural}
+  expected_lines: {tearoff: 119130, underlayment: 59565, architectural: 297825, install_shingle: 184110,
+                   drip_edge: 46988, starter: 22554, ridge: 16538, permit: 35000}
+  expected_total_cents: 781710
 - name: 1,200 sq ft flat TPO roof, 2 layers off, no permit
   answers: {roof_area_sqft: 1200, pitch: flat, material: flat, layers: 2, permit: false}
   expected_lines: {tearoff: 132000, underlayment: 33000, tpo: 252000, install_flat: 144000, drip_edge: 36488}

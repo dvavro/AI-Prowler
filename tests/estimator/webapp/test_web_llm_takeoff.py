@@ -354,7 +354,7 @@ def test_blueprint_review_points_at_the_llm_switch_when_takeoff_is_off():
     suggesting manual measuring. The on / not-ready lines stay as they were."""
     review = (WEB / "review.js").read_text(encoding="utf-8")
     for needle in ("didn't run because AI measuring is off",
-                   "Turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents (AI measuring → Suggest)",
+                   "Turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (AI measuring → Suggest)",
                    "the AI will read the plan instead when you run it (AI measuring is on)",
                    "AI measuring is on, but the AI isn't ready"):
         assert needle in review, needle

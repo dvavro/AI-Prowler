@@ -58,9 +58,9 @@ def _measurement(db, est, sheet, vp, **kw):
 
 # ------------------------------------------------------------------ the registry
 
-ALL_TRADES = ["concrete", "demolition", "drywall", "electrical", "fencing", "flooring", "framing",
-              "hvac", "insulation", "landscaping", "painting", "plumbing", "roofing", "siding",
-              "windows_doors"]
+ALL_TRADES = ["asphalt", "concrete", "demolition", "drywall", "electrical", "excavation", "fencing", "flooring",
+              "framing", "hvac", "insulation", "landscaping", "masonry", "painting", "plumbing", "roofing", "siding",
+              "steel", "windows_doors"]                                  # + masonry (2026-12-04, takeoff parity F8)
 QUANTITY_TRADES = [t for t in ALL_TRADES if t not in ("concrete", "electrical")]
 
 

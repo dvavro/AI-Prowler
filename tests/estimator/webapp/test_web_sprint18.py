@@ -143,7 +143,7 @@ def test_practice_returns_the_practice_project(db, call):                # C2S18
 
 def test_tour_ids_match_the_api():                                        # C2S18-W11
     ids = _tour_ids()
-    assert len(ids) == 27 and len(set(ids)) == 27
+    assert len(ids) == 28 and len(set(ids)) == 28          # 2026-12-05: + Company assemblies (H2)
     assert set(ids) == set(tours_api.TOUR_IDS)
     assert "practice" in ids and "mobile" in ids
 
@@ -151,7 +151,7 @@ def test_tour_ids_match_the_api():                                        # C2S1
 def test_every_tour_step_names_a_real_control():                          # C2S18-W12
     src = _web_text()
     steps = _steps()
-    assert len(steps) == 88          # 2026-11-17: the Estimate tour gains Reopen, Change order and the total;
+    assert len(steps) == 92          # 2026-12-05: + the Company assemblies tour (4 steps, H2); 2026-11-17: the Estimate tour gains Reopen, Change order and the total;
                                      # 2026-11-21: the Agents tour gains AI Auto Measure/Count runs; the Projects tour loses
                                      # Name / Create project and the Project tour loses Upload the plans (the Director's job)
     screens = {s["id"] for s in nav.SCREENS}

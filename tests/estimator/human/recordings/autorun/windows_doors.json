@@ -1,0 +1,28 @@
+{
+  "feature": "autorun",
+  "trade": "windows_doors",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "68c912fc6a3f57c07351fa9089ee206dd9f19a5b981fac62aa935b8ef7c1f808",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "windows_doors_sheet_id": 1,
+    "windows_small": 0,
+    "windows_large": 0,
+    "patio_doors": 0,
+    "exterior_doors": 0,
+    "interior_doors": 0,
+    "garage_doors": 0,
+    "confidence": 0.85,
+    "notes": "The plan shows only walls and room labels (Living, Kitchen, Bed 1, Bed 2, Bath). No door or window symbols, swings, or schedules are drawn.",
+    "evidence": {
+      "windows_small": "No window symbols on the plan and no window schedule printed, so none counted.",
+      "windows_large": "No windows shown and no schedule, so none counted.",
+      "patio_doors": "No patio slider or French door symbols are drawn.",
+      "exterior_doors": "The exterior walls are continuous with no door openings or swings.",
+      "interior_doors": "The interior partitions have no door openings or swing arcs, so none counted.",
+      "garage_doors": "No garage is shown on the plan."
+    }
+  },
+  "sheet": "A-101 FIRST FLOOR PLAN"
+}

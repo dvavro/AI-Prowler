@@ -1,0 +1,144 @@
+{
+  "feature": "inspector",
+  "trade": "hvac",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force at this address and any local amendments",
+        "code_ref": "Florida Building Code 8th Ed. (2023): Mechanical, Energy Conservation",
+        "status": "flag",
+        "note": "Florida has a statewide code. This review uses the Florida Mechanical Code 8th Edition and the Florida Energy Conservation Code 8th Edition, which is based on the IECC. The edition that governs is set by the permit application date. Local amendments, if any, are adopted by the City of New Smyrna Beach or Volusia County. Confirm the edition and any local amendments with the building department.",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_climate_zone",
+        "description": "Energy code climate zone for the county",
+        "code_ref": "IECC Table R301.1 (as adopted in Florida)",
+        "status": "pass",
+        "note": "Volusia County is in climate zone 2A (hot-humid). The duct insulation, duct leakage and ventilation items below use this zone. The zip code is assigned to the county at its center, so verify the county if the address is near a county line.",
+        "suggested_action": null
+      },
+      {
+        "id": "sizing",
+        "description": "Equipment sized from a Manual J load calculation (Manual S selection)",
+        "code_ref": "M1401.3",
+        "status": "flag",
+        "note": "The 4-ton size appears to come from the 500 sq ft per ton rule (1800 / 500 = 3.6, rounded up). That is not a Manual J calculation. No Manual J or Manual S documentation is on the estimate. Provide a Manual J load calculation for 2A conditions and confirm the equipment selection against it.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Manual J load calculation and Manual S equipment selection report (not in price book; add as a line item)"
+        }
+      },
+      {
+        "id": "condensate_disposal",
+        "description": "Condensate drains to an approved point, 3/4 in minimum, sloped to drain",
+        "code_ref": "IMC 307.2.1, 307.2.2",
+        "status": "flag",
+        "note": "The estimate has no condensate drain line item. Install labor may cover it, but it is not stated. Confirm a 3/4 in minimum drain, sloped, running to an approved termination point.",
+        "suggested_action": {
+          "price_key": "hv_labor_hr",
+          "quantity": 2,
+          "unit": "hr",
+          "description": "Install 3/4 in condensate drain to approved point, sloped to drain"
+        }
+      },
+      {
+        "id": "condensate_overflow",
+        "description": "Secondary drain or overflow shutoff switch on the condensate pan",
+        "code_ref": "IMC 307.2.3",
+        "status": "missing",
+        "note": "No secondary drain pan, secondary drain or float/overflow shutoff switch is on the estimate. One of these is required with the new air handler.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Condensate overflow shutoff (float) switch and/or secondary drain pan (not in price book; add as a line item)"
+        }
+      },
+      {
+        "id": "duct_insulation",
+        "description": "Ducts outside the conditioned space insulated per the energy code",
+        "code_ref": "IECC R403.3",
+        "status": "flag",
+        "note": "The existing ducts are being reused. The estimate does not say where they run or what their insulation level is. In climate zone 2A, ducts in unconditioned attics generally need R-8 and other ducts R-6. Inspect the existing ducts and repair or replace any insulation that is missing or damaged. Verify with the AHJ how the code applies to a replacement that reuses ducts.",
+        "suggested_action": null
+      },
+      {
+        "id": "duct_leakage",
+        "description": "Duct leakage tested: 4 cfm per 100 sq ft or less with the air handler installed",
+        "code_ref": "IECC R403.3",
+        "status": "flag",
+        "note": "The estimate has no duct sealing and no duct leakage test. The existing ducts are reused, and their leakage is unknown. Verify with the AHJ whether a test is required for a replacement of this kind. If it is, add duct sealing and a leakage test. Duct sealing is suggested here as a starting point.",
+        "suggested_action": {
+          "price_key": "hv_seal_sqft",
+          "quantity": 1800,
+          "unit": "sqft",
+          "description": "Seal existing ducts and test leakage after air handler installation"
+        }
+      },
+      {
+        "id": "ventilation",
+        "description": "Whole-house mechanical ventilation provided",
+        "code_ref": "IECC R403.6",
+        "status": "flag",
+        "note": "The estimate includes no mechanical ventilation component. Whether a replacement in an existing home must add whole-house ventilation depends on the adopted code and any local amendment. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "If the address is inside city limits, the likely office is the City of New Smyrna Beach building/permitting department. Otherwise it is the Volusia County permitting office. Zip 32168 may include both city and unincorporated areas, so confirm whether 1500 Shadow Pines Dr is in or out of city limits.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "A building permit is required for this work before it starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "pass",
+        "note": "A mechanical permit line is on the estimate. Replacing the heat pump and air handler normally requires a permit. Pull it before work starts.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "Equipment replacement is generally not exempt, but exemptions can be adopted locally. Verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee is on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "flag",
+        "note": "The permit line on the estimate is a sample price. The actual fee comes from the permitting office's fee schedule, so confirm it with that office. The estimate has no inspection line either, because 0 inspections are scheduled. Confirm with the office whether inspection fees are separate.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or by the owner as an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "The estimate does not name the licensed mechanical/HVAC contractor or license number who will pull the permit. Confirm that a Florida-licensed contractor pulls it. An owner-builder exemption has conditions that the permitting office must confirm.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "A Notice of Commencement is needed only when the contract exceeds the statutory threshold, and the threshold for HVAC replacement may differ. Compare the contract total with the current threshold and ask the permitting office or the county Clerk of Court whether an NOC applies.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "feature": "autorun",
+  "trade": "steel",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "103dd2be4dbc45c51d8ec563ba8ca7c915c10e4bc3f2f16bef3823f5912b18a7",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "steel_sheet_id": 2,
+    "members": [],
+    "deck": [],
+    "confidence": 0.93,
+    "notes": "S-201 is a wood framing plan (2X6 studs @ 16\" O.C.) with only overall dimensions 40'-0\" x 28'-0\" and room labels; no steel beams, columns, marks, sizes or metal deck are shown.",
+    "evidence": {
+      "beam_lf": "No steel beams marked or scheduled; walls are drawn as double lines with a 2X6 stud note only.",
+      "column_lf": "No steel columns shown or scheduled.",
+      "deck_sqft": "No metal deck areas shown; the 40'-0\" and 28'-0\" dimensions are overall building dimensions, not deck."
+    }
+  },
+  "sheet": "S-201 FRAMING PLAN"
+}

@@ -95,9 +95,8 @@ def test_bad_settings_are_a_400(call, job):                                     
     assert r.status == 400 and "ceiling ft" in r.json()["message"]
 
 
-def test_a_reviewer_sees_it_but_cannot_run_it(call, job, session_for):                    # WRW-03
+def test_field_crew_cannot_open_the_wiring_run(call, job, session_for):                    # WRW-03
     auth.configure(mode="server")
-    h = session_for("reviewer")
-    r = call("GET", f"{API}/wiring/{job}", headers=h)
-    assert r.status == 200 and r.json()["can_run"] is False
+    h = session_for("field")
+    assert call("GET", f"{API}/wiring/{job}", headers=h).status == 403  # the Measure screen is not for field crew
     assert call("POST", f"{API}/wiring/{job}", {}, headers=h).status == 403

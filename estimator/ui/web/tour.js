@@ -40,6 +40,17 @@ const TOURS = [
     { sel: "#filter-text", title: "Find by name",
       body: "Type a few letters of the customer or address to narrow the list." },
   ]},
+  // 2026-12-05 (human-style step 5, H2): the Company assemblies screen had 🎓 Show me this screen but no walkthrough.
+  { id: "assemblies", title: "Company assemblies", steps: [
+    { sel: "#asm-new", title: "Make your own",
+      body: "＋ New assembly… opens a form: the questions it asks (a length, a count…) and the lines it makes from your price book. No formulas to learn — click a question to put it in a quantity." },
+    { sel: "#asm-list", title: "Yours",
+      body: "Your assemblies. Open one to see what it makes, edit it (each save is a new version) or archive it." },
+    { sel: "#asm-starters", title: "Starter kits",
+      body: "Ready-made assemblies to copy and make your own — change the items to the ones you buy and the amounts to how your crew works." },
+    { sel: "#nav a[data-screen=\"projects\"]", title: "Use one on a job",
+      body: "On a project, 🧩 Add an assembly puts its lines on the estimate; Quick estimate lists them under \"Your assemblies\", and the Director offers one when a request matches it." },
+  ]},
   { id: "project", title: "Project page", steps: [
     { sel: "#project-estimate", title: "Open the estimate",
       body: "🧮 Open the estimate shows every trade, line and total, and which measurements each line came from." },
@@ -263,7 +274,8 @@ const TOUR_SCREEN = { quick: "quick", jobs: "jobs", dashboard: "dashboard", proj
   symbol_library: "symbol_library", agents: "agents", reports: "reports", settings: "settings", help: "help" };
 const TOUR_PAGE = { project: "project", quick: "quick", jobs: "jobs", job: "job", bid: "bid",
   plan_set: "plan_set", sheet: "sheet", takeoff: "takeoff", estimate: "estimate",
-  symbol_review: "symbol_review", quantities: "quantities", revision: "revision", mobile_reviews: "mobile" };
+  symbol_review: "symbol_review", quantities: "quantities", revision: "revision", mobile_reviews: "mobile",
+  assemblies: "assemblies" };
 function tourIdForPage() {
   if (state.page) return TOUR_PAGE[state.page] || null;
   return TOUR_SCREEN[state.screen] || null;
@@ -307,7 +319,14 @@ async function startTour(id) {
     tourShow(0);
     return;
   }
-  tourCurrent = { def: def, step: 0, practiceId: null };
+  // 2026-12-05 (human-style step 5, H1): only the steps whose control is on this screen now. Skipped steps still counted
+  // ("Step 1 of 5", then "Step 3 of 5"), and ← Back onto a skipped step jumped forward again, so Back seemed broken.
+  const steps = def.steps.filter(s => s.go || !s.sel || document.querySelector(s.sel));
+  if (!steps.length) {
+    toast("That walkthrough's controls aren't on this screen. Open its screen and click 🎓 Show me this screen.");
+    return;
+  }
+  tourCurrent = { def: Object.assign({}, def, { steps }), step: 0, practiceId: null };
   tourShow(0);
 }
 

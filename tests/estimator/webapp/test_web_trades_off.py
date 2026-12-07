@@ -83,8 +83,8 @@ def test_services_switch_off_too(call, db):                                   # 
     assert r["job"]["lane"] is None and "switched off" in r["next_step"]["say"]
     assert "pressure_washing" not in r["next_step"]["ask"]
     assert engine.start(db, CTX, "clean my windows", registry=REG)["job"]["module_id"] == "window_cleaning"
-    with pytest.raises(PermissionDenied, match="only the owner"):
-        agent_manager.set_offered(db, RequestContext(user_id="o", role="office"), "window_cleaning", False, REG)
+    with pytest.raises(PermissionDenied, match="only the owner, a manager or a staff member"):
+        agent_manager.set_offered(db, RequestContext(user_id="o", role="field"), "window_cleaning", False, REG)
     agent_manager.set_offered(db, CTX, "pressure_washing", True, REG)
     db.commit()
     assert "pressure_washing" in {m["id"] for m in call("GET", f"{API}/modules?path=quick").json()["modules"]}

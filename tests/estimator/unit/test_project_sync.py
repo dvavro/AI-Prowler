@@ -14,7 +14,7 @@ from estimator.estimating import service
 
 NOW = "2026-11-12T12:00:00+00:00"
 PC = personal_context()
-SERVER = RequestContext(company_id="acme", user_id="dana", role="estimator", mode="server")
+SERVER = RequestContext(company_id="acme", user_id="dana", role="manager", mode="server")
 
 
 def _ins(db, sql, args=()):
@@ -185,7 +185,7 @@ def test_who_may_send_and_receive(db, seeded):
         project_sync.build_bundle(db, field, seeded["estimate_id"])
     built = project_sync.build_bundle(db, PC, seeded["estimate_id"])
     with pytest.raises(PermissionDenied):
-        project_sync.receive_bundle(db, RequestContext(company_id="acme", user_id="x", role="reviewer"), built["path"])
+        project_sync.receive_bundle(db, RequestContext(company_id="acme", user_id="x", role="field"), built["path"])
 
 
 def test_bad_files_are_refused(db, seeded, tmp_path):

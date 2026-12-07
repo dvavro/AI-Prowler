@@ -30,6 +30,7 @@ class Price:
     is_sample: bool
     effective_date: str
     module_id: str | None = None       # the trade this price belongs to, when it has one
+    supplier: str | None = None        # where the price came from (supplier, and the page or quote it was found on)
 
 
 def _now() -> str:
@@ -39,26 +40,29 @@ def _now() -> str:
 def get_price(conn: sqlite3.Connection, company_id: str, price_key: str, as_of: str | None = None) -> Price | None:
     as_of = as_of or date.today().isoformat()
     row = conn.execute(
-        "SELECT price_key, description, kind, unit, cost_cents, is_sample, effective_date, module_id FROM price_book"
-        " WHERE company_id = ? AND price_key = ? AND effective_date <= ?"
+        "SELECT price_key, description, kind, unit, cost_cents, is_sample, effective_date, module_id, supplier"
+        " FROM price_book WHERE company_id = ? AND price_key = ? AND effective_date <= ?"
         " ORDER BY effective_date DESC, id DESC LIMIT 1",
         (company_id, price_key, as_of),
     ).fetchone()
     if row is None:
         return None
     return Price(row["price_key"], row["description"], row["kind"], row["unit"], int(row["cost_cents"]),
-                 bool(row["is_sample"]), row["effective_date"], module_id=row["module_id"])
+                 bool(row["is_sample"]), row["effective_date"], module_id=row["module_id"],
+                 supplier=row["supplier"])
 
 
 def set_price(conn: sqlite3.Connection, company_id: str, price_key: str, *, description: str, kind: str,
               unit: str, cost_cents: int, effective_date: str | None = None, actor: str = "owner",
-              is_sample: bool = False, module_id: str | None = None, clear_module_id: bool = False) -> Price:
+              is_sample: bool = False, module_id: str | None = None, clear_module_id: bool = False,
+              supplier: str | None = None) -> Price:
     """Add (or replace for the same date) a company price. Old dates stay for history.
 
     module_id is the trade the price belongs to; when given it is stored on the row.
     When omitted an existing row keeps its trade (a new row gets none). Pass
     clear_module_id=True to take the trade off the row (the price then shows only
-    under All trades).
+    under All trades). supplier, when given, records where the price came from;
+    when omitted a same-date row keeps its supplier and a new row has none.
     """
     if isinstance(cost_cents, bool) or not isinstance(cost_cents, int) or cost_cents < 0:
         raise ValueError("cost_cents must be non-negative integer cents")
@@ -74,6 +78,10 @@ def set_price(conn: sqlite3.Connection, company_id: str, price_key: str, *, desc
         cols.append("module_id")
         values.append(module_id)
         sets.append("module_id = excluded.module_id")
+    if supplier is not None:
+        cols.append("supplier")
+        values.append(supplier)
+        sets.append("supplier = excluded.supplier")
     conn.execute(
         f"INSERT INTO price_book ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
         " ON CONFLICT (company_id, price_key, effective_date) DO UPDATE SET " + ", ".join(sets),
@@ -137,27 +145,43 @@ def list_prices(conn, company_id: str, module_id: str | None = None, samples_onl
         if p is not None:
             rows.append({"price_key": key, "module_id": p.module_id or mod, "description": p.description,
                          "kind": p.kind, "unit": p.unit, "cost_cents": p.cost_cents, "sample": p.is_sample,
-                         "effective_date": p.effective_date, "source": "sample" if p.is_sample else "yours"})
+                         "effective_date": p.effective_date, "source": "sample" if p.is_sample else "yours",
+                         "supplier": p.supplier})
         elif sp is not None:
             rows.append({"price_key": key, "module_id": mod, "description": sp.description, "kind": sp.kind,
                          "unit": sp.unit, "cost_cents": sp.cost_cents, "sample": True, "effective_date": None,
-                         "source": "sample (not used yet)"})
+                         "source": "sample (not used yet)", "supplier": None})
     if samples_only:
         rows = [r for r in rows if r["sample"]]
     return {"ok": True, "count": len(rows), "prices": rows,
             "samples_left": sum(1 for r in rows if r["sample"])}
 
 
+def _supplier_text(supplier, source) -> str | None:
+    """'Home Depot (https://...)' - who sells it at this price, and where that was seen."""
+    s = str(supplier or "").strip()
+    u = str(source or "").strip()
+    if s and u:
+        return f"{s} ({u})"
+    return s or u or None
+
+
 def update_prices(conn, ctx, prices: dict, *, confirm: bool = False, effective_date: str | None = None,
-                  registry=None) -> dict:
-    """Set the company's own cost for one or more price keys (dollars as text, e.g. "0.18")."""
+                  supplier: str | None = None, source: str | None = None, registry=None) -> dict:
+    """Set the company's own cost for one or more price keys (dollars as text, e.g. "0.18").
+
+    A price can also be {"cost": "0.18", "supplier": "Home Depot", "source": "https://..."}
+    so a price found while shopping records where it came from; supplier and source
+    given to the call apply to every price that doesn't name its own.
+    """
     from estimator.core.units.money import cents_from_decimal, format_cents
     from estimator.errors import ConfirmationRequired, InvalidInput, NotFound, PermissionDenied
     from estimator.estimating import service
-    if ctx.role not in ("owner", "estimator"):
+    if ctx.role not in ("owner", "manager", "staff"):
         raise PermissionDenied(f"role '{ctx.role}' can't change prices", role=ctx.role)
     if not isinstance(prices, dict) or not prices:
-        raise InvalidInput('give prices as {"price_key": "dollars"}, e.g. {"pw_driveway_sqft": "0.18"}')
+        raise InvalidInput('give prices as {"price_key": "dollars"}, e.g. {"pw_driveway_sqft": "0.18"}, or '
+                           '{"price_key": {"cost": "0.18", "supplier": "...", "source": "..."}}')
     if effective_date:
         try:
             date.fromisoformat(effective_date)
@@ -169,6 +193,13 @@ def update_prices(conn, ctx, prices: dict, *, confirm: bool = False, effective_d
         cur = get_price(conn, ctx.company_id, key)
         if cur is None and key not in defaults:
             raise NotFound(f"no price called '{key}'; use pricebook_get to see the names", price_key=key)
+        row_supplier = _supplier_text(supplier, source)
+        if isinstance(dollars, dict):
+            if "cost" not in dollars:
+                raise InvalidInput(f"price for '{key}' needs a cost, e.g. {{\"cost\": \"0.18\"}}", price_key=key)
+            if dollars.get("supplier") or dollars.get("source"):
+                row_supplier = _supplier_text(dollars.get("supplier") or supplier, dollars.get("source") or source)
+            dollars = dollars["cost"]
         if isinstance(dollars, float):
             dollars = repr(dollars)
         try:
@@ -180,8 +211,10 @@ def update_prices(conn, ctx, prices: dict, *, confirm: bool = False, effective_d
         base = cur or defaults[key][1]
         changes.append({"price_key": key, "description": base.description.replace(" (sample)", ""), "kind": base.kind,
                         "unit": base.unit, "old_cents": base.cost_cents, "new_cents": cents,
-                        "was_sample": True if cur is None else cur.is_sample})
+                        "was_sample": True if cur is None else cur.is_sample, "supplier": row_supplier,
+                        "old_supplier": None if cur is None else cur.supplier})
     summary = "; ".join(f"{c['price_key']}: {format_cents(c['old_cents'])} → {format_cents(c['new_cents'])} per {c['unit']}"
+                        + (f" from {c['supplier']}" if c["supplier"] else "")
                         for c in changes)
     if not confirm:
         raise ConfirmationRequired(f"Change these prices? {summary}. Call again with confirm=true once the user says yes.",
@@ -189,7 +222,8 @@ def update_prices(conn, ctx, prices: dict, *, confirm: bool = False, effective_d
     with service.transaction(conn):
         for c in changes:
             set_price(conn, ctx.company_id, c["price_key"], description=c["description"], kind=c["kind"],
-                      unit=c["unit"], cost_cents=c["new_cents"], effective_date=effective_date, actor=ctx.actor)
+                      unit=c["unit"], cost_cents=c["new_cents"], effective_date=effective_date, actor=ctx.actor,
+                      supplier=c["supplier"])
         service._log(conn, ctx, None, "prices_changed", {"changes": changes, "effective_date": effective_date})
     return {"ok": True, "changed": changes, "summary": summary,
             "note": "New prices apply to new and re-priced estimates; bids already made keep their prices."}
@@ -225,7 +259,7 @@ def update_price_details(conn, ctx, price_key: str, *, description: str | None =
     from estimator.core.units.money import cents_from_decimal, format_cents
     from estimator.errors import ConfirmationRequired, InvalidInput, NotFound, PermissionDenied
     from estimator.estimating import service
-    if ctx.role not in ("owner", "estimator"):
+    if ctx.role not in ("owner", "manager", "staff"):
         raise PermissionDenied(f"role '{ctx.role}' can't change prices", role=ctx.role)
     if effective_date:
         try:
@@ -307,7 +341,7 @@ def remove_price(conn, ctx, price_key: str, *, confirm: bool = False, registry=N
     """
     from estimator.errors import ConfirmationRequired, NotFound, PermissionDenied
     from estimator.estimating import service
-    if ctx.role not in ("owner", "estimator"):
+    if ctx.role not in ("owner", "manager", "staff"):
         raise PermissionDenied(f"role '{ctx.role}' can't change prices", role=ctx.role)
     cur = get_price(conn, ctx.company_id, price_key)
     if cur is None:

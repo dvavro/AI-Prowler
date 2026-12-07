@@ -35,6 +35,7 @@ questions:
       - {value: large, label: "Large (1/2 to 1 acre)", factor: "3"}
       - {value: xlarge, label: "Extra large (over 1 acre)", factor: "4"}
   - id: exact_size
+    more: true
     label: "Exact size (optional)"
     type: number
     default: 0
@@ -42,6 +43,7 @@ questions:
     max: 2000000
     help: "For big or commercial properties. Leave at 0 to use the yard size above. If you type a size here, Yard size is ignored (except No mowing), and the price is figured per 1,000 sq ft, getting cheaper per acre as the property gets bigger."
   - id: exact_unit
+    more: true
     label: "Exact size unit"
     type: choice
     default: sqft
@@ -59,7 +61,7 @@ questions:
       - {value: biweekly, label: "Every 2 weeks (2 visits a month)", factor: "2"}
       - {value: monthly, label: "Monthly (1 visit)", factor: "1"}
   - {id: edging, label: "Edging each visit?", type: boolean, default: false, help: "Clean edges along sidewalks, driveway and beds with a string trimmer or edger."}
-  - {id: edge_ft, label: "Edging length (optional)", type: number, unit: ft, default: 0, min: 0, max: 50000, help: "For big properties. Leave at 0 for a normal yard (flat price per visit). If you type the feet of edging, it's priced per 100 ft each visit."}
+  - {id: edge_ft, more: true, label: "Edging length (optional)", type: number, unit: ft, default: 0, min: 0, max: 50000, help: "For big properties. Leave at 0 for a normal yard (flat price per visit). If you type the feet of edging, it's priced per 100 ft each visit."}
   - id: hedges
     label: "Hedge and shrub trimming (monthly)"
     type: choice
@@ -71,7 +73,7 @@ questions:
       - {value: full, label: "Full yard", factor: "2"}
       - {value: ft_low, label: "By the foot, under 6 ft tall", factor: "3"}
       - {value: ft_tall, label: "By the foot, over 6 ft tall", factor: "4"}
-  - {id: hedge_ft, label: "Hedge length", type: number, unit: ft, default: 0, min: 0, max: 20000, help: "Only for the By the foot hedge choices. Measure the length of the hedge row in feet."}
+  - {id: hedge_ft, more: true, label: "Hedge length", type: number, unit: ft, default: 0, min: 0, max: 20000, help: "Only for the By the foot hedge choices. Measure the length of the hedge row in feet."}
   - id: beds
     label: "Flower bed weeding (monthly)"
     type: choice
@@ -81,9 +83,10 @@ questions:
       - {value: none, label: "None", factor: "0"}
       - {value: small, label: "Small beds", factor: "1"}
       - {value: large, label: "Large beds", factor: "2"}
-  - {id: leaf_cleanup, label: "One-time leaf cleanup?", type: boolean, default: false, help: "Rake, blow and haul away leaves once. Priced by yard size."}
+  - {id: leaf_cleanup, more: true, label: "One-time leaf cleanup?", type: boolean, default: false, help: "Rake, blow and haul away leaves once. Priced by yard size."}
   # --- Desert / regional add-ons ---
   - id: rock_area
+    more: true
     label: "Rock / desert yard upkeep"
     type: choice
     default: none
@@ -103,8 +106,9 @@ questions:
       - {value: small, label: "Small area", factor: "1"}
       - {value: standard, label: "Standard area", factor: "2"}
       - {value: large, label: "Large area", factor: "3"}
-  - {id: irrigation_check, label: "Irrigation / drip check (monthly)?", type: boolean, default: false, help: "Check drip lines and sprinklers for leaks, fix clogged emitters and set the timer for the season. Bigger repairs are quoted separately."}
+  - {id: irrigation_check, more: true, label: "Irrigation / drip check (monthly)?", type: boolean, default: false, help: "Check drip lines and sprinklers for leaks, fix clogged emitters and set the timer for the season. Bigger repairs are quoted separately."}
   - id: palm_height
+    more: true
     label: "Palm tree trimming (one time)"
     type: choice
     default: none
@@ -115,11 +119,11 @@ questions:
       - {value: mid, label: "20 to 40 ft", factor: "2"}
       - {value: from40to60, label: "40 to 60 ft", factor: "3"}
       - {value: over60, label: "Over 60 ft (lift or climber)", factor: "4"}
-  - {id: palm_qty, label: "Palm trees", type: integer, default: 1, min: 1, max: 200, help: "How many palms to trim. Only used when a palm height is picked."}
-  - {id: trees_qty, label: "Other trees to prune (one time)", type: integer, default: 0, min: 0, max: 200, help: "Citrus, mesquite, palo verde and other yard trees under about 25 ft. Bigger trees need a tree service quote."}
-  - {id: overseed, label: "Winter rye overseeding (one time)?", type: boolean, default: false, help: "Fall seeding of winter rye grass so the lawn stays green in winter. Grass lawns only, done in the fall when nights cool down. Priced by yard size."}
+  - {id: palm_qty, more: true, label: "Palm trees", type: integer, default: 1, min: 1, max: 200, help: "How many palms to trim. Only used when a palm height is picked."}
+  - {id: trees_qty, more: true, label: "Other trees to prune (one time)", type: integer, default: 0, min: 0, max: 200, help: "Citrus, mesquite, palo verde and other yard trees under about 25 ft. Bigger trees need a tree service quote."}
+  - {id: overseed, more: true, label: "Winter rye overseeding (one time)?", type: boolean, default: false, help: "Fall seeding of winter rye grass so the lawn stays green in winter. Grass lawns only, done in the fall when nights cool down. Priced by yard size."}
   - {id: green_waste, label: "Green waste haul-away (monthly)?", type: boolean, default: false, help: "Haul away trimmings and clippings when it's more than the customer's green bin can hold."}
-  - {id: hard_access, label: "Steep slope or hard access?", type: boolean, default: false, help: "Hillside yard, narrow side gates, lots of steps or obstacles. Adds a little to each visit for the extra time."}
+  - {id: hard_access, more: true, label: "Steep slope or hard access?", type: boolean, default: false, help: "Hillside yard, narrow side gates, lots of steps or obstacles. Adds a little to each visit for the extra time."}
 lines:
   # Yard-size tiers: flat price per visit.
   - {id: mow_small, description: "Mowing, small yard (per visit)", kind: other, unit: ea, quantity: "visits", price_key: lm_mow_small_ea, when: "yard_size == 1 and exact_size == 0"}

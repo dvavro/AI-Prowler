@@ -1,0 +1,131 @@
+{
+  "feature": "inspector",
+  "trade": "excavation",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "e6bde82aa3e74be919df555b2b0b7be679bc1ec4f3e1d07ac52f7697ffaa4790",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "checklist": [
+      {
+        "id": "jurisdiction_codes",
+        "description": "Code editions in force for this trade at this address, with local amendments",
+        "code_ref": "State / local adoption",
+        "status": "flag",
+        "note": "Florida has a statewide code. The request names the Florida Building Code 8th Edition (2023), including the Building and Residential volumes, and the edition is set by the permit application date. Excavation safety falls under OSHA 29 CFR 1926 Subpart P, and utility locating under Ch. 556, F.S. Whether the City of New Smyrna Beach (or Volusia County if the address is unincorporated) has local amendments or a grading, drainage or tree ordinance must be confirmed with the building department.",
+        "suggested_action": null
+      },
+      {
+        "id": "jurisdiction_design_loads",
+        "description": "Design criteria for the location (wind, wind-borne debris region, snow, frost, seismic)",
+        "code_ref": "IRC Table R301.2",
+        "status": "flag",
+        "note": "Typical values for coastal Volusia County (verify with the AHJ): ultimate design wind speed roughly 130-150 mph depending on risk category and exact site, and likely inside the wind-borne debris (hurricane) region. Ground snow load is 0 psf, frost depth is 0 (no frost-depth requirement), and seismic design category is A. Confirm the values and the flood zone with the building department. Flood zone and coastal setback rules may affect grading and fill near the water.",
+        "suggested_action": null
+      },
+      {
+        "id": "utility_locate",
+        "description": "Utilities located and marked through Sunshine 811 before digging",
+        "code_ref": "State one-call law (Ch. 556, F.S.)",
+        "status": "missing",
+        "note": "The estimate digs 200 bank cuyd with no locate request or note. Florida requires notice to Sunshine State One Call of Florida (811) before excavating. The notice period is typically 2 full business days, so confirm the current rule and ticket validity. The price book has no locate item. Add a no-cost line or note to the estimate showing the 811 ticket number and date before the machine is mobilized.",
+        "suggested_action": {
+          "price_key": "",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "811 locate request and ticket note (no price-book item; add a locate/coordination line or a note on the estimate)"
+        }
+      },
+      {
+        "id": "trench_protection",
+        "description": "Trenches 5 ft deep or more protected by sloping, shoring or a trench box",
+        "code_ref": "OSHA 29 CFR 1926.652",
+        "status": "flag",
+        "note": "No trenching is on the estimate. The 200 cuyd dig depth is not stated. If any part of the excavation reaches 5 ft and workers enter it, sloping, shoring or a trench box is required, along with a competent person. Confirm the depth and add protection costs if needed. The price book has no shoring item.",
+        "suggested_action": null
+      },
+      {
+        "id": "grade_away",
+        "description": "Finished grade falls at least 6 in within the first 10 ft away from the foundation",
+        "code_ref": "FBC-Residential R401.3",
+        "status": "flag",
+        "note": "Fine grading is 0 and no finish grading or backfill is priced. The estimate does not show how drainage away from the foundation will be achieved. Confirm who will do the final grade, and add fine grading once the area is known. Lot drainage rules, and any impervious-area or swale rules, depend on the local ordinance, so verify with the AHJ.",
+        "suggested_action": null
+      },
+      {
+        "id": "fill_compaction",
+        "description": "Fill under footings and slabs placed and compacted in lifts",
+        "code_ref": "FBC-Residential R401.2",
+        "status": "pass",
+        "note": "No fill is on the estimate (fill 0), and all the dug dirt is hauled off, so this does not apply as written. If any fill or backfill will support a footing or slab, add placement and compaction in lifts.",
+        "suggested_action": null
+      },
+      {
+        "id": "stormwater_permit",
+        "description": "Construction stormwater permit and erosion control where an acre or more is disturbed",
+        "code_ref": "Clean Water Act NPDES (EPA Construction General Permit)",
+        "status": "flag",
+        "note": "The disturbed area is not stated, and the job likely disturbs well under 1 acre. Silt fence is 0. Florida's stormwater program (FDEP NPDES) and local rules may set lower thresholds or require erosion and sediment control on any site work. Also check St. Johns River Water Management District rules. Confirm with the city or county. Add silt fence if the AHJ requires perimeter erosion control; the quantity depends on the site.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_authority",
+        "description": "Permitting office for this zip code",
+        "code_ref": "FBC-B 105",
+        "status": "flag",
+        "note": "The likely office is the City of New Smyrna Beach Building/Permitting Department if the address is inside city limits. If it is in unincorporated Volusia County, the Volusia County permitting office handles it. Zip 32168 may include both, so confirm the address's jurisdiction. The county was set from the zip code center, so confirm if the address is near the county line.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_required",
+        "description": "Building permit required before work starts",
+        "code_ref": "FBC-B 105.1",
+        "status": "missing",
+        "note": "The estimate says no permit will be pulled, and it has no permit line. Excavating and hauling 200 cuyd, probably for a foundation or similar structure, will likely need a permit, or be covered under the permit for the structure. Confirm with the AHJ whether a separate grading or site permit is needed.",
+        "suggested_action": {
+          "price_key": "ex_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Grading or site permit (confirm with the AHJ whether needed)"
+        }
+      },
+      {
+        "id": "permit_exemption",
+        "description": "Whether this work is exempt from a permit here",
+        "code_ref": "FBC-B 105.2",
+        "status": "flag",
+        "note": "The state's exempt list in FBC-B 105.2 is narrow. Any local exemption for earthwork, grading or hauling depends on the city's or county's adopted ordinance. Do not assume exemption. Verify with the AHJ (the building department, and the engineering or stormwater office) before starting.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_fee",
+        "description": "Permit fee on the estimate when a permit is needed",
+        "code_ref": "Local fee schedule",
+        "status": "missing",
+        "note": "No permit fee is on the estimate. The fee comes from the jurisdiction's fee schedule, so ask the permitting office. The price-book item is a sample price only, so replace it with the actual fee.",
+        "suggested_action": {
+          "price_key": "ex_permit_ea",
+          "quantity": 1,
+          "unit": "ea",
+          "description": "Grading or site permit fee (sample price; use the jurisdiction's actual fee)"
+        }
+      },
+      {
+        "id": "permit_contractor",
+        "description": "Permit pulled by a licensed contractor or an owner-builder",
+        "code_ref": "F.S. 489.103",
+        "status": "flag",
+        "note": "Not stated on the estimate. The permit must be pulled by a contractor properly licensed or registered for this work, or by the owner as an owner-builder where the owner-builder exemption applies. Confirm the license class required for excavation and site work, and the license number, with the permitting office and the Florida DBPR.",
+        "suggested_action": null
+      },
+      {
+        "id": "permit_noc",
+        "description": "Notice of Commencement recorded and posted when the contract is over the statutory amount",
+        "code_ref": "F.S. 713.13",
+        "status": "flag",
+        "note": "The contract total is not shown. If a permit is required and the contract exceeds the statutory threshold, a Notice of Commencement must be recorded with the Volusia County Clerk (Official Records) and posted at the site before the first inspection, and some offices want it before the permit is issued. Confirm the current threshold and who records the NOC (usually the owner or the general contractor) with the permitting office.",
+        "suggested_action": null
+      }
+    ]
+  }
+}

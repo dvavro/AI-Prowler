@@ -741,6 +741,13 @@ MILES_HELP = ("Also count any address within this many miles (straight line) of 
               "is still taken and you call the customer.")
 
 
+CLUSTER_HELP = ("Line up visits in the same area. When a customer gives their address (the booking page, or the phone "
+                "assistant), the days we already have a visit within this many miles (straight line) of them are offered "
+                "first - marked \"★ We're already in your area\" on the page, and offered first on the phone. If there's "
+                "no such day, every open time inside your service area is offered as usual. 0 = off (times in date "
+                "order). Uses the jobs' addresses in the Jobs app.")
+
+
 def parse_miles(text) -> int:
     """'25' / ' 25 mi' / '' -> 25 / 25 / 0 (desk_db checks 0–250)."""
     import re
@@ -1078,6 +1085,17 @@ def _build_webforms(app, f, db, edition):
     w3.pack(side="left", padx=(4, 0))
     for x in (w2, me, w3):
         _tooltip(x, MILES_HELP)
+    # 2026-12-03 (David): line up visits in the same area
+    r = ttk.Frame(paths); r.pack(fill="x", pady=(4, 0))
+    w5 = ttk.Label(r, text="Group visits: offer days we're already within", font=small)
+    w5.pack(side="left")
+    cluster = tk.StringVar(value=str(s.get("booking_cluster_miles", desk_db.SETTING_DEFAULTS["booking_cluster_miles"])))
+    ce = ttk.Spinbox(r, from_=0, to=100, textvariable=cluster, width=5)
+    ce.pack(side="left", padx=(4, 0))
+    w6 = ttk.Label(r, text="miles of the customer first  (0 = off)", font=small)
+    w6.pack(side="left", padx=(4, 0))
+    for x in (w5, ce, w6):
+        _tooltip(x, CLUSTER_HELP)
 
     # 2026-12-01 (David): every customer page links back to the company's own website
     r = ttk.Frame(paths); r.pack(fill="x", pady=(4, 0))
@@ -1116,6 +1134,8 @@ def _build_webforms(app, f, db, edition):
             ok, msg = set_one(db, "booking_area_zips", parse_zips(zips.get()), edition)
         if ok:
             ok, msg = set_one(db, "booking_area_miles", parse_miles(miles.get()), edition)
+        if ok:
+            ok, msg = set_one(db, "booking_cluster_miles", min(parse_miles(cluster.get()), 100), edition)
         if ok:
             ok, msg = save_booking_rules(db, {k: v.get() for k, v in rule_vars.items()}, edition)
         _say(app, ok, "Web form saved." if ok else msg)

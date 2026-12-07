@@ -1,0 +1,40 @@
+{
+  "feature": "autorun",
+  "trade": "demolition",
+  "date": "2026-12-06",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "b363ac5dca68a9b47c80a9d8cda1c7432e79884d96cde855603ba1a5bce4a05d",
+  "source": "Set B paid run 20261206_124532 (claude-sonnet-5-5); live reply, re-recorded 2026-12-06",
+  "reply": {
+    "demolition_sheet_id": 1,
+    "rooms": [
+      {
+        "name": "Living",
+        "width_ft": "24'-0\"",
+        "length_ft": "18'-0\""
+      }
+    ],
+    "wall_runs": [
+      {
+        "name": "Wall between Living and Kitchen",
+        "length_ft": "24'-0\""
+      }
+    ],
+    "cabinet_runs": [],
+    "fixtures": 0,
+    "concrete_areas": [],
+    "structure_areas": [],
+    "confidence": 0.55,
+    "notes": "The plan prints no room width or length. The Living room 24'-0\" x 18'-0\" is inferred from the printed 432 SF flooring note and the drawn proportions, so treat it as a guess.",
+    "evidence": {
+      "interior_sqft": "The Living room is marked 'REMOVE FLOORING 432 SF' (the text overlaps the LIVING label). Its width and length are not printed; 24' x 18' = 432 SF fits the drawn proportions.",
+      "walls_lf": "'REMOVE WALL (24 LF)' is marked on the wall between Living and Kitchen. The demolition note says the same.",
+      "cabinets_lf": "Nothing is marked for cabinet removal.",
+      "fixtures": "No toilets, tubs or sinks are marked for removal.",
+      "flooring_sqft": "'REMOVE FLOORING 432 SF' is marked in the Living room only.",
+      "concrete_sqft": "No concrete is marked for removal.",
+      "structure_sqft": "No structure footprint is marked for demolition."
+    }
+  },
+  "sheet": "D-101 DEMOLITION PLAN"
+}

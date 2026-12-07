@@ -9,7 +9,7 @@
   GET  /wiring/defaults               the routing options: the company's saved defaults and the built-in ones
   POST /wiring/defaults               save routing options as the company's defaults: {"settings": {...}}
 
-Who: anyone who can open the Measure screen sees it; owners and estimators run it.
+Who: anyone who can open the Measure screen sees it; the owner, a manager or a staff member runs it.
 """
 from __future__ import annotations
 

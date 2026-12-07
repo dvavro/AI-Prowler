@@ -33,7 +33,7 @@ from estimator.agents import providers
 from estimator.errors import NotFound, PermissionDenied
 
 # The Agents screen's roles (estimator/api/nav.py): the AI Log page hangs off it.
-VIEW_ROLES = ("owner", "estimator")
+VIEW_ROLES = ("owner", "manager", "staff")
 
 # What one image reference carries. file_path stays server-side: the API serves
 # the bytes (image_file), the browser never sees the path. sent_max_px is set
@@ -50,7 +50,7 @@ def _now() -> str:
 
 def _can_view(ctx) -> None:
     if ctx.role not in VIEW_ROLES:
-        raise PermissionDenied("only the owner or an estimator can see the AI Log", role=ctx.role)
+        raise PermissionDenied("only the owner, a manager or a staff member can see the AI Log", role=ctx.role)
 
 
 def _image_ref(image: dict) -> dict:
@@ -133,8 +133,8 @@ def list_entries(conn, ctx, *, auto_run_id: int | None = None, task_id: int | No
 
 
 def get_entry(conn, ctx, entry_id: int) -> dict:
-    """One entry in full: the prompt, the images (with a URL for each), the raw
-    reply and the parsed result. The image file paths stay server-side."""
+    """One entry in full: the prompt, the images (with a URL for each one saved
+    on this PC), the raw reply and the parsed result. The image file paths stay server-side."""
     _can_view(ctx)
     row = conn.execute("SELECT * FROM ai_log WHERE id = ? AND company_id = ?",
                        (int(entry_id), ctx.company_id)).fetchone()
@@ -144,8 +144,13 @@ def get_entry(conn, ctx, entry_id: int) -> dict:
     out = _summary(row)
     images = []
     for i, img in enumerate(json.loads(row["images_json"] or "[]")):
-        images.append({k: v for k, v in img.items() if k != "file_path"} |
-                      {"image_url": f"/ai-log/{row['id']}/image/{i}"})
+        # 2026-12-06 (human-style test, AI Log walk): only an image actually saved on this PC gets a URL - a
+        # photo-fill image was never saved (photo_fill records {"kind": "photo"} only), so its URL 404'd and
+        # the page said "This image is no longer on this PC" for a picture that was never there.
+        out_img = {k: v for k, v in img.items() if k != "file_path"}
+        if img.get("file_path"):
+            out_img["image_url"] = f"/ai-log/{row['id']}/image/{i}"
+        images.append(out_img)
     out.update(system_prompt=row["system_prompt"], user_prompt=row["user_prompt"],
                images=images, response_text=row["response_text"],
                parsed=json.loads(row["parsed_json"]) if row["parsed_json"] else None)

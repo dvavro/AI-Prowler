@@ -114,11 +114,11 @@ def test_who_sees_what(call, job, session_for):                                 
     field = call("GET", f"{API}/mobile/reviews", headers=session_for("field")).json()
     assert {x["kind"] for x in field["items"]} == {"symbol"}                        # field: symbols, look only
     assert field["can"]["review_symbols"] is False and field["can"]["measurement"] is False
-    rev = call("GET", f"{API}/mobile/reviews", headers=session_for("reviewer")).json()
-    assert rev["can"]["review_symbols"] and rev["can"]["approve_measurements"] and rev["waiting"] == 8
-    # Office (the Jobs app's managers and staff) decide both, like reviewers (David, 2026-11-09).
-    off = call("GET", f"{API}/mobile/reviews", headers=session_for("office")).json()
-    assert off["can"]["review_symbols"] and off["can"]["approve_measurements"] and off["waiting"] == 8
+    staff = call("GET", f"{API}/mobile/reviews", headers=session_for("staff")).json()
+    assert staff["can"]["review_symbols"] and staff["can"]["approve_measurements"] and staff["waiting"] == 8
+    # Managers decide both too (David, 2026-12-07).
+    mgr = call("GET", f"{API}/mobile/reviews", headers=session_for("manager")).json()
+    assert mgr["can"]["review_symbols"] and mgr["can"]["approve_measurements"] and mgr["waiting"] == 8
     other = call("GET", f"{API}/mobile/reviews", headers=session_for("owner", company="acme")).json()
     assert other["waiting"] == 0 and other["items"] == []
 

@@ -14,7 +14,7 @@ from estimator.estimating import quick, service
 TITLE = "Practice: Garcia house"
 ROOF = {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural"}
 WASH = {"driveway_sqft": 900, "house_siding_sqft": 1800, "stories": 1}
-ROLES = ("owner", "estimator")
+ROLES = ("owner", "manager", "staff")
 
 
 def _existing(conn, ctx) -> list[int]:
