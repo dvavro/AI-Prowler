@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign up</title>
+<link rel="icon" href="/crm/icon-192.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; background: #0a0d14; color: #e6edf6;
+         min-height: 100vh; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 40px; display: grid; gap: 28px;
+          grid-template-columns: 1fr; align-items: start; }
+  @media (min-width: 820px) { .wrap { grid-template-columns: 1.1fr 1fr; padding-top: 56px; } }
+  .brand { display: flex; align-items: center; gap: 10px; color: #22d3ee; font-weight: 800; font-size: 14px;
+           letter-spacing: .06em; text-transform: uppercase; min-height: 32px; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .hero h1 { font-size: 34px; line-height: 1.15; margin: 14px 0 12px; }
+  .hero p { color: #b6c3d6; font-size: 17px; line-height: 1.5; margin: 0 0 12px; }
+  .hero ul { list-style: none; padding: 0; margin: 16px 0 0; }
+  .hero li { position: relative; padding: 8px 0 8px 34px; font-size: 16px; color: #dbe6f3; }
+  .hero li::before { content: "✓"; position: absolute; left: 0; top: 6px; width: 24px; height: 24px; border-radius: 50%;
+                     background: rgba(34, 211, 238, .15); color: #22d3ee; font-weight: 800; text-align: center; line-height: 24px; }
+  .card { width: 100%; background: #121826; border: 1px solid #243045; border-radius: 16px; padding: 22px 20px;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, .35); }
+  .card h2 { font-size: 20px; margin: 0 0 4px; }
+  .card p.sub { margin: 0 0 6px; color: #9fb0c8; font-size: 14px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 5px; }
+  label small { color: #7f8ea6; font-weight: 400; }
+  input, textarea { width: 100%; font: inherit; font-size: 16px; color: #e6edf6; background: #0d1320; border: 1px solid #2b3a52;
+                    border-radius: 10px; padding: 12px; }
+  input:focus, textarea:focus { outline: 2px solid #22d3ee; border-color: transparent; }
+  textarea { min-height: 84px; resize: vertical; }
+  .trap { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
+  button { margin-top: 18px; width: 100%; font: inherit; font-size: 17px; font-weight: 700; color: #04121a; background: #22d3ee;
+           border: 0; border-radius: 12px; padding: 15px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { margin-top: 12px; font-size: 14px; min-height: 18px; }
+  .msg.bad { color: #fca5a5; }
+  .done { text-align: center; padding: 26px 6px; }
+  .done .tick { font-size: 44px; color: #22d3ee; }
+  .note { margin-top: 14px; font-size: 12px; color: #7f8ea6; text-align: center; }
+  .foot { grid-column: 1 / -1; text-align: center; color: #5f6f88; font-size: 12px; }
+  .foot a, .site a { color: #22d3ee; }
+  .site { margin-top: 14px; font-size: 14px; }
+  .more { grid-column: 1 / -1; display: none; }
+  .more h2 { font-size: 22px; margin: 8px 0 14px; }
+  .more video { width: 100%; border-radius: 14px; border: 1px solid #243045; background: #000; }
+  .top-video { margin-top: 18px; }
+  .top-video video { display: block; aspect-ratio: 16 / 9; box-shadow: 0 16px 40px rgba(0, 0, 0, .4); }
+  .pics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .pics figure { margin: 0; background: #121826; border: 1px solid #243045; border-radius: 14px; overflow: hidden; }
+  .pics img { width: 100%; display: block; }
+  .pics figcaption { padding: 10px 12px; color: #b6c3d6; font-size: 14px; }
+  .who { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); list-style: none; padding: 0; margin: 0; }
+  .who li { background: #121826; border: 1px solid #243045; border-radius: 12px; padding: 14px; color: #dbe6f3; }
+  details { background: #121826; border: 1px solid #243045; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 700; }
+  details p { color: #b6c3d6; margin: 10px 0 2px; line-height: 1.5; white-space: pre-line; }
+  body.embed .hero, body.embed .foot, body.embed .more { display: none !important; }
+  body.embed .wrap { display: block; padding: 0; max-width: 520px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero" id="hero">
+    <div class="brand"><img id="logo" src="/crm/icon-192.png" alt="" onerror="this.remove()"><span id="biz"></span></div>
+    <h1 id="title">Loading…</h1>
+    <div id="intro"></div>
+    <div class="site" id="site"></div>
+    <div class="more top-video" id="videoBox"><video id="video" controls preload="metadata" playsinline></video></div>
+  </section>
+  <div class="card" id="card">
+    <h2 id="formTitle">Your details</h2>
+    <p class="sub" id="sub"></p>
+    <form id="form" novalidate style="display:none">
+      <label for="name">Your name</label>
+      <input id="name" name="name" maxlength="120" autocomplete="name" required>
+      <label for="company">Business name <small>(if you have one)</small></label>
+      <input id="company" name="company" maxlength="160" autocomplete="organization">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" maxlength="200" autocomplete="email" inputmode="email">
+      <label for="phone">Phone <small>(email or phone is fine)</small></label>
+      <input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel" inputmode="tel">
+      <label for="message" id="msgLabel">What kind of business do you run? <small>(optional)</small></label>
+      <textarea id="message" name="message" maxlength="1000"></textarea>
+      <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label>
+        <input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+      <button type="submit" id="send">Send</button>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      <div class="note">We only use your details to contact you about this. No spam.</div>
+    </form>
+  </div>
+  <section class="more" id="picsBox"><h2>A look inside</h2><div class="pics" id="pics"></div></section>
+  <section class="more" id="whoBox"><h2>Who it's for</h2><ul class="who" id="who"></ul></section>
+  <section class="more" id="faqBox"><h2>Questions</h2><div id="faq"></div></section>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+(function () {
+  var opened = Date.now();
+  var $ = function (id) { return document.getElementById(id); };
+  // Shown inside another web page (the "website code"): just the form.
+  try { if (window.self !== window.top || /[?&]embed=1/.test(location.search)) document.body.classList.add('embed'); } catch (e) { document.body.classList.add('embed'); }
+  function intro(text) {
+    // Plain text only (never HTML): paragraphs, and lines starting with "-" or "•" as a list.
+    var box = $('intro'), list = null;
+    box.textContent = '';
+    String(text || '').split('\n').forEach(function (line) {
+      var t = line.trim();
+      if (!t) { list = null; return; }
+      if (/^[-•*]\s*/.test(t)) {
+        if (!list) { list = document.createElement('ul'); box.appendChild(list); }
+        var li = document.createElement('li'); li.textContent = t.replace(/^[-•*]\s*/, ''); list.appendChild(li);
+      } else {
+        list = null;
+        var p = document.createElement('p'); p.textContent = t; box.appendChild(p);
+      }
+    });
+  }
+  function safe(u) { return /^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? String(u) : ''; }
+  function link(u, text) {
+    var a = document.createElement('a'); a.href = u; a.textContent = text; a.target = '_blank'; a.rel = 'noopener'; return a;
+  }
+  // The page's own extras (website, logo, video, pictures, who it's for, questions), typed in by this business.
+  function extras(p, business) {
+    if (safe(p.logo)) $('logo').src = p.logo;
+    if (safe(p.website)) {
+      var host = p.website.replace(/^https:\/\//, '').replace(/\/$/, '');
+      $('site').appendChild(link(p.website, 'Visit ' + host + ' ›'));
+      $('foot').textContent = '© ' + new Date().getFullYear() + ' ' + (business || host) + ' · ';
+      $('foot').appendChild(link(p.website, host));
+    }
+    if (safe(p.video)) { $('video').src = p.video; $('videoBox').style.display = 'block'; }
+    var pics = (p.pictures || []).filter(function (x) { return x && safe(x.url); });
+    if (pics.length) {
+      pics.forEach(function (x) {
+        var f = document.createElement('figure'), img = document.createElement('img');
+        img.src = x.url; img.alt = x.caption || ''; img.loading = 'lazy'; f.appendChild(img);
+        if (x.caption) { var c = document.createElement('figcaption'); c.textContent = x.caption; f.appendChild(c); }
+        $('pics').appendChild(f);
+      });
+      $('picsBox').style.display = 'block';
+    }
+    var who = (p.who || []).filter(Boolean);
+    if (who.length) {
+      who.forEach(function (w) { var li = document.createElement('li'); li.textContent = w; $('who').appendChild(li); });
+      $('whoBox').style.display = 'block';
+    }
+    var faq = (p.faq || []).filter(function (f) { return f && f.q && f.a; });
+    if (faq.length) {
+      faq.forEach(function (f) {
+        var d = document.createElement('details'), s = document.createElement('summary'), a = document.createElement('p');
+        s.textContent = f.q; a.textContent = f.a; d.appendChild(s); d.appendChild(a); $('faq').appendChild(d);
+      });
+      $('faqBox').style.display = 'block';
+    }
+  }
+  function off(text) {
+    $('title').textContent = 'Not taking sign-ups right now';
+    intro(text || 'Please check back later.');
+    $('card').style.display = 'none';
+  }
+  fetch('/crm/signup-info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.business) { $('biz').textContent = d.business; $('foot').textContent = '© ' + new Date().getFullYear() + ' ' + d.business; }
+    document.title = d.title + (d.business ? ' - ' + d.business : '');
+    if (!d.on) { off(); return; }
+    $('title').textContent = d.title;
+    intro(d.intro);
+    $('send').textContent = d.button;
+    $('formTitle').textContent = d.mode === 'trial' ? 'Start here' : 'Your details';
+    $('sub').textContent = d.mode === 'trial' ? 'It takes less than a minute.' : 'We will get back to you soon.';
+    if (d.mode !== 'trial') $('msgLabel').innerHTML = 'What can we help with? <small>(optional)</small>';
+    $('form').style.display = '';
+    extras(d.page || {}, d.business);
+  }).catch(function () { off('Please try again in a minute.'); });
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var data = { t: opened };
+    ['name', 'company', 'email', 'phone', 'message', 'website'].forEach(function (k) { data[k] = $(k).value; });
+    var m = $('msg');
+    if (!data.name.trim()) { m.className = 'msg bad'; m.textContent = 'Please type your name.'; $('name').focus(); return; }
+    if (!data.email.trim() && !data.phone.trim()) {
+      m.className = 'msg bad'; m.textContent = 'Please give an email or a phone number.'; $('email').focus(); return;
+    }
+    $('send').disabled = true; m.className = 'msg'; m.textContent = 'Sending…';
+    fetch('/crm/signup-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok) {
+          $('card').innerHTML = '<div class="done"><div class="tick">✓</div><h2>Thanks!</h2><p class="sub"></p></div>';
+          $('card').querySelector('.sub').textContent = d.message;
+        } else {
+          $('send').disabled = false; m.className = 'msg bad'; m.textContent = d.message || 'Please try again.';
+        }
+      })
+      .catch(function () { $('send').disabled = false; m.className = 'msg bad'; m.textContent = 'Could not send. Please try again.'; });
+  });
+})();
+</script>
+</body>
+</html>

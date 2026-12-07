@@ -781,6 +781,138 @@ def _patch_sw_cache_version(rel_path: str, pwa_root: str, body: bytes) -> bytes:
         return body
 
 
+# ── CRM app (PWA) at /crm/ — both modes (2026-12-06, Jamie) ──────────────────
+# Served from the crm\ folder next to this file, like /jobs/ from jobs\. That
+# folder also holds the CRM's Python code, so ONLY the app's own files below are
+# ever served (anything else under /crm/ gets the app page, or 404 for a file
+# name). The page itself needs no sign-in; it signs in with /pwa-token,
+# /pwa-login (server) or /pwa-verify (personal) and calls /pwa-api tool crm_app,
+# exactly like the Jobs app's CRM tab. Built by crm\build_crm_app.py.
+_CRM_APP_FILES = frozenset({"index.html", "manifest.json", "sw.js", "icon-192.png", "icon-512.png"})
+
+
+def _crm_app_route(path: str) -> bool:
+    return path == "/crm" or path.startswith("/crm/")
+
+
+async def _crm_signup_serve(path: str, scope, receive, send, _root: str) -> None:
+    """Public website sign-up form (2026-12-06, Jamie): /crm/signup (the page),
+    /crm/signup-info (business name + on/off, nothing else), /crm/signup-send
+    (POST JSON). No sign-in; crm\\crm_signup.py has the spam trap, the limits
+    and the off switch, and only ever answers with a thank-you."""
+    import json as _cs_json
+    import sys as _cs_sys
+
+    async def _out(status: int, body: bytes, ctype: bytes):
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [[b"content-type", ctype], [b"content-length", str(len(body)).encode()],
+                                [b"cache-control", b"no-store"], [b"x-content-type-options", b"nosniff"]]})
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    async def _json(status: int, obj: dict):
+        await _out(status, _cs_json.dumps(obj).encode(), b"application/json; charset=utf-8")
+
+    if _root not in _cs_sys.path:
+        _cs_sys.path.insert(0, _root)
+    import crm_signup as _cs
+    _method = (scope or {}).get("method", "GET").upper()
+    if path == "/crm/signup":
+        try:
+            with open(_os_path_join(_root, "signup.html"), "rb") as _f:
+                await _out(200, _f.read(), b"text/html; charset=utf-8")
+        except Exception as _cs_e:
+            _log.error("CRM sign-up page: %s", _cs_e)
+            await _out(404, b"Not Found", b"text/plain; charset=utf-8")
+        return
+    if path == "/crm/signup-info":
+        try:
+            await _json(200, _cs.page_info(_cs.db_path()))
+        except Exception as _cs_e:
+            _log.error("CRM sign-up info: %s", _cs_e)
+            await _json(200, {"on": False, "business": "", "mode": "lead", "title": "Sign up", "button": "Send"})
+        return
+    # /crm/signup-send
+    if _method != "POST" or receive is None:
+        await _json(405, {"ok": False, "message": "Use the form to sign up."})
+        return
+    _body, _more = b"", True
+    while _more:
+        _m = await receive()
+        if _m.get("type") != "http.request":
+            break
+        _body += _m.get("body", b"")
+        _more = _m.get("more_body", False)
+        if len(_body) > 8192:
+            await _json(413, {"ok": False, "message": "That is too long. Please keep it shorter."})
+            return
+    _hdrs = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in (scope or {}).get("headers", [])}
+    _visitor = (_hdrs.get("cf-connecting-ip") or _hdrs.get("x-forwarded-for", "").split(",")[0].strip()
+                or ((scope or {}).get("client") or ["?"])[0])
+    try:
+        _status, _ans = _cs.handle_json(_body, _visitor)
+    except Exception as _cs_e:
+        _log.error("CRM sign-up: %s", _cs_e)
+        _status, _ans = 200, {"ok": False, "message": "Something went wrong. Please try again later."}
+    _ans.pop("saved", None)
+    await _json(_status, _ans)
+
+
+def _os_path_join(*a):
+    import os as _opj
+    return _opj.path.join(*a)
+
+
+_CRM_SIGNUP_PATHS = frozenset({"/crm/signup", "/crm/signup-info", "/crm/signup-send"})
+
+
+async def _crm_app_serve(path: str, send, scope=None, receive=None) -> None:
+    import mimetypes as _ca_mt
+    import os as _ca_os
+
+    async def _plain(status: int, text: bytes, extra=None):
+        _h = [[b"content-type", b"text/plain; charset=utf-8"]] + (extra or [])
+        await send({"type": "http.response.start", "status": status, "headers": _h})
+        await send({"type": "http.response.body", "body": text, "more_body": False})
+
+    if path == "/crm":                                    # so the page's relative paths work
+        await _plain(301, b"Moved", [[b"location", b"/crm/"]])
+        return
+    _root = _ca_os.path.join(_ca_os.path.dirname(_ca_os.path.abspath(__file__)), "crm")
+    _p = path.split("?", 1)[0].rstrip("/")
+    if _p in _CRM_SIGNUP_PATHS:
+        await _crm_signup_serve(_p, scope, receive, send, _root)
+        return
+    _rel = path[len("/crm/"):].split("?", 1)[0].strip("/") or "index.html"
+    if _rel not in _CRM_APP_FILES:
+        if "." in _rel.rsplit("/", 1)[-1]:                # a file we do not serve (.py etc.)
+            await _plain(404, b"Not Found")
+            return
+        _rel = "index.html"                               # app address: give the app page
+    _fp = _ca_os.path.join(_root, _rel)
+    if not _ca_os.path.isfile(_fp):
+        await _plain(404, b"CRM app file not found")
+        return
+    try:
+        with open(_fp, "rb") as _f:
+            _body = _f.read()
+    except Exception as _ca_e:
+        _log.error("CRM app: file read error for %s — %s", _fp, _ca_e)
+        await _plain(500, b"Internal Server Error")
+        return
+    _body = _patch_sw_cache_version(_rel, _root, _body)
+    _ctype = "application/manifest+json" if _rel == "manifest.json" else (
+        _ca_mt.guess_type(_fp)[0] or "application/octet-stream")
+    if _ctype.startswith(("text/", "application/javascript")):
+        _ctype += "; charset=utf-8"
+    _headers = [[b"content-type", _ctype.encode()],
+                [b"content-length", str(len(_body)).encode()],
+                [b"cache-control", b"no-cache"]]
+    if _rel == "sw.js":
+        _headers.append([b"service-worker-allowed", b"/crm/"])
+    await send({"type": "http.response.start", "status": 200, "headers": _headers})
+    await send({"type": "http.response.body", "body": _body, "more_body": False})
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # HR MODULE — BACKEND ENGINE  (AI-Prowler HR — /hr/ PWA + /hr-api/*)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -34724,6 +34856,13 @@ def _run_server_mode(port: int, token: str,
                 await send({"type": "http.response.body", "body": _srv_body})
                 return
 
+            # ── CRM app (PWA), server mode (2026-12-06) — static page, no sign-in to
+            # load it; its calls go through /pwa-login + /pwa-api (crm_app) below.
+            # /crm/signup* is the public website sign-up form (crm_signup.py).
+            if _crm_app_route(path):
+                await _crm_app_serve(path, send, scope, receive)
+                return
+
             # ── Estimator web app + API, server mode (Coder 2 Sprint 3, 2026-11-08) ──
             # Everyone signs in (Estimator login with the AI-Prowler name + token, or the
             # Jobs app's access token); roles come from users.json (prowler_link).
@@ -35350,7 +35489,9 @@ def _run_server_mode(port: int, token: str,
                     }
 
                     _srv_pa_g = globals()
-                    if _srv_pa_tool not in _srv_pa_allowed or _srv_pa_tool not in _srv_pa_g:
+                    # CRM add-on (2026-12-05): crm_app (CRM phone screens) is allowed too.
+                    if ((_srv_pa_tool not in _srv_pa_allowed and _srv_pa_tool not in _CRM_PWA_TOOLS)
+                            or _srv_pa_tool not in _srv_pa_g):
                         await _send_json(send, 400,
                                           {"ok": False, "error": f"Unknown tool: {_srv_pa_tool}"})
                         return
@@ -37222,7 +37363,8 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                     # R-049: same Settings-panel rule as server mode's /pwa-api.
                     _pa_off = (_JOBS_APP_OFF_MESSAGE if _jobs_app_turned_off()
                                else _pwa_tool_disabled_message(_tool))
-                    if _tool not in _allowed_tools or _tool not in _g:
+                    # CRM add-on (2026-12-05): crm_app (CRM phone screens) is allowed too.
+                    if (_tool not in _allowed_tools and _tool not in _CRM_PWA_TOOLS) or _tool not in _g:
                         _resp = _json3.dumps({"ok": False, "error": f"Unknown tool: {_tool}"}).encode()
                         _status = 400
                     elif _pa_off:
@@ -37449,6 +37591,11 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                                 "more_body": False})
                 return
             # ── end PWA static server ─────────────────────────────────────
+
+            # ── CRM app (PWA), personal mode (2026-12-06) — same as server mode.
+            if _crm_app_route(path):
+                await _crm_app_serve(path, send, scope, receive)
+                return
 
 
             # ── Estimator web app + API, personal mode (Coder 2 Sprint 3, 2026-11-08) ──
@@ -38180,6 +38327,38 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                 proxy_headers=True,
                 forwarded_allow_ips="*",
                 log_config=None)   # None = don't touch our logging config
+
+
+# ── CRM add-on (2026-12-05) ──────────────────────────────────────────────────
+# Registers the crm_* tools from the CRM subfolder (installed as {app}\CRM;
+# also shipped by scripts/release.py). Best-effort: a CRM problem must NEVER
+# stop the server, so any failure is logged and the server starts without it.
+# _CRM_PWA_TOOLS: extra names the Jobs app's /pwa-api may call (both modes) —
+# crm_app, the CRM phone screens' JSON entry point (CRM\crm_pwa_api.py), with
+# the same owner/manager/staff check. Empty when the CRM did not load.
+_CRM_PWA_TOOLS = frozenset()
+try:
+    _here = os.path.dirname(os.path.abspath(__file__))
+    for _crm_dir in (os.path.join(_here, "crm"), os.path.join(os.path.dirname(_here), "crm")):   # folder is lower-case "crm" (2026-12-06)
+        if os.path.isfile(os.path.join(_crm_dir, "crm_mcp_tools.py")) and _crm_dir not in sys.path:
+            sys.path.append(_crm_dir)
+            break
+    import crm_mcp_tools
+    # Server mode: only owner/manager/staff may use crm_ tools (role read
+    # from the logged-in user, same as the job tools). Personal mode: no change.
+    # create_customer: CRM Sales turns a lead into a customer with the normal
+    # CUST-#### numbering (only after the CRM's own role check has passed).
+    crm_mcp_tools.register(mcp, current_user=_current_user, context_cls=Context,
+                           create_customer=lambda _crm_fields: create_customer(_crm_fields))
+    _log.info("CRM add-on: registered %d crm_ tools", len(crm_mcp_tools.TOOLS))
+    try:
+        import crm_pwa_api
+        crm_app = crm_mcp_tools._role_guard(crm_pwa_api.crm_app, _current_user, Context)
+        _CRM_PWA_TOOLS = frozenset({"crm_app"})
+    except Exception as _crm_pwa_exc:
+        _log.warning("CRM add-on: phone screens not loaded (non-fatal): %s", _crm_pwa_exc)
+except Exception as _crm_exc:
+    _log.warning("CRM add-on not loaded (non-fatal): %s", _crm_exc)
 
 
 if __name__ == "__main__":
