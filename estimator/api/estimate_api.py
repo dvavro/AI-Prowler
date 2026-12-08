@@ -285,6 +285,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                                                             [s["module_id"] for s in est["sections"]]),
                    can_edit=editable and ctx.role in service.EDIT_ROLES,
                    can_tax_review=ctx.role in service.EDIT_ROLES,
+                   can_inspect_review=ctx.role in service.EDIT_ROLES,
                    can_options=editable and ctx.role in service.QUICK_ROLES,
                    can_revise=est["status"] in service.REVISABLE_STATUSES and ctx.role in service.QUICK_ROLES,
                    can_review=nav.can_open(ctx.role, "takeoffs"), line_kinds=list(service.LINE_KINDS),

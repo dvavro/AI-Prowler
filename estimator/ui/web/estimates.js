@@ -612,7 +612,7 @@ function inspectionReviewCard(d, sec, msg) {
   // it's working (with the seconds), and the result or the error shows right here.
   const runStatus = el("div", { class: "muted small", id: "inspection-status-" + sec.module_id, "aria-live": "polite" });
   let whyDisabled = "";
-  if (!d.can_edit) whyDisabled = "Only the owner, a manager or a staff member can run a review.";
+  if (!d.can_inspect_review) whyDisabled = "Only the owner, a manager or a staff member can run a review.";
   else if (!insp.enabled) whyDisabled = "The Inspector is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Inspector).";
   else if (!insp.ready) whyDisabled = "The Inspector agent can't run yet: " + (insp.why_not || "its provider is not ready.");
   run.disabled = !!whyDisabled;
@@ -621,6 +621,8 @@ function inspectionReviewCard(d, sec, msg) {
     const z = zipInput ? zipInput.value.trim() : zipFromAddress;
     if (!z) { if (zipInput) zipInput.focus(); return; }
     run.disabled = true;
+    run.setAttribute("aria-busy", "true");
+    run.classList.add("bp-auto-run-busy");
     const label = run.textContent, started = Date.now();
     run.textContent = "⏳ Reviewing…";
     const tick = () => {
@@ -633,11 +635,15 @@ function inspectionReviewCard(d, sec, msg) {
     try {
       await api("POST", "/estimates/" + est.id + "/inspection-review", { zip_code: z, module_id: sec.module_id });
       clearInterval(timer);
+      run.removeAttribute("aria-busy");
+      run.classList.remove("bp-auto-run-busy");
       runStatus.replaceChildren("✓ Review done — loading it…");
       toast("Inspection review done");
       route();
     } catch (e) {
       clearInterval(timer);
+      run.removeAttribute("aria-busy");
+      run.classList.remove("bp-auto-run-busy");
       run.textContent = label;
       run.disabled = false;
       if (e.status !== 401) runStatus.replaceChildren(errorBox(e));

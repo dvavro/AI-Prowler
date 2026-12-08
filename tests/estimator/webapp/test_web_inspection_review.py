@@ -210,3 +210,61 @@ def test_ui_has_the_review_markers():
     for marker in MARKERS:
         assert marker in js, marker
     assert "inspectionReviewCard(d, sec, msg)" in js
+
+# ------------------------------------------------------------------ the fix: runnable on approved estimates
+
+def test_detail_can_inspect_review_on_approved_estimate(call, db, elec, session_for):
+    """2026-12-07 (David: the Inspector's Run button was dead the same way as the
+    Tax collection review's): the Run button was gated on can_edit, and an approved
+    estimate is not editable - so the owner saw a disabled button and no click ever
+    reached the backend. Running a review is read-only, so it is gated on the role only."""
+    service.set_status(db, CTX, elec["id"], elec["rev"], "approved")
+    detail = call("GET", f"{API}/estimates/{elec['id']}/detail").json()
+    assert detail["estimate"]["status"] == "approved"
+    assert detail["can_edit"] is False
+    assert detail["can_inspect_review"] is True
+    for role in ("manager", "staff"):
+        d = call("GET", f"{API}/estimates/{elec['id']}/detail",
+                 headers=session_for(role)).json()
+        assert d["can_inspect_review"] is True, role
+    d = call("GET", f"{API}/estimates/{elec['id']}/detail",
+             headers=session_for("field")).json()
+    assert d["can_inspect_review"] is False
+
+
+def test_post_runs_on_an_approved_estimate_and_refuses_field_crew(call, db, elec, fake, session_for):
+    _on(db)
+    service.set_status(db, CTX, elec["id"], elec["rev"], "approved")
+    fake.replies["claude_api"] = [_reply(GFCI_ITEM)]
+    r = call("POST", f"{API}/estimates/{elec['id']}/inspection-review", {})
+    assert r.status == 200, r.json()
+    assert r.json()["reviews"][0]["module_id"] == "electrical"
+    r = call("POST", f"{API}/estimates/{elec['id']}/inspection-review", {},
+             headers=session_for("field"))
+    assert r.status == 403
+
+
+def test_inspection_review_card_shows_busy_state_on_the_button_while_running():
+    """The Run handler says it is working ON THE BUTTON (label + aria-busy +
+    bp-auto-run-busy, the app's busy-button markers) while the AI call runs, and
+    the seconds counter runs in the status line - so a click that takes a minute
+    does not look dead."""
+    js = (WEB / "estimates.js").read_text(encoding="utf-8")
+    card = js[js.index("function inspectionReviewCard"):]
+    card = card[:card.index('box.append(runRow, runStatus);')]
+    assert "\u23f3 Reviewing\u2026" in card
+    assert 'run.setAttribute("aria-busy", "true")' in card
+    assert 'run.classList.add("bp-auto-run-busy")' in card
+    assert 'run.removeAttribute("aria-busy")' in card
+    assert 'run.classList.remove("bp-auto-run-busy")' in card
+    assert "is checking the code, the jurisdiction and permitting for zip" in card
+    assert "\u2713 Review done \u2014 loading it\u2026" in card
+    assert "run.textContent = label" in card          # the button is restored on failure
+
+
+def test_add_to_estimate_stays_gated_on_can_edit():
+    """Scope boundary: adding a suggested item DOES change the estimate, so the
+    Add to estimate button stays gated on can_edit - only the Run button moved
+    to the role-only gate."""
+    js = (WEB / "estimates.js").read_text(encoding="utf-8")
+    assert "if (action && d.can_edit)" in js
