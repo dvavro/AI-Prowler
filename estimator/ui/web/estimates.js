@@ -91,7 +91,7 @@ async function renderEstimate(main, id) {
     parts.push(sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book));
   }
   for (const tr of tradesWithoutLines) parts.push(sectionBlock(d, { id: null, module_id: tr.module_id, lines: [], subtotal_cents: 0 }, tr, lineLinks, meas, focusLine, msg, book));
-  // The Tax collector's review is one card for the whole estimate, not per trade (unlike the Inspector's).
+  // The Tax collection review is one card for the whole estimate, not per trade (unlike the Inspector's).
   if (est.sections.some(s => s.lines.length)) parts.push(taxReviewCard(d, msg));
   // The Inspector's code review lives inside each trade's section now (sectionBlock).
   if (!est.sections.length && !tradesWithoutLines.length) {
@@ -770,12 +770,12 @@ function inspectionReviewCard(d, sec, msg) {
   return box;
 }
 
-// The Tax collector's review of the tax on the whole estimate: run it, read the per-trade verdicts.
+// The Tax collection review of the tax on the whole estimate: run it, read the per-trade verdicts.
 function taxReviewCard(d, msg) {
   const est = d.estimate, tax = d.tax_collector || {},
     review = d.tax_review || null;
   const box = el("div", { class: "card section", id: "tax-review" },
-    el("h3", {}, "🧾 Tax collector review"));
+    el("h3", {}, "🧾 Tax collection review"));
   const zips = (est.address || "").match(/\b\d{5}\b/g) || [];
   const zipFromAddress = zips.length ? zips[zips.length - 1] : "";
   const zip = (review && review.zip_code) || zipFromAddress;
@@ -808,19 +808,19 @@ function taxReviewCard(d, msg) {
   const run = el("button", { class: "button", type: "button", id: "tax-run" },
     review ? "Run the review again" : "Run tax review");
   runRow.append(run);
-  // 2026-12-06 (like I1 for the Inspector): with the Tax collector off the card still shows, so the owner can
+  // 2026-12-06 (like I1 for the Inspector): with Tax Collection off the card still shows, so the owner can
   // find out the check exists - the run button says where to turn it on.
   const runStatus = el("div", { class: "muted small", id: "tax-status", "aria-live": "polite" });
   let whyDisabled = "";
-  if (!d.can_edit) whyDisabled = "Only the owner, a manager or a staff member can run a review.";
-  else if (!tax.enabled) whyDisabled = "The Tax collector is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax collector).";
-  else if (!tax.ready) whyDisabled = "The Tax collector agent can't run yet: " + (tax.why_not || "its provider is not ready.");
+  if (!d.can_tax_review) whyDisabled = "Only the owner, a manager or a staff member can run a review.";
+  else if (!tax.enabled) whyDisabled = "Tax Collection is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax Collection).";
+  else if (!tax.ready) whyDisabled = "The Tax Collection agent can't run yet: " + (tax.why_not || "its provider is not ready.");
   run.disabled = !!whyDisabled;
   if (whyDisabled) runRow.append(el("span", { class: "muted small" }, whyDisabled));
   if (!tax.enabled && !review) {
     box.append(el("p", { class: "muted small", id: "tax-collector-off-hint" },
-      "🧾 The Tax collector agent can check the tax on this estimate against Florida's sales-tax rules for its zip code. " +
-      "It's off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax collector)."));
+      "🧾 The Tax Collection agent can check the tax on this estimate against Florida's sales-tax rules for its zip code. " +
+      "It's off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax Collection)."));
   }
   run.addEventListener("click", async () => {
     const z = zipInput ? zipInput.value.trim() : zipFromAddress;
@@ -830,7 +830,7 @@ function taxReviewCard(d, msg) {
     run.textContent = "⏳ Reviewing…";
     const tick = () => {
       const s = Math.round((Date.now() - started) / 1000);
-      runStatus.replaceChildren("The Tax collector is checking the tax on each trade for zip " + z +
+      runStatus.replaceChildren("Tax Collection is checking the tax on each trade for zip " + z +
         " — this usually takes about a minute (" + s + " s so far).");
     };
     tick();

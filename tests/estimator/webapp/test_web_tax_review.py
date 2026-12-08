@@ -1,4 +1,4 @@
-"""Webapp: the Tax collector's tax review endpoints and the estimate detail page.
+"""Webapp: the Tax collection review endpoints and the estimate detail page.
 
 A fake provider stands in for Claude, Grok and Muse: no real API calls, no
 token cost. The zip lookup is served from the seeded zip_cache: no network.
@@ -17,7 +17,7 @@ WEB = Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web"
 CTX = personal_context()
 ADDR = "1500 Shadow Pines Dr, New Smyrna Beach, FL 32168"
 MARKERS = ["tax-review", "tax-jurisdiction", "tax-building-type", "tax-building-type-pick",
-           "tax-zip", "tax-run", "tax-status", "tax-checklist", "tax-totals", "Tax collector review"]
+           "tax-zip", "tax-run", "tax-status", "tax-checklist", "tax-totals", "Tax collection review"]
 
 
 class FakeTextProvider:
@@ -182,3 +182,50 @@ def test_ui_has_the_review_markers():
         assert marker in js, marker
     assert "taxReviewCard(d, msg)" in js
     assert "tax-collector-off-hint" in js
+
+
+# ------------------------------------------------------------------ the fix: runnable on approved estimates
+
+def test_detail_can_tax_review_on_approved_estimate(call, db, windows, session_for):
+    """2026-12-07 (David: "I hit the tax collector review and nothing happened"):
+    the Run button was gated on can_edit, and an approved estimate is not
+    editable - so the owner saw a disabled button and no click ever reached
+    the backend. The review is read-only, so it is gated on the role only."""
+    service.set_status(db, CTX, windows["id"], windows["rev"], "approved")
+    detail = call("GET", f"{API}/estimates/{windows['id']}/detail").json()
+    assert detail["estimate"]["status"] == "approved"
+    assert detail["can_edit"] is False
+    assert detail["can_tax_review"] is True
+    for role in ("manager", "staff"):
+        d = call("GET", f"{API}/estimates/{windows['id']}/detail",
+                 headers=session_for(role)).json()
+        assert d["can_tax_review"] is True, role
+    d = call("GET", f"{API}/estimates/{windows['id']}/detail",
+             headers=session_for("field")).json()
+    assert d["can_tax_review"] is False
+
+
+def test_post_runs_on_an_approved_estimate_and_refuses_field_crew(call, db, windows, fake, session_for):
+    _on(db)
+    service.set_status(db, CTX, windows["id"], windows["rev"], "approved")
+    fake.replies["claude_api"] = [_reply("nonresidential", "office in the title", WINDOW_ITEM, RATE_ITEM)]
+    r = call("POST", f"{API}/estimates/{windows['id']}/tax-review",
+             {"building_type": "nonresidential"})
+    assert r.status == 200, r.json()
+    assert r.json()["review"]["building_type"] == "nonresidential"
+    r = call("POST", f"{API}/estimates/{windows['id']}/tax-review", {},
+             headers=session_for("field"))
+    assert r.status == 403
+
+
+def test_tax_review_card_shows_busy_state_while_running():
+    """The Run handler says it is working (button + seconds counter) while the
+    AI call runs, and says when it is done - so a click that takes a minute
+    does not look dead."""
+    js = (WEB / "estimates.js").read_text(encoding="utf-8")
+    card = js[js.index("function taxReviewCard"):]
+    card = card[:card.index('box.append(runRow, runStatus);')]
+    assert "⏳ Reviewing…" in card
+    assert "is checking the tax on each trade for zip" in card
+    assert "✓ Review done — loading it…" in card
+    assert "run.textContent = label" in card          # the button is restored on failure

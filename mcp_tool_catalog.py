@@ -1107,7 +1107,7 @@ _RAW = [
      'Save one setup step (owner only): company profile, trades, prices, and more.', BOTH,
      False, None, False, None),
     ('est_tax_review', 'estimator', 'Review the tax on an estimate',
-     "Run the Tax collector agent's tax review on an estimate: per trade whether the tax collected is right, what "
+     "Run the Tax collection review on an estimate: per trade whether the tax collected is right, what "
      'should be collected, and what mismatches, for the job\'s zip code.', BOTH,
      False, None, False, None),
     ('est_update_line_item', 'estimator', 'Change a line item',

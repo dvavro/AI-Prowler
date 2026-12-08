@@ -1,8 +1,8 @@
-"""The Tax collector agent: an AI-powered review of the tax an estimate collects.
+"""The Tax Collection agent: an AI-powered review of the tax an estimate collects.
 
 (2026-12-06, David): before the final quote is approved, the tax on an estimate
-can be checked against the sales-tax rules for the job's zip code. The Tax
-collector is an agent role (agents/roles.py) - it starts Off, like every role,
+can be checked against the sales-tax rules for the job's zip code. Tax Collection
+is an agent role (agents/roles.py) - it starts Off, like every role,
 and does nothing until the owner picks a provider, so pros who don't need it
 see nothing new. Running a review is interactive (no queue, no detached
 runner): one LLM call per estimate through the providers layer, within the
@@ -100,7 +100,7 @@ def _now() -> str:
 # ------------------------------------------------------------------ the setting
 
 def tax_collector_setting(conn, company_id: str) -> dict:
-    """The Tax collector setting: on when the tax_collector role has an API provider (like inspector_setting)."""
+    """The Tax Collection setting: on when the tax_collector role has an API provider (like inspector_setting)."""
     cfg = roles.get_role(conn, company_id, ROLE)
     enabled = cfg["provider"] in providers.API_PROVIDERS
     return {"enabled": enabled,
@@ -329,7 +329,7 @@ def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None
     runs). The building type comes from the caller ("residential" /
     "nonresidential") or is left for the AI to assume from the address and the
     estimate title - either way the stored review says which it used and why.
-    Refuses when the Tax collector role is off or has no ready provider, when
+    Refuses when the Tax Collection role is off or has no ready provider, when
     there's no zip, when the estimate has no priced lines, and when the budget
     is used up. A parse failure aborts the run and stores nothing. The review
     never changes tax settings or line prices.
@@ -352,10 +352,10 @@ def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None
                            field="building_type")
     cfg = roles.get_role(conn, ctx.company_id, ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
-        raise InvalidInput("the Tax collector agent is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents"
-                           " and budget (Tax collector) to run a tax review")
+        raise InvalidInput("the Tax Collection agent is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents"
+                           " and budget (Tax Collection) to run a tax review")
     if not cfg["ready"]:
-        raise InvalidInput(f"the Tax collector agent can't run yet: {cfg['why_not'] or 'its provider is not ready'}")
+        raise InvalidInput(f"the Tax Collection agent can't run yet: {cfg['why_not'] or 'its provider is not ready'}")
     place = lookup_zip(zip_code, conn)
     jurisdiction = dict(place) if place else {"zip": zip_code, "city": None, "state": None,
                                               "state_abbr": None}

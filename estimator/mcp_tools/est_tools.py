@@ -440,11 +440,11 @@ def est_inspection_review(estimate_id: int, zip_code: str = "", module_id: str =
 
 
 def est_tax_review(estimate_id: int, zip_code: str = "", building_type: str = "") -> str:
-    """Run the Tax collector agent's tax review on an estimate: checks the tax collected on each trade against the
+    """Run the Tax collection review on an estimate: checks the tax collected on each trade against the
     sales-tax rules for the job's zip code and returns, per trade, whether the tax is right, what should be collected,
     and what mismatches - with the building type (residential or nonresidential) it assumed and why. building_type
     sets it ("residential" / "nonresidential"); without it the review says which it assumes from the address. The
-    Tax collector role must be on (an API provider); the zip defaults to the one in the estimate's address. Read-only:
+    Tax Collection role must be on (an API provider); the zip defaults to the one in the estimate's address. Read-only:
     it never changes tax settings or line prices."""
     return _run(lambda c: tax_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
                                                building_type or None))

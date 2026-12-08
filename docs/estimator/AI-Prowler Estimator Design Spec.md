@@ -694,7 +694,7 @@ The whole estimating process can be run three ways, and they can be mixed on the
 | Estimate | `est_scenarios` | Good/better/best or alternate pricing | Yes |
 | Estimate | `est_choose_scenario` | Switch an estimate to one of its priced options (re-prices that trade; not once approved) | Yes |
 | Estimate | `est_inspection_review` | The Inspector agent's code review of an estimate: a code checklist per construction trade for the job's zip code, with items that can be added to the estimate | Yes |
-| Estimate | `est_tax_review` | The Tax collector agent's review of the tax collected on an estimate: per trade whether the tax is right, what should be collected, and what mismatches, for the job's zip code, with the building type it assumed and why | No |
+| Estimate | `est_tax_review` | The Tax collection review of the tax collected on an estimate: per trade whether the tax is right, what should be collected, and what mismatches, for the job's zip code, with the building type it assumed and why | No |
 | Estimate | `est_bom` | The bill of materials: per construction trade, the material lines to order, with quantities (waste included), suppliers, and what's ordered already | No |
 | Estimate | `est_compare_history` | Compare unit costs to past estimates and actuals | No |
 | Estimate | `est_record_actuals` | Record what a sold job really cost, line by line, for the learning loop | Yes |

@@ -27,7 +27,7 @@ STEPS = (
     ("llm_takeoff", "AI measuring", "Takeoff"),
     ("takeoff", "Measuring agents", "Takeoff"),
     ("inspector", "Inspector", "Estimate"),
-    ("tax_collector", "Tax collector", "Estimate"),
+    ("tax_collector", "Tax Collection", "Estimate"),
     ("reviewer", "Reviewer", "Review"),
     ("bid_writer", "Bid writer", "Bid"),
     ("follow_up", "Follow-up", "Follow-up"),
@@ -143,7 +143,7 @@ def flow(modes: dict, works_now: dict | None = None, runner: str = "claude_api",
     # The Director runs the whole job - it isn't an AI agent (no API key, no model): rules, the pricing engine and your
     # approvals, driven by your chat AI through its est_director tools. Shown as one band under the job, not a step.
       # 2026-12-06: the band starts at x=290, not 200 - the Estimate column now has a second step below the state
-      # (Tax collector, like Measuring agents under Takeoff), and the band must clear its box (191-277).
+      # (Tax Collection, like Measuring agents under Takeoff), and the band must clear its box (191-277).
     states.append({"id": "director", "label": "🧑‍💼 Director runs every step (rules, no AI)", "x": 290, "y": 196,
                    "w": 260, "h": _SH, "lit": False, "color": "#64748b", "tint": "#f8fafc"})
     for a, b in zip(STATES, STATES[1:]):

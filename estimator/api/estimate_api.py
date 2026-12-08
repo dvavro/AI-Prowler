@@ -22,8 +22,8 @@ est_validate, est_scenarios / est_choose_scenario, est_compare_history, est_crea
    GET  /estimates/<id>/inspection-review                              the latest Inspector code review per trade, if any
    POST /estimates/<id>/inspection-review {zip_code?, module_id?}     run the Inspector's code review (one trade, or all construction trades on the estimate)
    POST /estimates/<id>/inspection-review/<review_id>/apply {item_id, rev}   add a suggested item as a line
-   GET  /estimates/<id>/tax-review                                    the latest Tax collector review, if any
-   POST /estimates/<id>/tax-review {zip_code?, building_type?}        run the Tax collector's tax review (one LLM call for the whole estimate; read-only)
+   GET  /estimates/<id>/tax-review                                    the latest Tax collection review, if any
+   POST /estimates/<id>/tax-review {zip_code?, building_type?}        run the Tax collection review (one LLM call for the whole estimate; read-only)
    GET  /estimates/<id>/bom                                   the bill of materials: material lines per construction trade
    POST /estimates/<id>/bom/ordered {section_id, item_key, ordered}   tick a BOM item ordered (or untick it)
   POST /estimates/<id>/update-from-plans {rev, confirm?}           every trade re-priced with its approved measurements
@@ -284,6 +284,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                    scenario_defs=scenarios.list_definitions(get_registry(),
                                                             [s["module_id"] for s in est["sections"]]),
                    can_edit=editable and ctx.role in service.EDIT_ROLES,
+                   can_tax_review=ctx.role in service.EDIT_ROLES,
                    can_options=editable and ctx.role in service.QUICK_ROLES,
                    can_revise=est["status"] in service.REVISABLE_STATUSES and ctx.role in service.QUICK_ROLES,
                    can_review=nav.can_open(ctx.role, "takeoffs"), line_kinds=list(service.LINE_KINDS),

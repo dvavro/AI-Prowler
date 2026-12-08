@@ -40,7 +40,7 @@ ROLES = {
                             "zip code before the quote goes out: a checklist of what passes, what's flagged and what's "
                             "missing, with items you can add to the estimate. It never changes the estimate itself - "
                             "you add what you want."},
-    "tax_collector": {"label": "Tax collector", "works_now": True,
+    "tax_collector": {"label": "Tax Collection", "works_now": True,
                       "does": "Reviews the tax an estimate collects against the sales-tax rules for the job's zip "
                               "code: per trade whether the tax is right, what should be collected, and what "
                               "mismatches - with the building type (residential or nonresidential) it assumed and "

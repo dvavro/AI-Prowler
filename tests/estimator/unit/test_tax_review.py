@@ -1,4 +1,4 @@
-"""The Tax collector agent: the role, the reference list, the prompt, parsing and running.
+"""The Tax Collection agent: the role, the reference list, the prompt, parsing and running.
 
 A fake provider stands in for Claude, Grok and Muse: no real API calls, no
 token cost. The zip lookup is served from the seeded zip_cache: no network.
@@ -160,7 +160,7 @@ def _rate_item(status, charged, should_be, tax_ref="fl_rate", note=""):
 
 def test_tax_collector_role_exists_starts_off_and_works_now(db):
     meta = roles.ROLES["tax_collector"]
-    assert meta["label"] == "Tax collector" and meta["works_now"] is True
+    assert meta["label"] == "Tax Collection" and meta["works_now"] is True
     got = roles.get_role(db, "default", "tax_collector")
     assert got["provider"] == "off" and got["ready"] is False
     assert "tax_collector" in {r["role"] for r in roles.overview(db, "default")["roles"]}
@@ -469,11 +469,11 @@ def test_mcp_tool_runs_the_review(db, windows, fake):
 
 
 def test_director_playbook_names_the_tax_review_call():
-    # 2026-12-07 (David): the Director must know about the Tax collector and recommend
+    # 2026-12-07 (David): the Director must know about Tax Collection and recommend
     # its review before a quote is sent - one playbook line naming est_tax_review.
     from pathlib import Path
 
     text = (Path(__file__).resolve().parents[3] / "estimator" / "agents" / "prompts" / "director.md"
             ).read_text(encoding="utf-8")
-    assert "est_tax_review" in text and "Tax collector" in text
+    assert "est_tax_review" in text and "Tax collection review" in text
     assert "before a quote goes out" in text

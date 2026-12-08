@@ -1,6 +1,6 @@
-"""The Tax collector's reference taxability rules: what the AI matches an estimate against.
+"""The Tax collection review's reference taxability rules: what the AI matches an estimate against.
 
-(2026-12-06, David): the Tax collector reviews the tax an estimate collects, per
+(2026-12-06, David): the Tax collection review checks the tax an estimate collects, per
 trade, against the sales-tax rules for the job's zip code. The AI MATCHES the
 estimate against this list - it does not invent rules (tax_review.py sends the
 list in the prompt and demands STRICT JSON). Every tax_ref below is a real

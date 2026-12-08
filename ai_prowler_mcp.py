@@ -9982,7 +9982,7 @@ _ESTIMATOR_GUIDE = (
      "      est_get_change_order, est_assign, est_my_work,\n"
     "      est_bom (the materials to order per construction trade, waste included, with supplier and what's\n"
     "      already ordered), est_inspection_review (the Inspector agent's code-checklist review for the job's zip),\n"
-    "      est_tax_review (the Tax collector agent's review of the tax collected per trade for the job's zip).\n"
+    "      est_tax_review (the Tax collection review of the tax collected per trade for the job's zip).\n"
     "    Prices and history: pricebook_get, pricebook_update, pricebook_import, est_record_actuals,\n"
     "      est_compare_history.\n"
     "    Quotes (bids): bid_generate, bid_preview, bid_send, bid_set_status, bid_list, bid_convert_to_job\n"
