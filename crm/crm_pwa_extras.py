@@ -1,6 +1,6 @@
 """
 crm_pwa_extras.py - Software sales extras and seasonal reminders for the CRM
-phone screens and desktop tab. crm_pwa_growth adds these ACTIONS to its own
+phone screens. crm_pwa_growth adds these ACTIONS to its own
 (and so to crm_app). Same rules: JSON in and out, nothing sent, nothing deleted.
 """
 

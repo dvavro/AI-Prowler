@@ -787,7 +787,7 @@ def _patch_sw_cache_version(rel_path: str, pwa_root: str, body: bytes) -> bytes:
 # ever served (anything else under /crm/ gets the app page, or 404 for a file
 # name). The page itself needs no sign-in; it signs in with /pwa-token,
 # /pwa-login (server) or /pwa-verify (personal) and calls /pwa-api tool crm_app,
-# exactly like the Jobs app's CRM tab. Built by crm\build_crm_app.py.
+# exactly like the Jobs app's CRM screen. Built by crm\build_crm_app.py.
 _CRM_APP_FILES = frozenset({"index.html", "manifest.json", "sw.js", "icon-192.png", "icon-512.png"})
 
 

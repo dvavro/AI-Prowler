@@ -307,6 +307,57 @@ def test_enabled_shows_everything_and_remembers_hide(tkroot, monkeypatch, state,
     assert out["content"].winfo_manager() == "pack" and dgs.load_show() is True
 
 
+def test_notebook_height_follows_the_selected_tab(tkroot, monkeypatch, state, db):
+    """David 2026-12-08: General must not reserve Web forms' tall height.
+
+    A ttk.Notebook otherwise keeps the tallest page's height for every page,
+    leaving a large blank area before the CRM section on the Business tab.
+    """
+    tk, root, app = tkroot
+    monkeypatch.setattr(desk_gui_links, "desk_switched_on", lambda cfg=None: True)
+    monkeypatch.setattr(desk_gui_agent, "db_and_edition", lambda: (db, "solo"))
+    frame = tk.Frame(root)
+    frame.pack(fill="x")
+    out = dgs.build_section(app, frame)
+    nb = out["notebook"]
+    general, web = out["tabs"]["general"], out["tabs"]["web"]
+
+    def settle():
+        root.update_idletasks()
+        root.update()
+
+    settle()
+    assert int(nb.cget("height")) == general.winfo_reqheight()
+    assert nb.winfo_reqheight() < web.winfo_reqheight()
+
+    nb.select(web)
+    settle()
+    assert int(nb.cget("height")) == web.winfo_reqheight()
+
+    nb.select(general)
+    settle()
+    assert int(nb.cget("height")) == general.winfo_reqheight()
+
+    before = general.winfo_reqheight()
+    extra = tk.Frame(general, height=180)
+    extra.pack(fill="x")
+    settle()
+    assert general.winfo_reqheight() > before
+    assert int(nb.cget("height")) == general.winfo_reqheight()
+    extra.destroy()
+    settle()
+    assert int(nb.cget("height")) == before
+
+    out["show"].set(False)
+    settle()
+    assert out["content"].winfo_manager() == ""
+    out["show"].set(True)
+    settle()
+    assert out["content"].winfo_manager() == "pack"
+    assert int(nb.cget("height")) == general.winfo_reqheight()
+    frame.destroy()
+
+
 def test_switching_on_later_rebuilds(tkroot, monkeypatch, state, db):
     tk, root, app = tkroot
     on = {"v": False}

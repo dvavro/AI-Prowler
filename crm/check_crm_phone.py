@@ -1,6 +1,6 @@
 """Check the CRM phone screens inside the Jobs app: python check_crm_phone.py
 
-Confirms jobs\index.html has the CRM tab, screen, hooks and the CRM block
+Confirms jobs\index.html has the CRM screen, hooks and the CRM block
 (between the "── CRM (2026-12-05)" and "── end CRM ──" markers), prints a
 fingerprint of the block, and syntax-checks its script with node if node is
 installed. Changes nothing.

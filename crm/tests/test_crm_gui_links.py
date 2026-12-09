@@ -32,10 +32,20 @@ def test_crm_url_follows_remote_access(state_dir):
 def test_settings_save_and_load(db_path, tmp_path):
     s = L.load_settings(db_path)
     assert s["business_name"] == "" and s["response_hours"]["Urgent"] == 1
+    assert s["health"] == {"no_contact_days": 180, "overdue_invoice_days": 30,
+                           "low_rating_days": 90, "winback_months": 12}
+    assert [r["name"] for r in s["rules"]] == [
+        "Check in after a completed job", "Follow up on an unanswered quote"]
+    rules = [dict(r) for r in s["rules"]]
+    rules[0].update(enabled=0, delay_days="5")
+    rules[1].update(enabled=1, delay_days="10")
     folder = str(tmp_path / "signups")
     msg = L.save_settings(db_path, {"business_name": "Sparkle Windows", "business_type": "software",
                                     "review_link": "https://g.page/r/sparkle", "trial_folder": folder,
-                                    "response_hours": {"Urgent": "2", "High": "6", "Normal": "24", "Low": "72"}})
+                                    "response_hours": {"Urgent": "2", "High": "6", "Normal": "24", "Low": "72"},
+                                    "health": {"no_contact_days": "120", "overdue_invoice_days": "45",
+                                               "low_rating_days": "60", "winback_months": "9"},
+                                    "rules": rules})
     assert msg.startswith("CRM settings saved.")
     s = L.load_settings(db_path)
     assert s["business_name"] == "Sparkle Windows"
@@ -43,15 +53,29 @@ def test_settings_save_and_load(db_path, tmp_path):
     assert s["review_link"] == "https://g.page/r/sparkle"
     assert s["trial_folder"] == folder
     assert s["response_hours"]["Urgent"] == 2 and s["response_hours"]["High"] == 6
+    assert s["health"] == {"no_contact_days": 120, "overdue_invoice_days": 45,
+                           "low_rating_days": 60, "winback_months": 9}
+    assert [(r["enabled"], r["delay_days"]) for r in s["rules"]] == [(0, 5), (1, 10)]
     assert [st["name"] for st in crm_sales.list_stages(db_path)][:3] == ["New lead", "Demo booked", "Trial"]
 
 
 def test_bad_values_save_nothing(db_path):
+    before = L.load_settings(db_path)
+    bad_rules = [dict(r) for r in before["rules"]]
+    bad_rules[0]["delay_days"] = "soon"
     for bad in ({"review_link": "g.page/r/x"}, {"response_hours": {"Urgent": "soon"}},
-                {"response_hours": {"High": "0"}}, {"business_type": "rockets"}):
+                {"response_hours": {"High": "0"}}, {"business_type": "rockets"},
+                {"health": {"no_contact_days": "soon"}},
+                {"health": {"winback_months": "0"}},
+                {"rules": bad_rules},
+                {"rules": [{"rule_id": 9999, "enabled": True, "delay_days": 1}]}):
         with pytest.raises(CRMError):
             L.save_settings(db_path, dict({"business_name": "Nope"}, **bad))
-    assert L.load_settings(db_path)["business_name"] == ""
+    after = L.load_settings(db_path)
+    assert after["business_name"] == ""
+    assert after["health"] == before["health"]
+    assert [(r["enabled"], r["delay_days"]) for r in after["rules"]] == [
+        (r["enabled"], r["delay_days"]) for r in before["rules"]]
 
 
 def test_changing_type_keeps_existing_steps(db_path):
@@ -86,10 +110,16 @@ def test_section_builds_and_saves(db_path, state_dir):
         sec["settings"]["business_name"].set("Sparkle Windows")
         sec["type_box"].set(dict(L.BUSINESS_TYPES)["home_services"])
         sec["hours"]["Urgent"].set("3")
+        sec["health"]["no_contact_days"].set("90")
+        first_rule = next(iter(sec["rules"].values()))
+        first_rule["enabled"].set(False)
+        first_rule["delay_days"].set("4")
         assert sec["save"]() is True
         assert "saved" in sec["message"].get()
         s = L.load_settings(db_path)
         assert s["business_name"] == "Sparkle Windows" and s["response_hours"]["Urgent"] == 3
+        assert s["health"]["no_contact_days"] == 90
+        assert (s["rules"][0]["enabled"], s["rules"][0]["delay_days"]) == (0, 4)
         assert s["business_type"] == "home_services"
         sec["hours"]["Low"].set("never")
         assert sec["save"]() is False and "Low" in sec["message"].get()

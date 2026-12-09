@@ -380,6 +380,23 @@ def build_section(app, parent) -> dict:
     return out
 
 
+def _fit_notebook_to_selected(nb) -> int:
+    """Set a ttk.Notebook's page height to the selected page's requested height.
+
+    Without an explicit height, ttk reserves the tallest page's height for all
+    pages. The Notebook height option is the page height (the tab bar is added
+    by ttk), so this is the selected page's reqheight exactly.
+    """
+    selected = nb.select()
+    if not selected:
+        return int(nb.cget("height") or 0)
+    page = nb.nametowidget(selected)
+    desired = max(1, page.winfo_reqheight())
+    if abs(int(nb.cget("height") or 0) - desired) > 1:
+        nb.configure(height=desired)
+    return desired
+
+
 def _build_enabled(app, body, out: dict) -> None:
     import tkinter as tk
     from tkinter import ttk
@@ -417,16 +434,55 @@ def _build_enabled(app, body, out: dict) -> None:
     except Exception as e:  # noqa: BLE001 — a broken tab must never take Settings down
         ttk.Label(tabs["phone"], text=f"The phone settings couldn't load: {e}").pack(anchor="w")
 
+    # A ttk.Notebook normally reserves the tallest tab's height for every tab.
+    # The Web forms / AI Agent pages are much taller than General, so that left
+    # a large blank area and pushed the CRM section far down the Business tab.
+    # Fit the notebook to the selected page instead. Configure events from the
+    # notebook and its descendants cover tab changes, window resizes, rebuilds,
+    # Show settings, and controls added/removed inside a page.
+    height_state = {"pending": False}
+    height_tag = "DeskSettingsHeight" + "".join(c if c.isalnum() else "_" for c in str(nb))
+
+    def tag_tree(widget):
+        tags = widget.bindtags()
+        if height_tag not in tags:
+            widget.bindtags((height_tag,) + tags)
+        for child in widget.winfo_children():
+            tag_tree(child)
+
+    def sync_height(*_):
+        height_state["pending"] = False
+        try:
+            _fit_notebook_to_selected(nb)
+            tag_tree(nb)
+        except tk.TclError:
+            pass
+
+    def schedule_height(*_):
+        if height_state["pending"]:
+            return
+        height_state["pending"] = True
+        try:
+            nb.after_idle(sync_height)
+        except tk.TclError:
+            height_state["pending"] = False
+
+    nb.bind_class(height_tag, "<Configure>", schedule_height)
+    nb.bind("<<NotebookTabChanged>>", schedule_height, add="+")
+    content.bind("<Map>", schedule_height, add="+")
+
     def apply(*_):
         if show.get():
             content.pack(fill="x")
+            schedule_height()
         else:
             content.pack_forget()
         save_show(show.get())
 
     show.trace_add("write", apply)
+    sync_height()
     apply()
-    out.update(show=show, notebook=nb, tabs=tabs, content=content)
+    out.update(show=show, notebook=nb, tabs=tabs, content=content, sync_height=sync_height)
 
 
 def _calm(combo):

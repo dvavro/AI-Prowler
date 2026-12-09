@@ -94,9 +94,9 @@ def today(db: str, **_) -> dict:
             "unmatched": crm_comm_sync.list_unmatched(db, limit=50)}
 
 
-def customers(db: str, search="", status="", tag="", **_) -> dict:
+def customers(db: str, search="", status="", tag="", include_inactive=False, **_) -> dict:
     rows = crm_db.list_customers(db, search=_s(search) or None, crm_status=_s(status) or None,
-                                 tag=_s(tag) or None, limit=100)
+                                 tag=_s(tag) or None, include_inactive=bool(include_inactive), limit=100)
     return {"customers": rows}
 
 
@@ -109,10 +109,14 @@ def customer(db: str, customer_id="", **_) -> dict:
     return {"profile": profile, "summary": t["summary"], "events": t["events"], "requests": reqs}
 
 
-def requests(db: str, status="", include_closed=False, **_) -> dict:
+def requests(db: str, status="", include_closed=False, assigned_to="", **_) -> dict:
     rows = crm_service.list_requests(db, status=_s(status) or None,
+                                     assigned_to=_s(assigned_to) or None,
                                      open_only=not include_closed and not _s(status), limit=100)
-    return {"requests": rows}
+    people = sorted({r.get("assigned_to") for r in
+                     crm_service.list_requests(db, open_only=False, limit=500)
+                     if r.get("assigned_to")})
+    return {"requests": rows, "people": people}
 
 
 def settings(db: str, **_) -> dict:
@@ -127,6 +131,38 @@ def settings(db: str, **_) -> dict:
     }
 
 
+REPORT_KINDS = (
+    ("requests", "Open requests"),
+    ("response_times", "Response times by week"),
+    ("satisfaction", "Satisfaction"),
+    ("customers", "New and active customers"),
+    ("growth:pipeline", "Sales: open deals by step"),
+    ("growth:forecast", "Sales: forecast by month"),
+    ("growth:win_rate", "Sales: won and lost"),
+    ("growth:sources", "Sales: results by lead source"),
+    ("growth:campaigns", "Marketing: what each group message brought in"),
+)
+
+
+def report(db: str, kind="requests", start="", end="", **_) -> dict:
+    """One of the nine reports the old desktop Reports page offered.
+
+    The PWA renders the table and makes the CSV download in the browser, so
+    no report file is written on the server.
+    """
+    key = _s(kind) or "requests"
+    labels = dict(REPORT_KINDS)
+    if key not in labels:
+        raise crm_db.CRMError("Report must be one of: " + ", ".join(labels) + ".")
+    if key.startswith("growth:"):
+        import crm_pwa_growth
+        rep = crm_pwa_growth.results(db, kind=key[7:], start=_s(start), end=_s(end))
+    else:
+        rep = crm_insights.report(db, key, start=_s(start) or None, end=_s(end) or None)
+    return {"kind": key, "label": labels[key], "report": rep,
+            "kinds": [{"key": k, "label": label} for k, label in REPORT_KINDS]}
+
+
 # -- actions -----------------------------------------------------------------------------
 
 def log(db: str, customer_id="", channel="note", summary="", direction="internal", user="", **_) -> dict:
@@ -135,9 +171,11 @@ def log(db: str, customer_id="", channel="note", summary="", direction="internal
     return {"message": f"Saved to {_s(customer_id)}'s timeline.", "interaction_id": r["interaction_id"]}
 
 
-def followup(db: str, customer_id="", due="", kind="call_back", note="", user="", **_) -> dict:
+def followup(db: str, customer_id="", due="", kind="call_back", note="", assigned_to="",
+             user="", **_) -> dict:
     f = crm_service.schedule_followup(db, _s(customer_id), _s(due) or "tomorrow", kind=_s(kind) or "call_back",
-                                      note=_s(note) or None, actor=user)
+                                      note=_s(note) or None, assigned_to=_s(assigned_to) or None,
+                                      actor=user)
     return {"message": "Follow-up scheduled.", "followup_id": f["followup_id"], "due": f["due_at"]}
 
 
@@ -152,15 +190,20 @@ def followup_update(db: str, followup_id=0, status="", new_due="", user="", **_)
     return {"message": "Follow-up moved." if _s(new_due) else f"Follow-up marked {_s(status)}."}
 
 
-def request_create(db: str, customer_id="", title="", priority="Normal", user="", **_) -> dict:
+def request_create(db: str, customer_id="", title="", priority="Normal", request_type="",
+                   assigned_to="", user="", **_) -> dict:
     r = crm_service.create_request(db, _s(customer_id), _s(title), priority=_s(priority) or "Normal",
-                                   actor=user)
+                                   request_type=_s(request_type) or None,
+                                   assigned_to=_s(assigned_to) or None, actor=user)
     return {"message": f"Service request #{r['request_id']} opened.", "request_id": r["request_id"]}
 
 
-def request_update(db: str, request_id=0, status="", priority="", responded=False, user="", **_) -> dict:
+def request_update(db: str, request_id=0, status="", priority="", assigned_to=None,
+                   responded=False, user="", **_) -> dict:
     rid = _int(request_id)
     fields = {k: _s(v) for k, v in (("status", status), ("priority", priority)) if _s(v)}
+    if assigned_to is not None:
+        fields["assigned_to"] = _s(assigned_to) or None
     if fields:
         crm_service.update_request(db, rid, actor=user, **fields)
     if responded:
@@ -170,18 +213,39 @@ def request_update(db: str, request_id=0, status="", priority="", responded=Fals
     return {"message": "Request updated.", "request": crm_service.get_request(db, rid)}
 
 
-def profile_update(db: str, customer_id="", status="", add_tags="", preferred_contact="", user="", **_) -> dict:
+def profile_update(db: str, customer_id="", status="", tags=None, add_tags="",
+                   preferred_contact=None, best_time=None, notes=None, user="", **_) -> dict:
+    """Edit the CRM-only customer details.
+
+    ``tags`` replaces the tag list (the desktop Edit form's behaviour);
+    ``add_tags`` is kept for older callers that only append tags. Fields left
+    as None are unchanged, while an empty string clears that field.
+    """
     cid = _s(customer_id)
     fields = {}
     if _s(status):
         fields["crm_status"] = _s(status)
-    if _s(preferred_contact):
-        fields["preferred_contact"] = _s(preferred_contact).lower()
+    if tags is not None:
+        fields["tags"] = tags
+    if preferred_contact is not None:
+        fields["preferred_contact"] = _s(preferred_contact).lower() or None
+    if best_time is not None:
+        fields["best_time"] = _s(best_time) or None
+    if notes is not None:
+        fields["notes"] = _s(notes) or None
     if fields:
         crm_db.update_profile(db, cid, actor=user, **fields)
     if _s(add_tags):
         crm_db.add_tags(db, cid, _s(add_tags).split(","), actor=user)
-    return {"message": "Customer updated."}
+    return {"message": "Customer updated.", "profile": crm_db.get_profile(db, cid)}
+
+
+def contact_add(db: str, customer_id="", name="", role="", phone="", email="",
+                is_primary=False, user="", **_) -> dict:
+    contact = crm_db.add_contact(db, _s(customer_id), _s(name), role=_s(role) or None,
+                                 phone=_s(phone) or None, email=_s(email) or None,
+                                 is_primary=bool(is_primary), actor=user)
+    return {"message": "Contact added.", "contact": contact}
 
 
 def draft(db: str, customer_id="", text="", template="", channel="", request_id=0, **_) -> dict:
@@ -207,9 +271,10 @@ def unmatched_resolve(db: str, unmatched_id=0, customer_id="", ignore=False, use
 
 ACTIONS = {
     "dashboard": dashboard, "today": today, "customers": customers, "customer": customer,
-    "requests": requests, "settings": settings, "log": log, "followup": followup,
+    "requests": requests, "settings": settings, "report": report, "log": log, "followup": followup,
     "followup_update": followup_update, "request_create": request_create,
-    "request_update": request_update, "profile_update": profile_update, "draft": draft,
+    "request_update": request_update, "profile_update": profile_update,
+    "contact_add": contact_add, "draft": draft,
     "satisfaction": satisfaction, "unmatched_resolve": unmatched_resolve,
 }
 

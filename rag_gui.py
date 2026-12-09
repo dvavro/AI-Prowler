@@ -3494,20 +3494,6 @@ or from the Help menu."""
         except Exception as _est_e:
             print(f"[estimator tab] skipped: {_est_e}")
 
-        # 10 ← 🤝 CRM (2026-12-05). Built in CRM/crm_gui.py (installed to {app}\CRM), added after
-        # the fixed tabs so it never shifts the _TAB_INDEX_* constants. A problem there never stops the GUI.
-        self._TAB_INDEX_CRM = None
-        try:
-            import sys as _crm_sys
-            _crm_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crm")   # lower-case folder (2026-12-06)
-            if os.path.isdir(_crm_dir) and _crm_dir not in _crm_sys.path:
-                _crm_sys.path.append(_crm_dir)
-            from crm_gui import build_crm_tab
-            if build_crm_tab(self) is not None:
-                self._TAB_INDEX_CRM = self.notebook.index('end') - 1
-        except Exception as _crm_e:
-            print(f"[crm tab] skipped: {_crm_e}")
-
         # 9 (conditional) ← Admin tab: ONLY in Business server mode. Appended
         # LAST so it never shifts the fixed _TAB_INDEX_* constants above.
         # NOTE: read the RUNTIME config (~/.ai-prowler/config.json) — that's

@@ -4,14 +4,15 @@
 settings it needs, like the Service Desk section. Works in personal and server
 mode. The section has:
 
-  * the CRM app row:  https://<tunnel>/crm/  with 📋 Copy · 📧 Email · 📱 QR
+  * the CRM app row:  https://<tunnel>/crm/  with 📋 Copy · 📧 Email · 📱 QR · Open CRM app
     (the same look as the Jobs app and Service Desk rows)
   * a line when something stops the app from working (Remote Access not
     activated yet, or the Jobs app switched off - the CRM app signs in and
     talks to AI-Prowler through the Jobs app's /pwa-login and /pwa-api)
   * "⚙ Show CRM settings": business name, type of business (sales steps),
-    review link, free-trial sign-up folder and reply-time targets, saved
-    with one button.
+    review link, free-trial sign-up folder, reply-time targets, customer
+     health/win-back settings and automatic follow-up rules, saved with one
+    button. Daily CRM work stays in the browser/phone app.
 
 The settings are read and saved by load_settings / save_settings, which need
 no window, so they can be tested on their own. Nothing here deletes anything.
@@ -27,6 +28,10 @@ BUSINESS_TYPES = (("home_services", "Service business (cleaning, repairs, ...)")
                   ("software", "Software sales (selling AI-Prowler)"),
                   ("blank", "Something else (simple steps)"))
 PRIORITIES = ("Urgent", "High", "Normal", "Low")
+HEALTH_FIELDS = (("no_contact_days", "Days without contact before Watch"),
+                 ("overdue_invoice_days", "Days an invoice is late before At risk"),
+                 ("low_rating_days", "Days a 1 or 2 star rating counts"),
+                 ("winback_months", "Months without a job before win-back"))
 
 EMAIL_SUBJECT = "AI-Prowler CRM app"
 EMAIL_BODY = ("Open this link on your phone or computer to use the AI-Prowler CRM "
@@ -82,6 +87,7 @@ def db_path(path: str | None = None) -> str:
 
 
 def load_settings(db: str) -> dict:
+    import crm_insights
     import crm_marketing
     import crm_sales
     import crm_service
@@ -92,6 +98,8 @@ def load_settings(db: str) -> dict:
         "review_link": crm_marketing.get_review_link(db) or "",
         "trial_folder": crm_trials.trial_folder(db),
         "response_hours": crm_service.get_response_targets(db),
+        "health": crm_insights.get_settings(db),
+        "rules": crm_insights.list_rules(db),
     }
 
 
@@ -106,9 +114,21 @@ def _hours(v, label):
     return h
 
 
+def _whole_number(v, label, minimum):
+    from crm_db import CRMError
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        raise CRMError(f"{label}: type a whole number, for example {max(minimum, 1)}.")
+    if n < minimum:
+        raise CRMError(f"{label}: the number must be {minimum} or more.")
+    return n
+
+
 def save_settings(db: str, values: dict) -> str:
     """Save what the form holds. Checks everything first, then saves, so a
     typo saves nothing. Returns a plain-words message."""
+    import crm_insights
     import crm_marketing
     import crm_messages
     import crm_sales
@@ -125,6 +145,30 @@ def save_settings(db: str, values: dict) -> str:
         raise CRMError("Pick a type of business from the list.")
     hours = {p: _hours(values.get("response_hours", {}).get(p, before["response_hours"][p]), p)
              for p in PRIORITIES}
+    health_in = values.get("health") or {}
+    health = {key: _whole_number(health_in.get(key, before["health"][key]), label, 1)
+              for key, label in HEALTH_FIELDS}
+    rules_in = values.get("rules")
+    if rules_in is None:
+        rules_in = before["rules"]
+    known_rules = {r["rule_id"]: r for r in before["rules"]}
+    rules = []
+    seen_rules = set()
+    for item in rules_in:
+        try:
+            rule_id = int(item.get("rule_id"))
+        except (AttributeError, TypeError, ValueError):
+            raise CRMError("Automatic follow-ups: one rule is missing its number.")
+        if rule_id not in known_rules or rule_id in seen_rules:
+            raise CRMError("Automatic follow-ups: reload the settings and try again.")
+        seen_rules.add(rule_id)
+        rules.append({
+            "rule_id": rule_id,
+            "enabled": bool(item.get("enabled", known_rules[rule_id]["enabled"])),
+            "delay_days": _whole_number(
+                item.get("delay_days", known_rules[rule_id]["delay_days"]),
+                f"{known_rules[rule_id]['name']} delay", 0),
+        })
 
     crm_messages.set_business_name(db, values.get("business_name") or "")
     crm_marketing.set_review_link(db, link)
@@ -132,6 +176,10 @@ def save_settings(db: str, values: dict) -> str:
     if folder and folder != before["trial_folder"]:
         crm_trials.set_trial_folder(db, folder)
     crm_service.set_response_targets(db, **hours)
+    crm_insights.set_settings(db, **health)
+    for rule in rules:
+        crm_insights.update_rule(db, rule["rule_id"], enabled=rule["enabled"],
+                                 delay_days=rule["delay_days"])
     extra = ""
     if btype and btype != before["business_type"]:
         had_steps = bool(crm_sales.list_stages(db, include_inactive=True))
@@ -218,7 +266,16 @@ def build_section(app, parent, db: str | None = None) -> dict:
 
     ttk.Button(row, text="📋 Copy", command=_copy).pack(side="left", padx=(0, 4))
     ttk.Button(row, text="📧 Email", command=_email).pack(side="left", padx=(0, 4))
-    ttk.Button(row, text="📱 QR", command=_qr).pack(side="left", padx=(0, 8))
+    ttk.Button(row, text="📱 QR", command=_qr).pack(side="left", padx=(0, 4))
+
+    def _open():
+        u = _url()
+        if u:
+            import webbrowser
+            webbrowser.open(u)
+
+    ttk.Button(row, text="👁 Open CRM app", command=_open).pack(side="left", padx=(0, 8))
+    out["open_crm"] = _open
     ttk.Label(row, text="← owners, managers and office staff", font=("Arial", 8),
               foreground="gray").pack(side="left")
     ttk.Label(lf, font=("Arial", 8), foreground="gray", wraplength=620, justify="left",
@@ -414,8 +471,11 @@ def build_section(app, parent, db: str | None = None) -> dict:
     v = {"business_name": tk.StringVar(), "review_link": tk.StringVar(), "trial_folder": tk.StringVar(),
          "business_type": tk.StringVar()}
     hv = {p: tk.StringVar() for p in PRIORITIES}
+    health_vars = {key: tk.StringVar() for key, _label in HEALTH_FIELDS}
+    rule_vars = {}
     msg = tk.StringVar(value="")
     out["settings"], out["hours"], out["message"] = v, hv, msg
+    out["health"], out["rules"] = health_vars, rule_vars
     labels = dict(BUSINESS_TYPES)
 
     def _grid(r, text, widget, hint=""):
@@ -445,6 +505,16 @@ def build_section(app, parent, db: str | None = None) -> dict:
         ttk.Label(hf, text=p, font=("Arial", 8)).pack(side="left")
         ttk.Entry(hf, textvariable=hv[p], width=5).pack(side="left", padx=(2, 8))
     _grid(4, "Reply within (hours)", hf, "for customer requests, by priority")
+    health_frame = ttk.Frame(box)
+    for key, short in (("no_contact_days", "No contact"), ("overdue_invoice_days", "Invoice late"),
+                       ("low_rating_days", "Low rating"), ("winback_months", "Win-back")):
+        ttk.Label(health_frame, text=short, font=("Arial", 8)).pack(side="left")
+        ttk.Entry(health_frame, textvariable=health_vars[key], width=5).pack(side="left", padx=(2, 8))
+    _grid(5, "Customer health", health_frame,
+          "days, days, days, then win-back months")
+    rules_frame = ttk.Frame(box)
+    _grid(6, "Automatic follow-ups", rules_frame,
+          "on/off and days after the job or quote")
 
     def _load():
         try:
@@ -459,6 +529,20 @@ def build_section(app, parent, db: str | None = None) -> dict:
         for p in PRIORITIES:
             h = s["response_hours"].get(p, "")
             hv[p].set(f"{h:g}" if isinstance(h, (int, float)) else str(h))
+        for key, _label in HEALTH_FIELDS:
+            health_vars[key].set(str(s["health"].get(key, "")))
+        for child in rules_frame.winfo_children():
+            child.destroy()
+        rule_vars.clear()
+        for r, rule in enumerate(s["rules"]):
+            enabled = tk.BooleanVar(value=bool(rule["enabled"]))
+            delay = tk.StringVar(value=str(rule["delay_days"]))
+            rule_vars[rule["rule_id"]] = {"enabled": enabled, "delay_days": delay}
+            ttk.Checkbutton(rules_frame, text=rule["name"], variable=enabled).grid(
+                row=r, column=0, sticky="w", padx=(0, 8), pady=1)
+            ttk.Entry(rules_frame, textvariable=delay, width=5).grid(row=r, column=1, pady=1)
+            ttk.Label(rules_frame, text="day(s) after", font=("Arial", 8)).grid(
+                row=r, column=2, sticky="w", padx=(4, 0), pady=1)
         msg.set("")
 
     def _save():
@@ -467,6 +551,10 @@ def build_section(app, parent, db: str | None = None) -> dict:
         values = {k: v[k].get() for k in ("business_name", "review_link", "trial_folder")}
         values["business_type"] = btype
         values["response_hours"] = {p: hv[p].get() for p in PRIORITIES}
+        values["health"] = {key: health_vars[key].get() for key, _label in HEALTH_FIELDS}
+        values["rules"] = [{"rule_id": rule_id, "enabled": vars_["enabled"].get(),
+                             "delay_days": vars_["delay_days"].get()}
+                            for rule_id, vars_ in rule_vars.items()]
         try:
             text = save_settings(out["db"], values)
         except Exception as e:
@@ -479,7 +567,7 @@ def build_section(app, parent, db: str | None = None) -> dict:
         return True
 
     bar = ttk.Frame(box)
-    bar.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 2))
+    bar.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 2))
     ttk.Button(bar, text="💾 Save CRM settings", command=_save).pack(side="left")
     ttk.Label(bar, textvariable=msg, font=("Arial", 8), foreground="#2e7d32",
               wraplength=460, justify="left").pack(side="left", padx=(8, 0))
