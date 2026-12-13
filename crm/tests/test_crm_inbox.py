@@ -90,6 +90,64 @@ def test_connections_tiles(db_path):
     assert tiles["email"]["status"] == "not_set_up" and "Business tab" in tiles["email"]["detail"]
 
 
+def _senders(monkeypatch, sms=True, email=True):
+    import crm_bulk
+    monkeypatch.setattr(crm_bulk, "SENDERS", {"sms": (lambda *a: "✅", lambda: sms),
+                                              "email": (lambda *a: "✅", lambda: email)})
+
+
+def test_connections_check_the_real_setup(db_path, monkeypatch):
+    """2026-12-09 (David, screenshot: Email 'Not set up' although email works): email and WhatsApp are checked like
+    texting is - from AI-Prowler's own setup, not from whether a message happened to come in."""
+    settings = {"email_intake": False}
+    monkeypatch.setattr(crm_inbox, "_desk_setting", lambda k, d=None: settings.get(k, d))
+    cfg = {"whatsapp_enabled": False}
+    monkeypatch.setattr(crm_inbox, "_sms_config", lambda: cfg)
+
+    _senders(monkeypatch, sms=True, email=True)
+    t = {x["key"]: x for x in crm_inbox.connections(db_path)["tiles"]}
+    assert t["email"]["status"] == "partial" and "Read our email account for ticket replies" in t["email"]["detail"]
+    assert t["sms"]["status"] == "connected"
+    assert t["whatsapp"]["status"] == "not_set_up" and "Turn on WhatsApp" in t["whatsapp"]["detail"]
+
+    settings["email_intake"] = True
+    cfg["whatsapp_enabled"] = True
+    out = crm_inbox.connections(db_path)
+    t = {x["key"]: x for x in out["tiles"]}
+    assert t["email"]["status"] == "connected" and "reads customer replies" in t["email"]["detail"]
+    assert t["whatsapp"]["status"] == "connected"
+    assert out["connected"] == 3                                   # email, texting, WhatsApp
+
+    _senders(monkeypatch, sms=False, email=False)                  # this install has neither (e.g. PC vs server)
+    t = {x["key"]: x for x in crm_inbox.connections(db_path)["tiles"]}
+    assert t["email"]["status"] == "not_set_up" and "Email Configuration" in t["email"]["detail"]
+    assert t["sms"]["status"] == "not_set_up" and "server's address" in t["sms"]["detail"]
+    assert t["whatsapp"]["status"] == "not_set_up" and "texting (Twilio) first" in t["whatsapp"]["detail"]
+
+
+def test_partial_tile_shows_half_set_up():
+    import os
+    page = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "index.html")
+    with open(page, encoding="utf-8") as f:
+        text = f.read()
+    assert "half ? 'Half set up ›' : 'Set up ›'" in text and "t.status === 'partial'" in text
+
+
+def test_desk_setting_reads_the_tickets_database(db_path, monkeypatch, tmp_path):
+    import sqlite3
+    p = tmp_path / "tickets.db"
+    conn = sqlite3.connect(p)
+    conn.execute("CREATE TABLE desk_settings (key TEXT PRIMARY KEY, value TEXT, last_edited_at TEXT, last_edited_by TEXT)")
+    conn.execute("INSERT INTO desk_settings VALUES ('email_intake', 'true', 'x', 'x')")
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(crm_comm_sync, "tickets_db_path", lambda: p)
+    assert crm_inbox._desk_setting("email_intake") is True
+    assert crm_inbox._desk_setting("missing", "dflt") == "dflt"
+    monkeypatch.setattr(crm_comm_sync, "tickets_db_path", lambda: tmp_path / "nope.db")
+    assert crm_inbox._desk_setting("email_intake", False) is False
+
+
 def test_phone_app_actions_work_for_staff(db_path):
     _unknown(db_path, "sms:9", "+16025558888")
     out = json.loads(crm_pwa_api.crm_app("inbox", {}, user="amy", role="staff"))

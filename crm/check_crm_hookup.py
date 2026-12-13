@@ -38,4 +38,4 @@ import crm_sales_tools
 sales_ok = crm_sales_tools.CREATE_CUSTOMER is not None
 print("Sales: lead -> customer uses AI Prowler's create_customer" if sales_ok
       else "Sales: create_customer is NOT passed in")
-sys.exit(0 if len(crm) == 45 and phone_ok and sales_ok else 1)
+sys.exit(0 if len(crm) == 56 and phone_ok and sales_ok else 1)

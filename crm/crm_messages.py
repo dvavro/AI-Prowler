@@ -84,9 +84,17 @@ def save_template(db_path: str, name: str, body: str, channel: str = "any",
 
 
 def get_business_name(db_path: str) -> str:
+    """The name that goes into messages; "us" until one is saved ("Thanks from us")."""
+    return saved_business_name(db_path) or "us"
+
+
+def saved_business_name(db_path: str) -> str:
+    """The business name the owner actually saved, or "" (2026-12-08). Screens that
+    ask "is it set?" use this one: Get Started used get_business_name, saw "us",
+    and ticked the step done while Settings said "Not set"."""
     with reading(db_path) as conn:
         row = conn.execute("SELECT value FROM crm_meta WHERE key = 'business_name'").fetchone()
-    return row["value"] if row and row["value"] else "us"
+    return (row["value"] or "").strip() if row else ""
 
 
 def set_business_name(db_path: str, name: str) -> None:

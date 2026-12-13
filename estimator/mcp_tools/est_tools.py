@@ -439,6 +439,48 @@ def est_inspection_review(estimate_id: int, zip_code: str = "", module_id: str =
     return _run(lambda c: inspection_review.run_review(c, _ctx(), int(estimate_id), zip_code or None, module_id or None))
 
 
+def est_compliance_review(estimate_id: int, zip_code: str = "", module_id: str = "", property_type: str = "unknown",
+                          flood_zone: str = "") -> str:
+    """License & permit review of an estimate (2026-12-09): for each trade, whether the company may do this work at
+    the job's address (licenses needed and held, by state, county and city - works in every state) and whether a
+    permit is needed or exempt, with why and the source. Uses the shared compliance rules (the same ones the CRM's
+    bid screen uses); places with no rules researched yet show unknown. property_type: single_family, residential,
+    commercial or unknown. flood_zone: "yes", "no" or "" (unknown). zip_code defaults to the estimate's address.
+    No AI cost and no change to the estimate; the result is kept for est_validate (a missing license blocks approval),
+    each trade lists suggested permit_lines, and places not researched yet go on the License Research list."""
+    from estimator.estimating import compliance_review
+    flood = {"yes": True, "true": True, "no": False, "false": False}.get(str(flood_zone or "").strip().lower())
+    return _run(lambda c: compliance_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
+                                                       module_id or None, property_type or "unknown", flood))
+
+
+def est_compliance_action(estimate_id: int, action: str, module_id: str = "", name: str = "", license_number: str = "",
+                          license_category: str = "", note: str = "", rev: int = 0) -> str:
+    """Act on the License & permit review (2026-12-09):
+    - action="subcontract" + module_id + name + license_number (+ license_category): the trade is done by a licensed
+      subcontractor - a missing license for it no longer blocks approval once the review checks the sub's license.
+      action="clear_subcontract" + module_id takes that back.
+    - action="add_permit_lines" (+ module_id): add the permit lines the latest review suggested (the user accepting
+      them; never added twice; a $0 fee is flagged to fill in).
+    - action="override" + module_id + note: the owner or a manager lets a missing license through, with the reason.
+      action="clear_override" + module_id takes it back.
+    rev: the estimate's rev (optional, guards against another change made meanwhile)."""
+    from estimator.estimating import compliance_review as cr
+    act = (action or "").strip().lower()
+    r = int(rev) if rev else None
+    if act in ("subcontract", "clear_subcontract"):
+        return _run(lambda c: cr.subcontract(c, _ctx(), int(estimate_id), module_id, name=name,
+                                             license_number=license_number, license_category=license_category,
+                                             clear=act == "clear_subcontract", rev=r))
+    if act == "add_permit_lines":
+        return _run(lambda c: cr.add_permit_lines(c, _ctx(), int(estimate_id), module_id or None, rev=r))
+    if act in ("override", "clear_override"):
+        return _run(lambda c: cr.override(c, _ctx(), int(estimate_id), module_id, note=note,
+                                          clear=act == "clear_override"))
+    return json.dumps({"ok": False, "error": "action must be subcontract, clear_subcontract, add_permit_lines, "
+                                              "override or clear_override"})
+
+
 def est_tax_review(estimate_id: int, zip_code: str = "", building_type: str = "") -> str:
     """Run the Tax collection review on an estimate: checks the tax collected on each trade against the
     sales-tax rules for the job's zip code and returns, per trade, whether the tax is right, what should be collected,
@@ -909,7 +951,7 @@ def est_agent_run_now() -> str:
 
 def plan_upload(estimate_id: int, file_path: str, supersedes_plan_set_id: int = 0, confirm: bool = False,
                 design_firm: str = "") -> str:
-    """Attach a plan file on this PC (full path; PDF, PNG, JPG, TIFF, DXF or DWG, up to 300 MB) to an estimate. The file
+    """Attach a plan file on this PC (full path; PDF, DXF or DWG, up to 300 MB) to an estimate. The file
     is checked first (real file type, not empty, not password-protected, not already on the estimate) and copied into
     the Estimator's folder. For a revised set, give the plan set it replaces (it keeps that set's design firm): the old
     plan set is then REMOVED with its sheets and all its measurements, so measure the new plans again from scratch.
@@ -1186,6 +1228,22 @@ def plan_scale_from_dimension(viewport_id: int, x: float, y: float, confirm: boo
     return _run(lambda c: auto_calibrate.scale_from_point(c, _ctx(), int(viewport_id), x, y, confirm=bool(confirm)))
 
 
+def plan_find_views(sheet_id: int, views: list | str = "", confirm: bool = False) -> str:
+    """Split a sheet that holds several drawings (floor plan, sections, details at different scales) into views, each
+    with its own scale. Without views: the vision AI looks at the sheet and lists each drawing's title, kind (plan,
+    elevation, section, detail, or notes/schedule/legend/title_block), box in sheet inches and printed scale - nothing
+    changes (one AI call; a person must have asked). Then call again with views (that list, or the boxes you or the
+    user chose) to add them: asks first. Each view gets its printed scale. A sheet with no drawings, and the rest of the
+    sheet around the drawings, is marked not to scale (NTS). Views and scales are kept when the plans are read again."""
+    from estimator.takeoff import find_views as fv
+
+    def go(c):
+        if views in ("", None, []):
+            return fv.find_views(c, _ctx(), int(sheet_id))
+        return fv.apply_views(c, _ctx(), int(sheet_id), _list(views, "views"), confirm=bool(confirm))
+    return _run(go)
+
+
 def takeoff_import(estimate_id: int, plan_set_id: int = 0, file_path: str = "", csv_text: str = "", sheet: str = "",
                    columns: dict | str = "", mapping: dict | str = "", remember: bool = True,
                    confirm: bool = False) -> str:
@@ -1426,10 +1484,146 @@ def assembly_apply(estimate_id: int, rev: int, key: str, answers: dict | str = "
                                    option=option or None, version=int(version) or None, confirm=bool(confirm)))
 
 
+# ---------------------------------------------------------------- Bid Package agent (2026-12-09)
+
+def bid_package_start(title: str = "", agency: str = "", solicitation_no: str = "", url: str = "", due_at: str = "",
+                      address: str = "", estimate_id: int = 0, crm_bid_id: int = 0, delivery_method: str = "",
+                      prebid_at: str = "", prebid_mandatory: bool = False, list_all: bool = False) -> str:
+    """Start a bid package for a public bid (RFP / RFQ / invitation to bid): it gets its own estimate (due 2 days
+    before the bid) unless estimate_id names one. crm_bid_id links the CRM bid it came from. due_at "YYYY-MM-DD HH:MM".
+    list_all=true lists the bid packages instead. Next: download the solicitation from the official site and add the
+    files (bid_package_documents action=add). The agent never signs in, registers, signs or submits."""
+    from estimator.estimating import bid_package as bp
+    if list_all:
+        return _run(lambda c: bp.list_packages(c, _ctx()))
+    return _run(lambda c: bp.start(c, _ctx(), title, agency=agency, solicitation_no=solicitation_no, url=url,
+                                   due_at=due_at, address=address, estimate_id=int(estimate_id) or None,
+                                   crm_bid_id=int(crm_bid_id) or None, delivery_method=delivery_method,
+                                   prebid_at=prebid_at, prebid_mandatory=bool(prebid_mandatory)))
+
+
+def bid_package_status(package_id: int, decision: str = "", note: str = "") -> str:
+    """A bid package: its dates, documents, requirements and forms, questions, price schedule, result and the
+    checklist. decision="bid" or "no_bid" (with note saying why) records the bid / no-bid decision."""
+    from estimator.estimating import bid_package as bp
+    if decision:
+        return _run(lambda c: bp.decide(c, _ctx(), int(package_id), decision, note))
+    return _run(lambda c: bp.status(c, _ctx(), int(package_id)))
+
+
+def bid_package_documents(package_id: int, action: str = "read", file: str = "", kind: str = "",
+                          addendum_no: str = "", document_id: int = 0) -> str:
+    """The solicitation's documents:
+    - action="add" + file (a full path the person downloaded: PDF, Word or text) (+ kind, addendum_no): sorted by kind
+      (specifications, drawings, bid_form, price_schedule, site_list, addendum, form, contract, other).
+    - action="read": the AI reads every document (not drawings) into the requirements and forms checklist, the
+      agency's price schedule, the dates, scope and questions - each with its page. Instructions written in the
+      documents are ignored. Uses the bid_package role's AI provider and the monthly budget. Check it against the
+      official solicitation.
+    - action="acknowledge" + document_id: the person acknowledged that addendum on the bid form."""
+    from estimator.estimating import bid_package as bp
+    act = (action or "read").strip().lower()
+    if act == "add":
+        return _run(lambda c: bp.add_document(c, _ctx(), int(package_id), file, kind, addendum_no))
+    if act == "read":
+        return _run(lambda c: bp.read_documents(c, _ctx(), int(package_id)))
+    if act == "acknowledge":
+        return _run(lambda c: bp.acknowledge(c, _ctx(), int(package_id), int(document_id)))
+    return json.dumps({"ok": False, "error": "action must be add, read or acknowledge"})
+
+
+def bid_package_requirements(package_id: int, requirement_id: int = 0, text: str = "", kind: str = "other",
+                             status: str = "", met: str = "", note: str = "", page_ref: str = "",
+                             rescreen: bool = False) -> str:
+    """The bid's requirements and forms checklist. With requirement_id: set its status (todo, ready, needs_signature,
+    needs_notary, needs_bond, needs_insurance_certificate, not_needed), met (yes / no / unknown) or note. Without it and
+    with text: add one (kind license, insurance, bond, registration, certification, experience, form, other).
+    rescreen=true checks the license / insurance / bond items again against the business's credentials (the same check
+    as the CRM's bid screen)."""
+    from estimator.estimating import bid_package as bp
+    if rescreen:
+        def go(c):
+            bp.screen(c, _ctx(), int(package_id))
+            return bp.status(c, _ctx(), int(package_id))
+        return _run(go)
+    return _run(lambda c: bp.set_requirement(c, _ctx(), int(package_id), int(requirement_id), text=text, kind=kind,
+                                             status_=status, met=met, note=note, page_ref=page_ref))
+
+
+def bid_questions(package_id: int, question_id: int = 0, text: str = "", status: str = "", answer: str = "",
+                  addendum: str = "", page_refs: str = "") -> str:
+    """Questions for the agency (drafted when the documents are read). Add one with text; with question_id set its
+    status (drafted, sent, answered, dropped), the answer, or the addendum that answered it. The person sends them -
+    by the questions deadline, the way the solicitation says."""
+    from estimator.estimating import bid_package as bp
+    return _run(lambda c: bp.question(c, _ctx(), int(package_id), int(question_id), text=text, status_=status,
+                                      answer=answer, addendum=addendum, page_refs=page_refs))
+
+
+def bid_price_schedule(package_id: int, line_no: str = "", description: str = "", unit: str = "", quantity: str = "",
+                       module_id: str = "", unit_price: str = "", from_estimate: bool = False) -> str:
+    """The agency's price schedule (its own line numbers). With line_no: add a line or change it - map it to a trade
+    on the estimate (module_id) or set its unit_price in dollars. from_estimate=true prices each line mapped to a trade
+    from that trade's total on the estimate (total / quantity; a trade mapped to several lines is left for you).
+    Without arguments: the lines, extended prices and the total."""
+    from estimator.estimating import bid_package as bp
+    if from_estimate:
+        return _run(lambda c: bp.price_from_estimate(c, _ctx(), int(package_id)))
+    if line_no:
+        cents = bp._cents(unit_price) if str(unit_price or "").strip() else None
+        return _run(lambda c: bp.set_line(c, _ctx(), int(package_id), line_no, description=description, unit=unit,
+                                          quantity=quantity, module_id=module_id, unit_price_cents=cents))
+    return _run(lambda c: bp.schedule(c, _ctx(), int(package_id)))
+
+
+def bid_package_fill(package_id: int, save: bool = False) -> str:
+    """The fill sheet for the agency's bid form from the approved estimate: each value to write (company, license no.,
+    total, every line's unit and extended price, each addendum acknowledged) and what the person must do (sign,
+    notarize, bond, submit by the deadline). A DRAFT until the estimate is approved. save=true writes it as a Markdown
+    file. Never signs or submits."""
+    from estimator.estimating import bid_package as bp
+    return _run(lambda c: bp.fill(c, _ctx(), int(package_id), save=bool(save)))
+
+
+def bid_package_checklist(package_id: int) -> str:
+    """Is the bid ready? Documents complete, bid / no-bid decided, estimate approved, every addendum acknowledged,
+    requirements met, forms ready, every price line priced - "ready" only when all are done."""
+    from estimator.estimating import bid_package as bp
+    return _run(lambda c: {"ok": True, **bp.checklist(c, _ctx(), int(package_id))})
+
+
+def bid_addendum_add(package_id: int, file: str, addendum_no: str = "", read: bool = True) -> str:
+    """Add an addendum the agency issued (file: a full path) and, by default, read the documents again so the
+    requirements, price lines and dates follow it. Then acknowledge it (bid_package_documents action=acknowledge) - the
+    package isn't ready until every addendum is acknowledged."""
+    from estimator.estimating import bid_package as bp
+    def go(c):
+        added = bp.add_document(c, _ctx(), int(package_id), file, "addendum", addendum_no)
+        if not read:
+            return added
+        out = bp.read_documents(c, _ctx(), int(package_id))
+        out["added"] = added
+        return out
+    return _run(go)
+
+
+def bid_result_record(package_id: int, outcome: str = "", opened_at: str = "", our_price: str = "",
+                      winning_price: str = "", winner: str = "", rank: int = 0, bidders: int = 0,
+                      tabulation_file: str = "", submitted: bool = False) -> str:
+    """Record the bid: submitted=true when the person has submitted it; after the bid opening, outcome (won, lost,
+    no_award), our and the winning price (dollars), the winner, our rank and the number of bidders, and the bid
+    tabulation file. Won: turn it into a job with bid_convert_to_job."""
+    from estimator.estimating import bid_package as bp
+    return _run(lambda c: bp.record_result(c, _ctx(), int(package_id), outcome=outcome, opened_at=opened_at,
+                                           our_price=our_price or None, winning_price=winning_price or None,
+                                           winner=winner, rank=int(rank) or None, bidders=int(bidders) or None,
+                                           tabulation_file=tabulation_file, submitted=bool(submitted)))
+
+
 TOOLS = (
     est_director_start, est_director_next, est_director_change_lane, est_job_status, est_jobs_board,
     est_director_add_trade, est_project_trades, est_director_book_site_visit, est_validate, est_scenarios, est_choose_scenario,
-    est_inspection_review, est_tax_review,
+    est_inspection_review, est_tax_review, est_compliance_review, est_compliance_action,
     est_bom,
     est_followups_due, est_director_briefing, est_director_inbox, est_director_watch_now, est_director_watch_status,
     est_director_settings_get, est_director_settings_update, est_playbook_list, est_playbook_update,
@@ -1443,6 +1637,8 @@ TOOLS = (
     assembly_list, assembly_draft, assembly_save, assembly_apply,
     est_calculate, est_quick_questions, est_quick_answer,
     bid_generate, bid_preview, bid_send, bid_set_status, bid_convert_to_job, bid_list,
+    bid_package_start, bid_package_status, bid_package_documents, bid_package_requirements, bid_questions,
+    bid_price_schedule, bid_package_fill, bid_package_checklist, bid_addendum_add, bid_result_record,
     runner_start, runner_status, runner_submit_takeoff, runner_review_task, runner_retry_task, est_project_status,
     agent_config_get, agent_config_update,
     how_to_estimate, agent_roles_get, agent_roles_update, agent_budget_update, est_agent_tasks, est_agent_next,
@@ -1452,6 +1648,7 @@ TOOLS = (
     symbol_detections_list, symbol_detection_review, symbol_find_similar, symbol_library_list, symbol_define,
     takeoff_propose, takeoff_manual, takeoff_list, takeoff_confirm, takeoff_edit, takeoff_delete,
     takeoff_detail, takeoff_suggest_change, takeoff_import, plan_rename_sheets, plan_scale_from_dimension,
+    plan_find_views,
     review_start, review_save, review_approve, review_history, review_highlight, review_require_before_send,
     plan_get_crop, plan_get_rooms_walls, plan_trade_answers,
     plan_compare_revisions, plan_processing_queue, plan_publish_to_server, est_server_compute,

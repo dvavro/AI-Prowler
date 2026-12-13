@@ -250,6 +250,16 @@ def sync_messages(db_path: str, on_interaction=None) -> dict:
             if item["source_ref"] in seen:
                 continue
             seen.add(item["source_ref"])
+            # 2026-12-09: lead emails (Thumbtack, Angi, Yelp, Nextdoor, Google LSA) become leads (crm_lead_mail)
+            try:
+                import crm_lead_mail
+                lead = crm_lead_mail.handle(db_path, item)
+            except Exception:  # noqa: BLE001 - a lead-mail problem must never stop the sync
+                lead = None
+            if lead is not None:
+                counts["leads"] = counts.get("leads", 0) + (1 if lead.get("status") in ("new_lead", "known_lead",
+                                                                                         "customer") else 0)
+                continue
             cid, reason = _resolve_customer(item, matcher)
             if cid:
                 add_interaction(db_path, cid, item["channel"], item["summary"], direction=item["direction"],

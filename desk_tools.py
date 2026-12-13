@@ -550,6 +550,98 @@ def jobs_agent(actor, edition, *, action="status", proposal_id="", edits=None, s
                                               "down, run_now, settings, set or flow"})
 
 
+CRM_PREFIX = "C"            # CRM agent suggestions live in its own database (CRM spec 9.15)
+
+
+def crm_agent(actor, edition, *, action="status", proposal_id="", edits=None, settings=None, tickets_db=None,
+              business="", crm_db=None) -> str:
+    """The CRM agent from the CRM app or a chat (works with Service Desk and the Jobs app off). JSON back, the same
+    shape as jobs_agent. status · list · practice · approve / edit / reject / up / down (proposal_id, C<n>) · run_now ·
+    settings · set (settings = {key: value}) · flow. Reviewing: owner or manager; settings, run_now: owner (on a
+    server, settings are changed at the server PC)."""
+    import json as _json
+
+    import desk_agent
+    import desk_agent_crm_store
+    import desk_agent_settings as das
+    import desk_crm_agent
+    a = rules.normalize_actor(actor)
+    action = (action or "status").strip().lower().replace("-", "_").replace(" ", "_")
+    if a["role"] not in (rules.OWNER, rules.MANAGER):
+        return _json.dumps({"ok": False, "error": "Only the owner or a manager can use the CRM agent."})
+    adb = desk_agent_crm_store.init()
+
+    def ok(**kw):
+        return _json.dumps({"ok": True, **kw}, default=str, ensure_ascii=False)
+
+    def who(x):
+        try:
+            return desk_crm_agent.label(desk_crm_agent.crm_db(crm_db), x["ref"])
+        except Exception:  # noqa: BLE001
+            return x["ref"]
+    try:
+        s = desk_agent_crm_store.sync_shared(tickets_db, adb)
+        if action in ("status", "settings"):
+            cs = desk_agent_crm_store.settings(adb)
+            st = desk_agent.status(adb)
+            counts = {}
+            for x in desk_agent.inbox(adb, status="pending"):
+                counts[f"{x['kind']}:{x['stage']}"] = counts.get(f"{x['kind']}:{x['stage']}", 0) + 1
+            out = {"enabled": bool(cs.get("agent_crm_enabled")), "practice": bool(cs.get("agent_crm_shadow")),
+                   "waiting": st["waiting"], "pending": st["pending"], "practice_results": st["practice"],
+                   "provider": das.effective_provider(s, edition), "runs_on_its_own": st.get("runs_on_its_own"),
+                   "ready_note": st.get("ready_note"), "by_stage": counts,
+                   "spent_usd": st.get("spent_usd"), "budget_usd": st.get("budget_usd"),
+                   "rated_good": st.get("rated_good"), "rated_not_right": st.get("rated_not_right"),
+                   "rated_by": st.get("rated_by"),
+                   "can_change_settings": a["role"] == rules.OWNER and not rules.server_locked(edition)}
+            if action == "settings":
+                out.update(settings=cs, options=das.crm_ui_options(), crm_flow=das.crm_flow(cs, edition),
+                           mode_colors=das.MODE_COLORS, mode_labels=das.STAGE_MODE_LABELS)
+            return ok(**out)
+        if action in ("list", "practice"):
+            st = "pending" if action == "list" else "practice"
+            rows = desk_agent.inbox(adb, status=st, limit=100, unrated=st == "practice")
+            if st == "pending":
+                rows = desk_agent.mark_paused(adb, rows)
+            return ok(items=[dict(x, proposal_id=f"{CRM_PREFIX}{x['proposal_id']}", who=who(x)) for x in rows])
+        if action == "set":
+            if a["role"] != rules.OWNER:
+                return _json.dumps({"ok": False, "error": "Only the owner can change the CRM agent's settings."})
+            if rules.server_locked(edition):
+                return _json.dumps({"ok": False, "error": rules.SERVER_LOCK_MSG})
+            vals = _json.loads(settings) if isinstance(settings, str) else (settings or {})
+            desk_agent_crm_store.set_settings({str(k): v for k, v in vals.items()}, actor=actor, edition=edition,
+                                              db=adb)                   # all or nothing
+            cs = desk_agent_crm_store.settings(adb)
+            return ok(settings=cs, crm_flow=das.crm_flow(cs, edition))
+        if action == "flow":
+            vals = _json.loads(settings) if isinstance(settings, str) else (settings or {})
+            return ok(crm_flow=desk_agent_crm_store.flow(edition, adb, vals))
+        if action == "run_now":
+            if a["role"] != rules.OWNER:
+                return _json.dumps({"ok": False, "error": "Only the owner can start the agent."})
+            desk_agent.retry_errors(adb)
+            why = desk_agent.why_not_run(adb, s, edition=edition, now=desk_agent._now(), force=True)
+            if why:
+                return ok(started=False, why=why)
+            started = desk_agent.run_in_background(adb, edition=edition, business=business,
+                                                   jobs_db=desk_crm_agent.crm_db(crm_db), force=True)
+            return ok(started=started, why="" if started else "a run is already going")
+        if action in ("approve", "edit", "reject", "up", "down"):
+            t = str(proposal_id or "").strip().upper()
+            n = int(t[1:] if t.startswith(CRM_PREFIX) else t or 0)
+            if isinstance(edits, str) and edits.strip():
+                edits = _json.loads(edits)
+            out = desk_agent.review(adb, n, action, actor_=actor, edition=edition, edits=edits or None,
+                                    business=business, jobs_db=desk_crm_agent.crm_db(crm_db))
+            return ok(**dict(out, proposal_id=f"{CRM_PREFIX}{n}"))
+    except (desk_db.DeskError, ValueError) as e:
+        return _json.dumps({"ok": False, "error": str(e)})
+    return _json.dumps({"ok": False, "error": "action must be status, list, practice, approve, edit, reject, up, "
+                                              "down, run_now, settings, set or flow"})
+
+
 def desk_agent_run_now(db_path, actor, edition, *, business="") -> str:
     import desk_agent
     if rules.normalize_actor(actor)["role"] != rules.OWNER:
@@ -1332,6 +1424,19 @@ SETTING_HELP = {
     "agent_hr_quiet_hours": "hours the HR agent may message employees, e.g. [8, 18]",
     "agent_hr_expiry_days": "days before a document expires to warn, e.g. [60, 30, 7]",
     "agent_hr_ack_sensitive": "sensitive employee messages get \"HR will get back to you\" and go to a person",
+    # The CRM agent (CRM spec 9.15) — changed with crm_agent action=set, not here.
+    "agent_crm_enabled": "the CRM agent on / off (crm_agent action=set)",
+    "agent_crm_shadow": "CRM agent practice mode: only show what it would do",
+    "agent_crm_stage_intake": "CRM Speed to lead: first reply to a new lead — off | suggest | auto",
+    "agent_crm_stage_qualify": "CRM Qualify: rate new leads Hot / Maybe / Not for us — off | suggest | auto",
+    "agent_crm_stage_followup": "CRM Follow up: quiet leads and deals — off | suggest | auto",
+    "agent_crm_stage_after_job": "CRM Reviews: ask happy recent customers for a review — off | suggest | auto",
+    "agent_crm_stage_sources": "CRM Lead sources: weekly summary, ended trials (always a person) — off | suggest | auto",
+    "agent_crm_followup_days": "follow up a lead you answered after this many quiet days (1-30)",
+    "agent_crm_max_followups": "the most follow-ups to one lead or deal (1-5)",
+    "agent_crm_deal_quiet_days": "follow up an open deal after this many days with no activity (2-60)",
+    "agent_crm_summary_weekday": "day of the weekly lead-source summary: 0 = Monday … 6 = Sunday",
+    "agent_crm_texts": "the CRM agent may text people who said texts are OK (else email only)",
 }
 
 

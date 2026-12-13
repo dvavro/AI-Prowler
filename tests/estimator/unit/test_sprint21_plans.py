@@ -193,10 +193,11 @@ def test_upload_kinds_revisions_and_roles(db, tmp_path, monkeypatch):  # S21-U03
     dwg.write_bytes(b"AC1032" + b"\x00" * 64)
     first = store.upload(db, CTX, est["id"], str(dxf), confirm=True)
     assert first["file_type"] == "dxf"
-    photo = store.upload(db, STAFF, est["id"], str(png), confirm=True)
-    assert photo["file_type"] == "image"
-    if "PIL" in sys.modules:
-        assert "DPI" in photo["warnings"][0]
+    with pytest.raises(InvalidInput) as refused:                    # 2026-12-12 (David): photos of plans removed
+        store.upload(db, STAFF, est["id"], str(png), confirm=True)
+    assert "photos of plans" in refused.value.message
+    staff = store.upload(db, STAFF, est["id"], str(_pdf(tmp_path, "staff.pdf")), confirm=True)
+    assert staff["file_type"] == "pdf"
     rev = store.upload(db, CTX, est["id"], str(dwg), supersedes_plan_set_id=first["plan_set_id"], keep_old=True, confirm=True)
     assert rev["revision"] == 2 and "converter" in rev["warnings"][0]
     with pytest.raises(PermissionDenied):

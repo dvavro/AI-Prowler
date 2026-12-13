@@ -1161,6 +1161,235 @@ CREATE INDEX ix_tax_reviews_estimate ON tax_reviews (company_id, estimate_id, id
 ALTER TABLE company_profile DROP COLUMN crop_sending_enabled;
 ALTER TABLE company_profile DROP COLUMN crop_notice_shown_at;
 """),
+    # 2026-12-09 (David): the License & permit review (design spec). The rules live in AI-Prowler's shared
+    # compliance tables (jobs database); here only what belongs to an estimate: each review's result (so the
+    # Reviewer's est_validate can read it without looking anything up), an owner's override of a missing-license
+    # block, and two line fields - who a line is subcontracted to, and which permit item a line is.
+    (40, "license and permit review", """
+CREATE TABLE compliance_reviews (
+    id               INTEGER PRIMARY KEY,
+    company_id       TEXT NOT NULL,
+    estimate_id      INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    trades_key       TEXT NOT NULL,
+    job_location_json TEXT NOT NULL DEFAULT '{}',
+    result_json      TEXT NOT NULL,
+    blocking         INTEGER NOT NULL DEFAULT 0,
+    created_by       TEXT,
+    created_at       TEXT NOT NULL
+);
+CREATE INDEX ix_compliance_reviews_estimate ON compliance_reviews (company_id, estimate_id, id);
+
+CREATE TABLE compliance_overrides (
+    id               INTEGER PRIMARY KEY,
+    company_id       TEXT NOT NULL,
+    estimate_id      INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    module_id        TEXT NOT NULL,
+    note             TEXT NOT NULL,
+    created_by       TEXT,
+    created_at       TEXT NOT NULL,
+    UNIQUE (company_id, estimate_id, module_id)
+);
+
+-- a whole trade subcontracted (survives re-pricing, which rebuilds a trade's lines) - its lines carry it too
+CREATE TABLE compliance_subcontracts (
+    id               INTEGER PRIMARY KEY,
+    company_id       TEXT NOT NULL,
+    estimate_id      INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    module_id        TEXT NOT NULL,
+    sub_json         TEXT NOT NULL,
+    created_by       TEXT,
+    created_at       TEXT NOT NULL,
+    UNIQUE (company_id, estimate_id, module_id)
+);
+
+ALTER TABLE line_items ADD COLUMN subcontracted_to TEXT;
+ALTER TABLE line_items ADD COLUMN permit_kind TEXT
+"""),
+    # 2026-12-09 (David): the Bid Package agent (design spec) - a public bid from its documents to a ready-to-sign
+    # package: the documents and addenda, the requirements and forms checklist, questions for the agency, the
+    # agency's price schedule mapped to the estimate, and the result after the bid opening.
+    (41, "bid packages for public bids", """
+CREATE TABLE bid_packages (
+    id               INTEGER PRIMARY KEY,
+    company_id       TEXT NOT NULL,
+    estimate_id      INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    crm_bid_id       INTEGER,
+    title            TEXT NOT NULL,
+    agency           TEXT,
+    solicitation_no  TEXT,
+    url              TEXT,
+    due_at           TEXT,
+    questions_due_at TEXT,
+    prebid_at        TEXT,
+    prebid_mandatory INTEGER NOT NULL DEFAULT 0,
+    delivery_method  TEXT,
+    evaluation_method TEXT,
+    contract_term    TEXT,
+    status           TEXT NOT NULL DEFAULT 'documents',
+    bid_decision     TEXT,
+    decision_note    TEXT,
+    summary_json     TEXT NOT NULL DEFAULT '{}',
+    created_by       TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    rev              INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX ix_bid_packages_estimate ON bid_packages (company_id, estimate_id);
+
+CREATE TABLE bid_documents (
+    id               INTEGER PRIMARY KEY,
+    package_id       INTEGER NOT NULL REFERENCES bid_packages (id) ON DELETE CASCADE,
+    file             TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    kind             TEXT NOT NULL DEFAULT 'other',
+    addendum_no      TEXT,
+    acknowledged     INTEGER NOT NULL DEFAULT 0,
+    pages            INTEGER,
+    text_chars       INTEGER,
+    received_at      TEXT NOT NULL,
+    added_by         TEXT
+);
+CREATE INDEX ix_bid_documents_package ON bid_documents (package_id);
+
+CREATE TABLE bid_requirements (
+    id               INTEGER PRIMARY KEY,
+    package_id       INTEGER NOT NULL REFERENCES bid_packages (id) ON DELETE CASCADE,
+    kind             TEXT NOT NULL DEFAULT 'other',
+    text             TEXT NOT NULL,
+    amount_cents     INTEGER,
+    page_ref         TEXT,
+    met              TEXT NOT NULL DEFAULT 'unknown',
+    status           TEXT NOT NULL DEFAULT 'todo',
+    note             TEXT,
+    source           TEXT NOT NULL DEFAULT 'agent',
+    updated_at       TEXT NOT NULL
+);
+CREATE INDEX ix_bid_requirements_package ON bid_requirements (package_id);
+
+CREATE TABLE bid_questions (
+    id               INTEGER PRIMARY KEY,
+    package_id       INTEGER NOT NULL REFERENCES bid_packages (id) ON DELETE CASCADE,
+    text             TEXT NOT NULL,
+    page_refs        TEXT,
+    status           TEXT NOT NULL DEFAULT 'drafted',
+    answer           TEXT,
+    answered_by_addendum TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE bid_price_schedule (
+    id               INTEGER PRIMARY KEY,
+    package_id       INTEGER NOT NULL REFERENCES bid_packages (id) ON DELETE CASCADE,
+    agency_line_no   TEXT NOT NULL,
+    description      TEXT NOT NULL,
+    unit             TEXT,
+    quantity         TEXT,
+    module_id        TEXT,
+    unit_price_cents INTEGER,
+    price_from       TEXT,
+    note             TEXT,
+    updated_at       TEXT NOT NULL,
+    UNIQUE (package_id, agency_line_no)
+);
+
+CREATE TABLE bid_results (
+    id               INTEGER PRIMARY KEY,
+    package_id       INTEGER NOT NULL UNIQUE REFERENCES bid_packages (id) ON DELETE CASCADE,
+    opened_at        TEXT,
+    our_price_cents  INTEGER,
+    winning_price_cents INTEGER,
+    winner           TEXT,
+    rank             INTEGER,
+    bidders          INTEGER,
+    tabulation_file  TEXT,
+    outcome          TEXT,
+    recorded_by      TEXT,
+    recorded_at      TEXT NOT NULL
+)
+"""),
+    # 2026-12-10 (David, NSB Home photos): a person can draw a view on a sheet (a photo or scan holding several
+    # drawings at different scales gets one view per drawing), and the views and scales a person sets are kept by plan
+    # set and page, so reading the plans again keeps them (like sheet name fixes, migration 34).
+    (42, "views and scales a person set, kept when the plans are read again", """
+CREATE TABLE sheet_view_fixes (
+    id           INTEGER PRIMARY KEY,
+    company_id   TEXT NOT NULL,
+    plan_set_id  INTEGER NOT NULL REFERENCES plan_sets (id) ON DELETE CASCADE,
+    page_no      INTEGER NOT NULL,
+    added        INTEGER NOT NULL DEFAULT 0,
+    label        TEXT,
+    bbox_json    TEXT,
+    scale_note   TEXT,
+    scale_ratio  TEXT,
+    scale_method TEXT,
+    is_nts       INTEGER NOT NULL DEFAULT 0,
+    set_by       TEXT NOT NULL,
+    set_at       TEXT NOT NULL
+);
+CREATE INDEX ix_sheet_view_fixes ON sheet_view_fixes (company_id, plan_set_id, page_no);
+ALTER TABLE viewports ADD COLUMN drawn_by TEXT;
+INSERT INTO sheet_view_fixes (company_id, plan_set_id, page_no, added, label, bbox_json, scale_note, scale_ratio,
+                              scale_method, is_nts, set_by, set_at)
+    SELECT v.company_id, s.plan_set_id, s.page_no, 0, v.label, v.bbox_json, v.scale_note, v.scale_ratio,
+           v.scale_method, v.is_nts, v.scale_set_by, COALESCE(v.scale_set_at, '')
+    FROM viewports v JOIN sheets s ON s.id = v.sheet_id
+    WHERE v.scale_set_by IS NOT NULL AND v.scale_set_by NOT LIKE '%agent%' AND v.scale_set_by != 'auto-calibrator'
+      AND (v.scale_ratio IS NOT NULL OR v.is_nts = 1)
+"""),
+    # 2026-12-11 (David): flatten a photo of a plan sheet - a person clicks the paper's four corners and picks its true
+    # size; the plan engine squares the photo up to that size when it reads it, so printed scales work as written.
+    # Kept by plan set and page (corners as fractions of the sheet picture), so reading again keeps it.
+    (43, "photo sheets flattened from the paper's four corners", """
+CREATE TABLE sheet_flatten (
+    company_id   TEXT NOT NULL,
+    plan_set_id  INTEGER NOT NULL REFERENCES plan_sets (id) ON DELETE CASCADE,
+    page_no      INTEGER NOT NULL,
+    corners_json TEXT NOT NULL,
+    paper_w      TEXT NOT NULL,
+    paper_h      TEXT NOT NULL,
+    photo_w      TEXT NOT NULL,
+    photo_h      TEXT NOT NULL,
+    fixes_before_json TEXT,
+    set_by       TEXT NOT NULL,
+    set_at       TEXT NOT NULL,
+    PRIMARY KEY (company_id, plan_set_id, page_no)
+)
+"""),
+    # 2026-12-11 (David): a photo often doesn't show all four paper corners, so any four corners of a rectangle whose size
+    # is known (a drawing border, a room with written dimensions at a printed scale) can be clicked. target_json:
+    # {"kind": "paper"|"box", "rect": [w, h] the clicked rectangle in paper inches, "box": [x0, y0, x1, y1] the flat page
+    # in the rectangle's inches, "known": what the person said}. NULL = the paper's own corners (paper_w x paper_h).
+    (44, "flatten a photo from any known rectangle", """
+ALTER TABLE sheet_flatten ADD COLUMN target_json TEXT
+"""),
+    # 2026-12-11 (David): Rebuild from written dimensions - the vision AI reads a view's written dimensions and the
+    # plan is drawn again at true size from them (walls, rooms, door and window tags), checked by adding up each
+    # dimension chain. Kept by plan set, page and view (name and box) so reading the plans again puts it back.
+    # model_json: the plan in real feet; place_json: where it sits in the view (anchor as a share of the view's box).
+    (45, "views rebuilt from their written dimensions", """
+CREATE TABLE view_rebuilds (
+    id           INTEGER PRIMARY KEY,
+    company_id   TEXT NOT NULL,
+    plan_set_id  INTEGER NOT NULL REFERENCES plan_sets (id) ON DELETE CASCADE,
+    page_no      INTEGER NOT NULL,
+    view_label   TEXT,
+    view_bbox_json TEXT,
+    model_json   TEXT NOT NULL,
+    place_json   TEXT NOT NULL,
+    checks_json  TEXT,
+    ai_log_id    INTEGER,
+    set_by       TEXT NOT NULL,
+    set_at       TEXT NOT NULL
+);
+CREATE INDEX ix_view_rebuilds ON view_rebuilds (company_id, plan_set_id, page_no)
+"""),
+    # 2026-12-12 (David): photos as plans removed - Flatten the photo (43, 44) and Rebuild from written dimensions (45)
+    # didn't work well enough, so plans are PDF / DWG / DXF only and their tables go.
+    (46, "photo-plan tools removed (flatten, rebuild)", """
+DROP TABLE IF EXISTS sheet_flatten;
+DROP TABLE IF EXISTS view_rebuilds
+"""),
 ]
 
 

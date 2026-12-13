@@ -23,6 +23,26 @@ class CRMError(ValueError):
     """A problem the caller can fix (bad input, unknown customer...)."""
 
 
+class CRMConflict(CRMError):
+    """Someone else saved the same record after this caller opened it."""
+
+
+CONFLICT_MSG = ("Someone else changed this while you had it open, so nothing was saved. "
+                "Open it again to see their change, then make yours.")
+
+
+def check_version(conn, table: str, key_col: str, key, expected) -> None:
+    """Edit-conflict check (2026-12-08). The app sends back the version number
+    it showed the user; if the row has moved on since, raise CRMConflict
+    instead of silently overwriting the other person's save. expected None or
+    0 means the caller didn't send one (Claude's tools, older app pages): no check."""
+    if not expected:
+        return
+    row = conn.execute(f"SELECT version FROM {table} WHERE {key_col} = ?", (key,)).fetchone()
+    if row is not None and int(row[0] or 0) != int(expected):
+        raise CRMConflict(CONFLICT_MSG)
+
+
 @contextlib.contextmanager
 def transaction(db_path: str):
     conn = get_connection(db_path)
@@ -121,8 +141,10 @@ def get_profile(db_path: str, customer_id: str) -> dict:
 _PROFILE_FIELDS = ("crm_status", "tags", "preferred_contact", "best_time", "notes")
 
 
-def update_profile(db_path: str, customer_id: str, actor: str = "crm", **fields) -> dict:
-    """Update CRM-only fields. Unknown fields raise CRMError."""
+def update_profile(db_path: str, customer_id: str, actor: str = "crm",
+                   expected_version: Optional[int] = None, **fields) -> dict:
+    """Update CRM-only fields. Unknown fields raise CRMError. expected_version:
+    see check_version."""
     unknown = set(fields) - set(_PROFILE_FIELDS)
     if unknown:
         raise CRMError(f"Unknown profile field(s): {', '.join(sorted(unknown))}.")
@@ -134,6 +156,7 @@ def update_profile(db_path: str, customer_id: str, actor: str = "crm", **fields)
         fields["tags"] = normalize_tags(fields["tags"])
     with transaction(db_path) as conn:
         _ensure_profile(conn, customer_id, actor)
+        check_version(conn, "crm_customer_profile", "customer_id", customer_id, expected_version)
         if fields:
             cols = ", ".join(f"{k} = ?" for k in fields)
             conn.execute(
@@ -173,7 +196,7 @@ def list_customers(db_path: str, search: Optional[str] = None, crm_status: Optio
         params.append(f"%,{tag.strip().lower()},%")
     sql = (
         f"SELECT c.*, {status_expr} AS crm_status, COALESCE(p.tags,'') AS tags, "
-        "p.last_contact_at AS last_contact_at "
+        "p.last_contact_at AS last_contact_at, p.health_score AS health_score "
         "FROM customers c LEFT JOIN crm_customer_profile p ON p.customer_id = c.customer_id"
     )
     if where:

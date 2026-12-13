@@ -106,7 +106,7 @@ def crm_marketing_lists(list_id: int = 0, name: str = "", kind: str = "customers
 
 def crm_campaign(campaign_id: int = 0, name: str = "", list_id: int = 0, text: str = "", template: str = "",
                  channel: str = "", subject: str = "", send_on: str = "", cost: float = -1, plan_id: int = 0,
-                 make_drafts: bool = False, archive: bool = False) -> str:
+                 make_drafts: bool = False, archive: bool = False, send_now: bool = False) -> str:
     """CRM Marketing - Create or change a campaign: a message, a list and a
     date. Owners and managers only.
     - New: name, list_id, and text or template (win_back, check_in,
@@ -116,8 +116,12 @@ def crm_campaign(campaign_id: int = 0, name: str = "", list_id: int = 0, text: s
       person's preferred way). send_on YYYY-MM-DD. cost in dollars.
     - make_drafts=True: writes one personal draft per person on the list.
       Do not contact and text/email opt-outs are left out and counted, and
-      every message gets an opt-out line. NOTHING is sent: review the drafts
-      with crm_campaign_drafts.
+      every message gets an opt-out line. Nothing is sent by this: review
+      the drafts with crm_campaign_drafts.
+    - send_now=True (with campaign_id): SENDS the next batch (up to 25) of
+      ready drafts through AI Prowler's texting / email, re-checking opt-outs
+      first. Only after the user has said yes to sending to that many
+      people. Call again for the next batch. Failed ones stay ready.
     - campaign_id alone shows it; archive=True hides it.
     With nothing given, lists the campaigns."""
     db = _db()
@@ -135,6 +139,12 @@ def crm_campaign(campaign_id: int = 0, name: str = "", list_id: int = 0, text: s
         r = mk.build_drafts(db, campaign_id)
         out.append(f"Made {r['added_ready']} draft(s) ready to review; {r['added_blocked']} left out "
                    f"(opted out, Do not contact or no address). {r['list_size']} on the list. Nothing was sent.")
+    if send_now:
+        import crm_bulk
+        r = crm_bulk.send_ready(db, campaign_id)
+        out.append(r["message"])
+        if r["errors"]:
+            out.append("Didn't go out: " + "; ".join(r["errors"]))
     c = mk.get_campaign(db, campaign_id)
     out.insert(0, _campaign_line(c)[2:])
     out.append(f"Message: {c['body']}")
@@ -327,6 +337,9 @@ def crm_marketing_results(kind: str = "campaigns", plan_id: int = 0, campaign_id
       within 60 days after the message and their value, leads converted,
       cost.
     - sources: per lead source, leads, became customers, deals won.
+    - jobs_by_source: "Where my jobs come from" - per source: leads, replied
+      in time, median reply minutes, booked jobs, revenue, spend, cost per
+      booked job and return (start / end dates; default the last 90 days).
     - plan (plan_id): progress toward the goal, spent against budget.
     - facts: the business's own numbers for drafting a marketing plan
       (slow and busy months, top services, win-back size, sources, past
@@ -363,8 +376,20 @@ def crm_marketing_results(kind: str = "campaigns", plan_id: int = 0, campaign_id
                                                               "Won value ($)"],
                "rows": [[r["source"], r["leads"], r["customers"], r["deals_won"], r["won_value"]] for r in rows],
                "note": "Leads added in the last 12 months unless start/end are given."}
+    elif kind == "jobs_by_source":
+        import crm_lead_intake
+        r = crm_lead_intake.sources_report(db, start=start, end=end)
+        rep = {"title": f"Where my jobs come from ({r['start']} to {r['end']})",
+               "columns": ["Source", "Leads", "Replied in time", "Median reply (min)", "Booked jobs", "Revenue ($)",
+                           "Spend ($)", "Cost per booked job ($)", "Return (x)"],
+               "rows": [[s["source"], s["leads"], s["replied_in_time"], s["median_reply_minutes"] if
+                         s["median_reply_minutes"] is not None else "-", s["booked_jobs"], s["revenue"], s["spend"],
+                         s["cost_per_booked_job"] if s["cost_per_booked_job"] is not None else "-",
+                         s["return"] if s["return"] is not None else "-"] for s in r["sources"]],
+               "note": f"Booked jobs: jobs for the lead's customer within {crm_lead_intake.BOOKED_WINDOW_DAYS} days; "
+                       "revenue: paid on their invoices in that time; spend: monthly spend you entered plus lead costs."}
     else:
-        return "kind must be campaigns, sources, plan or facts."
+        return "kind must be campaigns, sources, jobs_by_source, plan or facts."
     lines = [rep["title"], " | ".join(rep["columns"])]
     lines += [" | ".join(str(x) for x in row) for row in rep["rows"]] or ["(no rows)"]
     lines.append(rep["note"])

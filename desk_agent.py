@@ -210,7 +210,7 @@ def _has_key(s: dict) -> bool:
 
 def _switched_on(s: dict) -> bool:
     return bool(s.get("agent_enabled") or s.get("agent_jb_enabled") or s.get("agent_jb_rt_enabled")
-                or s.get("agent_hr_enabled"))
+                or s.get("agent_hr_enabled") or s.get("agent_crm_enabled"))
 
 
 def _any_on(s: dict) -> bool:
@@ -1276,7 +1276,8 @@ OFF_WHO = {TICKET: ("The Service Desk agent is off", '"Agent on"'),
            BOOKING: ("Booking & scheduling is off", '"Agent on" and "Booking & scheduling on"'),
            "job": ("The Jobs agent is off", '"Jobs agent on"'),
            "route": ("The Route flow is off", '"Route flow on"'),
-           "hr": ("The HR agent is off", '"HR agent on"')}
+           "hr": ("The HR agent is off", '"HR agent on"'),
+           "crm": ("The CRM agent is off", '"CRM agent on"')}
 
 
 def agent_off_reason(settings: dict, kind: str, stage: str) -> str:
@@ -1439,6 +1440,7 @@ def _other_spend(db: str, s: dict, month: str) -> float:
     """This month's spend in the other agent database (Service Desk's ↔ the Jobs agent's)."""
     from pathlib import Path
     try:
+        import desk_agent_crm_store
         import desk_agent_hr_store
         import desk_agent_store
         try:                                        # 2026-11-01: the Task Queue shares the agents' budget
@@ -1448,7 +1450,7 @@ def _other_spend(db: str, s: dict, month: str) -> float:
             tq = None
         here = Path(db).resolve()
         others = {Path(p).resolve() for p in (s.get("agent_shared_with"), desk_agent_store.path(),
-                                              desk_agent_hr_store.path(), tq) if p}
+                                              desk_agent_hr_store.path(), desk_agent_crm_store.path(), tq) if p}
         total = 0.0
         for p in others - {here}:
             if not p.exists():
@@ -1655,5 +1657,9 @@ except Exception:  # noqa: BLE001
     pass
 try:
     import desk_hr_agent  # noqa: F401,E402 — the HR agent ('hr' items, its own database)
+except Exception:  # noqa: BLE001
+    pass
+try:
+    import desk_crm_agent  # noqa: F401,E402 — the CRM agent ('crm' items, its own database; CRM spec 9.15)
 except Exception:  # noqa: BLE001
     pass

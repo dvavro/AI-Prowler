@@ -408,6 +408,11 @@ def get_estimate(conn, ctx: RequestContext, estimate_id: int) -> dict:
                               "changed": (calc.get("override") or {}).get("changed", {})}
                              if li["override_by"] else None),
             })
+            # 2026-12-09 (License & permit review): shown only when set, so other lines read exactly as before
+            if "subcontracted_to" in li.keys() and li["subcontracted_to"]:
+                lines[-1]["subcontracted_to"] = json.loads(li["subcontracted_to"])
+            if "permit_kind" in li.keys() and li["permit_kind"]:
+                lines[-1]["permit_kind"] = li["permit_kind"]
         sections.append({
             "id": s["id"], "module_id": s["module_id"], "module_version": s["module_version"],
             "answers": json.loads(s["params_json"]) if s["params_json"] else None,
@@ -527,10 +532,12 @@ def create_revision(conn, ctx: RequestContext, estimate_id: int, change_summary:
                 conn.execute(
                     "INSERT INTO line_items (trade_section_id, kind, description, quantity, unit, unit_cost_cents,"
                     " waste_pct, price_key, calc_json, sort_order, created_by, created_at, updated_at, override_by,"
-                    " override_reason, override_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " override_reason, override_at, subcontracted_to, permit_kind)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (sc.lastrowid, li["kind"], li["description"], li["quantity"], li["unit"], li["unit_cost_cents"],
                      li["waste_pct"], li["price_key"], li["calc_json"], li["sort_order"], ctx.actor, now, now,
-                     li["override_by"], li["override_reason"], li["override_at"]))   # hand changes go with it
+                     li["override_by"], li["override_reason"], li["override_at"],    # hand changes go with it
+                     li["subcontracted_to"], li["permit_kind"]))                      # and the license-review marks
         conn.execute(
             "INSERT INTO estimate_scenarios (company_id, estimate_id, module_id, option_id, label, answers_json,"
             " total_cents, totals_json, uses_samples, chosen, created_by, created_at) SELECT company_id, ?, module_id,"

@@ -17,9 +17,9 @@ def html():
 
 @pytest.fixture(scope="module")
 def js(html):
-    start = html.rfind("<script>") + len("<script>")
-    end   = html.rfind("</script>")
-    return html[start:end]
+    # Every inline <script> block (2026-12-12: the CRM screens added later blocks, so "the last <script>" is no
+    # longer the Jobs app's own code).
+    return "\n".join(re.findall(r"<script>(.*?)</script>", html, re.S))
 
 def _fn(js, name):
     for prefix in (f"async function {name}(", f"function {name}("):

@@ -353,7 +353,9 @@ class TestFeature1_AppShell:
         # (Estimator Coder 2 Sprint 3: quick estimates on the phone, the Estimator web
         # app framed from /estimator/). Hidden until /estimator-api/health answers;
         # the markup is always present = 13.
-        assert 4 <= count <= 13, f"Expected 4-13 nav tabs, got {count}"
+        # 2026-12-12: widened from 4-13 to 4-14 -- the CRM's "CRM" tab (navCRM: the CRM screens inside
+        # the Jobs app). Hidden until the CRM is turned on; the markup is always present = 14.
+        assert 4 <= count <= 14, f"Expected 4-14 nav tabs, got {count}"
         for label in ["Jobs", "Calendar", "Clock", "Photos", "Profile"]:
             assert label in nav_section, f"Nav tab '{label}' missing"
 

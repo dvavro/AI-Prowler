@@ -31,10 +31,11 @@ def html():
 
 @pytest.fixture(scope="module")
 def js(html):
-    start = html.rfind("<script>") + len("<script>")
-    end   = html.rfind("</script>")
-    assert end > start
-    return html[start:end]
+    # Every inline <script> block (2026-12-12: the page gained later blocks - the CRM screens - so "the last
+    # <script>" is no longer the Jobs app's own code).
+    blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
+    assert blocks
+    return "\n".join(blocks)
 
 
 def _fn(js, name):

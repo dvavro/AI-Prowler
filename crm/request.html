@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request a bid</title>
+<link rel="icon" href="/crm/icon-192.png">
+<!-- The company's own Request-a-bid page (2026-12-10, David; CRM spec 9.14). Public: it only talks to
+     /crm/request-info and /crm/request-send. Each request becomes a lead in the CRM with the reply timer. -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; background: #0a0d14; color: #e6edf6; min-height: 100vh; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 40px; display: grid; gap: 28px; grid-template-columns: 1fr; align-items: start; }
+  @media (min-width: 820px) { .wrap { grid-template-columns: 1fr 1.1fr; padding-top: 56px; } }
+  .brand { display: flex; align-items: center; gap: 10px; color: #22d3ee; font-weight: 800; font-size: 14px;
+           letter-spacing: .06em; text-transform: uppercase; min-height: 32px; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .hero h1 { font-size: 34px; line-height: 1.15; margin: 14px 0 12px; }
+  .hero p { color: #b6c3d6; font-size: 17px; line-height: 1.5; margin: 0 0 12px; }
+  .hero ul { list-style: none; padding: 0; margin: 16px 0 0; }
+  .hero li { position: relative; padding: 8px 0 8px 34px; font-size: 16px; color: #dbe6f3; }
+  .hero li::before { content: "✓"; position: absolute; left: 0; top: 6px; width: 24px; height: 24px; border-radius: 50%;
+                     background: rgba(34, 211, 238, .15); color: #22d3ee; font-weight: 800; text-align: center; line-height: 24px; }
+  .card { width: 100%; background: #121826; border: 1px solid #243045; border-radius: 16px; padding: 22px 20px;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, .35); }
+  .card h2 { font-size: 20px; margin: 0 0 4px; }
+  .card p.sub { margin: 0 0 6px; color: #9fb0c8; font-size: 14px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 5px; }
+  label small { color: #7f8ea6; font-weight: 400; }
+  input, textarea, select { width: 100%; font: inherit; font-size: 16px; color: #e6edf6; background: #0d1320; border: 1px solid #2b3a52;
+                    border-radius: 10px; padding: 12px; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid #22d3ee; border-color: transparent; }
+  textarea { min-height: 96px; resize: vertical; }
+  .two { display: grid; gap: 0 12px; grid-template-columns: 1fr; }
+  @media (min-width: 520px) { .two { grid-template-columns: 1fr 1fr; } }
+  .checks { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin-top: 4px; }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 400; font-size: 15px; margin: 0; background: #0d1320;
+           border: 1px solid #2b3a52; border-radius: 10px; padding: 10px; cursor: pointer; }
+  .check input { width: auto; margin: 0; }
+  .seg { display: flex; gap: 8px; }
+  .seg label { flex: 1; margin: 0; }
+  .trap { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
+  button { margin-top: 18px; width: 100%; font: inherit; font-size: 17px; font-weight: 700; color: #04121a; background: #22d3ee;
+           border: 0; border-radius: 12px; padding: 15px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { margin-top: 12px; font-size: 14px; min-height: 18px; }
+  .msg.bad { color: #fca5a5; }
+  .done { text-align: center; padding: 26px 6px; }
+  .done .tick { font-size: 44px; color: #22d3ee; }
+  .note { margin-top: 14px; font-size: 12px; color: #7f8ea6; text-align: center; }
+  .foot { grid-column: 1 / -1; text-align: center; color: #5f6f88; font-size: 12px; }
+  body.embed .hero, body.embed .foot { display: none !important; }
+  body.embed .wrap { display: block; padding: 0; max-width: 560px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div class="brand"><img id="logo" src="/crm/icon-192.png" alt="" onerror="this.remove()"><span id="biz"></span></div>
+    <h1 id="title">Loading…</h1>
+    <div id="intro"></div>
+    <ul id="promise"></ul>
+  </section>
+  <div class="card" id="card">
+    <h2>Tell us about the job</h2>
+    <p class="sub" id="sub">It takes about a minute.</p>
+    <form id="form" novalidate style="display:none">
+      <div class="two">
+        <div><label for="name">Your name</label><input id="name" maxlength="120" autocomplete="name" required></div>
+        <div><label for="company">Business name <small>(if it's for a business)</small></label><input id="company" maxlength="160" autocomplete="organization"></div>
+        <div><label for="phone">Phone</label><input id="phone" type="tel" maxlength="40" autocomplete="tel" inputmode="tel"></div>
+        <div><label for="email">Email <small>(phone or email is fine)</small></label><input id="email" type="email" maxlength="200" autocomplete="email" inputmode="email"></div>
+      </div>
+      <label for="address">Job address</label><input id="address" maxlength="300" autocomplete="street-address">
+      <div class="two">
+        <div><label for="zip">ZIP code</label><input id="zip" maxlength="10" inputmode="numeric" autocomplete="postal-code"></div>
+        <div><label>It's for a</label><div class="seg">
+          <label class="check"><input type="radio" name="place" value="home" checked> Home</label>
+          <label class="check"><input type="radio" name="place" value="business"> Business</label></div></div>
+      </div>
+      <div id="svcBox" style="display:none"><label>What do you need?</label><div class="checks" id="services"></div></div>
+      <label for="message">Tell us about the job <small>(size, how many, anything we should know)</small></label>
+      <textarea id="message" maxlength="2000"></textarea>
+      <div class="two">
+        <div><label for="when">When</label><select id="when"></select></div>
+        <div><label for="heard">How did you hear about us?</label><select id="heard"><option value="">Choose…</option></select></div>
+      </div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="consent_text"> It's OK to text me about this request</label>
+      <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" tabindex="-1" autocomplete="off"></div>
+      <button type="submit" id="send">Request my bid</button>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      <div class="note">We only use your details to get back to you about this job. No spam.</div>
+    </form>
+  </div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+(function () {
+  var opened = Date.now();
+  var $ = function (id) { return document.getElementById(id); };
+  var from = (/[?&]from=([a-z0-9_]{1,40})/i.exec(location.search) || [])[1] || '';
+  try { if (window.self !== window.top || /[?&]embed=1/.test(location.search)) document.body.classList.add('embed'); } catch (e) { document.body.classList.add('embed'); }
+  function para(text) {
+    var box = $('intro'); box.textContent = '';
+    String(text || '').split('\n').forEach(function (t) { t = t.trim(); if (t) { var p = document.createElement('p'); p.textContent = t; box.appendChild(p); } });
+  }
+  function opt(sel, v, w) { var o = document.createElement('option'); o.value = v; o.textContent = w; sel.appendChild(o); }
+  function off(text) { $('title').textContent = 'Not taking requests right now'; para(text || 'Please call or email us instead.'); $('card').style.display = 'none'; }
+  fetch('/crm/request-info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.business) { $('biz').textContent = d.business; $('foot').textContent = '© ' + new Date().getFullYear() + ' ' + d.business; }
+    document.title = (d.title || 'Request a bid') + (d.business ? ' - ' + d.business : '');
+    if (/^https:\/\/[^\s"'<>]+$/.test(d.logo || '')) $('logo').src = d.logo;
+    if (!d.on) { off(); return; }
+    $('title').textContent = d.title;
+    para(d.intro);
+    ['Free bid, no obligation', 'We get back to you ' + (d.reply_promise || 'soon')].forEach(function (t) {
+      var li = document.createElement('li'); li.textContent = t; $('promise').appendChild(li); });
+    (d.services || []).forEach(function (s) {
+      var l = document.createElement('label'), c = document.createElement('input');
+      l.className = 'check'; c.type = 'checkbox'; c.value = s; c.name = 'svc'; l.appendChild(c); l.appendChild(document.createTextNode(' ' + s));
+      $('services').appendChild(l);
+    });
+    if ((d.services || []).length) $('svcBox').style.display = '';
+    (d.when || []).forEach(function (w) { opt($('when'), w[0], w[1]); });
+    (d.heard || []).forEach(function (h) { opt($('heard'), h[0], h[1]); });
+    $('form').style.display = '';
+  }).catch(function () { off('Please try again in a minute.'); });
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var data = { t: opened, from: from, services: [] };
+    ['name', 'company', 'email', 'phone', 'address', 'zip', 'message', 'when', 'heard', 'website'].forEach(function (k) { data[k] = $(k).value; });
+    data.consent_text = $('consent_text').checked;
+    var pl = document.querySelector('input[name="place"]:checked'); data.place = pl ? pl.value : '';
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="svc"]:checked'), function (c) { data.services.push(c.value); });
+    var m = $('msg'), bad = function (t, id) { m.className = 'msg bad'; m.textContent = t; if (id) $(id).focus(); };
+    if (!data.name.trim()) return bad('Please type your name.', 'name');
+    if (!data.email.trim() && !data.phone.trim()) return bad('Please give a phone number or an email.', 'phone');
+    if (!data.address.trim() && !data.zip.trim()) return bad("Please give the job's address or ZIP code.", 'address');
+    $('send').disabled = true; m.className = 'msg'; m.textContent = 'Sending…';
+    fetch('/crm/request-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok) {
+          $('card').innerHTML = '<div class="done"><div class="tick">✓</div><h2>Got it!</h2><p class="sub"></p></div>';
+          $('card').querySelector('.sub').textContent = d.message;
+        } else { $('send').disabled = false; bad(d.message || 'Please try again.'); }
+      })
+      .catch(function () { $('send').disabled = false; bad('Could not send. Please try again.'); });
+  });
+})();
+</script>
+</body>
+</html>

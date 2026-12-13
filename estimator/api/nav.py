@@ -49,6 +49,13 @@ SCREENS = (
     {"id": "bids", "label": "Bids", "icon": "📨", "roles": ("owner", "manager", "staff"), "status": "ready",
      "sprint": 4, "tools": ["bid_generate", "bid_preview", "bid_send", "bid_set_status", "bid_convert_to_job",
                             "bid_list"]},
+    # 2026-12-09 (David): public bids (RFP / RFQ / invitation to bid) - the Bid Package agent's packages; one package
+    # opens at #/bid_packages?id=<id>. Same roles as Bids.
+    {"id": "bid_packages", "label": "Public bids", "icon": "🏛", "roles": ("owner", "manager", "staff"),
+     "status": "ready", "sprint": 31,
+     "tools": ["bid_package_start", "bid_package_status", "bid_package_documents", "bid_package_requirements",
+               "bid_questions", "bid_price_schedule", "bid_package_fill", "bid_package_checklist", "bid_addendum_add",
+               "bid_result_record"]},
     # Sprint 17: the full Price Book adds each price's history against job costs (est_compare_history).
     {"id": "price_book", "label": "Price Book", "icon": "💲", "roles": ("owner", "manager", "staff"), "status": "ready",
      "sprint": 3, "tools": ["pricebook_get", "pricebook_update", "pricebook_import", "est_compare_history"]},
@@ -89,7 +96,8 @@ PAGES = (
     {"id": "plan_set", "label": "Plan set", "from": "plans", "sprint": 5,
      "tools": ["plan_status", "plan_get_sheets", "plan_process"]},
     {"id": "sheet", "label": "Sheet", "from": "plans", "sprint": 5,
-     "tools": ["plan_get_viewports", "plan_get_sheet_image", "plan_set_scale", "plan_scale_from_dimension"]},
+     "tools": ["plan_get_viewports", "plan_get_sheet_image", "plan_set_scale", "plan_scale_from_dimension",
+               "plan_find_views"]},
     # Sprint 7: Blueprint Review for one project - tiled sheet viewer, overlays, tools, layers, measurement list,
     # detail panel, approve/correct.
     {"id": "takeoff", "label": "Measure from plans (takeoff)", "from": "takeoffs", "sprint": 7,
@@ -122,6 +130,10 @@ PAGES = (
     # 2026-12-03 takeoff parity F5: the company's own assemblies and the starter kits, opened from the Price Book.
     {"id": "assemblies", "label": "Assemblies", "from": "price_book", "sprint": 30,
      "tools": ["assembly_list", "assembly_save", "est_get_assemblies"]},
+    # 2026-12-11 (David): 📐 Estimate from the plans - each trade's sheets, measure, approve and price, in order.
+    {"id": "plan_estimate", "label": "Estimate from the plans", "from": "takeoffs", "sprint": 31,
+     "tools": ["plan_get_sheets", "takeoff_propose", "takeoff_list", "takeoff_confirm", "est_quick_answer",
+               "plan_trade_answers"]},
 )
 
 # What each role may do, sent to the browser so it can hide buttons. The server

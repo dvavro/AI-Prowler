@@ -16,7 +16,7 @@
 
 const API = "/estimator-api";
 const MAX_PLAN_BYTES = 300 * 1024 * 1024;
-const PLAN_TYPES = [".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".dxf", ".dwg"];
+const PLAN_TYPES = [".pdf", ".dxf", ".dwg"];   // 2026-12-12 (David): photos of plans removed
 const STATUSES = ["draft", "in_review", "approved", "sent", "won", "lost", "expired", "archived"];
 const state = { me: null, screen: "dashboard", page: null, pageArg: null, cursor: null, es: null, pollTimer: null,
                 busy: false };
@@ -261,6 +261,8 @@ function parseHash() {
   if (parts[0] === "reviews" && /^\d+$/.test(parts[1] || "")) return { screen: "reviews", page: "symbol_review", arg: +parts[1] };
   // Sprint 12: one project's plan quantities (quantities.js); ?height=&proposed=1.
   if (parts[0] === "quantities" && /^\d+$/.test(parts[1] || "")) return { screen: "takeoffs", page: "quantities", arg: +parts[1] };
+  // 2026-12-11 (David): 📐 Estimate from the plans, trade by trade - sheets, measure, approve, price; ?module=<trade>.
+  if (parts[0] === "plan-estimate" && /^\d+$/.test(parts[1] || "")) return { screen: "takeoffs", page: "plan_estimate", arg: +parts[1] };
   // Sprint 13: reviews on a phone or tablet (mobile.js), from the Jobs app's Estimates tab; ?kind=&estimate=&i=.
   if (parts[0] === "m" && parts[1] === "reviews") return { screen: "reviews", page: "mobile_reviews", arg: null };
   // Sprint 17: one plan revision report drawn over the sheets (reports.js); ?sheet=<n>&old=1.
@@ -481,6 +483,8 @@ async function renderProject(main, id) {
   const go2 = el("p", { class: "row" });
   if (canOpen("estimates")) go2.append(el("a", { class: "button", id: "project-estimate", href: "#/estimates/" + est.id }, "🧮 Open the estimate"));
   if (canOpen("takeoffs") && p.plan_sets.length) {
+    // 2026-12-11 (David): each trade measured and priced from the plans, step by step, and which sheets each one uses
+    go2.prepend(el("a", { class: "primary", id: "project-plan-estimate", href: "#/plan-estimate/" + est.id }, "📐 Estimate from the plans (trade by trade)"));
     go2.append(el("a", { class: "button", id: "project-review", href: "#/takeoffs/" + est.id }, "📏 Measure from plans (takeoff)"));
   }
   if (go2.childNodes.length) parts.push(go2);
@@ -514,7 +518,17 @@ async function renderProject(main, id) {
 
   // Plans: list + upload (Documents)
   const planMsg = el("div", { id: "plan-remove-message", role: "status" });
-  parts.push(el("h3", { id: "project-plans" }, "Plans and documents"), planTable(p.plan_sets, planMsg, p.can_edit), planMsg);
+  parts.push(el("h3", { id: "project-plans" }, "Plans and documents"), planTable(p.plan_sets, planMsg, p.can_edit));
+  const readAll = p.can_edit ? readAllAgainButton(p.plan_sets.filter(ps => ps.status !== "uploaded"), planMsg) : null;
+  const findAll = p.can_edit && p.plan_sets.some(ps => ps.status === "processed") ? findViewsAllButton(p.plan_sets, planMsg) : null;
+  if (readAll || findAll) parts.push(el("p", { class: "row", id: "plan-reread-all-row" }, findAll, readAll));
+  if (FIND_VIEWS_DONE) {
+    planMsg.append(el("div", { class: "card section", id: "find-all-done" }, el("strong", {}, "🤖 Find the views — done"),
+      el("ul", {}, FIND_VIEWS_DONE.map(t => el("li", {}, t)))));
+    FIND_VIEWS_DONE = null;
+  }
+  parts.push(planMsg);
+  p.plan_sets.filter(ps => ps.status === "processing").forEach(ps => watchPlanRead(ps.id, ps.file, est.id));   // told when done
   if (canOpen("takeoffs")) parts.push(madeDrawings(est.id));
   if (p.can_upload) parts.push(uploadBox(est.id, p.plan_sets));
   if (canOpen("takeoffs")) parts.push(aiPlansCard(est.id, p.plan_sets.length > 0));
@@ -1271,16 +1285,145 @@ function planTable(rows, msg, canEdit) {
   if (!rows.length) return el("div", { class: "card empty", id: "plans-empty" }, "No plans yet — upload a PDF, DXF or photo to start.");
   return el("table", { class: "list", id: "plans" },
     el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "File"), el("th", {}, "Type"), el("th", {}, "Rev"),
-      el("th", {}, "Status"), el("th", {}, "Sheets"), el("th", {}, "Uploaded"), el("th", {}, ""))),
+      el("th", {}, "Status"), el("th", {}, "Sheets"), el("th", {}, "Uploaded"), el("th", {}, ""), el("th", {}, ""))),
     el("tbody", {}, rows.map(r => el("tr", {},
       el("td", {}, r.number ?? r.id),
-      el("td", {}, canOpen("plans") ? el("a", { href: "#/plan-sets/" + r.id }, r.file) : r.file,
+      el("td", {}, canOpen("plans") ? el("a", { href: "#/plan-sets/" + r.id }, r.file) : r.file, sheetNamesLine(r),
         r.warnings && r.warnings.length ? el("div", { class: "muted small" }, "⚠ " + r.warnings.join(" · ")) : null),
       el("td", {}, String(r.file_type || "").toUpperCase()),
       el("td", {}, r.revision),
-      el("td", {}, el("span", { class: "status" }, words(r.status)), r.error ? el("div", { class: "error small" }, r.error) : null),
+      el("td", {}, r.status === "processing" ? planReadingBadge(r.id) : el("span", { class: "status" }, words(r.status)),
+        r.error ? el("div", { class: "error small" }, r.error) : null),
       el("td", {}, r.sheets || "—"),
-      el("td", {}, when(r.created_at) + " · " + (r.uploaded_by || "")), planSetDelCell(r, msg, canEdit, false)))));
+      el("td", {}, when(r.created_at) + " · " + (r.uploaded_by || "")), planSetDelCell(r, msg, canEdit, false),
+      el("td", {}, canEdit && r.status !== "processing" && r.status !== "uploaded" ? readAgainButton(r, msg) : null)))));
+}
+
+// 2026-12-11 (David): under each file, the sheets in it ("H-2 Floor Plan and Details · 🏛") - a photo's file name says
+// nothing about what is on it, and a renamed sheet should show where the plans are listed.
+function sheetNamesLine(ps) {
+  const names = (ps.sheet_names || []).map(s => [(DISCIPLINE_ICON[s.discipline] || ""), s.sheet_no, s.title].filter(Boolean).join(" "))
+    .filter(Boolean);
+  if (!names.length) return null;
+  const more = (ps.sheets || 0) > names.length ? " · +" + (ps.sheets - names.length) + " more" : "";
+  return el("div", { class: "muted small sheet-names" }, names.join(" · ") + more);
+}
+
+// 2026-12-11 (David): read a plan set again right from the project's list (it was only on the plan set's own page and
+// behind "This is" in the upload box), and read every plan set of the project again with one question.
+function readAgainButton(ps, msg) {
+  const b = el("button", { class: "button small", type: "button", "data-reread": ps.id,
+    title: "Read " + ps.file + " again from the copy kept in the project (your sheet names, views and scales are kept)" }, "📖 Read again");
+  b.addEventListener("click", () => askThen(msg, b, "/plan-sets/" + ps.id + "/process", {},
+    () => "Reading " + ps.file + " again in the background…", "plan-reread-" + ps.id));
+  return b;
+}
+
+let FIND_VIEWS_DONE = null;
+// 🤖 Find the views on every sheet that still needs a scale (2026-12-11): one AI look per sheet, then one list to check
+// (untick what's wrong) and one question, then each sheet's views are added (photos calibrated; notes sheets NTS).
+function findViewsAllButton(planSets, msg) {
+  const b = el("button", { class: "button", type: "button", id: "plan-find-views-all",
+    title: "The AI finds the drawings on every sheet that still needs a scale; you check them before anything is added" },
+    "🤖 Find the views on every sheet…");
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    state.busy = true;
+    const status = el("div", { class: "bp-running", id: "find-all-running" }, el("span", { class: "plan-spin" }), " Finding the sheets that need a scale…");
+    msg.replaceChildren(status);
+    const found = [];
+    const failed = [];
+    try {
+      const sheets = [];
+      for (const ps of planSets.filter(x => x.status === "processed")) {
+        const r = await api("GET", "/plan-sets/" + ps.id);
+        for (const sh of (r.sheets || [])) if (sh.needs_scale && sh.has_image) sheets.push(sh);
+      }
+      let n = 0;
+      for (const sh of sheets) {
+        n++;
+        status.replaceChildren(el("span", { class: "plan-spin" }), " The AI is looking at sheet " + n + " of " + sheets.length +
+          " (" + (sh.sheet_no || "page " + sh.page_no) + ")…");
+        try { found.push({ sheet: sh, r: await api("POST", "/sheets/" + sh.id + "/find-views", {}) }); }
+        catch (e) { failed.push((sh.sheet_no || sh.id) + ": " + (e.message || e)); }
+      }
+    } catch (e) { state.busy = false; b.disabled = false; msg.replaceChildren(errorBox(e)); return; }
+    state.busy = false;
+    b.disabled = false;
+    if (!found.length) {
+      msg.replaceChildren(el("p", { class: failed.length ? "error" : "note" }, failed.length ? "The AI couldn't look: " + failed.join("; ")
+        : "Every sheet already has its scales — nothing to find."));
+      return;
+    }
+    const ticks = [];
+    const rows = [];
+    for (const f of found) {
+      const name = (f.sheet.sheet_no || "page " + f.sheet.page_no) + (f.sheet.title ? " " + f.sheet.title : "");
+      const drawings = (f.r.views || []).filter(v => v.is_drawing);
+      rows.push(el("tr", { class: "group-row" }, el("td", { colspan: 3 }, el("a", { href: "#/sheets/" + f.sheet.id }, name),
+        el("span", { class: "muted small" }, drawings.length ? "" : " · no drawings: marked not to scale (NTS)"))));
+      drawings.forEach(v => {
+        const t = el("input", { type: "checkbox", checked: true, "data-find-sheet": f.sheet.id });
+        ticks.push({ t, sheet: f.sheet.id, v });
+        rows.push(el("tr", {}, el("td", {}, t), el("td", {}, v.title + " (" + words(v.kind) + ")"), el("td", {}, v.scale || "none printed")));
+      });
+    }
+    const go = el("button", { class: "primary", type: "button", id: "find-all-apply" }, "Add the ticked views on " + found.length + " sheet(s)…");
+    const cancel = el("button", { class: "button", type: "button", id: "find-all-cancel" }, "Cancel");
+    msg.replaceChildren(el("div", { class: "card section", id: "find-all-box" },
+      el("p", {}, "The AI found these drawings. Untick any that look wrong (open the sheet to see the boxes and draw it yourself). "
+        + "On photos each view is calibrated from its written dimensions; sheets with no drawings are marked not to scale."),
+      failed.length ? el("p", { class: "error small" }, "Couldn't look at: " + failed.join("; ")) : null,
+      el("table", { class: "list", id: "find-all-list" }, el("tbody", {}, rows)), el("div", { class: "row" }, go, cancel)));
+    cancel.addEventListener("click", () => msg.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing changed.")));
+    go.addEventListener("click", async () => {
+      go.disabled = cancel.disabled = true;
+      state.busy = true;
+      const done = [];
+      for (const f of found) {
+        const views = ticks.filter(x => x.sheet === f.sheet.id && x.t.checked).map(x => x.v);
+        if (!views.length && (f.r.views || []).some(v => v.is_drawing)) continue;      // every drawing unticked: left alone
+        msg.replaceChildren(el("div", { class: "bp-running" }, el("span", { class: "plan-spin" }),
+          " Adding views on " + (f.sheet.sheet_no || f.sheet.id) + " (photos are calibrated - more AI calls)…"));
+        try { done.push((await api("POST", "/sheets/" + f.sheet.id + "/apply-views", { views, confirm: true })).say); }
+        catch (e) { done.push((f.sheet.sheet_no || f.sheet.id) + ": " + (e.message || e)); }
+      }
+      state.busy = false;
+      toast("Views added on " + done.length + " sheet(s).");
+      FIND_VIEWS_DONE = done;                    // the redrawn project page shows what was done under its plans list
+      route();
+    });
+  });
+  return b;
+}
+
+function readAllAgainButton(planSets, msg) {
+  const ready = planSets.filter(p => p.status !== "processing");
+  if (ready.length < 2) return null;
+  const b = el("button", { class: "button", type: "button", id: "plan-reread-all" }, "📖 Read all " + ready.length + " plan sets again…");
+  b.addEventListener("click", () => {
+    const yes = el("button", { class: "primary", type: "button", id: "plan-reread-all-confirm" }, "Yes, read them all");
+    const no = el("button", { class: "button", type: "button", id: "plan-reread-all-cancel" }, "Cancel");
+    msg.replaceChildren(el("div", { class: "confirm", id: "plan-reread-all-box" },
+      el("p", {}, el("strong", {}, "Read all " + ready.length + " plan sets again? Each is read from the copy kept in the project. "
+        + "Sheet names, views and scales you set are kept; approved measurements are flagged to check, never lost.")),
+      el("div", { class: "row" }, yes, no)));
+    no.addEventListener("click", () => msg.replaceChildren());
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = b.disabled = true;
+      let started = 0;
+      const failed = [];
+      for (const p of ready) {
+        try { await api("POST", "/plan-sets/" + p.id + "/process", { confirm: true }); started++; watchPlanRead(p.id, p.file, p.estimate_id); }
+        catch (e) { failed.push(p.file + ": " + (e.message || e)); }
+      }
+      msg.replaceChildren(el("p", { class: failed.length ? "error" : "note" }, "Reading " + started + " plan set(s) again in the background."
+        + (failed.length ? " Couldn't start: " + failed.join("; ") : "")));
+      toast("Reading " + started + " plan set(s) again…");
+      route();
+    });
+  });
+  return b;
 }
 
 const UPLOAD_PICK = {};      // estimate id -> the plan set picked in "This is" (kept while the page redraws)
@@ -1313,7 +1456,7 @@ function uploadBox(estimateId, planSets) {
   });
   const box = el("form", { class: "card section", id: "upload-box" },
     el("strong", {}, "Upload design plans"),
-    el("p", { class: "muted" }, "PDF, PNG, JPG, TIFF, DXF or DWG, up to 300 MB. One click: the file is checked, added to the project and read. It only stops to ask if the check finds a problem. To read plans already in the project again, pick them in “This is” and press Read again — no new file needed."),
+    el("p", { class: "muted" }, "PDF, DXF or DWG, up to 300 MB (photos of plans can't be used). One click: the file is checked, added to the project and read. It only stops to ask if the check finds a problem. To read plans already in the project again, pick them in “This is” and press Read again — no new file needed."),
     planSets.length ? el("p", { class: "muted" }, "Got updated plans? Choose the file, pick “New revision of …” in “This is”, and upload. The old plans and everything measured on them are removed, so measure the new plans from scratch (AI Auto Measure/Count, ⚡ Run wiring), approve, then click 🔄 Update from the plans on the estimate.") : null,
     el("div", { class: "row" }, el("label", {}, "File", file), planSets.length ? el("label", {}, "This is", replaces) : null, send, reread),
     bar, msg);
@@ -1329,7 +1472,7 @@ function uploadBox(estimateId, planSets) {
       return;
     }
     const ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
-    if (!PLAN_TYPES.includes(ext)) { msg.append(el("p", { class: "error" }, (ext || "That file") + " can't be used; plans can be PDF, PNG, JPG, TIFF, DXF or DWG.")); return; }
+    if (!PLAN_TYPES.includes(ext)) { msg.append(el("p", { class: "error" }, (ext || "That file") + " can't be used; plans can be PDF, DXF or DWG (photos of plans aren't supported).")); return; }
     if (f.size > MAX_PLAN_BYTES) { msg.append(el("p", { class: "error" }, f.name + " is " + mb(f.size) + "; the limit is 300 MB.")); return; }
     if (!f.size) { msg.append(el("p", { class: "error" }, f.name + " is empty.")); return; }
     send.disabled = true; bar.hidden = false; bar.value = 0;
@@ -1411,6 +1554,58 @@ function uploadTakeoffExport(planSetId, f) {
     x.send(f);
   });
 }
+// ------------------------------------------------------------------ plans being read (2026-12-10, David)
+// "the reading and processing of the plans had no busy/status icon to alert the user its done, it just says processing
+// but then later when I clicked off page and back it said processed". A plan set being read shows a spinning "Reading…"
+// badge, and a watcher checks it every few seconds wherever the person is in the app. When it's done a notice says so
+// with "Open the plans" (or why it failed), and the project or plan-set page on screen redraws.
+const PLAN_WATCH = {};             // plan set id -> {file, estimateId}
+let planWatchTimer = null;
+function planReadingBadge(id) {
+  return el("span", { class: "status plan-reading", "data-reading": id, title: "The plan engine is reading this plan set" },
+    el("i", { class: "plan-spin", "aria-hidden": "true" }), "Reading…");
+}
+function watchPlanRead(id, file, estimateId) {
+  if (!id) return;
+  PLAN_WATCH[id] = { file: file || ("plan set " + id), estimateId: estimateId || null };
+  if (!planWatchTimer) planWatchTimer = setTimeout(checkPlanReads, 3000);
+}
+async function checkPlanReads() {
+  planWatchTimer = null;
+  for (const id of Object.keys(PLAN_WATCH)) {
+    let r;
+    try { r = await api("GET", "/plan-sets/" + id); }
+    catch (e) { if (e.status === 404) delete PLAN_WATCH[id]; continue; }
+    const ps = r.plan_set || {};
+    if (ps.status === "processing") continue;
+    const w = PLAN_WATCH[id];
+    delete PLAN_WATCH[id];
+    planReadDone(+id, ps.file || w.file, ps, (r.sheets || []).length, (r.estimate || {}).id || w.estimateId);
+  }
+  if (Object.keys(PLAN_WATCH).length) planWatchTimer = setTimeout(checkPlanReads, 3000);
+}
+function planReadDone(id, file, ps, sheets, estimateId) {
+  const ok = ps.status === "processed";
+  const old = $("plan-read-done");
+  if (old) old.remove();
+  const close = el("button", { class: "button small", type: "button", "aria-label": "Close" }, "✕");
+  const box = el("div", { id: "plan-read-done", class: "plan-read-done " + (ok ? "ok" : "bad"), role: "status" },
+    el("div", {}, el("strong", {}, ok ? "✅ " + file + " is read" : "⚠ " + file + " couldn't be read"),
+      el("div", { class: "small" }, ok ? sheets + " sheet(s) ready — open the plans to set the scale and measure."
+        : (ps.error || "Reading failed — open the plan set to see why."))),
+    el("div", { class: "row" }, el("a", { class: "button primary", href: "#/plan-sets/" + id, id: "plan-read-open",
+      onclick: () => box.remove() }, ok ? "📐 Open the plans" : "Open the plan set"), close));
+  close.addEventListener("click", () => box.remove());
+  document.body.append(box);
+  toast(ok ? "✅ " + file + " is read — " + sheets + " sheet(s)." : "⚠ " + file + " couldn't be read.");
+  // Redraw the page it shows on, unless the person is in the middle of something there (same rules as live updates).
+  const here = (state.page === "plan_set" && state.pageArg === id) || (state.page === "project" && state.pageArg === estimateId)
+    || (!state.page && state.screen === "plans");
+  const a = document.activeElement;
+  if (here && !state.busy && !(a && $("main").contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA"))
+      && !$("main").querySelector(".confirm")) route();
+}
+
 // One click (2026-11-15, David): "Upload and read" attaches the checked file and starts reading it straight away.
 // It only stops to ask when the check found a problem (a warning); clicking the button is the go-ahead otherwise.
 async function attachAndRead(msg, estimateId, staged, replaces) {
@@ -1419,7 +1614,8 @@ async function attachAndRead(msg, estimateId, staged, replaces) {
   const no = "#" + (r.number ?? r.plan_set_id);     // the project's own numbering, as the table shows it
   try {
     await api("POST", "/plan-sets/" + r.plan_set_id + "/process", { confirm: true });
-    toast("Added " + r.file + " as plan set " + no + " — reading it now");
+    toast("Added " + r.file + " as plan set " + no + " — reading it now. You'll be told when it's done.");
+    watchPlanRead(r.plan_set_id, r.file, estimateId);
   } catch (e) {
     if (e.status === 401) return r;
     toast("Added " + r.file + " as plan set " + no + ", but reading didn't start");
@@ -1481,6 +1677,10 @@ async function renderStart(main) {
   main.replaceChildren(...parts);
   const said = [];
   const st = { request: "", preview: null, has_plans: null };
+  // 2026-12-10 (CRM "Start an estimate" on a lead): #/start?request=&name=&email=&phone=&address= fills the boxes in;
+  // nothing is sent until the person presses Next and Start.
+  const pre = new URLSearchParams(location.hash.split("?")[1] || "");
+  const preVal = (k, n) => (pre.get(k) || "").slice(0, n);
   const director = text => said.push(el("p", { class: "start-director" }, el("strong", {}, "🧭 Director: "), text));
   const you = text => said.push(el("p", { class: "start-you muted" }, "You: " + text));
   const show = (...controls) => talk.replaceChildren(...said, ...controls);
@@ -1489,6 +1689,7 @@ async function renderStart(main) {
   director("Hi! What's the job? Describe it the way the customer did, e.g. \"pour a 30 x 70 ft shed slab with fill\", " +
            "\"wash a driveway and the house\", or \"bid the framing and drywall from the plans\".");
   const job = el("textarea", { id: "start-request", rows: 3, maxlength: 2000, "aria-label": "What's the job?" });
+  job.value = preVal("request", 2000);
   const next1 = el("button", { class: "primary", type: "button", id: "start-next" }, "Next →");
   next1.addEventListener("click", async () => {
     const text = job.value.trim();
@@ -1524,7 +1725,7 @@ async function renderStart(main) {
   function askPlans() {
     const yes = el("button", { class: "primary", type: "button", id: "start-plans-yes" }, "📐 Yes, I have plans to upload");
     const no = el("button", { class: "button", type: "button", id: "start-plans-no" }, "✏ No, I'll type the measurements");
-    yes.addEventListener("click", () => { st.has_plans = true; you("Yes, I have plans."); director("Good — after this I'll take you to the project page to upload them (PDF, DWG or photos)."); askCustomer(); });
+    yes.addEventListener("click", () => { st.has_plans = true; you("Yes, I have plans."); director("Good — after this I'll take you to the project page to upload them (PDF, DWG or DXF)."); askCustomer(); });
     no.addEventListener("click", () => { st.has_plans = false; you("No plans."); director("No problem — I'll take you to the form to type the measurements."); askCustomer(); });
     show(el("div", { class: "row", id: "start-plans" }, yes, no));
   }
@@ -1537,6 +1738,8 @@ async function renderStart(main) {
     const phone = el("input", { id: "start-cust-phone", maxlength: 40, placeholder: "Phone" });
     const addr = el("input", { id: "start-address", maxlength: 500, placeholder: "Job address" });
     const due = el("input", { id: "start-due", type: "date" });
+    name.value = preVal("name", 200); email.value = preVal("email", 200);
+    phone.value = preVal("phone", 40); addr.value = preVal("address", 500);
     const go1 = el("button", { class: "primary", type: "button", id: "start-go" }, "Start →");
     go1.addEventListener("click", async () => {
       go1.disabled = true; msg.replaceChildren(el("p", { class: "muted" }, "Starting…"));
@@ -2771,16 +2974,33 @@ async function renderPlans(main, screen) {
   if (!r.plan_sets.length) {
     parts.push(el("div", { class: "card empty", id: "plans-empty" }, "No plans yet — open a project and upload a PDF, DXF or photo."));
   } else {
-    parts.push(el("table", { class: "list clickable", id: "plan-sets" },
-      el("thead", {}, el("tr", {}, el("th", {}, "Project"), el("th", {}, "File"), el("th", {}, "Rev"), el("th", {}, "Status"),
-        el("th", {}, "Sheets"), el("th", {}, "Uploaded"), el("th", {}, ""))),
-      el("tbody", {}, r.plan_sets.map(p => el("tr", { "data-id": p.id, onclick: () => go("#/plan-sets/" + p.id) },
-        el("td", {}, el("a", { href: "#/projects/" + p.estimate_id, onclick: ev => ev.stopPropagation() }, p.estimate_title)),
-        el("td", {}, el("a", { href: "#/plan-sets/" + p.id }, p.file)),
+    // 2026-12-11 (David): grouped by project - a project of 11 phone photos is 11 plan sets, so a flat list was messy.
+    // Each project gets a heading row (its name, how many plan sets and sheets, a link to it); its sets follow.
+    const groups = [];
+    for (const p of r.plan_sets) {
+      let g = groups.find(x => x.id === p.estimate_id);
+      if (!g) groups.push(g = { id: p.estimate_id, title: p.estimate_title, sets: [] });
+      g.sets.push(p);
+    }
+    const rows = [];
+    for (const g of groups) {
+      const sheets = g.sets.reduce((n, p) => n + (p.sheets || 0), 0);
+      rows.push(el("tr", { class: "group-row", "data-project": g.id },
+        el("td", { colspan: 6 }, el("strong", {}, "🏗 ", el("a", { href: "#/projects/" + g.id }, g.title)),
+          el("span", { class: "muted small" }, " · " + g.sets.length + " plan set" + (g.sets.length === 1 ? "" : "s") +
+            " · " + sheets + " sheet" + (sheets === 1 ? "" : "s")))));
+      for (const p of g.sets) rows.push(el("tr", { "data-id": p.id, onclick: () => go("#/plan-sets/" + p.id) },
+        el("td", {}, el("a", { href: "#/plan-sets/" + p.id }, p.file), sheetNamesLine(p)),
         el("td", {}, p.revision),
-        el("td", {}, el("span", { class: "status" }, words(p.status))),
+        el("td", {}, p.status === "processing" ? planReadingBadge(p.id) : el("span", { class: "status" }, words(p.status))),
         el("td", {}, p.sheets || "—"),
-        el("td", {}, when(p.created_at)), planSetDelCell(p, msg, r.can_edit, true))))));
+        el("td", {}, when(p.created_at)), planSetDelCell(p, msg, r.can_edit, true)));
+    }
+    parts.push(el("table", { class: "list clickable", id: "plan-sets" },
+      el("thead", {}, el("tr", {}, el("th", {}, "File"), el("th", {}, "Rev"), el("th", {}, "Status"),
+        el("th", {}, "Sheets"), el("th", {}, "Uploaded"), el("th", {}, ""))),
+      el("tbody", {}, rows)));
+    r.plan_sets.filter(p => p.status === "processing").forEach(p => watchPlanRead(p.id, p.file, p.estimate_id));
   }
   main.replaceChildren(...parts);
 }
@@ -2856,8 +3076,14 @@ async function renderPlanSet(main, id) {
   }
   parts.push(msg);
   if (ps.status === "processing") {
-    parts.push(el("p", { class: "note", id: "plan-processing" }, "⏳ The plan engine is reading the sheets. This page updates by itself."));
-    planPoll = setTimeout(() => { if (state.page === "plan_set" && state.pageArg === id && !state.busy) route(); }, 3000);
+    // 2026-12-10 (David): a spinner while it reads, and a notice with "Open the plans" when it's done. The redraw used to
+    // be a single 3-second timer that gave up for good if the Director panel was busy at that moment, so the page kept
+    // saying "processing"; the watcher keeps checking until the reading ends (watchPlanRead).
+    parts.push(el("div", { class: "bp-running", id: "plan-processing", role: "status" }, el("div", { class: "bp-spinner" }),
+      el("div", {}, el("strong", {}, "Reading the plans…"),
+        el("div", { class: "muted small" }, "The plan engine is reading " + ps.file + ". It can take a minute or two for a big set " +
+          "or a photo. You can keep working — you'll get a notice with “Open the plans” when it's done."))));
+    watchPlanRead(id, ps.file, r.estimate.id);
   }
   if (r.sheets.length) {
     const need = r.sheets.filter(s => s.needs_scale).length;
@@ -3112,7 +3338,7 @@ async function renderSheet(main, id) {
   for (const v of r.viewports) {
     if (!v.bbox) continue;
     stage.append(placeBox(el("div", { class: "vp-box" + (v.measurable ? "" : v.is_nts ? " nts" : " unscaled"), "data-vp": v.id },
-      el("span", {}, (v.label || "View") + " · " + scaleLabel(v))), v.bbox, s));
+      el("span", {}, viewName(v, r.viewports) + " · " + scaleLabel(v))), v.bbox, s));
   }
   const parts = [...head, el("p", { class: "muted", id: "presence-line", role: "status" })];
   startPresence(r.plan_set.estimate_id, id);                         // 2026-12-04 F9: who else is on which sheet
@@ -3126,8 +3352,10 @@ async function renderSheet(main, id) {
     // so everyone who can open the plans gets it; changes below stay owner and estimator only (r.can_edit).
     const viewer = el("div", { class: "sheet-viewer", id: "sheet-viewer" }, stage);
     if (s.width && s.height) stage.style.setProperty("--aspect", parseFloat(s.width) / parseFloat(s.height));
-    const bar = zoomBar(makeZoomable(viewer, stage, img, { tiles: r.tiles, sheetId: id }));
+    const zoom = makeZoomable(viewer, stage, img, { tiles: r.tiles, sheetId: id });
+    const bar = zoomBar(zoom);
     bar.insertBefore(viewOnlyButton(stage, !r.can_edit), bar.lastChild);
+    bar.insertBefore(fitScreenButton(stage, zoom), bar.lastChild);       // 2026-12-11: the whole sheet on the screen
     parts.push(el("div", { class: "sheet-zoom", id: "sheet-zoom" }, bar, viewer));
     if (!r.can_edit) parts.push(el("p", { class: "muted small", id: "sheet-view-only" }, "View only — your role can look at the plans but not change them."));
     sheetImageUrl(id).then(u => { img.src = u; }).catch(e => stage.replaceChildren(errorBox(e)));
@@ -3135,8 +3363,109 @@ async function renderSheet(main, id) {
     parts.push(el("p", { class: "muted" }, "This sheet has no image yet."));
   }
   parts.push(sheetComments(id, s.has_image ? stage : null));          // 2026-12-04 F9: comments pinned on the sheet
-  parts.push(el("h3", {}, "Views and scales"), viewportTable(r, s, stage, img, msg), msg);
+  parts.push(el("h3", {}, "Views and scales"));
+  if (r.can_edit && s.units === "paper_in" && s.has_image) {
+    // 2026-12-10 (David, NSB Home): a sheet holding several drawings at different scales - draw a box around
+    // each drawing to make it its own view, then set that view's scale.
+    const add = el("button", { class: "button", type: "button", id: "view-add",
+      title: "Draw a box around one drawing on this sheet so it gets its own scale" }, "＋ Add a view…");
+    add.addEventListener("click", () => startViewDraw(s, stage, img, msg, add));
+    const find = el("button", { class: "button", type: "button", id: "view-find",
+      title: "The AI looks at the sheet and finds each drawing, its title and printed scale; you check them before they're added" },
+      "🤖 Find the views…");
+    find.addEventListener("click", () => findViews(s, stage, msg, find));
+    parts.push(el("p", { class: "muted small", id: "view-add-help" }, find, " ", add,
+      " This sheet holds several drawings at different scales? Let the AI find them, or draw a box around each one, then set its scale."));
+  }
+  parts.push(viewportTable(r, s, stage, img, msg), msg);
   main.replaceChildren(...parts);
+}
+
+// 🤖 Find the views (2026-12-11): the vision AI lists the drawings on the sheet; they're drawn on it as proposals with
+// a tick each; the ticked ones are added (asked first) - each with its printed scale.
+async function findViews(s, stage, msg, btn) {
+  for (const m of stage.querySelectorAll(".vp-box.proposed")) m.remove();
+  btn.disabled = true;
+  state.busy = true;
+  msg.replaceChildren(el("div", { class: "bp-running", id: "view-find-running" }, el("span", { class: "plan-spin" }),
+    " The AI is looking at the sheet for its drawings… (one AI call, about 10-30 seconds)"));
+  let r;
+  try { r = await api("POST", "/sheets/" + s.id + "/find-views", {}); }
+  catch (e) { state.busy = false; btn.disabled = false; msg.replaceChildren(errorBox(e)); return; }
+  btn.disabled = false;
+  state.busy = false;
+  const views = r.views || [];
+  const ticks = [];
+  views.forEach((v, i) => {
+    stage.append(placeBox(el("div", { class: "vp-box proposed" + (v.is_drawing ? "" : " other"), "data-proposed": i },
+      el("span", {}, (i + 1) + ". " + v.title + (v.scale ? " · " + v.scale : ""))), v.bbox, s));
+  });
+  const rows = views.map((v, i) => {
+    const tick = el("input", { type: "checkbox", "data-view-pick": i, checked: v.is_drawing, disabled: !v.is_drawing });
+    ticks.push(tick);
+    return el("tr", {}, el("td", {}, tick), el("td", {}, (i + 1) + ". " + v.title), el("td", {}, words(v.kind)),
+      el("td", {}, v.scale || (v.is_drawing ? "none printed" : "—")));
+  });
+  const apply = el("button", { class: "primary", type: "button", id: "view-find-apply" },
+    r.drawings ? "Add the ticked views…" : "Mark the sheet not to scale (NTS)…");
+  const cancel = el("button", { class: "button", type: "button", id: "view-find-cancel" }, "Cancel");
+  const ask = el("div", { id: "view-find-confirm" });
+  msg.replaceChildren(el("div", { class: "card section", id: "view-find-box" },
+    el("p", {}, r.say), r.notes ? el("p", { class: "muted small" }, "The AI's note: " + r.notes) : null,
+    views.length ? el("table", { class: "list", id: "view-find-list" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Add"), el("th", {}, "Drawing"), el("th", {}, "Kind"), el("th", {}, "Printed scale"))),
+      el("tbody", {}, rows)) : null,
+    el("p", { class: "muted small" }, "Boxes wrong? Untick that drawing and draw it yourself with ＋ Add a view after."),
+    el("div", { class: "row" }, apply, cancel)), ask);
+  cancel.addEventListener("click", () => { for (const m of stage.querySelectorAll(".vp-box.proposed")) m.remove();
+    msg.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing changed.")); });
+  apply.addEventListener("click", () => {
+    const chosen = views.filter((v, i) => v.is_drawing && ticks[i].checked);
+    askThen(ask, apply, "/sheets/" + s.id + "/apply-views", { views: chosen }, x => x.say, "view-find",
+      "Adding " + chosen.length + " view(s)…");
+  });
+}
+
+// Draw a view (2026-12-10): click one corner of the drawing, then the opposite corner, name it, and add it.
+function startViewDraw(s, stage, img, msg, btn) {
+  if (!img.src) { msg.replaceChildren(el("p", { class: "error" }, "Wait for the sheet image to load.")); return; }
+  for (const m of stage.querySelectorAll(".cal-dot, .vp-box.drawing")) m.remove();
+  const points = [];
+  stage.classList.add("calibrating");
+  const stop = el("button", { class: "button", type: "button", id: "view-cancel" }, "Cancel");
+  msg.replaceChildren(el("p", { class: "note", id: "view-help" },
+    "Click one corner of the drawing (outside its title and dimensions), then the opposite corner. ", stop));
+  stage.scrollIntoView({ block: "nearest" });
+  const done = () => { stage.removeEventListener("click", onClick); stage.classList.remove("calibrating"); };
+  stop.addEventListener("click", () => { done(); for (const m of stage.querySelectorAll(".cal-dot, .vp-box.drawing")) m.remove();
+    msg.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing changed.")); });
+  const onClick = ev => {
+    const box = img.getBoundingClientRect();
+    if (ev.clientX < box.left || ev.clientX > box.right || ev.clientY < box.top || ev.clientY > box.bottom) return;
+    const x = (ev.clientX - box.left) / box.width * parseFloat(s.width);
+    const y = (ev.clientY - box.top) / box.height * parseFloat(s.height);
+    points.push([Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+    stage.append(placeBox(el("div", { class: "cal-dot" }), [x, y, x, y], s));
+    if (points.length < 2) return;
+    done();
+    const bbox = [Math.min(points[0][0], points[1][0]), Math.min(points[0][1], points[1][1]),
+                  Math.max(points[0][0], points[1][0]), Math.max(points[0][1], points[1][1])];
+    stage.append(placeBox(el("div", { class: "vp-box unscaled drawing", id: "view-draft" }, el("span", {}, "New view")), bbox, s));
+    const name = el("input", { id: "view-name", maxlength: 80, placeholder: "e.g. Floor plan, Wall section, Garage addition",
+                               "aria-label": "Name of the view" });
+    const ok = el("button", { class: "primary", type: "button", id: "view-save" }, "Add the view…");
+    const again = el("button", { class: "button", type: "button", id: "view-again" }, "Start over");
+    const ask = el("div", { id: "view-confirm" });
+    msg.replaceChildren(el("div", { class: "card section", id: "view-box" },
+      el("p", {}, "Name this drawing so you can tell the views apart (the title under it on the sheet is a good name)."),
+      el("div", { class: "row" }, el("label", {}, "View name", name), ok, again)), ask);
+    name.focus();
+    again.addEventListener("click", () => startViewDraw(s, stage, img, msg, btn));
+    ok.addEventListener("click", () => askThen(ask, ok, "/sheets/" + s.id + "/viewports",
+      { bbox, label: name.value.trim() || null },
+      x => "View \"" + x.viewport.label + "\" added with " + x.objects + " object(s). Set its scale next.", "view"));
+  };
+  stage.addEventListener("click", onClick);
 }
 
 // ------------------------------------------------------------------ Sheet viewer: zoom and pan (2026-11-13)
@@ -3283,6 +3612,30 @@ function makeZoomable(viewer, stage, img, sharp) {
   };
 }
 
+// "Fit to screen" (2026-12-11, David): at full width a sheet on a wide screen is taller than the window, and zooming
+// can't go below full width, so all of it can't be seen at once. Fit to screen makes
+// the sheet just small enough that all of it shows; zooming in still works. Kept by this browser.
+// stage._fit(on) sets it, stage._fit() says if it is on.
+function fitScreenButton(stage, zoom) {
+  const KEY = "est_sheet_fit_screen";
+  let on = false;
+  try { on = localStorage.getItem(KEY) === "1"; } catch (e) { /* private mode */ }
+  const b = el("button", { class: "button small", type: "button", id: "fit-screen",
+    title: "Make the sheet small enough that all of it shows on the screen (zoom in still works)" });
+  const set = (v, keep) => {
+    on = v;
+    stage.classList.toggle("fit-screen", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.textContent = on ? "🖥 Fit to screen: on" : "🖥 Fit to screen: off";
+    if (keep) { try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (e) { /* private mode */ } }
+    requestAnimationFrame(() => { zoom.fit(); });
+  };
+  b.addEventListener("click", () => set(!on, true));
+  stage._fit = v => { if (v === undefined) return on; set(!!v, false); return on; };
+  set(on, false);
+  return b;
+}
+
 // "View only" (2026-11-13): hides the boxes AI-Prowler draws over the sheet (each view it found, with its scale or
 // NTS) so the plan reads like the original drawing. On by default for people who can't change the plans (field
 // crew); each person's choice is kept by this browser.
@@ -3362,6 +3715,14 @@ function foundSummary(found) {
     el("ul", { class: "checklist" }, items));
 }
 
+// 2026-12-11 (David: "what is View 102?"): the plan engine's unnamed view is the whole sheet - with views drawn on it,
+// the rest of the sheet around them.
+function viewName(v, all) {
+  if (v.label) return v.label;
+  if (v.drawn_by) return "View " + v.id;
+  return (all || []).some(x => x.drawn_by) ? "Rest of the sheet" : "Whole sheet";
+}
+
 function viewportTable(r, s, stage, img, msg) {
   if (!r.viewports.length) return el("div", { class: "card empty" }, "No views were found on this sheet. "
     + "The plan engine couldn't find a scaled view - try re-reading the plan set, or upload a clearer copy.");
@@ -3370,7 +3731,10 @@ function viewportTable(r, s, stage, img, msg) {
     el("thead", {}, el("tr", {}, el("th", {}, "View"), el("th", {}, "Scale"), el("th", {}, "How it was found"),
       r.can_edit && paper ? el("th", {}, "Change it") : null)),
     el("tbody", {}, r.viewports.map(v => el("tr", { "data-vp": v.id },
-      el("td", {}, v.label || "View " + v.id),
+      el("td", {}, viewName(v, r.viewports), v.drawn_by ? el("span", { class: "muted small" }, " · drawn by " + v.drawn_by) : null,
+        !v.label && !v.drawn_by ? el("div", { class: "muted small" }, r.viewports.some(x => x.drawn_by)
+          ? "The plan engine's whole-sheet view: whatever is outside your views (notes, title block). Usually not to scale - type NTS and Set."
+          : "The plan engine's view of the whole sheet (it found no separate drawings).") : null),
       el("td", {}, v.is_nts ? "Not to scale (NTS)" : v.measurable ? (v.scale_method === "calibration" || v.scale_method === "manual"
           ? scaleLabel(v) + (v.scale_note ? " — the plan says " + v.scale_note : "")
           : (v.scale_note || "1 : " + v.scale_ratio) + " — 1″ = " + v.scale_ratio + "″") :
@@ -3393,7 +3757,12 @@ function scaleControls(v, s, stage, img, msg) {
   const dim = el("button", { class: "button", type: "button", "data-scale-dim": v.id,
     title: "Click a written dimension; the scale comes from it and the other dimensions check it" }, "🎯 From a dimension…");
   dim.addEventListener("click", () => startDimensionPick(v, s, stage, img, msg, dim));
-  return el("div", { class: "row" }, note, set, cal, dim);
+  let off = null;
+  if (v.drawn_by) {                                     // 2026-12-10: a view a person drew can be taken off again
+    off = el("button", { class: "button", type: "button", "data-view-remove": v.id, title: "Take off this view; its objects go back to the view around them" }, "✕ Take off…");
+    off.addEventListener("click", () => askThen(msg, off, "/viewports/" + v.id + "/remove", {}, x => "View taken off; " + x.objects + " object(s) moved back.", "view-remove"));
+  }
+  return el("div", { class: "row" }, note, set, cal, dim, off);
 }
 
 // Two-point calibration: click both ends of something whose real length you know, then type that length.
@@ -4478,7 +4847,7 @@ function statusButton(b, status, label, msg) {
 }
 
 // Ask the server's yes/no question (needs_confirmation), then repeat the call with confirm=true.
-async function askThen(msg, btn, path, body, doneText, prefix) {
+async function askThen(msg, btn, path, body, doneText, prefix, workingText) {
   const p = prefix || "bid";                             // ids for the page's tests: bid-confirm, plan-confirm, ...
   btn.disabled = true;
   state.busy = true;
@@ -4493,6 +4862,11 @@ async function askThen(msg, btn, path, body, doneText, prefix) {
     no.addEventListener("click", () => { state.busy = false; msg.replaceChildren(el("p", { class: "muted" }, "Cancelled — nothing changed.")); });
     yes.addEventListener("click", async () => {
       yes.disabled = no.disabled = true;
+      // 2026-12-11 (David): after Yes, show that it's working - some answers take a while (AI calls), and a page that
+      // just sits there looks stuck.
+      const box = $(p + "-confirm-box");
+      if (box) box.append(el("div", { class: "bp-running", id: p + "-working" }, el("span", { class: "plan-spin" }),
+        " " + (workingText || "Working on it…")));
       try {
         const done = await api("POST", path, { ...body, confirm: true });
         state.busy = false;
@@ -5027,10 +5401,178 @@ function changeFeedCard(estimateId) {
   return box;
 }
 
+// ------------------------------------------------------------------ 📐 Estimate from the plans (2026-12-11)
+// David: "I have a multi trade estimate, and I am confused how to run the individual estimates and how to see what
+// uploaded images are used and counted for the estimation. We need buttons ... to run estimates using the plans."
+// One card per trade the project quotes, in order: 1 the sheets it uses (switch each on or off), 2 measure (the
+// wall-and-room model and/or the AI on one sheet), 3 approve what is waiting, 4 price it from the approved measurements.
+// Route: #/plan-estimate/<estimate id>   ?module=<trade> opens that trade's card.
+const PE_STEP = { sheets: "1 · Pick its sheets", measure: "2 · Measure it", approve: "3 · Approve what's waiting",
+                  price: "4 · Price it", done: "✅ Priced from the plans" };
+
+function peMoney(cents) {
+  if (cents === null || cents === undefined) return "";
+  return "$" + (cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+async function renderPlanEstimate(main, eid) {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  const want = q.get("module");
+  const head = [el("p", {}, el("a", { href: "#/projects/" + eid }, "← Project page"), " · ",
+      el("a", { href: "#/takeoffs/" + eid }, "📏 Measure"), " · ", el("a", { href: "#/quantities/" + eid }, "📐 Plan quantities"),
+      " · ", el("a", { href: "#/estimates/" + eid }, "🧮 Estimate")),
+    el("div", { class: "page-head" }, el("h2", {}, "📐 Estimate from the plans"), helpLink("takeoffs"))];
+  let r;
+  try {
+    r = await api("GET", "/estimates/" + eid + "/plan-trades");
+  } catch (e) {
+    main.replaceChildren(...head, errorBox(e));
+    return;
+  }
+  const msg = el("div", { id: "pe-message", role: "status" });
+  const parts = [...head, el("p", { class: "muted" }, r.title + " · each trade in four steps: pick the sheets it uses, measure it from them, "
+    + "approve the measurements, then price it. Nothing is priced until you approve.")];
+  if (!r.sheets) {
+    parts.push(el("div", { class: "card empty", id: "pe-no-plans" }, "This project has no read plans yet. Upload them on the ",
+      el("a", { href: "#/projects/" + eid }, "project page"), " - then each trade can be measured from them here."));
+    main.replaceChildren(...parts);
+    return;
+  }
+  if (!r.ai.on || !r.ai.ready) {
+    parts.push(el("p", { class: "note warn", id: "pe-ai-off" }, "🤖 AI measuring is " + (r.ai.on ? "on but not ready: " + r.ai.why_not : "off") +
+      ", so the 🤖 buttons can't run. Turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (AI measuring → Suggest). "
+      + "The 🏠 wall-and-room model works without it."));
+  }
+  const m = r.model || {};
+  parts.push(el("p", { class: "small muted", id: "pe-model" }, "🏠 The wall-and-room model has " + (m.rooms || 0) + " room(s)" +
+    (m.used && m.used.length ? " from " + m.used.length + " sheet(s)" : "") + (m.rooms ? "" : " - give each floor plan a scale so it can find rooms") + "."));
+  const priceAll = el("button", { class: "button", type: "button", id: "pe-price-all" }, "💲 Price every trade from its approved measurements…");
+  priceAll.addEventListener("click", () => askThen(msg, priceAll, "/estimates/" + eid + "/update-from-plans", { rev: r.rev },
+    () => { setTimeout(route, 1200); return "Priced from the approved measurements."; }, "pe-all"));
+  if (r.trades.some(t => t.measurements.approved)) parts.push(el("div", { class: "row" }, priceAll));
+  parts.push(msg);
+  parts.push(el("div", { class: "tiles", id: "pe-summary" }, r.trades.map(t => el("a", { class: "tile", href: "#/plan-estimate/" + eid + "?module=" + t.module_id },
+    el("strong", {}, t.name), el("span", { class: "small" }, PE_STEP[t.next] || t.next)))));
+  for (const t of r.trades) parts.push(peTradeCard(r, t, eid));
+  main.replaceChildren(...parts);
+  if (want) { const c = document.getElementById("pe-trade-" + want); if (c) c.scrollIntoView({ block: "start" }); }
+}
+
+function peTradeCard(r, t, eid) {
+  const msg = el("div", { class: "pe-msg", "data-msg": t.module_id, role: "status" });
+  const ms = t.measurements;
+  const reload = () => { setTimeout(route, 1000); };
+  // ---- 1 · the sheets it uses
+  const rows = t.sheets.map(s => {
+    const tick = el("input", { type: "checkbox", checked: s.on, "aria-label": "Use " + (s.sheet_no || "page " + s.page_no) + " for " + t.name });
+    tick.addEventListener("change", async () => {
+      tick.disabled = true;
+      try { await api("POST", "/sheets/" + s.id + "/trade-active", { module_id: t.module_id, active: tick.checked }); route(); }
+      catch (e) { tick.disabled = false; tick.checked = !tick.checked; if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
+    });
+    const scale = s.all_nts ? el("span", { class: "muted small" }, "not to scale")
+      : s.needs_scale ? el("a", { class: "chip warn", href: "#/sheets/" + s.id, title: "No view on this sheet has a scale: nothing on it can be measured" }, "⚠️ needs a scale")
+      : el("span", { class: "small" }, "✅ " + s.measurable_views + " view(s) scaled");
+    const used = [s.on && s.ai_rank ? (s.ai_rank === 1 ? "🤖 the AI reads this first" : "🤖 AI #" + s.ai_rank) : null,
+      s.model_uses ? "🏠 wall-and-room model" : null].filter(Boolean);
+    const run = s.last_run ? (s.last_run.status === "running" ? "⏳ AI measuring…" : s.last_run.status === "failed"
+      ? "❌ last AI run failed" : "🤖 last run: " + s.last_run.measurements + " measured") : "";
+    const meas = (s.measured.approved ? s.measured.approved + " approved" : "") + (s.measured.proposed ? (s.measured.approved ? " · " : "") + s.measured.proposed + " waiting" : "");
+    let go = null;
+    if (t.can_ai && s.on && r.ai.on && r.ai.ready && !s.all_nts) {
+      go = el("button", { class: "button small", type: "button", "data-ai-sheet": s.id }, "🤖 AI measure this sheet");
+      go.addEventListener("click", () => peRunAi(eid, t, s, go, msg));
+    }
+    return el("tr", { class: s.on ? "" : "muted", "data-sheet": s.id },
+      el("td", {}, tick), el("td", {}, el("a", { href: "#/sheets/" + s.id }, (s.sheet_no || "Page " + s.page_no) + (s.title ? " — " + s.title : "")),
+        el("div", { class: "small muted" }, s.file)),
+      el("td", {}, scale), el("td", { class: "small" }, used.join(" · ") || (s.on ? "" : "off for " + t.name)),
+      el("td", { class: "small" }, meas, run ? el("div", {}, run) : null), el("td", {}, go));
+  });
+  const sheets = el("table", { class: "list", "data-sheets": t.module_id },
+    el("thead", {}, el("tr", {}, el("th", {}, "Use"), el("th", {}, "Sheet"), el("th", {}, "Scale"), el("th", {}, "Read by"),
+      el("th", {}, "Measured here"), el("th", {}, ""))), el("tbody", {}, rows));
+  // ---- 2 · measure
+  const measure = [];
+  if (t.can_model) {
+    const b = el("button", { class: t.next === "measure" ? "primary" : "button", type: "button", "data-model": t.module_id },
+      "🏠 Measure " + t.name + " from the wall-and-room model…");
+    b.addEventListener("click", () => askThen(msg, b, "/estimates/" + eid + "/plan-trades/" + t.module_id + "/from-model", {},
+      x => { reload(); return (x.measurements || []).length + " measurement(s) proposed - approve them below."; }, "pe-model-" + t.module_id,
+      "Working out " + t.name + " from the rooms and walls…"));
+    measure.push(el("p", {}, b, el("span", { class: "small muted" }, " One number per question, from every floor plan the model uses (🏠 in the list above). No AI cost.")));
+  }
+  if (t.can_ai) {
+    const first = t.sheets.find(s => s.on && s.ai_rank === 1);
+    if (!(r.ai.on && r.ai.ready)) measure.push(el("p", { class: "small muted" }, "🤖 AI measuring is off - see the note at the top."));
+    else if (first) {
+      const b = el("button", { class: !t.can_model && t.next === "measure" ? "primary" : "button", type: "button", "data-ai": t.module_id },
+        "🤖 AI measure " + t.name + " on " + (first.sheet_no || "page " + first.page_no) + "…");
+      b.addEventListener("click", () => peRunAi(eid, t, first, b, msg));
+      measure.push(el("p", {}, b, el("span", { class: "small muted" }, " The AI reads one sheet per run (1-3 minutes, uses AI budget). Another sheet: its 🤖 button in the list above.")));
+    } else measure.push(el("p", { class: "small note warn" }, "No sheet is switched on for " + t.name + " - tick the sheets it uses above."));
+  }
+  if (!t.can_ai && !t.can_model) measure.push(el("p", { class: "small muted" }, "Measure it by hand on ", el("a", { href: "#/takeoffs/" + eid }, "📏 Measure"), "."));
+  // ---- 3 · approve
+  const approve = [];
+  if (ms.proposed) {
+    const b = el("button", { class: t.next === "approve" ? "primary" : "button", type: "button", "data-approve": t.module_id }, "✅ Approve the " + ms.proposed + " waiting…");
+    b.addEventListener("click", () => askThen(msg, b, "/measurements/approve", { measurement_ids: ms.waiting_ids },
+      () => { reload(); return "Approved - now price " + t.name + "."; }, "pe-approve-" + t.module_id));
+    approve.push(el("ul", { class: "small" }, ms.waiting.map(w => el("li", {}, (w.label || "measurement") + ": " + w.qty + " " + w.unit,
+        w.sheet_id ? el("a", { href: "#/takeoffs/" + eid + "?m=" + w.id, class: "muted" }, " · see it") : el("span", { class: "muted" }, " · 🏠 model")))),
+      el("p", {}, b, " ", el("a", { class: "button", href: "#/takeoffs/" + eid }, "📏 Check them in Measure first")));
+  } else approve.push(el("p", { class: "small muted" }, ms.approved ? ms.approved + " approved" + (ms.suggested ? " · " + ms.suggested + " with a suggested change (accept it in Measure)" : "") : "Nothing measured yet."));
+  // ---- 4 · price
+  const price = [];
+  if (t.priced) price.push(el("p", {}, "On the estimate: " + (t.priced.subtotal_cents !== undefined ? peMoney(t.priced.subtotal_cents) + ", " : "") + t.priced.lines + " line(s).", " ",
+    el("a", { href: "#/estimates/" + eid }, "🧮 Open the estimate")));
+  if (t.can_price) {
+    const b = el("button", { class: t.next === "price" ? "primary" : "button", type: "button", "data-price": t.module_id },
+      "💲 Price " + t.name + " from the approved measurements…");
+    b.addEventListener("click", () => askThen(msg, b, "/estimates/" + eid + "/use-measurements", { module_id: t.module_id, rev: r.rev },
+      () => { reload(); return t.name + " priced from the plans."; }, "pe-price-" + t.module_id));
+    price.push(el("p", {}, b));
+  } else if (!t.priced) price.push(el("p", { class: "small muted" }, "Approve measurements first."));
+  const step = (n, title, body, now) => el("div", { class: "pe-step" + (now ? " now" : ""), "data-step": n }, el("h4", {}, title), ...body);
+  return el("div", { class: "card section", id: "pe-trade-" + t.module_id, "data-trade": t.module_id },
+    el("h3", {}, t.name, " ", el("span", { class: "chip" + (t.next === "done" ? " ok" : "") }, PE_STEP[t.next] || t.next), t.running ? el("span", { class: "chip" }, "⏳ AI measuring") : null),
+    step("sheets", "1 · Sheets " + t.name + " uses (" + t.sheets_on + " of " + t.sheets.length + " on)", [sheets], t.next === "sheets"),
+    step("measure", "2 · Measure", measure, t.next === "measure"),
+    step("approve", "3 · Approve", approve, t.next === "approve"),
+    step("price", "4 · Price", price, t.next === "price"), msg);
+}
+
+// 🤖 AI measure one sheet for a trade: start the run (asks nothing - it only proposes), then watch it until it's done.
+async function peRunAi(eid, t, s, btn, msg) {
+  btn.disabled = true;
+  const line = el("div", { class: "bp-running" }, el("span", { class: "plan-spin" }), " Starting the AI on " + (s.sheet_no || "page " + s.page_no) + "…");
+  msg.replaceChildren(line);
+  let run;
+  try {
+    run = await api("POST", "/auto-run", { estimate_id: eid, module_id: t.module_id, sheet_id: s.id });
+  } catch (e) { btn.disabled = false; if (e.status !== 401) msg.replaceChildren(errorBox(e)); return; }
+  if (run.status === "failed") { btn.disabled = false; msg.replaceChildren(el("p", { class: "error" }, run.error || "The AI couldn't start.")); return; }
+  const id = run.run_id;
+  for (let i = 0; i < 200; i++) {                                   // up to ~10 minutes
+    await new Promise(ok => setTimeout(ok, 3000));
+    if (!document.body.contains(msg)) return;                      // the page changed
+    let x;
+    try { x = await api("GET", "/auto-run/" + id); } catch (e) { continue; }
+    const rr = x.run || x;
+    if (rr.status === "running") { line.replaceChildren(el("span", { class: "plan-spin" }), " 🤖 " + t.name + " on " + (s.sheet_no || "page " + s.page_no) + ": " + (rr.step || "working") + "…"); continue; }
+    btn.disabled = false;
+    if (rr.status === "failed") { msg.replaceChildren(el("p", { class: "error" }, "The AI run failed: " + (rr.error || "no reason given"))); return; }
+    msg.replaceChildren(el("p", { class: "ok" }, "Done: " + (rr.measurement_ids || []).length + " measurement(s) proposed - approve them below."));
+    setTimeout(route, 1200);
+    return;
+  }
+}
+
 const SCREENS = { quick: (m) => renderQuick(m, null), jobs: (m) => renderJobs(m, null), dashboard: renderDashboard, projects: renderProjects, plans: renderPlans, price_book: renderPriceBook,
                   bids: renderBids, help: renderHelp };
 const PAGES = { project: renderProject, quick: renderQuick, start: renderStart, jobs: renderJobs, job: renderJob, bid: renderBid, guide: renderGuide,
-                plan_set: renderPlanSet, sheet: renderSheet, assemblies: renderAssemblies };
+                plan_set: renderPlanSet, sheet: renderSheet, assemblies: renderAssemblies, plan_estimate: renderPlanEstimate };
 
 // ------------------------------------------------------------------ live updates
 function setLive(cls, title) { const l = $("live"); l.className = "live " + cls; l.title = title; }

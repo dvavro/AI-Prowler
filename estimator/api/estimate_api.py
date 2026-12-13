@@ -44,11 +44,13 @@ _LINE = re.compile(r"^/estimates/(\d+)/lines/(\d+)$")
 _BOM = re.compile(r"^/estimates/(\d+)/bom(?:/(ordered))?$")
 _INSPECTION = re.compile(r"^/estimates/(\d+)/inspection-review(?:/(\d+)/apply)?$")
 _TAX = re.compile(r"^/estimates/(\d+)/tax-review$")
+# 2026-12-11 (David): 📐 Estimate from the plans, trade by trade (estimator/takeoff/trade_board.py)
+_PLAN_TRADES = re.compile(r"^/estimates/(\d+)/plan-trades(?:/([a-z_]+)/from-model)?$")
 
 
 def handles(sub: str) -> bool:
     return bool(_DETAIL.match(sub) or _ACTION.match(sub) or _LINE.match(sub) or _BOM.match(sub)
-                or _INSPECTION.match(sub) or _TAX.match(sub))
+                or _INSPECTION.match(sub) or _TAX.match(sub) or _PLAN_TRADES.match(sub))
 
 
 def _refuse(message: str, status: int = 400, error: str = "invalid_input"):
@@ -251,6 +253,24 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                                            price_key=_text(b, "price_key", 100) or None, quantity=qty,
                                            unit_cost_cents=cost)
         return _json(200, redact(out, see))
+    pm = _PLAN_TRADES.match(sub)
+    if pm:
+        # GET: each trade from the plans (sheets, measuring, waiting, priced, next step). POST .../<trade>/from-model:
+        # measure the trade from the wall-and-room model (asks first).
+        from estimator.takeoff import trade_board
+        eid = int(pm.group(1))
+        if pm.group(2) is None and m == "GET":
+            return _json(200, redact(trade_board.board(conn, ctx, eid), see))
+        if pm.group(2) is not None and m == "POST":
+            from estimator.api.router import _question
+            from estimator.errors import ConfirmationRequired
+            b = _body(req)
+            try:
+                out = trade_board.measure_from_model(conn, ctx, eid, pm.group(2), confirm=b.get("confirm") is True)
+            except ConfirmationRequired as e:
+                return _asked(_question(e.message), **e.details)
+            return _json(200, out)
+        return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")
     tm = _TAX.match(sub)
     if tm:
         from estimator.estimating import tax_review

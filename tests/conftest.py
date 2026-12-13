@@ -166,7 +166,7 @@ if _tsd:
         _og = _tc_data.setdefault("optional_groups", {})
         for _m in ("personal", "server"):
             _sec = _og.setdefault(_m, {})
-            for _g in ("job_tracker", "sms_whatsapp"):
+            for _g in ("job_tracker", "sms_whatsapp", "crm"):     # + the CRM (2026-12-10)
                 _sec.setdefault(_g, True)
         _tc_path.write_text(json.dumps(_tc_data, indent=2), encoding="utf-8")
     except Exception as _e:

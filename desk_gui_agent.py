@@ -1699,6 +1699,166 @@ def build_hr_section(outer, modes, edition, scale, db: str | None = None, shared
     return v
 
 
+# ── 🤝 The CRM agent (CRM spec 9.15; David 2026-12-10: "the same controls and look and feel as the jobs and
+# service desk AI Agent control") ──────────────────────────────────────────────
+
+CRM_BOOLS = ("agent_crm_enabled", "agent_crm_shadow", "agent_crm_texts")
+CRM_INTS = ("agent_crm_followup_days", "agent_crm_deal_quiet_days", "agent_crm_max_followups")
+
+
+def crm_form_values(form: dict, modes) -> dict:
+    """GUI form (labels, strings) → typed CRM agent settings. Raises ValueError with a plain message."""
+    code = {lab: m for m, lab in modes}
+    out = {k: bool(form[k]) for k in CRM_BOOLS}
+    for k, _ in das.CRM_STAGES:
+        val = form[f"agent_crm_stage_{k}"]
+        out[f"agent_crm_stage_{k}"] = code.get(val, val)
+    for k in CRM_INTS:
+        try:
+            out[k] = int(str(form[k]).strip())
+        except ValueError:
+            raise ValueError(f"{k.replace('agent_crm_', '').replace('_', ' ')} must be a whole number") from None
+    day = form["agent_crm_summary_weekday"]
+    out["agent_crm_summary_weekday"] = (das.CRM_WEEKDAYS.index(day) if day in das.CRM_WEEKDAYS else int(day))
+    return out
+
+
+def save_crm(form: dict, modes, edition: str, db: str | None = None,
+             baseline: dict | None = None) -> tuple[bool, str]:
+    """`baseline` as in save_jobs: only fields that changed on this form are written."""
+    import desk_agent_crm_store
+    import desk_db
+    try:
+        vals = crm_form_values(form, modes)
+        if baseline is not None:
+            vals = changed_only(vals, crm_form_values(baseline, modes))
+        desk_agent_crm_store.set_settings(vals, edition=edition, db=db)    # all or nothing
+    except (ValueError, desk_db.DeskError) as e:
+        return False, str(e)
+    return True, "CRM agent settings saved." if vals else "Nothing changed."
+
+
+def build_crm_section(outer, modes, edition, scale, db: str | None = None, on_saved=None):
+    """🤝 CRM: the CRM agent's own on/off and practice switch, its 5 steps, texting, the follow-up numbers and the
+    weekly summary day, and the lead-journey diagram coloured like the others. Saved in the CRM agent's own database
+    (desk_agent_crm_store) — the same settings as the CRM app's 🤖 Agent tab."""
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    import desk_agent_crm_store
+    small = ("Arial", 8)
+    mode_tip = "\n\n".join(das.MODE_HELP.values())
+    s = desk_agent_crm_store.settings(db)
+    base = desk_agent_crm_store.all_settings(db)
+    label = dict(modes)
+    v = {k: tk.BooleanVar(value=bool(s[k])) for k in CRM_BOOLS}
+    for k, _ in das.CRM_STAGES:
+        v[f"agent_crm_stage_{k}"] = tk.StringVar(value=label.get(s[f"agent_crm_stage_{k}"], s[f"agent_crm_stage_{k}"]))
+    for k in CRM_INTS:
+        v[k] = tk.StringVar(value=str(s[k]))
+    v["agent_crm_summary_weekday"] = tk.StringVar(value=das.CRM_WEEKDAYS[int(s["agent_crm_summary_weekday"]) % 7])
+    box = ttk.LabelFrame(outer, text="🤝 CRM  (hover for details)", padding=(6, 4))
+    box.pack(fill="x", pady=(10, 0))
+    ttk.Label(box, font=small, foreground="gray", wraplength=900, justify="left",
+              text=("The same assistant, working the CRM: answers new leads fast, rates them, follows up quiet leads and "
+                    "deals, asks happy customers for a review and sums up your lead sources every week. Marketplace "
+                    "leads and lead-source trials always wait for you; it never buys leads, sends group messages or "
+                    "changes prices or deals.")).pack(anchor="w", pady=(0, 4))
+    cols = ttk.Frame(box); cols.pack(fill="x")
+    left = ttk.Frame(cols); left.grid(row=0, column=0, sticky="nw")
+    right = ttk.Frame(cols); right.grid(row=0, column=1, sticky="nw", padx=(16, 0))
+    row = ttk.Frame(left); row.pack(fill="x")
+    ttk.Checkbutton(row, text="CRM agent on", variable=v["agent_crm_enabled"]).pack(side="left")
+    cb = ttk.Checkbutton(row, text="Practice mode — only show what it would do", variable=v["agent_crm_shadow"])
+    cb.pack(side="left", padx=(12, 0)); _tooltip(cb, das.CRM_PRACTICE_HELP)
+    stages = ttk.LabelFrame(left, text="What it does", padding=(6, 4))
+    stages.pack(fill="x", pady=(6, 0))
+    for i, (k, lab) in enumerate(das.CRM_STAGES):
+        lbl = ttk.Label(stages, text=lab, font=small); lbl.grid(row=i, column=0, sticky="w")
+        _tooltip(lbl, das.CRM_STAGE_HELP[k])
+        combo = calm(ttk.Combobox(stages, textvariable=v[f"agent_crm_stage_{k}"], state="readonly", width=28,
+                                  values=[lab2 for _, lab2 in modes]))
+        combo.grid(row=i, column=1, sticky="w", padx=(8, 0)); _tooltip(combo, mode_tip)
+    cb = ttk.Checkbutton(left, text="May text people who said texts are OK", variable=v["agent_crm_texts"])
+    cb.pack(anchor="w", pady=(6, 0)); _tooltip(cb, das.CRM_TEXTS_HELP)
+    row = ttk.Frame(left); row.pack(fill="x", pady=(2, 0))
+    for text, k, lo, hi, tip in (("Follow up leads after (days)", "agent_crm_followup_days", 1, 30, das.CRM_FOLLOWUP_HELP),
+                                 ("deals after (days)", "agent_crm_deal_quiet_days", 2, 60, das.CRM_DEAL_HELP),
+                                 ("most follow-ups", "agent_crm_max_followups", 1, 5, das.CRM_MAX_HELP)):
+        w = ttk.Label(row, text=text, font=small); w.pack(side="left", padx=(0, 2)); _tooltip(w, tip)
+        ttk.Spinbox(row, textvariable=v[k], from_=lo, to=hi, width=3).pack(side="left", padx=(0, 8))
+    row = ttk.Frame(left); row.pack(fill="x", pady=(4, 0))
+    ttk.Label(row, text="Weekly lead-source summary on", font=small).pack(side="left")
+    calm(ttk.Combobox(row, textvariable=v["agent_crm_summary_weekday"], state="readonly", width=12,
+                      values=list(das.CRM_WEEKDAYS))).pack(side="left", padx=(6, 0))
+
+    crm_base = {"form": {k: x.get() for k, x in v.items()}}
+    crm_sync: dict = {}
+    crm_note = tk.StringVar(master=outer, value="")
+
+    def do_save(quiet=False):
+        form = {k: x.get() for k, x in v.items()}
+        if quiet and form == crm_base["form"]:
+            crm_note.set("")
+            return
+        ok, msg = save_crm(form, modes, edition, db, baseline=crm_base["form"])
+        if ok:
+            crm_base["form"] = form
+            mark_saved(crm_sync["shown"], v, crm_sync["view"])
+            if on_saved:
+                on_saved()
+        if quiet:
+            crm_note.set("" if ok else "⚠  Not saved yet: " + msg)
+        else:
+            (messagebox.showinfo if ok else messagebox.showerror)("CRM agent", msg)
+
+    ttk.Button(left, text="💾 Save CRM agent settings", command=do_save).pack(anchor="w", pady=(6, 0))
+    ttk.Label(left, textvariable=crm_note, foreground="#b45309", wraplength=520, justify="left").pack(anchor="w")
+
+    ttk.Label(right, text="How a lead moves — the top and bottom boxes are the agent's steps (hover for details)",
+              font=small, foreground="gray").pack(anchor="w")
+    canvas = tk.Canvas(right, width=round((das.FLOW_W + 2 * PAD) * scale), height=round((das.FLOW_H + 2 * PAD) * scale),
+                       background="white", highlightthickness=1, highlightbackground="#e5e7eb")
+    canvas.pack(anchor="w")
+    summary = tk.StringVar()
+    ttk.Label(right, textvariable=summary, wraplength=round((das.FLOW_W + 2 * PAD) * scale), justify="left",
+              font=("Arial", 9)).pack(anchor="w", pady=(4, 0))
+    tips: dict = {}
+    _hover_canvas(canvas, tips)
+
+    def redraw(*_):
+        try:
+            f = {**base, **crm_form_values({k: x.get() for k, x in v.items()}, modes)}
+        except ValueError:
+            return
+        model = das.crm_flow(f, edition)
+        draw_flow(canvas, model, tips, scale)
+        summary.set(model["summary"])
+
+    for k in v:
+        v[k].trace_add("write", redraw)
+    redraw()
+
+    def stored_view() -> dict:
+        x = desk_agent_crm_store.settings(db)
+        out = {k: bool(x[k]) for k in CRM_BOOLS}
+        for k, _ in das.CRM_STAGES:
+            out[f"agent_crm_stage_{k}"] = label.get(x[f"agent_crm_stage_{k}"], x[f"agent_crm_stage_{k}"])
+        for k in CRM_INTS:
+            out[k] = str(x[k])
+        out["agent_crm_summary_weekday"] = das.CRM_WEEKDAYS[int(x["agent_crm_summary_weekday"]) % 7]
+        return out
+
+    def _synced(shown):
+        crm_base["form"] = dict(shown)
+        if on_saved:
+            on_saved()
+
+    crm_sync.update(view=stored_view, shown=live_sync(box, v, stored_view, _synced))
+    autosave(box, v, lambda: do_save(quiet=True))
+    return v
+
+
 # ── Their own sections on the Small Business tab (Vicki 2026-10-31) ────────────
 # "Where is the jobs app agent and settings like the help desk in the small business tab?"
 # The Jobs agent sits under the Jobs App link and the HR agent under the HR apps, each with its
@@ -1749,6 +1909,9 @@ def agent_section_status(which: str) -> dict:
         if which == "hr":
             import desk_agent_hr_store as st
             s, pairs = st.settings(), [("", "agent_hr_enabled", "agent_hr_shadow")]
+        elif which == "crm":
+            import desk_agent_crm_store as st
+            s, pairs = st.settings(), [("", "agent_crm_enabled", "agent_crm_shadow")]
         else:
             import desk_agent_store as st
             s, pairs = st.settings(), [("jobs ", "agent_jb_enabled", "agent_jb_shadow"),
@@ -1758,11 +1921,11 @@ def agent_section_status(which: str) -> dict:
     # David 2026-11-06: say what's really happening. The agent's own switches are kept, but they mean nothing while its
     # app is off or no key is saved.
     grey = "#6b7280"
-    if which == "jobs":
+    if which in ("jobs", "crm"):
         try:
             import desk_gui_links
             import tool_config_store
-            if not tool_config_store.group_enabled(desk_gui_links.mode_of(), "job_tracker"):
+            if not tool_config_store.group_enabled(desk_gui_links.mode_of(), "job_tracker" if which == "jobs" else "crm"):
                 return {"text": "(not enabled)", "color": grey, "on": False}
         except Exception:  # noqa: BLE001
             pass
@@ -1801,6 +1964,13 @@ def save_shared_runner(provider: str, edition: str) -> tuple[bool, str]:
                 desk_agent_hr_store.sync_shared(tdb)
         except Exception:  # noqa: BLE001
             pass
+        try:
+            import desk_agent_crm_store
+            from pathlib import Path
+            if Path(desk_agent_crm_store.path()).exists():
+                desk_agent_crm_store.sync_shared(tdb)
+        except Exception:  # noqa: BLE001
+            pass
     except (ValueError, desk_db.DeskError) as e:
         return False, str(e)
     return True, "Saved — every agent uses this AI."
@@ -1816,7 +1986,7 @@ def build_standalone_section(app, parent, which: str) -> dict:
     import desk_rules
     small = ("Arial", 8)
     edition = desk_rules.edition_for_mode(desk_gui_links.mode_of())
-    title = "🧰 Jobs App Agent & settings" if which == "jobs" else "👥 HR Agent & settings"
+    title = {"jobs": "🧰 Jobs App Agent & settings", "crm": "🤝 CRM Agent & settings"}.get(which, "👥 HR Agent & settings")
     no_wheel_changes(parent)                            # scrolling never changes a setting (2026-10-31)
     head = ttk.Frame(parent)
     ttk.Label(head, text=title, font=("Arial", 9, "bold")).pack(side="left")
@@ -1841,9 +2011,9 @@ def build_standalone_section(app, parent, which: str) -> dict:
     show = tk.BooleanVar(value=_section_shown(which))
     top = ttk.Frame(lf); top.pack(fill="x")
     ttk.Checkbutton(top, text="Show settings", variable=show).pack(side="left")
-    where = ("Same settings as the Jobs app → 🤖 Agent tab; its suggestions wait there for your OK."
-             if which == "jobs" else
-             "Its suggestions wait in HR Admin → 🤖 Agent. HR data never goes to a chat AI.")
+    where = {"jobs": "Same settings as the Jobs app → 🤖 Agent tab; its suggestions wait there for your OK.",
+             "crm": "Same settings as the CRM app → 🤖 Agent tab; its suggestions wait there for your OK."}.get(
+        which, "Its suggestions wait in HR Admin → 🤖 Agent. HR data never goes to a chat AI.")
     ttk.Label(top, text=where, font=small, foreground="gray").pack(side="left", padx=(12, 0))
     content = ttk.Frame(lf)
 
@@ -1908,6 +2078,8 @@ def build_standalone_section(app, parent, which: str) -> dict:
     try:
         if which == "hr":
             out["vars"] = build_hr_section(content, modes, edition, scale, on_saved=refresh)
+        elif which == "crm":
+            out["vars"] = build_crm_section(content, modes, edition, scale, on_saved=refresh)
         else:
             out["vars"] = build_jobs_section(content, modes, edition, scale, on_saved=refresh)
     except Exception as e:  # noqa: BLE001 — never takes the Small Business tab down

@@ -1,8 +1,8 @@
 # Upload plans and check the scale
-<!-- screen: plans; words: upload, plans, pdf, sheets, scale, calibrate, viewport, read, blueprint, scan, photo, dwg, needs review -->
-The plan engine reads a PDF plan set: it splits it into sheets, reads each title block (sheet number, title, revision) and finds each view's scale. Check the scales before anything is measured.
+<!-- screen: plans; words: upload, plans, pdf, sheets, scale, calibrate, viewport, read, blueprint, scan, photo, dwg, dxf, needs review -->
+The plan engine reads a PDF plan set (or a DWG / DXF drawing): it splits it into sheets, reads each title block (sheet number, title, revision) and finds each view's scale. Check the scales before anything is measured. Plans must be PDF, DWG or DXF — photos of plans can't be used.
 
-1. Open the project and, under **Plans**, choose the PDF (or a scan or photo) and click **📖 Upload and read**. That one click checks the file, adds it to the project and starts reading it. It only stops to ask if the check finds a problem (for example a DWG with no converter on this PC).
+1. Open the project and, under **Plans**, choose the PDF (a scanned PDF is fine), DWG or DXF and click **📖 Upload and read**. That one click checks the file, adds it to the project and starts reading it. It only stops to ask if the check finds a problem (for example a DWG with no converter on this PC).
 2. Click the file name to open the plan set. The page updates by itself while it reads. (To read a set again later, click **Read the plans again…** and **Yes**.)
 3. Look down the sheet list. Each sheet shows its number, title, discipline and the scales found. A yellow **needs a scale** means a view has no scale yet.
 4. Click a sheet. The views are outlined on the drawing: blue has a scale, dashed yellow has none, dotted grey is not to scale (NTS).
@@ -11,8 +11,9 @@ The plan engine reads a PDF plan set: it splits it into sheets, reads each title
 
 ## Good to know
 - Changing a scale re-measures everything in that view.
-- Scans and photos: a tilted scan is straightened, a blueprint (light lines on a dark sheet) is turned the right way round, and a phone photo of a sheet on a table is squared up to its page edges. Walls and straight lines are traced, and with OCR (Tesseract) installed the words are read too. Everything found on a scan or photo says **needs review**: check each quantity on the plan before approving it.
-- A photo has no true size: always **📏 Calibrate…** it from something you know the length of. A tilted or curled page measures less well than a scan; for bidding, ask for the PDF.
+- Scanned PDFs: a tilted scan is straightened and a blueprint (light lines on a dark sheet) is turned the right way round. Walls and straight lines are traced, and with OCR (Tesseract) installed the words are read too. Everything found on a scan says **needs review**: check each quantity on the plan before approving it.
+- Photos of plans can't be uploaded: use the PDF or the CAD drawing (DWG / DXF). For a quick service job (pressure washing and the like) a photo can still be used in **Quick estimate**.
+- Only have a paper set? Scan it to PDF (a copier or scanning app does this) rather than taking photos, and ask the designer for the PDF or CAD file when you can.
 - **Found on this sheet** lists the walls and rooms the engine found (and, for DXF drawings, symbols, notes and dimensions), with their measured totals once the view has a scale.
 - DXF drawings are read at real size, so they never need a scale. DWG files are converted to DXF when the free **ODA File Converter** (opendesign.com, Guest Files) or LibreDWG is installed on this PC; the Estimator tab's **CAD and tools** section shows whether one was found. Without one, save the drawing as DXF from your CAD program, or print to PDF.
 - Revised plans: pick **New revision of #… (removes the old one)** in **This is** when you upload. The old plans and their measurements are removed, and you measure the new ones from scratch — see "Replace plans with a new revision".

@@ -18,6 +18,7 @@ Rules from the spec:
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -295,7 +296,12 @@ def _plan_set_out(conn, ps: dict) -> dict:
             "status": ps["status"], "error": ps["error"], "engine": ps["engine"], "page_count": ps["page_count"],
             "sheets": counts["sheets"], "viewports": counts["viewports"], "objects": objects,
             "warnings": json.loads(ps["validation_json"] or "{}").get("warnings", []),
-            "uploaded_by": ps["uploaded_by"], "created_at": ps["created_at"], "processed_at": ps["processed_at"]}
+            "uploaded_by": ps["uploaded_by"], "created_at": ps["created_at"], "processed_at": ps["processed_at"],
+            # 2026-12-11 (David): the sheets' numbers and titles, so a list of plan sets shows what is in each
+            # (a photo's file name says nothing); the first 6 only.
+            "sheet_names": [{"sheet_no": r["sheet_no"], "title": r["title"], "discipline": r["discipline"]}
+                            for r in conn.execute("SELECT sheet_no, title, discipline FROM sheets WHERE plan_set_id = ?"
+                                                  " ORDER BY page_no LIMIT 6", (ps["id"],))]}
 
 
 def status(conn, ctx: RequestContext, plan_set_id: int) -> dict:
@@ -510,6 +516,7 @@ def save_results(conn, ctx: RequestContext, plan_set_id: int, results: dict, eng
         conn.execute("DELETE FROM symbol_definitions WHERE plan_set_id = ?", (ps["id"],))   # the old dictionary
         saved = []
         fixes = name_fixes(conn, company, ps["id"])          # a person's sheet name fixes survive reading again
+        views_kept = view_fixes(conn, company, ps["id"])     # 2026-12-10: and the views and scales a person set
         for s in checked:
             fix = fixes.get(int(s["page_no"]))
             if fix:
@@ -529,18 +536,25 @@ def save_results(conn, ctx: RequestContext, plan_set_id: int, results: dict, eng
                      str(v["scale_ratio"]) if v["scale_ratio"] is not None else None, v["scale_method"],
                      v["scale_confidence"], int(v["is_nts"]))).lastrowid
                 vp_rows[v["key"]] = {"id": vid, "scale_ratio": str(v["scale_ratio"]) if v["scale_ratio"] else None,
-                                     "is_nts": v["is_nts"]}
+                                     "is_nts": v["is_nts"], "label": v["label"], "_box": _box(v["bbox_json"])}
                 counts["viewports"] += 1
+            drawn = []
+            if s["units"] == "paper_in" and views_kept.get(int(s["page_no"])):
+                drawn = _apply_view_fixes(conn, company, sheet_id, views_kept[int(s["page_no"])], vp_rows)
+                counts["viewports"] += len(drawn)
             saved.append({"page_no": s["page_no"], "sheet_id": sheet_id, "object_ids": [], "legend_ids": []})
             for o in s["objects"]:
                 vp = vp_rows.get(o["viewport"]) if o["viewport"] else None
+                geometry_json = json.dumps(geo.to_json_geometry(o["geometry"]))
+                if drawn:
+                    vp = _view_for(_center(geometry_json), drawn, vp)
                 real = _real_units(s["units"], vp, o["geometry"])
                 saved[-1]["object_ids"].append(conn.execute(
                     "INSERT INTO drawing_objects (company_id, sheet_id, viewport_id, kind, geometry_json,"
                     " real_units_json, layer, block_name, label, tag, source, confidence)"
                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (company, sheet_id, vp["id"] if vp else None, o["kind"],
-                     json.dumps(geo.to_json_geometry(o["geometry"])), real, o["layer"], o["block_name"], o["label"],
+                     geometry_json, real, o["layer"], o["block_name"], o["label"],
                      o["tag"], o["source"], o["confidence"])).lastrowid)
                 counts["objects"] += 1
                 counts["measured"] += real is not None and real != "{}"
@@ -615,7 +629,7 @@ def _vp_out(v: dict) -> dict:
             "scale_ratio": v["scale_ratio"], "scale_method": v["scale_method"],
             "scale_confidence": v["scale_confidence"], "is_nts": bool(v["is_nts"]),
             "measurable": bool(v["scale_ratio"]) and not v["is_nts"], "scale_set_by": v["scale_set_by"],
-            "auto_calibration": _cal(v)}
+            "drawn_by": v.get("drawn_by"), "auto_calibration": _cal(v)}
 
 
 def _cal(v: dict) -> dict | None:
@@ -952,10 +966,222 @@ def set_scale(conn, ctx: RequestContext, viewport_id: int, scale_note: str | Non
         from estimator.takeoff import measurements
         affected = measurements.objects_changed(conn, ctx, changed)
         ps = load_plan_set(conn, ctx, sheet["plan_set_id"])
+        _keep_view_fix(conn, ctx, sheet, _load_viewport(conn, ctx, vp["id"]))   # 2026-12-10: kept when read again
         service._log(conn, ctx, ps["estimate_id"], "plan_scale_set",
                      {"viewport_id": vp["id"], "scale_ratio": new_ratio, "is_nts": is_nts, "method": method})
     return {"ok": True, "viewport": _vp_out(_load_viewport(conn, ctx, vp["id"])), "objects": n, "measured": measured,
-            "measurements": affected}
+            "measurements": affected, "note": "Kept if the plans are read again."}
+
+
+# ---------------------------------------------------------------- views a person draws (2026-12-10, David: NSB Home)
+# A scanned or drawn sheet often holds several drawings at different scales (a floor plan at 1/4", details
+# at 3/4"), but the plan engine finds one view on it. A person draws a box around each drawing to make it its own
+# view with its own scale; the objects inside the box move into it. The views and scales a person sets are kept by
+# plan set and page (sheet_view_fixes), so reading the plans again keeps them.
+
+def _center(geometry_json: str):
+    try:
+        g = json.loads(geometry_json)
+    except (TypeError, ValueError):
+        return None
+    pts = g.get("points") or ([g["point"]] if g.get("point") else None) or (
+        [[g["x"], g["y"]]] if "x" in g and "y" in g else None)
+    if not pts:
+        return None
+    try:
+        xs, ys = [float(p[0]) for p in pts], [float(p[1]) for p in pts]
+    except (TypeError, ValueError, IndexError):
+        return None
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def _box(bbox_json):
+    try:
+        b = json.loads(bbox_json) if isinstance(bbox_json, str) else bbox_json
+        return [float(x) for x in b] if b and len(b) == 4 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _inside(b, pt) -> bool:
+    return b is not None and pt is not None and b[0] <= pt[0] <= b[2] and b[1] <= pt[1] <= b[3]
+
+
+def _area(b) -> float:
+    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1]) if b else float("inf")
+
+
+def _overlap(a, b) -> float:
+    """How much two boxes overlap: intersection over union, 0..1."""
+    if a is None or b is None:
+        return 1.0 if a is None and b is None else 0.0
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    inter = max(0.0, w) * max(0.0, h)
+    union = _area(a) + _area(b) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _view_for(pt, drawn: list[dict], fallback):
+    """The smallest drawn view whose box holds the point, else the view the engine put the object in."""
+    best = None
+    for v in drawn:
+        b = v["_box"]
+        if _inside(b, pt) and (best is None or _area(b) < _area(best["_box"])):
+            best = v
+    return best if best is not None else fallback
+
+
+def view_fixes(conn, company_id: str, plan_set_id: int) -> dict:
+    """{page_no: [fix, ...]} - the views a person drew and the scales a person set for a plan set."""
+    try:
+        rows = conn.execute("SELECT * FROM sheet_view_fixes WHERE company_id = ? AND plan_set_id = ? ORDER BY id",
+                            (company_id, int(plan_set_id))).fetchall()
+    except Exception:  # noqa: BLE001 - a database older than migration 42 has no fixes
+        return {}
+    out: dict = {}
+    for r in rows:
+        out.setdefault(int(r["page_no"]), []).append(dict(r))
+    return out
+
+
+def _keep_view_fix(conn, ctx, sheet: dict, vp: dict) -> None:
+    """Remember a view a person drew, or a scale a person set, by plan set and page."""
+    added = 1 if vp.get("drawn_by") else 0
+    try:
+        conn.execute("DELETE FROM sheet_view_fixes WHERE company_id = ? AND plan_set_id = ? AND page_no = ? AND added = ?"
+                     " AND label IS ? AND bbox_json IS ?", (ctx.company_id, sheet["plan_set_id"], sheet["page_no"],
+                                                            added, vp["label"], vp["bbox_json"]))
+        conn.execute("INSERT INTO sheet_view_fixes (company_id, plan_set_id, page_no, added, label, bbox_json, scale_note,"
+                     " scale_ratio, scale_method, is_nts, set_by, set_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (ctx.company_id, sheet["plan_set_id"], sheet["page_no"], added, vp["label"], vp["bbox_json"],
+                      vp["scale_note"], vp["scale_ratio"], vp["scale_method"] if vp["scale_ratio"] or vp["is_nts"]
+                      else None, int(bool(vp["is_nts"])), ctx.actor, _now()))
+    except Exception:  # noqa: BLE001 - a database older than migration 42: the change itself still stands
+        pass
+
+
+def _move_objects(conn, sheet: dict, object_views: dict) -> list[int]:
+    """Put objects in new views ({object_id: view row or None}) and measure them with that view's scale."""
+    changed = []
+    for oid, (vp, geometry_json) in object_views.items():
+        g = geo.check_geometry(json.loads(geometry_json))
+        real = _real_units(sheet["units"], vp, g)
+        conn.execute("UPDATE drawing_objects SET viewport_id = ?, real_units_json = ? WHERE id = ?",
+                     (vp["id"] if vp else None, real, oid))
+        changed.append(oid)
+    return changed
+
+
+def add_viewport(conn, ctx: RequestContext, sheet_id: int, bbox, label: str | None = None,
+                 confirm: bool = False) -> dict:
+    """Draw a view on a sheet: a box [x0, y0, x1, y1] in sheet inches around one drawing, so it gets its own scale.
+    Objects whose middle is inside the box move into the new view (not measured until its scale is set). Asks first."""
+    _role(ctx, EDIT_ROLES, "add views to plans")
+    sheet = _load_sheet(conn, ctx, sheet_id)
+    if sheet["units"] != "paper_in":
+        raise InvalidInput(f"sheet {sheet['sheet_no'] or sheet['page_no']} is a CAD drawing in real {sheet['units']}; "
+                           "it doesn't need views with their own scales")
+    box = _box(_bbox(bbox, "bbox"))
+    x0, y0, x1, y1 = min(box[0], box[2]), min(box[1], box[3]), max(box[0], box[2]), max(box[1], box[3])
+    w, h = float(sheet["width"] or 0), float(sheet["height"] or 0)
+    if w and h:
+        x0, y0, x1, y1 = max(0.0, x0), max(0.0, y0), min(w, x1), min(h, y1)
+    if x1 - x0 < 0.25 or y1 - y0 < 0.25:
+        raise InvalidInput("the box is too small: drag it around the whole drawing (at least 1/4\" each way)",
+                           field="bbox")
+    box = [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)]
+    name = _text(label, "label") or f"View {len(conn.execute('SELECT id FROM viewports WHERE sheet_id = ?', (sheet['id'],)).fetchall()) + 1}"
+    rows = conn.execute("SELECT id, geometry_json FROM drawing_objects WHERE sheet_id = ?", (sheet["id"],)).fetchall()
+    inside = [r for r in rows if _inside(box, _center(r["geometry_json"]))]
+    sheet_name = sheet["sheet_no"] or f"page {sheet['page_no']}"
+    _confirm(confirm, f"Add the view \"{name}\" on sheet {sheet_name} and move the {len(inside)} object(s) inside the box"
+             " into it? Set its scale next; until then they aren't measured.", sheet_id=sheet["id"], bbox=box,
+             label=name, objects=len(inside))
+    with service.transaction(conn):
+        vid = conn.execute("INSERT INTO viewports (company_id, sheet_id, label, bbox_json, scale_method, is_nts, drawn_by)"
+                           " VALUES (?,?,?,?,?,?,?)", (ctx.company_id, sheet["id"], name, json.dumps(box), "none", 0,
+                                                       ctx.actor)).lastrowid
+        vp = _load_viewport(conn, ctx, vid)
+        changed = _move_objects(conn, sheet, {r["id"]: (vp, r["geometry_json"]) for r in inside})
+        from estimator.takeoff import measurements
+        affected = measurements.objects_changed(conn, ctx, changed) if changed else []
+        _keep_view_fix(conn, ctx, sheet, vp)
+        ps = load_plan_set(conn, ctx, sheet["plan_set_id"])
+        service._log(conn, ctx, ps["estimate_id"], "plan_view_added",
+                     {"sheet_id": sheet["id"], "viewport_id": vid, "label": name, "bbox": box, "objects": len(changed)})
+    return {"ok": True, "viewport": _vp_out(vp), "objects": len(changed), "measurements": affected,
+            "note": "Set this view's scale next. Kept if the plans are read again."}
+
+
+def remove_viewport(conn, ctx: RequestContext, viewport_id: int, confirm: bool = False) -> dict:
+    """Take off a view a person drew. Its objects go back to the view around them (or the sheet's main view)."""
+    _role(ctx, EDIT_ROLES, "remove views from plans")
+    vp = _load_viewport(conn, ctx, viewport_id)
+    if not vp.get("drawn_by"):
+        raise InvalidInput("only a view a person drew can be taken off; the plan engine's views come back when the plans"
+                           " are read again", viewport_id=vp["id"])
+    sheet = _load_sheet(conn, ctx, vp["sheet_id"])
+    rows = conn.execute("SELECT id, geometry_json FROM drawing_objects WHERE viewport_id = ?", (vp["id"],)).fetchall()
+    _confirm(confirm, f"Take off the view \"{vp['label']}\"? Its {len(rows)} object(s) go back to the view around them.",
+             viewport_id=vp["id"], objects=len(rows))
+    others = [dict(v, _box=_box(v["bbox_json"])) for v in conn.execute(
+        "SELECT * FROM viewports WHERE sheet_id = ? AND id != ? ORDER BY id", (sheet["id"], vp["id"]))]
+    main = next((v for v in others if v["_box"] is None), None) or max(others, key=lambda v: _area(v["_box"]) if
+                                                                       v["_box"] else 0, default=None)
+    with service.transaction(conn):
+        changed = _move_objects(conn, sheet, {r["id"]: (_view_for(_center(r["geometry_json"]), others, main),
+                                                        r["geometry_json"]) for r in rows})
+        from estimator.takeoff import measurements
+        affected = measurements.objects_changed(conn, ctx, changed) if changed else []
+        conn.execute("DELETE FROM viewports WHERE id = ?", (vp["id"],))
+        try:
+            conn.execute("DELETE FROM sheet_view_fixes WHERE company_id = ? AND plan_set_id = ? AND page_no = ?"
+                         " AND added = 1 AND bbox_json IS ?", (ctx.company_id, sheet["plan_set_id"], sheet["page_no"],
+                                                                vp["bbox_json"]))
+        except Exception:  # noqa: BLE001 - older database
+            pass
+        ps = load_plan_set(conn, ctx, sheet["plan_set_id"])
+        service._log(conn, ctx, ps["estimate_id"], "plan_view_removed",
+                     {"sheet_id": sheet["id"], "viewport_id": vp["id"], "label": vp["label"], "objects": len(changed)})
+    return {"ok": True, "removed": vp["id"], "objects": len(changed), "measurements": affected}
+
+
+def _apply_view_fixes(conn, company: str, sheet_id: int, fixes: list[dict], engine_rows: dict) -> list[dict]:
+    """After reading the plans again: put back the scales a person set on the engine's views (matched by name and
+    box) and the views a person drew. Returns the drawn views (with _box) so objects can be put in them."""
+    engine = list(engine_rows.values())
+    scale_fixes = [f for f in fixes if not f["added"]]
+    for f in scale_fixes:
+        fb = _box(f["bbox_json"])
+        match = None
+        for v in engine:
+            if (v["label"] or None) == (f["label"] or None) and _overlap(v["_box"], fb) >= 0.8:
+                match = v
+                break
+        if match is None and len(engine) == 1 and len(scale_fixes) == 1:
+            match = engine[0]                                     # one view on the sheet before and after
+        if match is None:
+            continue
+        conn.execute("UPDATE viewports SET scale_ratio = ?, is_nts = ?, scale_method = ?, scale_confidence = '1',"
+                     " scale_note = COALESCE(?, scale_note), scale_set_by = ?, scale_set_at = ? WHERE id = ?",
+                     (f["scale_ratio"], f["is_nts"], f["scale_method"] or "manual", f["scale_note"], f["set_by"],
+                      f["set_at"], match["id"]))
+        match["scale_ratio"], match["is_nts"] = f["scale_ratio"], bool(f["is_nts"])
+    drawn = []
+    for f in fixes:
+        if not f["added"]:
+            continue
+        vid = conn.execute("INSERT INTO viewports (company_id, sheet_id, label, bbox_json, scale_note, scale_ratio,"
+                           " scale_method, scale_confidence, is_nts, scale_set_by, scale_set_at, drawn_by)"
+                           " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (company, sheet_id, f["label"], f["bbox_json"], f["scale_note"], f["scale_ratio"],
+                            f["scale_method"] or "none", "1" if f["scale_ratio"] or f["is_nts"] else None, f["is_nts"],
+                            f["set_by"] if f["scale_ratio"] or f["is_nts"] else None,
+                            f["set_at"] if f["scale_ratio"] or f["is_nts"] else None, f["set_by"])).lastrowid
+        drawn.append({"id": vid, "label": f["label"], "scale_ratio": f["scale_ratio"], "is_nts": bool(f["is_nts"]),
+                      "_box": _box(f["bbox_json"])})
+    return drawn
 
 
 def update_schedule_row(conn, ctx: RequestContext, row_id: int, fields: dict | None = None, mark: str | None = None,

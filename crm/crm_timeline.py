@@ -21,6 +21,30 @@ def _money(v):
     return f"${v:,.2f}" if isinstance(v, (int, float)) else ""
 
 
+# 2026-12-08: plain words on the timeline instead of "PORTAL to customer: ..." / "SMS from customer".
+CHANNEL_WORDS = {"sms": "Text", "email": "Email", "call": "Call", "voicemail": "Voicemail", "whatsapp": "WhatsApp",
+                 "note": "Note", "visit": "Visit", "portal": "Web portal"}
+TITLE_MAX = 110
+
+
+def _interaction_text(r) -> tuple:
+    """(title, detail, group) for one interaction. The detail is left out when it
+    only repeats the summary (was "testing 123 - testing 123"), and a very long
+    summary is shortened in the title with the rest kept in the detail."""
+    word = CHANNEL_WORDS.get(r["channel"], (r["channel"] or "").title())
+    arrow = {"in": " from customer", "out": " to customer"}.get(r["direction"], "")
+    summary = (r["summary"] or "").strip()
+    body = (r["body"] or "").strip()
+    if len(summary) > TITLE_MAX:
+        cut = summary[:TITLE_MAX].rsplit(" ", 1)[0]
+        body = body if body and body not in summary else summary
+        summary = cut + "…"
+    elif body and (body in summary or summary.endswith(body) or body == summary):
+        body = ""
+    group = "note" if r["channel"] in ("note", "visit") or r["direction"] == "internal" else "msg"
+    return f"{word}{arrow}: {summary}", body, group
+
+
 def get_timeline(db_path: str, customer_id: str, limit: int = 50,
                  kinds: Optional[list] = None) -> dict:
     """Return {"customer": {...}, "summary": {...}, "events": [...]}.
@@ -35,12 +59,13 @@ def get_timeline(db_path: str, customer_id: str, limit: int = 50,
             "SELECT * FROM crm_interactions WHERE customer_id = ? AND is_active = 1",
             (customer_id,),
         ):
-            arrow = {"in": "from customer", "out": "to customer"}.get(r["direction"], "")
+            title, detail, group = _interaction_text(r)
             events.append({
                 "kind": "interaction",
+                "group": group,
                 "when": r["occurred_at"],
-                "title": f"{r['channel'].upper()} {arrow}".strip() + f": {r['summary']}",
-                "detail": r["body"] or "",
+                "title": title,
+                "detail": detail,
                 "ref": f"interaction:{r['interaction_id']}",
                 "by": r["user_id"],
             })
@@ -52,6 +77,7 @@ def get_timeline(db_path: str, customer_id: str, limit: int = 50,
             ):
                 events.append({
                     "kind": "job",
+                    "group": "money",
                     "when": r["service_date"] or "",
                     "title": f"Job {r['job_id']}: {r['service_type'] or 'service'} "
                              f"({r['job_status'] or 'scheduled'})",
@@ -66,6 +92,7 @@ def get_timeline(db_path: str, customer_id: str, limit: int = 50,
             ):
                 events.append({
                     "kind": "quote",
+                    "group": "money",
                     "when": r["quote_date"] or "",
                     "title": f"Quote {r['quote_id']}: {r['service_type'] or ''} ({r['status'] or 'Open'})",
                     "detail": _money(r["quote_total"]),
@@ -79,6 +106,7 @@ def get_timeline(db_path: str, customer_id: str, limit: int = 50,
             ):
                 events.append({
                     "kind": "request",
+                    "group": "request",
                     "when": r["created_at"] or "",
                     "title": f"Service request #{r['request_id']}: {r['title']} "
                              f"({r['priority']}, {r['status']})",
@@ -95,6 +123,7 @@ def get_timeline(db_path: str, customer_id: str, limit: int = 50,
             ):
                 events.append({
                     "kind": "invoice",
+                    "group": "money",
                     "when": r["invoice_date"] or "",
                     "title": f"Invoice {r['invoice_id']} ({r['payment_status'] or 'Unpaid'})",
                     "detail": f"{_money(r['total_due'])} total, {_money(r['balance_due'])} due",

@@ -140,7 +140,8 @@ def _facts(conn, today: datetime.date, settings: dict, now: Optional[datetime.da
             f["open_requests"] += 1
             if crm_service.response_state(r, targets, now)["state"] == "overdue":
                 f["late_requests"] += 1
-        rated = _date(r["last_edited_at"])
+        # When the rating came in (not the request's last edit - see crm_service.set_satisfaction).
+        rated = _date(r.get("satisfaction_at") or r["last_edited_at"])
         if r["satisfaction_score"] and r["satisfaction_score"] <= 2 and rated and \
                 (today - rated).days <= settings["low_rating_days"]:
             f["low_ratings"] += 1
@@ -370,7 +371,9 @@ def report(db_path: str, kind: str, start: Optional[str] = None, end: Optional[s
                     "columns": ["week of", "opened", "avg hours to first response", "avg hours to resolve"],
                     "rows": rows, "note": "Hours are clock hours."}
         if kind == "satisfaction":
-            scored = [r for r in reqs if r["satisfaction_score"] and in_range(r["resolved_at"] or r["last_edited_at"])]
+            # Grouped by when the request was resolved (the report's "resolved" column); the rating date is the fallback.
+            scored = [r for r in reqs if r["satisfaction_score"] and
+                      in_range(r["resolved_at"] or r.get("satisfaction_at") or r["last_edited_at"])]
             avg = round(sum(r["satisfaction_score"] for r in scored) / len(scored), 2) if scored else None
             low = sorted((r for r in scored if r["satisfaction_score"] <= 2),
                          key=lambda r: r["resolved_at"] or "", reverse=True)

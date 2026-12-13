@@ -65,3 +65,32 @@ def test_upgrade_from_version_1(tmp_path):
     result = crm_schema.apply_crm_schema(path)
     assert result["changed"] and result["version"] == crm_schema.CRM_SCHEMA_VERSION and os.path.exists(result["backup"])
     assert {"crm_unmatched", "crm_templates"} <= _tables(path)
+
+
+def test_upgrade_adds_satisfaction_at_and_backfills(tmp_path):
+    """Schema 7: a database from before satisfaction_at gets the column, and
+    existing ratings get the best date we have (resolved_at)."""
+    path = str(tmp_path / "jobs.db")
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE customers (customer_id TEXT PRIMARY KEY, status TEXT)")
+    conn.execute("INSERT INTO customers VALUES ('CUST-1','Active')")
+    conn.commit()
+    conn.close()
+    crm_schema.apply_crm_schema(path, make_backup=False)
+    # Make it look like a schema-6 database: rebuild the table without the new column.
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE crm_service_requests DROP COLUMN satisfaction_at")
+    conn.execute("INSERT INTO crm_service_requests (customer_id, title, satisfaction_score, resolved_at, last_edited_at) "
+                 "VALUES ('CUST-1', 'Old rating', 2, '2026-01-10T12:00:00.000+00:00', '2026-12-01T12:00:00.000+00:00')")
+    conn.execute("INSERT INTO crm_service_requests (customer_id, title) VALUES ('CUST-1', 'No rating')")
+    conn.execute("UPDATE crm_meta SET value = '6' WHERE key = 'schema_version'")
+    conn.commit()
+    conn.close()
+    result = crm_schema.apply_crm_schema(path, make_backup=False)
+    assert result["changed"] and result["version"] == crm_schema.CRM_SCHEMA_VERSION
+    conn = sqlite3.connect(path)
+    rows = conn.execute("SELECT title, satisfaction_at FROM crm_service_requests ORDER BY request_id").fetchall()
+    conn.close()
+    assert rows == [("Old rating", "2026-01-10T12:00:00.000+00:00"), ("No rating", None)]
+    # Running it again changes nothing.
+    assert crm_schema.apply_crm_schema(path, make_backup=False)["changed"] is False

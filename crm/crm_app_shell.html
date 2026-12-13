@@ -39,7 +39,7 @@
   <p class="auth-sub" id="authSub">Enter your Bearer Token from AI-Prowler Settings &rarr; Remote Access.</p>
   <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none">
   <div class="auth-input-wrap">
-    <input id="authCode" class="auth-input" type="password" placeholder="Password" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
+    <input id="authCode" class="auth-input" type="password" placeholder="Your token" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
     <button type="button" id="authEyeBtn" data-testid="auth-eye" class="auth-eye-btn" onclick="toggleAuthPasswordVisibility()" aria-label="Show password" tabindex="-1">&#x1F441;&#xFE0F;</button>
   </div>
   <button class="auth-btn" data-testid="auth-unlock" onclick="doAuth()">&#x1F513; Unlock</button>
@@ -156,7 +156,7 @@ function showAuthError(msg) {
 async function doAuth() {
   const entered = document.getElementById('authCode').value.trim();
   clearAuthError();
-  if (!entered) { showAuthError('Please enter your password.'); return; }
+  if (!entered) { showAuthError('Please enter your token.'); return; }
   if (!state.serverMode && !BEARER_TOKEN) await loadBearerToken();
   if (state.serverMode) {
     const enteredName = document.getElementById('authName').value.trim();
@@ -191,7 +191,7 @@ async function doAuth() {
     verified = vres.ok;
   } catch (e) { showAuthError('Could not reach the server. Check your connection and try again.'); return; }
   if (!verified) {
-    showAuthError('Incorrect password. Check your Bearer Token in AI-Prowler Settings.');
+    showAuthError('That token isn\'t right. Copy it again from AI-Prowler Settings, Remote Access.');
     document.getElementById('authCode').value = '';
     return;
   }

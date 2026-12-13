@@ -15786,8 +15786,30 @@ or from the Help menu."""
                 _crml_sys.path.append(_crml_dir)
             import crm_gui_links as _crml
             self._crm_links = _crml.build_section(self, banner)
+            # 2026-12-10 (David): the section says (not enabled) and folds up while the CRM switch is off
+            # (Setup AI-Prowler / Settings → MCP Tool Configuration "CRM"), like the Jobs app's section.
+            try:
+                import setup_wizard as _sw_g
+                _sw_g.gate_section(self.root, self._crm_links["frame"], _sw_g.crm_switched_on)
+            except Exception:
+                pass
         except Exception as _e_crml:
             ttk.Label(banner, text=f"CRM app link unavailable: {_e_crml}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
+        # ── 🤝 CRM Agent & settings — 2026-12-10, David (CRM spec 9.15): the same card as the Jobs agent's, right
+        # under the CRM app link; it follows the CRM switch the same way.
+        try:
+            import desk_gui_agent as _dga_c
+            self._crm_agent_section = _dga_c.build_standalone_section(self, banner, "crm")
+            self._crm_agent_section["frame"].pack(fill='x', pady=(8, 0))
+            try:
+                import setup_wizard as _sw_g
+                _sw_g.gate_section(self.root, self._crm_agent_section["frame"], _sw_g.crm_switched_on)
+            except Exception:
+                pass
+        except Exception as _e_cag:
+            ttk.Label(banner, text=f"CRM agent settings unavailable: {_e_cag}",
                       font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
 
         ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)

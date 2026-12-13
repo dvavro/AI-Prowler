@@ -14,9 +14,10 @@ from estimator import config
 from estimator.errors import InvalidInput
 
 MAX_BYTES = 300 * 1024 * 1024
-EXTENSIONS = {".pdf": "pdf", ".png": "image", ".jpg": "image", ".jpeg": "image", ".tif": "image", ".tiff": "image",
-              ".dxf": "dxf", ".dwg": "dwg"}
-LOW_DPI = 150
+# 2026-12-12 (David): plans are PDF (vector or scanned) or CAD drawings only. Photos of plans were removed - Flatten and
+# Rebuild didn't make them good enough. A photo for a quick service estimate (pressure washing etc.) goes through Quick
+# estimate (estimating/photo_fill.py), not plans.
+EXTENSIONS = {".pdf": "pdf", ".dxf": "dxf", ".dwg": "dwg"}
 SAFE_NAME = re.compile(r"[^A-Za-z0-9 _.()-]+")
 
 
@@ -30,12 +31,6 @@ def _magic_ok(file_type: str, ext: str, head: bytes) -> bool:
             return True
         lines = [ln.strip() for ln in head[:400].decode("latin-1").splitlines() if ln.strip()]
         return len(lines) >= 2 and lines[0] == "0" and lines[1].upper() == "SECTION"
-    if ext == ".png":
-        return head[:8] == b"\x89PNG\r\n\x1a\n"
-    if ext in (".jpg", ".jpeg"):
-        return head[:3] == b"\xff\xd8\xff"
-    if ext in (".tif", ".tiff"):
-        return head[:4] in (b"II*\x00", b"MM\x00*")
     return False
 
 
@@ -55,26 +50,6 @@ def _pdf_encrypted(path: Path, size: int) -> bool:
     return b"/Encrypt" in head or b"/Encrypt" in tail
 
 
-def _image_warnings(path: Path) -> list[str]:
-    try:
-        from PIL import Image          # optional; AI-Prowler usually has Pillow
-    except ImportError:
-        return []
-    try:
-        with Image.open(path) as im:
-            dpi = im.info.get("dpi")
-            width, height = im.size
-    except Exception:
-        raise InvalidInput("the image can't be opened; it may be damaged") from None
-    out = []
-    if dpi and min(float(dpi[0]), float(dpi[1])) < LOW_DPI:
-        out.append(f"the image is {int(min(float(dpi[0]), float(dpi[1])))} DPI; under {LOW_DPI} DPI small text and "
-                   "symbols may be hard to read")
-    elif max(width, height) < 1500:
-        out.append(f"the image is only {width}x{height} pixels; small text and symbols may be hard to read")
-    return out
-
-
 def check_file(file_path: str) -> dict:
     """Validate a plan file. Returns {path, name, file_type, size, sha256, warnings} or raises InvalidInput."""
     if not file_path or not str(file_path).strip():
@@ -87,8 +62,8 @@ def check_file(file_path: str) -> dict:
     ext = path.suffix.lower()
     file_type = EXTENSIONS.get(ext)
     if file_type is None:
-        raise InvalidInput(f"{ext or 'files without an extension'} can't be used; plans can be PDF, PNG, JPG, TIFF, "
-                           "DXF or DWG", file=path.name)
+        raise InvalidInput(f"{ext or 'files without an extension'} can't be used; plans can be PDF, DXF or DWG "
+                           "(photos of plans aren't supported)", file=path.name)
     size = path.stat().st_size
     if size == 0:
         raise InvalidInput(f"{path.name} is empty", file=path.name)
@@ -104,8 +79,6 @@ def check_file(file_path: str) -> dict:
     if file_type == "pdf" and _pdf_encrypted(path, size):
         raise InvalidInput(f"{path.name} is password-protected. Save an unlocked copy (Print to PDF works) and upload "
                            "that", file=path.name)
-    if file_type == "image":
-        warnings += _image_warnings(path)
     if file_type == "dwg":
         # Coder 2 Sprint 16: DWG is converted when a converter is installed; only warn when there isn't one.
         from estimator.plan_engine import dwg

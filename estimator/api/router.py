@@ -368,6 +368,10 @@ QUICK_PATHS = ("quick_estimate", "both")
 def is_upload(method: str, path: str) -> bool:
     """True for the one call whose body the host must NOT read into memory (plan files up to 300 MB)."""
     p = unquote(urlsplit(path).path)
+    if method.upper() == "POST" and p.startswith(API + "/"):
+        from estimator.api import bid_packages_api        # 2026-12-09: a bid's documents (up to 150 MB) stream too
+        if bid_packages_api.is_upload(method, p[len(API):]):
+            return True
     return method.upper() == "POST" and p.startswith(API + "/") and (
         bool(_STAGE.match(p[len(API):])) or p[len(API):] == SYNC_RECEIVE)
 
@@ -670,6 +674,11 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     from estimator.api import assemblies_api
     if assemblies_api.handles(sub):
         return assemblies_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-12-09: public bid packages (Bid Package agent)
+    from estimator.api import bid_packages_api
+    if bid_packages_api.handles(sub):
+        return bid_packages_api.route(m, sub, req, ctx, conn)
 
     # ---------------------------------------------------------- 2026-12-02: the project's generated drawings, in one list
     from estimator.api import drawings_api
@@ -1215,8 +1224,14 @@ _PLAN_SET_RENAME = re.compile(r"^/plan-sets/(\d+)/rename-sheets$")
 _PLAN_SET_IMPORT = re.compile(r"^/plan-sets/(\d+)/import-takeoff$")
 _PLAN_SET_IMPORT_STAGE = re.compile(r"^/plan-sets/(\d+)/import-takeoff/stage$")
 _VP_SCALE_DIM = re.compile(r"^/viewports/(\d+)/scale-from-dimension$")
+_SHEET_VIEWS = re.compile(r"^/sheets/(\d+)/viewports$")
+_VP_REMOVE = re.compile(r"^/viewports/(\d+)/remove$")
+_SHEET_FIND_VIEWS = re.compile(r"^/sheets/(\d+)/find-views$")
+_SHEET_APPLY_VIEWS = re.compile(r"^/sheets/(\d+)/apply-views$")
 SHEET_FIELDS = ("id", "plan_set_id", "page_no", "sheet_no", "title", "discipline", "revision", "revision_date",
                 "units", "width", "height", "confidence")
+
+
 MAX_VIEW_OBJECTS = 5000           # the plan engine keeps at most 5,000 objects a sheet (pdf_objects.MAX_OBJECTS_PER_SHEET)
 
 
@@ -1255,6 +1270,11 @@ def _plans(m: str, sub: str, req: Request, ctx, conn) -> Response:
        POST /viewports/<id>/scale {scale_note | scale_ratio | calibration: {p1, p2, distance}, confirm}
                                           plan_set_scale (asks first)
        POST /viewports/<id>/scale-from-dimension {x, y, confirm}   plan_scale_from_dimension (asks first)
+       POST /sheets/<id>/viewports {bbox: [x0, y0, x1, y1] in sheet inches, label, confirm}
+                                          draw a view around one drawing so it gets its own scale (asks first)
+       POST /viewports/<id>/remove {confirm}   take off a view a person drew (asks first)
+       POST /sheets/<id>/find-views {}        🤖 the vision AI lists the drawings on the sheet (changes nothing)
+       POST /sheets/<id>/apply-views {views, calibrate, confirm}   add them as views with scales (asks first)
        POST /plan-sets/<id>/rename-sheets {changes: [{sheet_id, sheet_no?, title?, discipline?}], confirm}
                                           plan_rename_sheets (asks first)
        POST /plan-sets/<id>/import-takeoff/stage?name=<file>   stage a PlanSwift/zzTakeoff/Bluebeam CSV or Excel export
@@ -1451,7 +1471,8 @@ def _plans(m: str, sub: str, req: Request, ctx, conn) -> Response:
         from estimator.plan_engine import tiles
         from estimator.takeoff import sheet_trades
         return _ok(sheet=sheet, viewports=store.viewports(conn, ctx, s["id"])["viewports"],
-                   plan_set={"id": ps["id"], "file": ps["original_name"], "estimate_id": ps["estimate_id"]},
+                   plan_set={"id": ps["id"], "file": ps["original_name"], "estimate_id": ps["estimate_id"],
+                             "file_type": ps["file_type"], "status": ps["status"]},
                    found=_found_on_sheet(conn, s["id"]), tiles=tiles.info(*_tile_rows(conn, ctx, s["id"])),
                    inactive_trades=sheet_trades.inactive_for_sheet(conn, ctx.company_id, s["id"]),
                    can_edit=can_edit)
@@ -1465,6 +1486,43 @@ def _plans(m: str, sub: str, req: Request, ctx, conn) -> Response:
         if not isinstance(b.get("active"), bool):
             raise _Refuse(400, "invalid_input", "active must be true or false")
         return _ok(**sheet_trades.set_active(conn, ctx, int(mm.group(1)), b.get("module_id"), b["active"]))
+
+    mm = _SHEET_VIEWS.match(sub)
+    if mm and m == "POST":
+        # 2026-12-10 (David, NSB Home): draw a view around one drawing on a sheet so it gets its own scale.
+        if not can_edit:
+            raise _Refuse(403, "permission_denied", "your role can't change the plans")
+        b = _body(req)
+        return _ask_first(lambda: store.add_viewport(conn, ctx, int(mm.group(1)), b.get("bbox"), label=_opt(b, "label"),
+                                                     confirm=b.get("confirm") is True))
+
+    mm = _SHEET_FIND_VIEWS.match(sub)
+    if mm and m == "POST":
+        # 2026-12-11 (David): 🤖 Find the views - the vision AI lists the drawings on the sheet (nothing changes) ...
+        if not can_edit:
+            raise _Refuse(403, "permission_denied", "your role can't change the plans")
+        from estimator.takeoff import find_views as fv
+        try:
+            return _ok(**fv.find_views(conn, ctx, int(mm.group(1))))
+        except fv.FindViewsError as exc:
+            raise _Refuse(502, "ai_failed", f"the AI couldn't look at the sheet: {exc}")
+
+    mm = _SHEET_APPLY_VIEWS.match(sub)
+    if mm and m == "POST":
+        # ... then, asked first, they're added as views with their printed scales.
+        if not can_edit:
+            raise _Refuse(403, "permission_denied", "your role can't change the plans")
+        from estimator.takeoff import find_views as fv
+        b = _body(req)
+        return _ask_first(lambda: fv.apply_views(conn, ctx, int(mm.group(1)), b.get("views"),
+                                                 confirm=b.get("confirm") is True))
+
+    mm = _VP_REMOVE.match(sub)
+    if mm and m == "POST":
+        if not can_edit:
+            raise _Refuse(403, "permission_denied", "your role can't change the plans")
+        b = _body(req)
+        return _ask_first(lambda: store.remove_viewport(conn, ctx, int(mm.group(1)), confirm=b.get("confirm") is True))
 
     mm = _SHEET_REMOVE.match(sub)
     if mm and m == "POST":
@@ -1626,7 +1684,7 @@ def _stage_plan(req: Request, ctx, conn, eid: int) -> Response:
     ext = Path(staging.safe_name(name)).suffix
     if ext not in uploads.EXTENSIONS:
         raise _Refuse(400, "invalid_input", f"{ext or 'files without an extension'} can't be used; plans can be "
-                                            "PDF, PNG, JPG, TIFF, DXF or DWG")
+                                            "PDF, DXF or DWG (photos of plans aren't supported)")
     length = req.length if req.stream is not None else len(req.body)
     if length <= 0:
         raise _Refuse(400, "invalid_input", f"{name} is empty")

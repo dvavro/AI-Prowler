@@ -116,7 +116,19 @@ def start(conn, ctx: RequestContext, request: str, *, customer_id: str | None = 
                      {"job_id": jid, "lane": tri.lane, "module_id": tri.module_id})
         return jid
     job_id = _tx(conn, make)
-    return _run(conn, ctx, job_id, reg, triage_info=tri.as_dict())
+    out = _run(conn, ctx, job_id, reg, triage_info=tri.as_dict())
+    # 2026-12-09 (License & permit review, intake): a fast rules-only check of the job address before any measuring
+    if address and tri.module_id:
+        try:
+            from estimator.estimating import compliance_review
+            lic = compliance_review.intake_check(conn, ctx, address, [tri.module_id])
+            if lic["notes"]:
+                out["notes"] = list(out.get("notes") or []) + lic["notes"]
+            if lic["trades"]:
+                out["license_check"] = lic["trades"]
+        except Exception:  # noqa: BLE001 - never stops a job from starting
+            pass
+    return out
 
 
 def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = None, module_id: str | None = None,
@@ -836,6 +848,11 @@ def _review(conn, ctx, job, reg, stage, notes, inputs, **_):
     est = service.get_estimate(conn, ctx, job["estimate_id"])
     if est["status"] not in service.EDITABLE_STATUSES:
         return True
+    try:    # 2026-12-09 (License & permit review): rules only, no AI; a missing license then blocks below
+        from estimator.estimating import compliance_review
+        compliance_review.auto_review(conn, ctx, est)
+    except Exception:  # noqa: BLE001
+        pass
     qa = validate.validate(conn, ctx, est["id"], registry=reg)
     total = qa["total_cents"]
     money = format_cents(total)
@@ -1419,7 +1436,7 @@ def intake(conn, ctx: RequestContext, request: str, *, has_plans: bool | None = 
                "Upload plans from the project page if a measured answer should come from them.")
     elif has_plans:
         route = f"#/projects/{est['id']}"
-        say = "Project created. Upload the plans here (PDF, DWG or photos); I'll tell you each next step."
+        say = "Project created. Upload the plans here (PDF, DWG or DXF); I'll tell you each next step."
     elif mod is not None and mod.category == "construction" and mod.path in ("quick_estimate", "both"):
         route = f"#/quick/{est['id']}?module={mod.id}"
         say = f"Project created. Type the {name} measurements and I'll price them; then I'll tell you the next step."
@@ -1483,13 +1500,13 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         choices = None
         if not have_plans and not trades:
             unpriced = [t for t in want if t not in trades]
-            choices = [{"label": "📄 Upload plans (PDF, DWG or photos)", "link": f"#/projects/{eid}?go=plans"},
+            choices = [{"label": "📄 Upload plans (PDF, DWG or DXF)", "link": f"#/projects/{eid}?go=plans"},
                        {"label": "✨ AI design: describe the job, AI draws the plans", "link": f"#/projects/{eid}?go=design"}]
             choices += ([{"label": f"⚡ Type the {name(t)} measurements", "link": f"#/quick/{eid}?module={t}"}
                          for t in unpriced] or
                         [{"label": "⚡ Type the measurements (quick estimate)", "link": f"#/quick/{eid}"}])
         item("plans", have_plans or trades,
-             "Add the plans: upload them under Plans and documents (PDF, DWG or photos)" if have_plans or trades else
+             "Add the plans: upload them under Plans and documents (PDF, DWG or DXF)" if have_plans or trades else
              "Add the plans — or, with no plans, have ✨ AI design draw them or type the measurements: pick one below",
              "the quantities come from the plans; without plans, type the measurements into each trade",
              f"#/projects/{eid}?go=plans", choices)
@@ -1541,14 +1558,20 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         waiting = tk.get("proposed", 0)
         wiring = "electrical" in (want or trades)
         runs = "🤖 AI Auto Measure/Count" + (" and ⚡ Run wiring" if wiring else "")
+        # 2026-12-11 (David): a project quoting several trades measures each one on 📐 Estimate from the plans
+        # (a card per trade: its sheets, measure, approve, price); one trade keeps going to Measure.
+        multi = len(want or trades) > 1
         item("measure", (tk.get("approved") and not waiting) or (trades and not tk),
-             (f"Approve the {waiting} measurement(s) {runs} found (Measure → Measurements: Approve all, or one by one)"
+             (f"Approve the {waiting} measurement(s) waiting (📐 Estimate from the plans, or Measure → Measurements)"
+              if waiting and multi else
+              f"Approve the {waiting} measurement(s) {runs} found (Measure → Measurements: Approve all, or one by one)"
               if waiting else
+              "Measure each trade from the plans: 📐 Estimate from the plans (a card per trade)" if multi and not tk.get("approved") else
               f"Measure the plans: on Measure, click {runs}" if not tk.get("approved") else
               f"Measurements approved ({tk['approved']})"),
              ("AI Auto Measure/Count reads the plans and measures and counts everything for you"
               + (", and the wiring run routes the cable from the panel" if wiring else "")
-              + "; only approved measurements are priced"), f"#/takeoffs/{eid}")
+              + "; only approved measurements are priced"), f"#/plan-estimate/{eid}" if multi else f"#/takeoffs/{eid}")
     # 2026-11-20 (David): the measurement audit is part of the estimating stage - a step the user can run any time
     # (its link opens Audit & clean up on the Measure screen) and the last check before the estimate moves on.
     audit = {"count": 0}
@@ -1582,11 +1605,14 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
     # One to-do per picked trade that isn't priced yet, each with its own link.
     still = [t for t in want if t not in trades]
     for t in still:
+        # 2026-12-11 (David: "we need buttons ... to run estimates using the plans, not just quick estimates using
+        # manually entered numbers"): with plans, the link opens the trade on 📐 Estimate from the plans - its sheets,
+        # measure, approve and price buttons in order - not the quick estimate.
         item("price_" + t, False,
-             (f"Price {name(t)}: measure it with 🤖 AI Auto Measure/Count, approve, then 🔄 Update from the plans on the estimate"
-              " (or type the measurements in a ⚡ quick estimate)") if have_plans else
+             (f"Price {name(t)} from the plans: 📐 pick its sheets, measure, approve, price") if have_plans else
              f"Price {name(t)}: type the measurements (⚡ quick estimate)",
-             f"{name(t)} is in this quote but has no price yet", f"#/quick/{eid}?module={t}")
+             f"{name(t)} is in this quote but has no price yet",
+             f"#/plan-estimate/{eid}?module={t}" if have_plans else f"#/quick/{eid}?module={t}")
     # 2026-12-01 (David: "I reopened the estimate to make changes but the director did not show me links to get back
     # to type in changes"): a reopened estimate lists, for each priced trade, a link straight to its answers (the
     # windows list, the counts ...) - like the start of the project did - and one for the hand-added lines. They are

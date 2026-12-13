@@ -638,13 +638,13 @@ def review_candidates(db_path: str, days: int = REVIEW_LOOKBACK_DAYS) -> list:
                     found.setdefault(j["customer_id"], (f"job:{j['job_id']}",
                                                         f"{j['service_type'] or 'Job'} on {j['service_date'][:10]}"))
         for r in conn.execute("SELECT request_id, customer_id, title, satisfaction_score FROM crm_service_requests "
-                              "WHERE satisfaction_score >= 4 AND substr(last_edited_at, 1, 10) >= ?", (since,)):
+                              "WHERE satisfaction_score >= 4 AND substr(COALESCE(satisfaction_at, last_edited_at), 1, 10) >= ?", (since,)):
             found.setdefault(r["customer_id"], (f"request:{r['request_id']}",
                                                 f"Rated {r['satisfaction_score']}/5: {r['title']}"))
         asked = {r[0] for r in conn.execute("SELECT customer_id FROM crm_review_requests "
                                             "WHERE substr(drafted_at, 1, 10) >= ? AND status <> 'skipped'", (gap,))}
         unhappy = {r[0] for r in conn.execute("SELECT customer_id FROM crm_service_requests WHERE satisfaction_score "
-                                              "BETWEEN 1 AND 2 AND substr(last_edited_at, 1, 10) >= ?", (gap,))}
+                                              "BETWEEN 1 AND 2 AND substr(COALESCE(satisfaction_at, last_edited_at), 1, 10) >= ?", (gap,))}
         people = {r["customer_id"]: r for r in conn.execute(
             "SELECT c.*, p.crm_status FROM customers c LEFT JOIN crm_customer_profile p "
             "ON p.customer_id = c.customer_id")}
@@ -916,10 +916,10 @@ def calendar(db_path: str, start: str = "", end: str = "", include_draft_plans: 
             "ORDER BY send_on", (start, end))]
     items = [{"date": s["due_date"], "type": "step", "id": s["step_id"], "title": s["title"], "kind": s["kind"],
               "plan": s["plan"], "plan_status": s["plan_status"], "status": s["status"], "owner": s["owner"],
-              "campaign_id": s["campaign_id"]} for s in steps]
+              "campaign_id": s["campaign_id"], "plan_id": s["plan_id"]} for s in steps]
     items += [{"date": c["send_on"], "type": "campaign", "id": c["campaign_id"], "title": c["name"],
                "kind": "campaign", "plan": None, "plan_status": None, "status": c["status"], "owner": None,
-               "campaign_id": c["campaign_id"]} for c in camps if c["campaign_id"] not in linked]
+               "campaign_id": c["campaign_id"], "plan_id": c["plan_id"]} for c in camps if c["campaign_id"] not in linked]
     items.sort(key=lambda i: (i["date"] or "", i["type"], i["id"]))
     return items
 

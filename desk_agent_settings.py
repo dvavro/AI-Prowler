@@ -1042,3 +1042,109 @@ def hr_ui_options() -> dict:
             "timeoff_help": HR_TIMEOFF_HELP, "reviewers": [list(x) for x in HR_REVIEWERS],
             "reviewers_help": HR_REVIEWERS_HELP, "incidents": [list(x) for x in HR_INCIDENTS],
             "incidents_help": HR_INCIDENTS_HELP, "runner_help": HR_RUNNER_HELP}
+
+
+# ── The CRM agent (CRM spec 9.15; David 2026-12-10: "the same controls and look and feel as the jobs and
+# service desk AI Agent control") ── its own database (desk_agent_crm_store.py), its own on/off and practice.
+
+CRM_STAGES = (
+    ("intake", "Speed to lead — answer new leads fast"),
+    ("qualify", "Qualify — rate each new lead Hot / Maybe / Not for us"),
+    ("followup", "Follow up — quiet leads and deals"),
+    ("after_job", "After the job — ask happy customers for a review"),
+    ("sources", "Lead sources — weekly summary, trials that ended"),
+)
+CRM_STAGE_SHORT = {"intake": "Speed to lead", "qualify": "Qualify", "followup": "Follow up",
+                   "after_job": "Reviews", "sources": "Lead sources"}
+CRM_STAGE_HELP = {
+    "intake": ("A new lead with no reply yet: it drafts a short, friendly first reply in your name (no prices, no "
+               "links) and stops the reply timer when it's sent. Email first; a text only when they said texts are "
+               "OK. Leads from Thumbtack, Angi, Yelp and other marketplaces are answered on that site's app, so those "
+               "always wait for you."),
+    "qualify": ("Rates each new lead Hot, Maybe or Not for us from what they asked for, where they are and your "
+                "services, with the reason, as a note on the lead. Nothing is sent."),
+    "followup": ("A lead you answered who went quiet, or a deal with no activity (or a next step that's past): a short "
+                 "check-in message, or a call-back task for you. At most the number of follow-ups you set, at least 2 "
+                 "days apart."),
+    "after_job": ("A happy customer from a recent job (or a 4-5 rating): sends your saved review-request message with "
+                  "your review link. Never anyone asked in the last 90 days, unhappy lately, or Do not contact. Needs "
+                  "your review link saved (CRM → Marketing)."),
+    "sources": ("Once a week: which lead sources bring booked jobs and at what cost, and where replies are slow — a "
+                "note for you. When a trial of a source ends it suggests keep, 2 more weeks or stop; that's money, so "
+                "it always waits for you."),
+}
+CRM_PRACTICE_HELP = ("Practice mode for the CRM agent — it works every step that isn't Off but only shows what it would "
+                     "have done. Nothing is sent and nothing changes. Separate from the other agents' practice switches.")
+CRM_TEXTS_HELP = ("Let it text a lead who ticked \"texts OK\" (or a customer with texts on). Untick to use email only. "
+                  "Anyone who texted STOP or is Do not contact never gets a message.")
+CRM_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+CRM_FOLLOWUP_HELP = "Follow up a lead you answered after this many days with no contact."
+CRM_DEAL_HELP = "Follow up an open deal after this many days with no activity."
+CRM_MAX_HELP = "The most follow-ups it sends to one lead or deal (then it suggests a call)."
+
+DEFAULTS.update({
+    "agent_crm_enabled": False,              # its own on/off
+    "agent_crm_shadow": True,                # its own practice mode
+    **{f"agent_crm_stage_{k}": "suggest" for k, _ in CRM_STAGES},
+    "agent_crm_followup_days": 3,
+    "agent_crm_max_followups": 3,
+    "agent_crm_deal_quiet_days": 7,
+    "agent_crm_summary_weekday": 0,          # Monday
+    "agent_crm_texts": True,
+})
+CHOICES.update({f"agent_crm_stage_{k}": STAGE_MODES for k, _ in CRM_STAGES})
+RANGES.update({"agent_crm_followup_days": (1, 30), "agent_crm_max_followups": (1, 5),
+               "agent_crm_deal_quiet_days": (2, 60), "agent_crm_summary_weekday": (0, 6)})
+CRM_KEYS = tuple(k for k in DEFAULTS if k.startswith("agent_crm_"))
+
+
+def crm_stage_mode(settings: dict, stage: str) -> str:
+    """inactive (CRM agent off) · off · practice · suggest · auto."""
+    if not settings.get("agent_crm_enabled"):
+        return "inactive"
+    m = settings.get(f"agent_crm_stage_{stage}", "suggest")
+    if m == "off":
+        return "off"
+    return "practice" if settings.get("agent_crm_shadow") else m
+
+
+# Layout (560 x 250, the same box as the other diagrams). Top row: a lead's way to a sale; bottom row: gone quiet,
+# the job done and the review. Steps above and below the states they work on.
+_CRM_STATES = {"New lead": (10, 78), "Replied": (120, 78), "Qualified": (230, 78), "Deal": (340, 78),
+               "Won": (450, 78), "Quiet": (120, 140), "Reviewed": (340, 140), "Job done": (450, 140)}
+_CRM_STEPS = {"intake": (60, 0), "qualify": (280, 0),
+              "sources": (5, 198), "followup": (175, 198), "after_job": (390, 198)}
+_CRM_STATE_EDGES = [((100, 94), (120, 94), False), ((210, 94), (230, 94), False), ((320, 94), (340, 94), False),
+                    ((430, 94), (450, 94), False),
+                    ((165, 110), (165, 140), True),                                # Replied ⇄ Quiet
+                    ((495, 110), (495, 140), False),                               # Won → Job done
+                    ((450, 156), (430, 156), False)]                               # Job done → Reviewed
+_CRM_STEP_EDGES = {"intake": [((80, 52), (55, 78), "New lead"), ((140, 52), (165, 78), "Replied")],
+                   "qualify": [((330, 52), (275, 78), "Qualified")],
+                   "sources": [((55, 198), (40, 110), "New lead")],
+                   "followup": [((225, 198), (185, 172), "Quiet"), ((260, 198), (370, 110), "Deal")],
+                   "after_job": [((440, 198), (470, 172), "Job done"), ((410, 198), (385, 172), "Reviewed")]}
+
+
+def crm_flow(settings: dict, edition: str | None = None) -> dict:
+    """The lead-journey picture with the CRM agent's steps (same drawing code and colours as the others)."""
+    enabled = bool(settings.get("agent_crm_enabled"))
+    extra = (f"Follow-ups after {settings.get('agent_crm_followup_days', 3)} quiet day(s) (deals after "
+             f"{settings.get('agent_crm_deal_quiet_days', 7)}), at most {settings.get('agent_crm_max_followups', 3)} each; "
+             + ("texts only with consent" if settings.get("agent_crm_texts", True) else "email only")
+             + ". Marketplace leads and lead-source trials always wait for you. It never buys leads, sends group "
+               "messages or changes prices or deals.")
+    out = _flow(settings, edition, stages=CRM_STAGES, short=CRM_STAGE_SHORT, help_=CRM_STAGE_HELP, positions=_CRM_STEPS,
+                state_edges=_CRM_STATE_EDGES, step_edges=_CRM_STEP_EDGES, states_xy=_CRM_STATES,
+                prefix="agent_crm_stage_", enabled=enabled, practice=bool(settings.get("agent_crm_shadow")),
+                extra_summary=extra)
+    if not enabled:
+        out["summary"] = ("The CRM agent is off — nothing runs (the faint dashed boxes show your choices). When you turn it "
+                          "on: " + out["summary"].split(": ", 1)[-1])
+    return out
+
+
+def crm_ui_options() -> dict:
+    return {"stages": [list(s) for s in CRM_STAGES], "stage_help": CRM_STAGE_HELP, "practice_help": CRM_PRACTICE_HELP,
+            "texts_help": CRM_TEXTS_HELP, "weekdays": list(CRM_WEEKDAYS), "followup_help": CRM_FOLLOWUP_HELP,
+            "deal_help": CRM_DEAL_HELP, "max_help": CRM_MAX_HELP}

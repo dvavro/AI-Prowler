@@ -232,7 +232,8 @@ def reset_disabled_tools(mode):
 # provider set up). A choice saved in Settings → MCP Tool Configuration always
 # wins. Stored as {"optional_groups": {"personal": {group: bool}, "server": …}}
 # in this same tool_config.json, through the same guarded write.
-DEFAULT_OFF_GROUPS = ("job_tracker", "sms_whatsapp", "service_desk")
+# 2026-12-10 (David): + "crm" — the CRM's switch (Settings → MCP Tool Configuration and the Setup Center).
+DEFAULT_OFF_GROUPS = ("job_tracker", "sms_whatsapp", "service_desk", "crm")
 OPTIONAL_GROUPS_KEY = "optional_groups"
 
 
@@ -305,8 +306,34 @@ def _desk_in_use():
         return False
 
 
+_CRM_DATA_TABLES = ("crm_interactions", "crm_service_requests", "crm_followups", "crm_leads", "crm_deals")
+
+
+def _crm_in_use():
+    """True when the CRM already holds data (2026-12-10): rows in its tables, which live in the jobs database."""
+    import sqlite3
+    for p in (_state_dir() / "jobs_database" / "ai_prowler_jobs.db",
+              _state_dir() / "ai_prowler_jobs.db"):
+        if not p.exists():
+            continue
+        try:
+            con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2.0)
+            try:
+                for table in _CRM_DATA_TABLES:
+                    try:
+                        if con.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                            return True
+                    except sqlite3.Error:
+                        pass
+            finally:
+                con.close()
+        except Exception:
+            continue
+    return False
+
+
 _IN_USE = {"job_tracker": _jobs_in_use, "sms_whatsapp": _sms_in_use,
-           "service_desk": _desk_in_use}
+           "service_desk": _desk_in_use, "crm": _crm_in_use}
 
 
 def saved_group_choice(mode, group):

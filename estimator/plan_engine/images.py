@@ -1,4 +1,7 @@
-"""Scans and photos of plans (PNG, JPG, TIFF): one sheet per image (or per TIFF page).
+"""Plan images (PNG, JPG, TIFF): one sheet per image (or per TIFF page).
+
+2026-12-12: image files are no longer accepted as plan uploads (uploads.EXTENSIONS: PDF, DXF, DWG - photos of plans
+were removed). This reader stays for the plan engine's own use and tests; scanned PDF pages use raster.py too.
 
 The paper size comes from the image's DPI when it has one (a scanner records it), otherwise 150 DPI is assumed and the
 sheet says so. When Tesseract is installed (Sprint 9) the words are read too, so the engine finds the title block,
@@ -26,13 +29,29 @@ def is_photo(img) -> bool:
             return True
     except Exception:  # noqa: BLE001 - no EXIF
         pass
-    return (img.format or "").upper() == "JPEG" and not img.info.get("dpi")
+    return (img.format or "").upper() in ("JPEG", "MPO") and not img.info.get("dpi")
+
+
+def page_frames(img) -> list:
+    """The pages of the picture, each its own copy. Only a TIFF can hold several pages. 2026-12-10 (David: one phone photo
+    of a plan page became 2 sheets): a phone camera's JPEG is often an MPO - the photo plus a hidden second picture (a
+    depth or HDR gain map, smaller and grey). That second picture is never a page, so a JPEG / PNG is always one sheet.
+    The pages are copied one at a time: ImageSequence hands back the same image object each time, so a list of them all
+    showed the last frame - the hidden grey picture."""
+    if (img.format or "").upper() != "TIFF":
+        img.seek(0)
+        return [img.copy()]
+    out = []
+    for i in range(getattr(img, "n_frames", 1)):
+        img.seek(i)
+        out.append(img.copy())
+    return out
 
 
 def read(path: Path, work: Path | None, max_sheets: int, ocr_words: bool = False) -> dict:
     """ocr_words=True adds each sheet's OCR words under "_words"; the traced line work is under "_segments" (the engine
     reads both and removes the keys)."""
-    from PIL import Image, ImageSequence
+    from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     try:
@@ -42,9 +61,10 @@ def read(path: Path, work: Path | None, max_sheets: int, ocr_words: bool = False
     sheets = []
     with img:
         photo = is_photo(img)
-        frames = list(ImageSequence.Iterator(img))
-        if len(frames) > max_sheets:
-            raise ValueError(f"this image has {len(frames)} pages; a plan set can have at most {max_sheets}")
+        n = getattr(img, "n_frames", 1) if (img.format or "").upper() == "TIFF" else 1
+        if n > max_sheets:
+            raise ValueError(f"this image has {n} pages; a plan set can have at most {max_sheets}")
+        frames = page_frames(img)
         for i, frame in enumerate(frames):
             dpi = frame.info.get("dpi") or img.info.get("dpi")
             try:

@@ -53,6 +53,13 @@ def morning(db: str, today: datetime.date | None = None) -> dict:
     late = c["requests_past_target"] + c["requests_unanswered"]
     if late:
         add("tool", f"{_n('service request', late)} waiting on an answer", "requests")
+    # 2026-12-08: group messages due, marketing steps and plans waiting - same list as the Today tab.
+    try:
+        import crm_today
+        for icon, text, go in crm_today.marketing_lines(db):
+            add(icon, text, go)
+    except Exception:
+        pass
     with reading(db) as conn:          # only look at Sales once it is in use (looking would set it up)
         in_use = crm_sales.get_setup(db) or conn.execute("SELECT 1 FROM crm_leads LIMIT 1").fetchone()
     if in_use:

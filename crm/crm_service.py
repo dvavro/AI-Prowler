@@ -15,7 +15,7 @@ import re
 import json
 from typing import Optional
 
-from crm_db import CRMError, _ensure_profile, _require_customer, reading, transaction
+from crm_db import CRMError, _ensure_profile, _require_customer, check_version, reading, transaction
 from crm_schema import FOLLOWUP_STATUSES, REQUEST_PRIORITIES, REQUEST_STATUSES
 
 DEFAULT_RESPONSE_HOURS = {"Urgent": 1, "High": 4, "Normal": 24, "Low": 72}
@@ -194,10 +194,12 @@ _REQUEST_FIELDS = ("title", "request_type", "priority", "status", "assigned_to",
 
 
 def update_request(db_path: str, request_id: int, actor: str = "crm",
-                   now: Optional[datetime.datetime] = None, **fields) -> dict:
+                   now: Optional[datetime.datetime] = None, expected_version: Optional[int] = None,
+                   **fields) -> dict:
     """Change a request. Setting status stamps the right times:
     In progress / Waiting on customer count as the first response;
-    Resolved stamps resolved_at and schedules a 3-day check-in follow-up."""
+    Resolved stamps resolved_at and schedules a 3-day check-in follow-up.
+    expected_version: see crm_db.check_version."""
     unknown = set(fields) - set(_REQUEST_FIELDS)
     if unknown:
         raise CRMError(f"Unknown request field(s): {', '.join(sorted(unknown))}.")
@@ -213,6 +215,7 @@ def update_request(db_path: str, request_id: int, actor: str = "crm",
     stamp = _iso(now)
     with transaction(db_path) as conn:
         current = _get_request(conn, request_id)
+        check_version(conn, "crm_service_requests", "request_id", request_id, expected_version)
         status = fields.get("status")
         if status in ("In progress", "Waiting on customer", "Resolved") and not current["first_response_at"]:
             fields["first_response_at"] = stamp
@@ -266,12 +269,16 @@ def set_satisfaction(db_path: str, request_id: int, score: int, comment: Optiona
         raise CRMError("Satisfaction score must be a whole number from 1 to 5.")
     if not 1 <= score <= 5:
         raise CRMError("Satisfaction score must be from 1 to 5.")
+    stamp = _iso(_now())
     with transaction(db_path) as conn:
         _get_request(conn, request_id)
+        # satisfaction_at is when the rating came in. Health scoring, the
+        # satisfaction report and review requests go by it, so a later edit to
+        # the request (assignment, status) can't make an old rating look new.
         conn.execute(
-            "UPDATE crm_service_requests SET satisfaction_score = ?, satisfaction_comment = ?, "
+            "UPDATE crm_service_requests SET satisfaction_score = ?, satisfaction_comment = ?, satisfaction_at = ?, "
             "version = version + 1, last_edited_by = ?, last_edited_at = ? WHERE request_id = ?",
-            (score, comment, actor, _iso(_now()), request_id),
+            (score, comment, stamp, actor, stamp, request_id),
         )
     return get_request(db_path, request_id)
 

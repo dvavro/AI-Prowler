@@ -301,7 +301,9 @@ def log_lead_contact(db_path: str, lead_id: int, channel: str, summary: str, act
 
 
 def _parse_customer_id(text: str) -> Optional[str]:
-    m = re.search(r"\bCUST-\d{3,}\b", str(text or ""))
+    # 2026-12-08: also longer IDs like CUST-2026-25 (older imports); \d{3,} alone
+    # cut those to CUST-2026 and linked the lead to the wrong customer or none.
+    m = re.search(r"\bCUST-\d+(?:-\d+)*\b", str(text or ""))
     return m.group(0) if m else None
 
 
@@ -449,10 +451,11 @@ def list_deals(db_path: str, status: str = "open", stage=None, customer_id: str 
 
 
 def update_deal(db_path: str, deal_id: int, actor: str = "assistant", stage=None, lost_reason: str = "",
-                **fields) -> dict:
+                expected_version=None, **fields) -> dict:
     """Change a deal. stage moves it (a won/lost stage closes it); status
     'archived' hides it; other fields: title, value, product_id,
-    expected_close, owner, next_step, next_step_at, quote_id, extra."""
+    expected_close, owner, next_step, next_step_at, quote_id, extra.
+    expected_version: see crm_db.check_version."""
     allowed = {"title", "value", "product_id", "expected_close", "owner", "next_step", "next_step_at",
                "quote_id", "extra", "status"}
     bad = set(fields) - allowed
@@ -471,6 +474,8 @@ def update_deal(db_path: str, deal_id: int, actor: str = "assistant", stage=None
         fields["extra"] = json.dumps({**old["extra"], **json.loads(_json(fields["extra"]) or "{}")}, sort_keys=True)
     now = utcnow_iso()
     with transaction(db_path) as conn:
+        from crm_db import check_version
+        check_version(conn, "crm_deals", "deal_id", deal_id, expected_version)
         notes = []
         if stage not in (None, "", 0):
             st = _stage(conn, stage)

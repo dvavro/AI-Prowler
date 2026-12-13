@@ -44,6 +44,7 @@ COVERAGE = {
     ("screen", "reviews"): (ROLES,),
     ("screen", "estimates"): (ROLES,),
     ("screen", "bids"): (ROLES,),
+    ("screen", "bid_packages"): (ROLES, "test_human_bid_packages.py"),
     ("screen", "price_book"): (ROLES,),
     ("screen", "symbol_library"): (ROLES,),
     ("screen", "agents"): (ROLES,),
@@ -70,6 +71,7 @@ COVERAGE = {
     ("page", "revision"): ("test_human_revision.py",),
     ("page", "ai_log"): ("test_human_ai_log.py",),
     ("page", "assemblies"): ("test_human_assemblies.py",),
+    ("page", "plan_estimate"): ("test_human_plan_estimate.py",),
     # Roles — the roles walk is parametrised over nav.ALL (four roles).
     ("role", "owner"): (ROLES,),
     ("role", "manager"): (ROLES,),

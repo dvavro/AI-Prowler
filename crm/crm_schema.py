@@ -6,6 +6,8 @@ Creates the CRM tables inside AI Prowler's existing job database
 
 - It only ADDS tables whose names start with ``crm_``. It never alters,
   renames or drops any existing AI Prowler table.
+- New columns may be added to the CRM's OWN crm_ tables (CRM_ADD_COLUMNS),
+  never to AI Prowler's tables.
 - Every statement uses IF NOT EXISTS, so applying the schema twice is a
   no-op the second time.
 - Before the first migration on a database, a full copy of the database is
@@ -19,7 +21,12 @@ import datetime
 import os
 import sqlite3
 
-CRM_SCHEMA_VERSION = 6   # 6: Software sales extras + seasonal - crm_accounts, crm_account_tasks, crm_onboarding, crm_seasonal
+CRM_SCHEMA_VERSION = 12  # 12: bid documents - crm_bid_docs + crm_bids doc_status / doc_note / doc_review / doc_read_at (2026-12-13)
+                         # 11: site passwords erased (bid / lead sources keep user name, note, API key); 10: 10: Lead sources tab - crm_lead_sources status / trial / connection / sign-in; 9 new sources
+                         # 9: crm_bid_sources sign-in + API key columns (encrypted; 2026-12-09)
+                         # 8: lead sources, spend, inbound events, reviews, public bids (+ crm_leads source/reply columns; 2026-12-09)
+                         # 7: crm_service_requests.satisfaction_at (when the rating came in; 2026-12-08)
+                         # 6: Software sales extras + seasonal - crm_accounts, crm_account_tasks, crm_onboarding, crm_seasonal
 # (earlier:)   # 1: Phase 1-2 tables; 2: crm_unmatched + crm_templates (Phase 3); 3: crm_rule_runs (Phase 4)
                          # 4: Sales - crm_leads, crm_stages, crm_products, crm_deals, crm_sales_events
                          # 5: Marketing - crm_lists, crm_campaigns, crm_campaign_drafts, crm_review_requests,
@@ -110,6 +117,7 @@ CREATE TABLE IF NOT EXISTS crm_service_requests (
     job_id              TEXT,
     satisfaction_score  INTEGER,
     satisfaction_comment TEXT,
+    satisfaction_at     TEXT,                          -- when the rating came in (schema 7)
     created_by          TEXT,
     created_at          TEXT,
     last_edited_by      TEXT,
@@ -461,6 +469,152 @@ CREATE TABLE IF NOT EXISTS crm_seasonal (
     last_edited_by      TEXT,
     last_edited_at      TEXT
 );
+
+-- Schema 8 (2026-12-09, spec 9.4-9.11): where leads come from, lead intake, reviews, public bids.
+CREATE TABLE IF NOT EXISTS crm_lead_sources (
+    source_key          TEXT PRIMARY KEY,
+    name                TEXT NOT NULL,
+    kind                TEXT NOT NULL DEFAULT 'other',  -- marketplace / ad / organic / referral / bid / existing / other
+    reply_minutes       INTEGER NOT NULL DEFAULT 60,
+    is_active           INTEGER NOT NULL DEFAULT 1,
+    created_at          TEXT,
+    last_edited_at      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS crm_source_spend (
+    spend_id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key          TEXT NOT NULL REFERENCES crm_lead_sources(source_key),
+    month               TEXT NOT NULL,                 -- YYYY-MM
+    amount              REAL NOT NULL DEFAULT 0,
+    how                 TEXT NOT NULL DEFAULT 'manual', -- manual / imported
+    note                TEXT,
+    created_by          TEXT,
+    created_at          TEXT,
+    UNIQUE (source_key, month, how)
+);
+
+CREATE TABLE IF NOT EXISTS crm_inbound_events (
+    event_id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key          TEXT NOT NULL,
+    external_id         TEXT NOT NULL,
+    event_type          TEXT NOT NULL,                 -- lead / message / review
+    payload             TEXT,                          -- raw JSON or email text
+    status              TEXT NOT NULL DEFAULT 'new',   -- new / ok / duplicate / error
+    error               TEXT,
+    lead_id             INTEGER REFERENCES crm_leads(lead_id),
+    customer_id         TEXT REFERENCES customers(customer_id),
+    received_at         TEXT NOT NULL,
+    UNIQUE (source_key, external_id, event_type)
+);
+
+CREATE TABLE IF NOT EXISTS crm_reviews (
+    review_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key          TEXT NOT NULL,
+    external_id         TEXT NOT NULL,
+    customer_id         TEXT REFERENCES customers(customer_id),
+    reviewer_name       TEXT,
+    rating              INTEGER,
+    body                TEXT,
+    posted_at           TEXT,
+    reply_draft         TEXT,
+    reply_status        TEXT NOT NULL DEFAULT 'none',  -- none / drafted / posted / skipped
+    replied_at          TEXT,
+    replied_by          TEXT,
+    created_at          TEXT,
+    UNIQUE (source_key, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS crm_bid_sources (
+    source_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL,
+    level               TEXT NOT NULL,                 -- federal / state / county / city / school / college / district / private
+    url                 TEXT NOT NULL,
+    read_method         TEXT NOT NULL,                 -- api / page / email_alert / manual
+    area                TEXT,
+    why                 TEXT,
+    status              TEXT NOT NULL DEFAULT 'proposed', -- proposed / approved / paused / retired
+    last_checked_at     TEXT,
+    last_error          TEXT,
+    found_count         INTEGER NOT NULL DEFAULT 0,
+    created_by          TEXT,
+    created_at          TEXT,
+    last_edited_by      TEXT,
+    last_edited_at      TEXT,
+    UNIQUE (url)
+);
+
+CREATE TABLE IF NOT EXISTS crm_bids (
+    bid_id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id           INTEGER REFERENCES crm_bid_sources(source_id),
+    external_ref        TEXT NOT NULL,                 -- solicitation number, or the link when there is none
+    title               TEXT NOT NULL,
+    agency              TEXT,
+    url                 TEXT,
+    posted_at           TEXT,
+    due_at              TEXT,
+    prebid_at           TEXT,
+    prebid_mandatory    INTEGER NOT NULL DEFAULT 0,
+    location            TEXT,
+    scope               TEXT,
+    requirements        TEXT,                          -- JSON checklist: [{item, kind, met: yes/no/unknown, why}]
+    contact             TEXT,                          -- JSON
+    fit_score           INTEGER,
+    fit_reason          TEXT,
+    status              TEXT NOT NULL DEFAULT 'found',
+    no_bid_reason       TEXT,
+    remind_at           TEXT,
+    lead_id             INTEGER REFERENCES crm_leads(lead_id),
+    deal_id             INTEGER REFERENCES crm_deals(deal_id),
+    estimate_id         INTEGER,
+    estimator_bid_id    INTEGER,
+    site_address        TEXT,
+    site_city           TEXT,
+    site_county         TEXT,
+    site_state          TEXT,
+    site_zip            TEXT,
+    site_lat            REAL,
+    site_lon            REAL,
+    distance_miles      REAL,
+    area_status         TEXT NOT NULL DEFAULT 'unknown', -- inside / outside / unknown / no_site
+    area_reason         TEXT,
+    location_from       TEXT,                          -- bid / agency / owner
+    changed_at          TEXT,
+    found_at            TEXT NOT NULL,
+    last_edited_by      TEXT,
+    last_edited_at      TEXT,
+    version             INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (source_id, external_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_crm_bids_status ON crm_bids(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_crm_bids_area ON crm_bids(area_status, status, due_at);
+
+CREATE TABLE IF NOT EXISTS crm_bid_runs (
+    run_id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind                TEXT NOT NULL,                 -- build_sources / search
+    started_at          TEXT NOT NULL,
+    finished_at         TEXT,
+    sources_checked     INTEGER NOT NULL DEFAULT 0,
+    bids_found          INTEGER NOT NULL DEFAULT 0,
+    bids_new            INTEGER NOT NULL DEFAULT 0,
+    ai_cost             REAL NOT NULL DEFAULT 0,
+    status              TEXT NOT NULL DEFAULT 'running', -- running / ok / stopped_budget / error
+    note                TEXT
+);
+
+-- 12 (2026-12-13): a bid's own documents (solicitation, specs, scope) - fetched by the Bid Scout from a public link
+-- for a strong match, or added by the person; the files live next to the database in crm_bid_documents/(bid id).
+CREATE TABLE IF NOT EXISTS crm_bid_docs (
+    doc_id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    bid_id              INTEGER NOT NULL REFERENCES crm_bids(bid_id) ON DELETE CASCADE,
+    name                TEXT NOT NULL,
+    path                TEXT NOT NULL,
+    bytes               INTEGER NOT NULL DEFAULT 0,
+    chars               INTEGER NOT NULL DEFAULT 0,  -- text read from it
+    added_by            TEXT,                          -- bid_scout or the person
+    url                 TEXT,                          -- where the scout got it
+    added_at            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_crm_bid_docs_bid ON crm_bid_docs(bid_id);
 """
 
 CRM_TABLES = (
@@ -471,7 +625,90 @@ CRM_TABLES = (
     "crm_lists", "crm_campaigns", "crm_campaign_drafts", "crm_review_requests", "crm_referrals",
     "crm_plans", "crm_plan_steps",
     "crm_accounts", "crm_account_tasks", "crm_onboarding", "crm_seasonal",
+    "crm_lead_sources", "crm_source_spend", "crm_inbound_events", "crm_reviews",
+    "crm_bid_sources", "crm_bids", "crm_bid_runs", "crm_bid_docs",
 )
+
+# Columns added to the CRM's own tables after they first shipped. CREATE TABLE
+# IF NOT EXISTS does not add a column to a table that is already there, so each
+# one is added here when it is missing, then filled in for existing rows.
+# (table, column, type, backfill SQL or None)
+CRM_ADD_COLUMNS = (
+    ("crm_service_requests", "satisfaction_at", "TEXT",
+     # Best date we have for ratings made before this column existed.
+     "UPDATE crm_service_requests SET satisfaction_at = COALESCE(resolved_at, last_edited_at) "
+     "WHERE satisfaction_score IS NOT NULL AND satisfaction_at IS NULL"),
+    # Schema 8: where each lead came from and the reply timer (spec 9.9).
+    ("crm_leads", "source_key", "TEXT",
+     "UPDATE crm_leads SET source_key = CASE WHEN lower(trim(source)) IN (SELECT source_key FROM crm_lead_sources)"
+     " THEN lower(trim(source)) WHEN lower(source) LIKE '%referr%' THEN 'referral'"
+     " WHEN lower(source) LIKE '%web%' THEN 'website' ELSE 'other' END WHERE source_key IS NULL"),
+    ("crm_leads", "external_id", "TEXT", None),
+    ("crm_leads", "received_at", "TEXT", "UPDATE crm_leads SET received_at = created_at WHERE received_at IS NULL"),
+    ("crm_leads", "reply_due_at", "TEXT", None),
+    ("crm_leads", "first_reply_at", "TEXT", None),
+    ("crm_leads", "lead_cost", "REAL", None),
+    # Schema 9: each bid site's own sign-in and API key (2026-12-09, David). Password and key are encrypted
+    # (crm_secrets, Windows DPAPI) - never stored as plain text, never sent to the app in full unless asked.
+    ("crm_bid_sources", "login_user", "TEXT", None),
+    ("crm_bid_sources", "login_secret", "TEXT", None),
+    ("crm_bid_sources", "api_key_secret", "TEXT", None),
+    ("crm_bid_sources", "login_note", "TEXT", None),
+    # Schema 10: the Lead sources tab (spec 9.14, 2026-12-10) - trying a source on purpose, how it is connected,
+    # and its sign-in (password / key encrypted with crm_secrets, like bid sites).
+    ("crm_lead_sources", "status", "TEXT", None),          # not_tried / trying / using / paused / stopped
+    ("crm_lead_sources", "status_reason", "TEXT", None),
+    ("crm_lead_sources", "connection", "TEXT", None),      # webhook / zapier / email / direct / api / manual
+    ("crm_lead_sources", "trial_start", "TEXT", None),
+    ("crm_lead_sources", "trial_end", "TEXT", None),
+    ("crm_lead_sources", "trial_budget", "REAL", None),
+    ("crm_lead_sources", "trial_goal", "TEXT", None),
+    ("crm_lead_sources", "account_url", "TEXT", None),
+    ("crm_lead_sources", "notes", "TEXT", None),
+    ("crm_lead_sources", "login_user", "TEXT", None),
+    ("crm_lead_sources", "login_secret", "TEXT", None),
+    ("crm_lead_sources", "api_key_secret", "TEXT", None),
+    ("crm_lead_sources", "login_note", "TEXT", None),
+    # Schema 12: reading a bid's documents (crm_bid_docs.py, 2026-12-13). doc_status: read / needs_you / no_docs /
+    # unreadable / error (NULL = not tried); doc_review: the AI's reading (JSON).
+    ("crm_bids", "doc_status", "TEXT", None),
+    ("crm_bids", "doc_note", "TEXT", None),
+    ("crm_bids", "doc_review", "TEXT", None),
+    ("crm_bids", "doc_read_at", "TEXT", None),
+)
+
+# The lead sources every install starts with (spec 9.4); owners add their own. (key, name, kind, reply minutes)
+LEAD_SOURCES = (
+    ("google_lsa", "Google Local Services", "ad", 15),
+    ("google_profile", "Google Business Profile", "organic", 60),
+    ("google_ads", "Google Search ads", "ad", 60),
+    ("thumbtack", "Thumbtack", "marketplace", 15),
+    ("angi", "Angi", "marketplace", 15),
+    ("yelp", "Yelp", "marketplace", 15),
+    ("nextdoor", "Nextdoor", "ad", 60),
+    ("facebook", "Facebook / Instagram", "ad", 60),
+    ("chatgpt_ads", "ChatGPT ads", "ad", 60),
+    ("ai_assistant", "AI assistant (organic)", "organic", 60),
+    ("website", "Our website", "organic", 60),
+    ("public_bid", "Public bid (government, school, college)", "bid", 1440),
+    ("referral", "Referral", "referral", 60),
+    ("repeat", "Repeat customer", "existing", 60),
+    ("other", "Other", "other", 60),
+    # Schema 10 (2026-12-10, spec 9.14): the Lead sources tab's other sites and the Request-a-bid page.
+    ("bid_request", "Request-a-bid page", "organic", 60),
+    ("bark", "Bark", "marketplace", 15),
+    ("porch", "Porch", "marketplace", 15),
+    ("networx", "Networx", "marketplace", 15),
+    ("homeguide", "HomeGuide", "marketplace", 15),
+    ("houzz", "Houzz Pro", "marketplace", 60),
+    ("hd_pro_referral", "Home Depot Pro Referral", "marketplace", 60),
+    ("servicechannel", "ServiceChannel / Fixxbook", "marketplace", 240),
+    ("property_mgr", "Property managers' vendor programs", "bid", 240),
+)
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
 def utcnow_iso() -> str:
@@ -556,6 +793,18 @@ def apply_crm_schema(db_path: str, make_backup: bool = True) -> dict:
             # executescript would commit implicitly; run statements one by one
             for statement in _split_sql(CRM_SCHEMA_SQL):
                 conn.execute(statement)
+            now = utcnow_iso()
+            conn.executemany("INSERT OR IGNORE INTO crm_lead_sources (source_key, name, kind, reply_minutes, created_at)"
+                             " VALUES (?,?,?,?,?)", [(*s, now) for s in LEAD_SOURCES])
+            for table, column, kind, backfill in CRM_ADD_COLUMNS:
+                if table.startswith("crm_") and column not in _columns(conn, table):
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+                    if backfill:
+                        conn.execute(backfill)
+            # 11 (2026-12-12): AI-Prowler no longer keeps site passwords - nothing signs in to a site. API keys stay.
+            for table in ("crm_bid_sources", "crm_lead_sources"):
+                if "login_secret" in _columns(conn, table):
+                    conn.execute(f"UPDATE {table} SET login_secret = NULL WHERE login_secret IS NOT NULL")
             conn.execute(
                 "INSERT INTO crm_meta (key, value) VALUES ('schema_version', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",

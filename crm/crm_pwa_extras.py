@@ -1,7 +1,8 @@
 """
 crm_pwa_extras.py - Software sales extras and seasonal reminders for the CRM
 phone screens. crm_pwa_growth adds these ACTIONS to its own
-(and so to crm_app). Same rules: JSON in and out, nothing sent, nothing deleted.
+(and so to crm_app). Same rules: JSON in and out, nothing deleted; the only
+thing that sends is campaign_send, after the owner or a manager confirms.
 """
 
 import crm_sales
@@ -151,9 +152,19 @@ def campaign_all_sent(db: str, campaign_id=0, draft_ids="", user="", **_) -> dic
     return crm_bulk.mark_all_sent(db, _int(campaign_id), draft_ids=[_int(i) for i in ids] or None, actor=user)
 
 
+def campaign_send(db: str, campaign_id=0, confirm="", user="", **_) -> dict:
+    """Send the next batch of ready messages now (2026-12-08). confirm must be
+    "yes": the app only sends it from the second tap of Send ("Yes, send N")."""
+    import crm_bulk
+    if _s(confirm).lower() != "yes":
+        raise CRMError("Tap Send, then Yes, to send these messages.")
+    return crm_bulk.send_ready(db, _int(campaign_id), actor=user)
+
+
 ACTIONS = {
     "trial_add": trial_add, "trial_import": trial_import,
     "campaign_file": campaign_file, "campaign_all_sent": campaign_all_sent,
+    "campaign_send": campaign_send,
     "products": products, "product_save": product_save,
     "account": account, "account_save": account_save, "follow_up_done": follow_up_done,
     "onboarding_start": onboarding_start, "onboarding_add": onboarding_add, "onboarding_mark": onboarding_mark,
@@ -161,4 +172,4 @@ ACTIONS = {
 }
 # Owners and managers only (staff can still tick off follow-ups and onboarding steps).
 MANAGER_ACTIONS = frozenset({"seasonal_save", "seasonal_make", "product_save",
-                             "trial_import", "campaign_file", "campaign_all_sent"})
+                             "trial_import", "campaign_file", "campaign_all_sent", "campaign_send"})

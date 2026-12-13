@@ -145,7 +145,7 @@ def test_cancel_removes_the_staged_file(call):
     (PDF, "notes.docx", 400, "can't be used"),
     (PDF, "noextension", 400, "can't be used"),
     (b"", "empty.pdf", 400, "empty"),
-    (b"\xff\xd8\xff\xe0 jpeg", "photo.png", 400, "doesn't look like a real PNG"),
+    (b"\xff\xd8\xff\xe0 jpeg", "photo.png", 400, "photos of plans aren't supported"),   # 2026-12-12: photos removed
 ])
 def test_bad_files_are_refused_and_nothing_is_kept(call, data, name, code, words):
     e = _create(call)

@@ -104,8 +104,10 @@ def test_project_table_and_upload_box_show_the_number():                        
     app = (WEB / "app.js").read_text(encoding="utf-8")
     assert 'el("td", {}, r.number ?? r.id),' in app
     assert '"New revision of #" + (ps.number ?? ps.id)' in app
-    # The Plans list page has no "#" column, so it needs no number.
+    # The Plans list page has no "#" column, so it needs no number. Since 2026-12-11 it groups plan sets under a
+    # heading row per project instead of a Project column.
     lines = app.splitlines()
     start = next(j for j, line in enumerate(lines) if "async function renderPlans" in line)
-    plans_head = next(line for line in lines[start:] if 'el("th", {}, "Project")' in line)
-    assert '"#"' not in plans_head
+    plans_head = next(line for line in lines[start:] if 'el("th", {}, "File")' in line)
+    assert '"#"' not in plans_head and '"Project"' not in plans_head
+    assert 'class: "group-row"' in app

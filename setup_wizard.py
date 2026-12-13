@@ -369,6 +369,36 @@ def set_jobs_switch(on: bool) -> tuple[bool, str]:
     return True, "Job Tracker & Routing is " + ("ON" if on else "OFF")
 
 
+# 2026-12-10 (David): the CRM is a choice too - "Keep in touch with customers and find new work" is the
+# "CRM (customers, sales, marketing)" switch in Settings → MCP Tool Configuration (tool_config_store, per mode).
+def crm_switched_on() -> bool:
+    try:
+        import tool_config_store as tcs
+        return bool(tcs.group_enabled(desk_mode(), "crm"))
+    except Exception:
+        return False
+
+
+def set_crm_switch(on: bool) -> tuple[bool, str]:
+    """Turn the CRM on or off for this mode. (ok, message)."""
+    try:
+        import tool_config_store as tcs
+        tcs.set_group_enabled(desk_mode(), "crm", bool(on))
+    except Exception as e:
+        return False, f"Couldn't change the CRM switch: {e}"
+    return True, ("The CRM is ON" if on else "The CRM is OFF") + \
+        " — restart AI-Prowler to apply it (the CRM app and Claude's crm_ tools follow the switch)."
+
+
+def crm_app_url(domain: str | None = None) -> str:
+    d = tunnel_domain() if domain is None else domain
+    return f"https://{d}/crm/" if d else ""
+
+
+def detect_crm() -> Optional[bool]:
+    return crm_switched_on()
+
+
 # 2026-11-06 (David): the rest of the choices are switches too (tool_config_store.feature_on).
 FEATURE_SERVICES = ("analyses", "email", "phone", "estimator")   # 2026-11-07 (Jamie): + the Estimator
 
@@ -1229,6 +1259,11 @@ MODULES: list[Module] = [
            "from Open to Closed — one owner, a history, photos, alerts. You and your team work tickets "
            "in the Service Desk app on your phones, or by asking Claude, Muse or Grok.",
            tab="🏢 Small Business", requires=("remote",), detect=detect_desk),
+    Module("crm", "CRM (customers, sales, marketing)", 5,
+           "Every customer's history in one place, follow-ups and service requests that don't get forgotten, leads "
+           "and deals, marketing messages, lead sources and your own Request-a-bid page, and public bids found for "
+           "you. Use the CRM app on your phone, or ask Claude, Muse or Grok.",
+           tab="🏢 Small Business", detect=detect_crm),
     Module("estimator", "Estimator (estimates and bids)", 5,
            "Ask your AI for an estimate (\"quote a pressure wash for the Garcia house\", \"bid the Miller plans\") "
            "and the Estimating Director asks the questions, prices it from your price book and writes the bid "
@@ -1249,6 +1284,7 @@ SERVICES: list[tuple[str, str, tuple]] = [
     ("phone",    "📱 Use AI-Prowler from my phone",                ("remote", "remote_pwa")),
     ("business", "🧰 Run my service business (jobs, invoices, crew routes)",    ("jobs", "payments", "routes")),
     ("desk",     "🎫 File and track tickets (customer requests, to-dos)", ("desk",)),
+    ("crm",      "🤝 Keep in touch with customers and find new work (CRM)", ("crm",)),
     ("estimator", "📐 Estimate and bid jobs (construction trades, service quotes)", ("estimator",)),
     ("team",     "🏢 A shared AI-Prowler for my whole team",       ("server_info",)),
 ]
@@ -1440,6 +1476,11 @@ class Progress:
                 now.append("desk")
         elif "desk" in now:
             now.remove("desk")
+        if crm_switched_on():
+            if "crm" not in now:
+                now.append("crm")
+        elif "crm" in now:
+            now.remove("crm")
         if not jobs_switched_on():
             now = [s for s in now if s not in JOBS_SERVICES]
         elif "business" not in now:
@@ -1513,6 +1554,7 @@ SECTIONS = {
     "payments": ("💳 Online Payment Links",),
     "routes": ("🗺 Route flow", "🧰 Jobs App Agent", "📱 Jobs App"),
     "desk": ("🎫 Service Desk — Mobile URL",),
+    "crm": ("🤝 CRM — Mobile URL",),
     "agent_key": ("🔑 Agent API Key",),
     "estimator": ("🧭 Estimator setup",),
 }
@@ -1789,6 +1831,8 @@ class SetupCenterPanel:
         changed = False
         if sid == "desk" and not desk_switched_on():
             changed = set_desk_switch(True)[0]
+        elif sid == "crm" and not crm_switched_on():
+            changed = set_crm_switch(True)[0]
         elif sid in JOBS_SERVICES and not jobs_switched_on():
             changed = set_jobs_switch(True)[0]
         self.progress.add_service(sid)
@@ -1876,6 +1920,11 @@ class SetupCenterPanel:
             current.add("desk")
         else:
             current.discard("desk")
+        crm_was_on = crm_switched_on()              # …the CRM box too (2026-12-10)
+        if crm_was_on:
+            current.add("crm")
+        else:
+            current.discard("crm")
         jobs_was_on = jobs_switched_on()            # …and so do the job boxes
         if not jobs_was_on:
             current -= set(JOBS_SERVICES)
@@ -1965,6 +2014,19 @@ class SetupCenterPanel:
                 if not ok:
                     messagebox.showerror("Service Desk", msg, parent=win)
                     chosen = [s for s in chosen if s != "desk"] if want_desk else chosen + ["desk"]
+            want_crm = "crm" in chosen
+            if want_crm != crm_was_on:              # tick / untick = turn the CRM on / off (2026-12-10)
+                if not want_crm and not messagebox.askyesno(
+                        "Turn the CRM off?",
+                        "Turn the CRM off?\n\nThe CRM app, the Request-a-bid page, the Bid Scout and Claude's crm_ "
+                        "tools stop after the restart. Your customers, leads and history are kept — tick it again "
+                        "any time to turn it back on.", parent=win):
+                    return
+                ok, msg = set_crm_switch(want_crm)
+                tools_changed = tools_changed or ok
+                if not ok:
+                    messagebox.showerror("CRM", msg, parent=win)
+                    chosen = [s for s in chosen if s != "crm"] if want_crm else chosen + ["crm"]
             if want_jobs != jobs_was_on:
                 ok, msg = set_jobs_switch(want_jobs)
                 tools_changed = tools_changed or ok
@@ -3563,6 +3625,90 @@ class DeskFlow(_SimpleFlow):
         self._say("📧 Your mail app opened with the link — send it to yourself.")
 
 
+class CrmFlow(DeskFlow):
+    """The CRM (2026-12-10, David): 1. the on/off switch (same one as Settings → MCP Tool Configuration
+    "CRM (customers, sales, marketing)"), 2. the CRM app on your phone (QR, Copy, Email), 3. the public
+    Request-a-bid page link. ✅ once it's on."""
+
+    def __init__(self, panel: "SetupCenterPanel"):
+        _SimpleFlow.__init__(self, panel, "CRM (customers, sales, marketing)", "crm")
+        tk, ttk = self.tk, self.ttk
+        box = ttk.LabelFrame(self.body, text=" 1. Turn it on ", padding=8)
+        box.pack(fill="x")
+        self.state_lbl = ttk.Label(box, text="", wraplength=500, justify="left")
+        self.state_lbl.pack(anchor="w")
+        self.on_btn = ttk.Button(box, text="✅ Turn the CRM on", command=self._turn_on)
+        self.on_btn.pack(anchor="w", pady=(6, 0))
+        self.app_url = crm_app_url()
+        self.req_url = (self.app_url.rstrip("/") + "/request") if self.app_url else ""
+        box2 = ttk.LabelFrame(self.body, text=" 2. The CRM app on your phone ", padding=8)
+        box2.pack(fill="x", pady=(8, 0))
+        if not self.app_url:
+            ttk.Label(box2, text="The CRM app reaches your PC through Remote Access — set that up to use it on your "
+                      "phone. Claude, Muse or Grok can use the CRM without it.", wraplength=500,
+                      justify="left").pack(anchor="w")
+        else:
+            row = ttk.Frame(box2)
+            row.pack(fill="x")
+            left = ttk.Frame(row)
+            left.pack(side="left", fill="x", expand=True)
+            ttk.Label(left, justify="left", wraplength=360, text=(
+                "1. Point your phone's camera at the code → tap the link.\n"
+                f"2. {PHONE_INSTALL_STEPS}\n"
+                "3. Open it from your home screen and sign in — your Bearer Token on a personal "
+                "install, your AI-Prowler name and token on a server.")).pack(anchor="w")
+            b = ttk.Frame(left)
+            b.pack(anchor="w", pady=(8, 0))
+            ttk.Button(b, text="📋 Copy link", command=lambda: self._copy(self.app_url)).pack(side="left")
+            ttk.Button(b, text="📧 Email it to me", command=self._email).pack(side="left", padx=6)
+            qr = qr_png(self.app_url, scale=4)
+            if qr:
+                import base64
+                self._qr_img = tk.PhotoImage(master=self.body, data=base64.b64encode(qr).decode("ascii"))
+                right = ttk.Frame(row)
+                right.pack(side="right", padx=(12, 0))
+                ttk.Label(right, image=self._qr_img).pack()
+                ttk.Label(right, text="📱 Scan to open\nthe CRM", justify="center", font=("Arial", 8)).pack()
+            box3 = ttk.LabelFrame(self.body, text=" 3. Your Request-a-bid page ", padding=8)
+            box3.pack(fill="x", pady=(8, 0))
+            ttk.Label(box3, wraplength=500, justify="left", text=(
+                "Customers ask you for a bid here — no app or sign-in — and each request becomes a lead. Turn it on "
+                f"in the CRM app's Lead sources tab, then share the link:\n{self.req_url}")).pack(anchor="w")
+            ttk.Button(box3, text="📋 Copy Request-a-bid link",
+                       command=lambda: self._copy(self.req_url)).pack(anchor="w", pady=(6, 0))
+        self._footer("", None)
+        self._tools_changed = False
+        self.win.bind("<Destroy>", self._on_closed)
+        self._show_state()
+
+    def _show_state(self):
+        on = crm_switched_on()
+        mode = "server" if desk_mode() == "server" else "personal"
+        self.state_lbl.config(
+            text=(f"✅ The CRM is ON for this {mode} AI-Prowler." if on else
+                  f"The CRM is OFF for this {mode} AI-Prowler. Turning it on also switches on Claude's crm_ tools "
+                  "(Settings → MCP Tool Configuration → \"CRM (customers, sales, marketing)\")."),
+            foreground="#2e7d32" if on else "#333")
+        if on:
+            self.on_btn.pack_forget()
+            self._done()
+
+    def _turn_on(self):
+        ok, msg = set_crm_switch(True)
+        self._tools_changed = self._tools_changed or ok
+        self._say(("✅ " if ok else "❌ ") + msg, ok=ok)
+        self._show_state()
+
+    def _email(self):
+        import webbrowser
+        from urllib.parse import quote
+        body = (f"Open this on your phone to install the AI-Prowler CRM app:\n\n{self.app_url}\n\n"
+                "Sign in with your AI-Prowler token (it is NOT in this email).\n\n"
+                f"My Request-a-bid page (no sign-in):\n{self.req_url}\n")
+        webbrowser.open(f"mailto:?subject={quote('My AI-Prowler CRM app')}&body={quote(body)}")
+        self._say("📧 Your mail app opened with the link — send it to yourself.")
+
+
 def bearer_token() -> str:
     """The personal Bearer Token (config.json remote_token) — for the desktop's
     own 'Copy Bearer Token' button only."""
@@ -3586,6 +3732,7 @@ GUIDED: dict = {"index": IndexFirstFolderFlow,
                 "payments": PaymentsFlow,
                 "routes": RoutesFlow,
                 "desk": DeskFlow,
+                "crm": CrmFlow,
                 "estimator": lambda panel: __import__("estimator.ui.setup_flow",
                                                       fromlist=["make_flow"]).make_flow(panel)}
 

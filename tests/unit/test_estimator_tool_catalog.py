@@ -32,8 +32,8 @@ def test_every_catalogued_estimator_tool_is_registered():
 
 
 def test_catalog_states_the_true_count():
-    assert len(TOOLS) == 121                      # -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18)
-    assert len(tc.tools_in_category("estimator")) == 121
+    assert len(TOOLS) == 134                      # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view (2026-12-11), +1 plan_find_views (2026-12-11), +10 bid package tools (2026-12-09), +1 est_compliance_action, +1 est_compliance_review (2026-12-09), -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18)
+    assert len(tc.tools_in_category("estimator")) == 134
 
 
 def test_estimator_category_exists_last_and_unlocked():
@@ -94,7 +94,7 @@ def test_panel_group_list_includes_estimator_with_119_tools():
                 cats.append((cat.key, tools))
         est = dict(cats).get("estimator")
         assert est is not None, mode
-        assert len(est) == 121, mode
+        assert len(est) == 134, mode           # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view, +1 plan_find_views (2026-12-11), +10 bid package tools, +1 est_compliance_action, +1 est_compliance_review (2026-12-09)
         assert set(est) == _registered_names(), mode
 
 
@@ -103,6 +103,14 @@ def test_panel_totals_include_estimator_tools():
     # (The 111s were stale - the true estimator count was already 118, personal 336, server 307,
     # catalog 358 before this change; the old arithmetic below no longer added up.)
     # (The panel header reads "N of M tools enabled in <mode> mode".)
-    assert len(tc.tools_available_in_mode("personal")) == 339
-    assert len(tc.tools_available_in_mode("server")) == 310
-    assert len(tc.TOOL_CATALOG) == 361
+    # 2026-12-09: +1 est_compliance_review (both modes) -> personal 340, server 311, catalog 362.
+    # 2026-12-09: +1 est_compliance_action (both modes) -> personal 341, server 312, catalog 363.
+    # 2026-12-09: +10 bid package tools (both modes) -> personal 351, server 322, catalog 373.
+    # 2026-12-10: +56 crm_ tools (both modes, the CRM group) -> personal 407, server 378, catalog 429.
+    # 2026-12-10: +1 crm_agent (both modes, the CRM group) -> personal 408, server 379, catalog 430.
+    # 2026-12-11: +1 plan_find_views (both modes) -> personal 409, server 380, catalog 431.
+    # 2026-12-11: +1 plan_rebuild_view (both modes) -> personal 410, server 381, catalog 432.
+    # 2026-12-12: -1 plan_rebuild_view (photos of plans removed) -> personal 409, server 380, catalog 431.
+    assert len(tc.tools_available_in_mode("personal")) == 409
+    assert len(tc.tools_available_in_mode("server")) == 380
+    assert len(tc.TOOL_CATALOG) == 431

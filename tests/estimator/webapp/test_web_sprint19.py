@@ -225,9 +225,10 @@ def test_revision_clouds_are_drawn_in_the_overlay():                            
     assert 's[k + "_items"] || []' in reports   # a sheet without marks_items still renders
     css = (WEB / "app.css").read_text(encoding="utf-8")
     for part in (".rev-overlay .rev-marks rect { fill: #7c3aed; stroke: #6d28d9; }",
-                 ".tile.rev-marks .num { color: #6d28d9; }",
-                 "label.rev-marks { color: #6d28d9; }",
-                 ".rev-tag.rev-marks { background: #ede9fe; }"):
+                 # 2026-12-09 dark AI-Prowler look: a lighter purple so it reads on dark tiles
+                 ".tile.rev-marks .num { color: #a78bfa; }",
+                 "label.rev-marks { color: #a78bfa; }",
+                 ".rev-tag.rev-marks { background: rgba(124, 58, 237, .2); }"):
         assert part in css, part
 
 

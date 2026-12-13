@@ -1059,6 +1059,7 @@ def create_ticket(db_path: str, *, title: str, kind: str = rules.EXTERNAL, actor
     if edition == rules.SOLO:
         assignee = owner_id
     elif assignee:
+        assignee = resolve_assignee(assignee)             # a name or email -> the user id (2026-12-12)
         _check(rules.can(actor, "assign", {"kind": kind, "assignee": None, "filed_by": a["id"],
                                            "queue_id": queue_id, "visibility": visibility,
                                            "contact_id": contact_id},
@@ -1160,9 +1161,66 @@ def update_ticket(db_path: str, ticket_id: str, fields: dict, *, actor=None,
         return _row(conn, ticket_id)
 
 
+def _team_list() -> list:
+    """The team (server: id, name, email ...) from the alerts setup; [] when none is configured (personal, tests)."""
+    try:
+        import desk_alerts
+        return [u for u in desk_alerts._team() if u.get("id")]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def resolve_assignee(value):
+    """A team member's user id for an id, a name or an email (2026-12-12, David: tickets assigned on the phone as
+    "David Vavro" never showed under My tickets - the box saved the typed name). Unchanged when no team is set up."""
+    v = (value or "").strip()
+    team = _team_list()
+    if not v or not team:
+        return v or value
+    if any(str(u["id"]) == v for u in team):
+        return v
+    low = v.lower()
+    head = low.split(" · ")[0].strip()              # "Name · role · email" picked from the suggestion list
+    for u in team:
+        if low in ((u.get("name") or "").strip().lower(), (u.get("email") or "").strip().lower()) or \
+                head == (u.get("name") or "").strip().lower():
+            return str(u["id"])
+    raise DeskError(f"no team member named '{v}' - pick a name from the list")
+
+
+def repair_assignee_names(db_path: str) -> int:
+    """Tickets saved with a person's name or email as the assignee (before 2026-12-12) get their user id, so they
+    show under that person's My tickets. Returns how many were fixed."""
+    team = _team_list()
+    if not team:
+        return 0
+    ids = {str(u["id"]) for u in team}
+    conn = get_connection(db_path)
+    try:
+        odd = [r[0] for r in conn.execute("SELECT DISTINCT assignee FROM tickets WHERE assignee IS NOT NULL"
+                                          " AND assignee != ''") if r[0] not in ids]
+    finally:
+        conn.close()
+    fixed = 0
+    for name in odd:
+        try:
+            uid = resolve_assignee(name)
+        except DeskError:
+            continue
+        if uid and uid != name:
+            conn = get_connection(db_path)
+            try:
+                fixed += conn.execute("UPDATE tickets SET assignee = ? WHERE assignee = ?", (uid, name)).rowcount
+                conn.commit()
+            finally:
+                conn.close()
+    return fixed
+
+
 def assign_ticket(db_path: str, ticket_id: str, assignee: str, *, actor=None,
                   edition: str = rules.BUSINESS, expected_version=None,
                   via_claude: bool = False) -> dict:
+    assignee = resolve_assignee(assignee)
     with ticket_transaction(db_path) as (conn, touched):
         row = _load_visible(conn, ticket_id, actor, edition)
         _check(rules.can(actor, "assign", row, edition=edition, assignee=assignee))
@@ -1355,6 +1413,8 @@ def list_tickets(db_path: str, *, actor=None, edition: str = rules.BUSINESS,
                  priority: str | None = None, overdue: bool = False, text: str | None = None,
                  now: str | None = None, limit: int = 200) -> list[dict]:
     """Tickets the actor may see, newest change first, after the filters."""
+    if assignee:
+        repair_assignee_names(db_path)                   # old tickets saved with a name (2026-12-12)
     where, args = [], []
     for col, val in (("state", state), ("assignee", assignee), ("queue_id", queue_id),
                      ("kind", kind), ("customer_id", customer_id), ("contact_id", contact_id),

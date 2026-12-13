@@ -62,7 +62,7 @@ def test_register_uses_tool_decorator():
             return deco
 
     names = tools.register(FakeMCP())
-    assert names == registered and "crm_get_customer_timeline" in names and len(names) == 45
+    assert names == registered and "crm_get_customer_timeline" in names and len(names) == 56
 
 
 class _FakeCtx:
@@ -107,7 +107,7 @@ def test_real_fastmcp_hides_ctx(db_path):
     server = fastmcp.FastMCP("test")
     tools.register(server, current_user=lambda ctx: None, context_cls=fastmcp.Context)
     listed = asyncio.run(server.list_tools())
-    assert len(listed) == 45
+    assert len(listed) == 56
     for t in listed:   # the request context is filled in by the server, never by the AI
         assert "ctx" not in t.inputSchema.get("properties", {}), t.name
     out = asyncio.run(server.call_tool("crm_health_settings", {}))

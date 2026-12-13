@@ -346,10 +346,9 @@ def test_small_processing_on_the_server(two, tmp_path):  # S24-G01
     png = tmp_path / "scan.png"
     from PIL import Image
     Image.new("RGB", (2000, 1500), "white").save(png, dpi=(200, 200))
-    scan = store.upload(s, MANAGER, two["est"], str(png), confirm=True)["plan_set_id"]
+    # 2026-12-12: photos / image files can't be uploaded as plans any more, so the image-set case is gone.
     assert engine.start(s, MANAGER, big, confirm=True)["status"] == "waiting_for_processing_pc"
     assert "more than the server's limit of 10" in engine.start(s, MANAGER, big, confirm=True)["why"]
-    assert "always read on a processing PC" in engine.start(s, MANAGER, scan, confirm=True)["why"]
     s.execute("UPDATE plan_sets SET status = 'processing' WHERE id = ?", (big,))        # one at a time
     assert "one at a time" in engine.start(s, MANAGER, small, confirm=True)["why"]
     s.execute("UPDATE plan_sets SET status = 'uploaded' WHERE id = ?", (big,))

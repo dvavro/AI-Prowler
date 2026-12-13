@@ -11,7 +11,7 @@ def tool(name):
 
 def test_marketing_tools_registered_once():
     names = [fn.__name__ for fn in crm_mcp_tools.TOOLS]
-    assert len(names) == len(set(names)) == 45
+    assert len(names) == len(set(names)) == 56
     for fn in mt.TOOLS:
         assert fn.__name__ in names
 

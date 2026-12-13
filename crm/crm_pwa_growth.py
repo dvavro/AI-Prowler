@@ -42,7 +42,7 @@ def _num(v):
 def _deal_card(d) -> dict:
     return {k: d.get(k) for k in ("deal_id", "title", "who", "value", "stage", "stage_id", "status", "probability",
                                   "next_step", "next_step_at", "expected_close", "customer_id", "lead_id",
-                                  "quote_id", "product", "owner", "last_activity_at")}
+                                  "quote_id", "product", "owner", "last_activity_at", "version")}
 
 
 def _lead_card(l) -> dict:
@@ -174,14 +174,16 @@ def deal_create(db: str, title="", customer_id="", lead_id=0, value="", product_
 
 
 def deal_update(db: str, deal_id=0, stage="", lost_reason="", value="", next_step="", next_step_at="",
-                log_channel="", log_note="", user="", **_) -> dict:
+                log_channel="", log_note="", version=0, user="", **_) -> dict:
+    """version: the deal's version when the app showed it (crm_db.check_version)."""
     did = _int(deal_id)
     fields = {k: v for k, v in (("next_step", _s(next_step)), ("next_step_at", _s(next_step_at))) if v}
     if _s(value):
         fields["value"] = _num(value)
     msg = "Saved."
     if fields or _s(stage):
-        d = crm_sales.update_deal(db, did, actor=user, stage=_s(stage) or None, lost_reason=_s(lost_reason), **fields)
+        d = crm_sales.update_deal(db, did, actor=user, stage=_s(stage) or None, lost_reason=_s(lost_reason),
+                                  expected_version=_int(version) or None, **fields)
         msg = {"won": "Marked won. Nice work!", "lost": "Marked lost."}.get(d["status"], f"Now in {d['stage']}.")
     if _s(log_note):
         crm_sales.log_deal_activity(db, did, _s(log_channel) or "note", _s(log_note), actor=user)
@@ -238,9 +240,11 @@ def _templates(db) -> list:
 
 
 def campaign(db: str, campaign_id=0, **_) -> dict:
+    import crm_bulk
     c = mk.get_campaign(db, _int(campaign_id))
     drafts = mk.list_drafts(db, c["campaign_id"])
     return {"campaign": {**_camp_card(c), "body": c["body"], "subject": c.get("subject")},
+            "can_send": crm_bulk.can_send(), "batch": crm_bulk.BATCH,     # the Send button (2026-12-08)
             "drafts": [{k: d.get(k) for k in ("draft_id", "who", "customer_id", "lead_id", "channel", "to_addr",
                                               "subject", "body", "status", "blocked_reason")} for d in drafts]}
 

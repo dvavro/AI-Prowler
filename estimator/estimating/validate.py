@@ -4,6 +4,8 @@ Plain reads: nothing is changed. Each finding has a level:
 - error: must be fixed before the estimate can be approved
 - warning: a person should look at it
 - info: a reminder (minimum charge applied, module notes such as hot-weather pours)
+
+Also the License & permit review's findings (compliance_review.validate_findings).
 """
 from __future__ import annotations
 
@@ -86,6 +88,13 @@ def validate(conn, ctx: RequestContext, estimate_id: int, registry=None) -> dict
         mod = reg.modules.get(sec["module_id"])
         for note in (mod.notes if mod else ()):
             add("info", "module_note", f"{mod.name}: {note}", module_id=mod.id)
+    # 2026-12-09 (License & permit review): a missing license blocks approval (unless subcontracted or overridden);
+    # read from the latest saved review, so nothing is looked up here
+    try:
+        from estimator.estimating import compliance_review
+        findings.extend(compliance_review.validate_findings(conn, ctx, est))
+    except Exception:  # noqa: BLE001 - the shared compliance module missing must not stop the other checks
+        pass
     counts = {lvl: sum(1 for f in findings if f["level"] == lvl) for lvl in ("error", "warning", "info")}
     return {"ok": True, "estimate_id": est["id"], "total_cents": totals.get("total_cents", 0),
             "total": format_cents(totals.get("total_cents", 0)), "passed": counts["error"] == 0,

@@ -8,7 +8,8 @@ Sprint 5:
 - PDF: every page becomes a sheet, rendered to a PNG for review and AI vision; the title block gives the sheet
   number, title, revision and date, and the sheet number and title give the discipline; each view's scale note
   becomes a viewport (see viewports.py).
-- Images (PNG, JPG, TIFF scans and photos): one sheet per image or TIFF page.
+- Images (PNG, JPG, TIFF): one sheet per image or TIFF page. 2026-12-12: no longer accepted as plan uploads (photos
+  of plans were removed; uploads take PDF, DXF and DWG) - kept for the engine's own use and its tests.
 
 Sprint 6:
 - PDF line work (pdfplumber): walls and rooms per viewport - see vectors.py and pdf_objects.py.

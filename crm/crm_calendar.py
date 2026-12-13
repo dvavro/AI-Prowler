@@ -19,7 +19,8 @@ from crm_db import CRMError, customer_display_name, reading
 
 KIND_LABELS = {"meeting": "Meeting", "call_back": "Call back", "send_quote": "Send quote", "check_in": "Check in",
                "demo": "Demo", "next_step": "Next step", "trial_ending": "Trial ends", "renewal": "Renewal",
-               "after_demo": "After demo", "after_live": "Check in", "job": "Job", "reminder": "Reminder"}
+               "after_demo": "After demo", "after_live": "Check in", "job": "Job", "reminder": "Reminder",
+               "campaign": "Group message", "plan_step": "Marketing step"}
 MAX_DAYS = 62
 
 
@@ -159,9 +160,25 @@ def events(db: str, start: str = "", days: int = 7) -> dict:
                 if (j["job_status"] or "").lower() in ("cancelled", "canceled"):
                     continue
                 d, t = _local(j["service_date"])
-                add(d, t, "job", j["service_type"] or "Job", customer_display_name(j) if j["customer_id"] else "",
+                # 2026-12-08: no "Job: Job" when the job has no service type - the label already says Job.
+                add(d, t, "job", j["service_type"] or "", customer_display_name(j) if j["customer_id"] else "",
                     "customer" if j["customer_id"] else "", j["customer_id"] or "",
                     (j["job_status"] or "").lower() in ("completed", "done"), f"job:{j['job_id']}")
+    # 2026-12-08: group messages and marketing plan steps (plans waiting for approval too, marked so).
+    try:
+        import crm_marketing
+        for m in crm_marketing.calendar(db, first.isoformat(), last.isoformat()):
+            waiting = m.get("plan_status") == "draft"
+            who = (m.get("plan") or "") + (" (plan waiting for approval)" if waiting else "")
+            if m["type"] == "campaign" or m.get("kind") == "campaign":
+                add(m["date"], "", "campaign", m["title"], who, "campaign" if m.get("campaign_id") else "plan",
+                    m.get("campaign_id") or m.get("plan_id"), m.get("status") in ("done", "skipped"),
+                    f"campaign:{m.get('campaign_id') or m['id']}")
+            else:
+                add(m["date"], "", "plan_step", m["title"], who, "plan", m.get("plan_id"),
+                    m.get("status") in ("done", "skipped"), f"step:{m['id']}")
+    except Exception:
+        pass
     import crm_reminders
     for r in crm_reminders.between(db, first.isoformat(), last.isoformat()):
         add(r["due_date"], r["due_time"], "reminder", r["note"], r["who"], "customer" if r["customer_id"] else "",

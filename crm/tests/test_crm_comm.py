@@ -74,8 +74,9 @@ def test_sms_inbound_outbound_and_whatsapp(db_path):
     r = sync.sync_messages(db_path)
     assert r["logged"] == 3 and r["unmatched"] == 0
     maria = kinds_on(db_path, "CUST-0001")
-    assert [e["title"].split(":")[0] for e in maria] == ["SMS to customer", "SMS from customer"]
-    assert "WHATSAPP from customer" in kinds_on(db_path, "CUST-0002")[0]["title"]
+    # 2026-12-08: plain words on the timeline (was "SMS to customer", "WHATSAPP ...").
+    assert [e["title"].split(":")[0] for e in maria] == ["Text to customer", "Text from customer"]
+    assert "WhatsApp from customer" in kinds_on(db_path, "CUST-0002")[0]["title"]
     assert crm_db.get_profile(db_path, "CUST-0001")["crm"]["last_contact_at"].startswith("2026-12-05T16:05")
     assert sync.sync_messages(db_path)["logged"] == 0          # running again adds nothing
 
@@ -142,12 +143,12 @@ def test_tickets_emails_and_calls(db_path):
     r = sync.sync_messages(db_path)
     assert r["logged"] == 5 and r["unmatched"] == 0      # 2 tickets + 2 public messages + 1 voicemail
     mike = [e["title"] for e in kinds_on(db_path, "CUST-0002")]
-    assert any("Ticket T-1 opened" in t for t in mike) and any("EMAIL from customer" in t for t in mike)
+    assert any("Ticket T-1 opened" in t for t in mike) and any("Email from customer" in t for t in mike)
     assert not any("Secret note" in t for t in mike)
     maria = crm_timeline.get_timeline(db_path, "CUST-0001", kinds=["interaction"])["events"]
-    vm = [e for e in maria if e["title"].startswith("VOICEMAIL")][0]
+    vm = [e for e in maria if e["title"].startswith("Voicemail")][0]
     assert "gutters" in vm["title"] and "URGENT" in vm["title"] and "Hi, it is Maria" in vm["detail"]
-    assert any("PORTAL to customer" in e["title"] for e in maria)
+    assert any("Web portal to customer" in e["title"] for e in maria)
 
 
 def test_templates_and_drafts(db_path):

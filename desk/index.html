@@ -565,10 +565,15 @@ function waited(iso) {
   const h = Math.floor(m / 60);
   return h < 48 ? h + 'h' : Math.floor(h / 24) + 'd';
 }
+// The team member's name for a user id (2026-12-12: tickets now store the id, never a typed name).
+function who(id) {
+  const u = ((S.dir && S.dir.team) || []).find(x => x.id === id);
+  return u ? u.name || id : id;
+}
 function card(t) {
   const late = isLate(t), open = !['Fixed', 'Closed'].includes(t.state), w = open ? waited(t.created_at) : '';
   return `<button class="card tk" data-open="${esc(t.ticket_id)}">
-    <div class="id">${esc(t.ticket_id)} · ${esc(t.kind === 'external' ? 'customer' : t.kind)}${t.assignee ? ' · ' + esc(t.assignee) : ''}</div>
+    <div class="id">${esc(t.ticket_id)} · ${esc(t.kind === 'external' ? 'customer' : t.kind)}${t.assignee ? ' · ' + esc(who(t.assignee)) : ''}</div>
     <div class="t">${esc(t.title)}</div>
     <div class="chips"><span class="chip st">${esc(t.state)}</span><span class="chip ${esc(t.priority)}">${esc(t.priority)}</span>
     ${w ? `<span class="chip wait ${late ? 'late' : ''}" title="Filed ${esc(when(t.created_at))}">⏱ waiting ${w}</span>` : ''}
@@ -584,31 +589,75 @@ function renderList() {
 }
 function renderBoard() {
   const cols = S.me.states.filter(s => s !== 'Closed');
-  app.innerHTML = `<p class="muted" style="margin-top:0">Drag a card to another column to move it.</p>
+  app.innerHTML = `<p class="muted" style="margin-top:0">Drag a card to another column to move it (on a phone: press and hold the card, then slide).</p>
     <div class="board">${cols.map(s => `<div class="col" data-col="${esc(s)}"><h3>${esc(s)} (${S.tickets.filter(t => t.state === s).length})</h3>
     ${S.tickets.filter(t => t.state === s).map(card).join('') || '<p class="muted">—</p>'}</div>`).join('')}</div>`;
-  app.querySelectorAll('.board .tk').forEach(c => {
-    c.draggable = true;
-    c.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', c.dataset.open); });
+  app.querySelectorAll('.board .tk').forEach(boardDrag);
+}
+// 2026-12-12 (David: "no tickets would slide at all"): the browser's drag-and-drop doesn't fire for touch on phones
+// (and not for <button> cards in some browsers), so cards are dragged with pointer events: a mouse drags at once;
+// a finger presses and holds the card (0.35 s) and then slides; a quick swipe still scrolls the page.
+async function boardMove(t, to) {
+  if (!t || t.state === to) return;
+  if (to === 'Assigned' && !t.assignee) {               // Assigned means someone has it: assign it, which moves it
+    if (!confirm(`Assign ${t.ticket_id} to you?`)) return;
+    try { await api('POST', `/desk-api/tickets/${t.ticket_id}/assign`, { assignee: S.me.actor.id, expected_version: t.version });
+          toast(`${t.ticket_id} → Assigned to you`); }
+    catch (err) { toast(err.status === 409 ? 'Someone else just changed it — refreshed.' : err.message); }
+    refreshList(); return;
+  }
+  if (!(S.me.transitions[t.state] || []).includes(to)) { toast(`Can't move from ${t.state} to ${to}.`); return; }
+  let reason = '';
+  if (needsReason(t.state, to)) { reason = prompt(`Reason for moving to ${to}?`) || ''; if (!reason.trim()) return; }
+  try {
+    await api('POST', `/desk-api/tickets/${t.ticket_id}/state`, { to_state: to, reason, expected_version: t.version });
+    toast(`${t.ticket_id} → ${to}`);
+  } catch (err) { toast(err.status === 409 ? 'Someone else just changed it — refreshed.' : err.message); }
+  refreshList();
+}
+function boardDrag(c) {
+  let st = null, ghost = null, over = null, timer = 0, moved = false;
+  const colAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest ? el.closest('.board .col') : null; };
+  const mark = col => { if (over && over !== col) over.style.outline = ''; over = col; if (col) col.style.outline = '2px dashed var(--acc)'; };
+  const begin = (x, y) => {
+    const r = c.getBoundingClientRect();
+    ghost = c.cloneNode(true);
+    Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0,
+      opacity: '.85', pointerEvents: 'none', zIndex: 9999, transform: 'rotate(2deg)', boxShadow: '0 8px 24px rgba(0,0,0,.35)' });
+    ghost.dataset.dx = x - r.left; ghost.dataset.dy = y - r.top;
+    document.body.appendChild(ghost); c.style.opacity = '.35';
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {}
+  };
+  const end = () => { clearTimeout(timer); if (ghost) ghost.remove(); ghost = null; c.style.opacity = ''; mark(null); st = null; };
+  c.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    st = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== 'mouse' }; moved = false;
+    if (st.touch) timer = setTimeout(() => { if (st) { begin(st.x, st.y); try { c.setPointerCapture(st.id); } catch (_) {} } }, 350);
   });
-  app.querySelectorAll('.col').forEach(col => {
-    col.addEventListener('dragover', e => { e.preventDefault(); col.style.outline = '2px dashed var(--acc)'; });
-    col.addEventListener('dragleave', () => { col.style.outline = ''; });
-    col.addEventListener('drop', async e => {
-      e.preventDefault(); col.style.outline = '';
-      const t = S.tickets.find(x => x.ticket_id === e.dataTransfer.getData('text/plain'));
-      const to = col.dataset.col;
-      if (!t || t.state === to) return;
-      if (!(S.me.transitions[t.state] || []).includes(to)) { toast(`Can't move from ${t.state} to ${to}.`); return; }
-      let reason = '';
-      if (needsReason(t.state, to)) { reason = prompt(`Reason for moving to ${to}?`) || ''; if (!reason.trim()) return; }
-      try {
-        await api('POST', `/desk-api/tickets/${t.ticket_id}/state`, { to_state: to, reason, expected_version: t.version });
-        toast(`${t.ticket_id} → ${to}`);
-      } catch (err) { toast(err.status === 409 ? 'Someone else just changed it — refreshed.' : err.message); }
-      refreshList();
-    });
+  c.addEventListener('pointermove', e => {
+    if (!st) return;
+    const far = Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) > 8;
+    if (!ghost) {
+      if (st.touch) { if (far) { clearTimeout(timer); st = null; } return; }      // a swipe: let the page scroll
+      if (!far) return;
+      begin(e.clientX, e.clientY); try { c.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    moved = true;
+    ghost.style.left = (e.clientX - ghost.dataset.dx) + 'px'; ghost.style.top = (e.clientY - ghost.dataset.dy) + 'px';
+    mark(colAt(e.clientX, e.clientY));
   });
+  c.addEventListener('touchmove', e => { if (ghost) e.preventDefault(); }, { passive: false });   // no scrolling mid-drag
+  c.addEventListener('pointerup', e => {
+    const dropping = ghost && moved, col = dropping ? colAt(e.clientX, e.clientY) : null;
+    end();
+    if (dropping) {
+      c.dataset.justDragged = '1'; setTimeout(() => { delete c.dataset.justDragged; }, 400);
+      if (col) boardMove(S.tickets.find(x => x.ticket_id === c.dataset.open), col.dataset.col);
+    }
+  });
+  c.addEventListener('pointercancel', end);
+  c.addEventListener('contextmenu', e => { if (st && st.touch) e.preventDefault(); });   // long-press menu
+  c.addEventListener('click', e => { if (c.dataset.justDragged) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 }
 
 // ── reports (owner, managers) ──────────────────────────────────────────────
@@ -952,7 +1001,7 @@ async function openTicket(id) {
     <h2 style="margin:4px 0 8px">${esc(t.title)}</h2>
     ${t.filed_by && t.kind === 'external' && role !== 'customer' ? `<div class="muted" id="filedBy" style="font-size:13px;margin:-4px 0 8px">Filed by ${esc(t.source === 'portal' ? 'the customer (request form)' : t.filed_by)}${VIA[t.source] && t.source !== 'pwa' ? ' · ' + esc(VIA[t.source].toLowerCase()) : ''}</div>` : ''}
     <div class="chips"><span class="chip st">${esc(t.state)}</span><span class="chip ${esc(t.priority)}">${esc(t.priority)}</span>
-      ${t.assignee ? `<span class="chip">→ ${esc(t.assignee)}</span>` : ''}
+      ${t.assignee ? `<span class="chip">→ ${esc(who(t.assignee))}</span>` : ''}
       ${t.due_resolve_at ? `<span class="chip ${isLate(t) ? 'late' : ''}">due ${esc(dueDay(t.due_resolve_at))}</span>` : ''}
       ${t.job_id ? `<span class="chip">job ${esc(t.job_id)}</span>` : ''}
       ${t.contact_id ? `<span class="chip">contact ${esc(t.contact_id)}</span>` : ''}</div>
@@ -963,7 +1012,9 @@ async function openTicket(id) {
     ${role !== 'customer' ? `<button class="b ghost" id="resEdit">✍ ${t.resolution ? 'Edit' : 'Write'} resolution</button>` : ''}
   </div>
   <div class="card"><div class="row">${next.map(s => `<button class="b ${s === 'Closed' ? 'bad' : s === 'On Hold' ? 'warn' : ''}" data-move="${esc(s)}">${esc(s)}</button>`).join('') || '<span class="muted">No moves from here.</span>'}</div>
-    ${canAssign ? `<label>Assign to (start typing a name)</label><div class="row"><input id="asg" list="dlTeam" value="${esc(t.assignee || '')}"><button class="b ghost" id="asgGo" style="flex:0">Assign</button></div>` : ''}
+    ${canAssign ? `<label>Assign to</label><div class="row">${((S.dir && S.dir.team) || []).length
+        ? `<select id="asg"><option value="">— pick a person —</option>${S.dir.team.map(u => `<option value="${esc(u.id)}" ${u.id === t.assignee ? 'selected' : ''}>${esc(u.name || u.id)}${u.id === S.me.actor.id ? ' (me)' : ''} · ${esc(u.role)}</option>`).join('')}</select>`
+        : `<input id="asg" list="dlTeam" value="${esc(t.assignee || '')}" placeholder="name or email">`}<button class="b ghost" id="asgGo" style="flex:0">Assign</button></div>` : ''}
     ${['owner', 'manager'].includes(role) ? `<div class="row" style="margin-top:10px"><button class="b ghost" id="pdf">📄 PDF</button></div>` : ''}
     ${outside && t.contact_id ? `<div class="row" style="margin-top:10px"><button class="b ghost" id="lnk">🔗 Copy status link</button>
       ${t.kind === 'external' ? '<button class="b ghost" id="redo">🗓 Schedule re-do</button>' : ''}</div>` : ''}
@@ -988,7 +1039,11 @@ async function openTicket(id) {
   <div class="card muted" style="font-size:13px">${(t.state_history || []).map(h => `${esc(when(h.at))} — ${esc(h.to)}${h.reason ? ' (' + esc(h.reason) + ')' : ''} · ${esc(h.by)}`).join('<br>')}</div>`;
   $('#back').addEventListener('click', () => { S.open = null; refreshList(); });
   app.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => move(t, b.dataset.move)));
-  if (canAssign) $('#asgGo').addEventListener('click', () => post(t, 'assign', { assignee: $('#asg').value.trim() }));
+  if (canAssign) $('#asgGo').addEventListener('click', () => {
+    const v = $('#asg').value.trim();
+    if (!v) { toast('Pick a person to assign it to.'); return; }
+    post(t, 'assign', { assignee: v });
+  });
   if ($('#resEdit')) $('#resEdit').addEventListener('click', () => {
     const v = prompt('How was it fixed? (saved on the ticket and used to find past fixes)', t.resolution || '');
     if (v !== null && v.trim()) post(t, 'update', { fields: { resolution: v.trim() } });

@@ -33,7 +33,7 @@ def _count(db: str, sql: str) -> int:
 
 
 def status(db: str) -> dict:
-    name = crm_messages.get_business_name(db) or ""
+    name = crm_messages.saved_business_name(db)          # not the "us" stand-in (2026-12-08)
     btype = crm_sales.get_setup(db) or ""
     review = mk.get_review_link(db) or ""
     customers = _count(db, "SELECT COUNT(*) FROM customers")

@@ -262,7 +262,9 @@ def upload_read(db, tmp_path, path, title="Scan job"):
 
 
 def test_plans_from_a_scan_are_marked_needs_review(db, tmp_path, no_ocr):       # C2S16-N01
-    eid, ps = upload_read(db, tmp_path, save(floor_plan(), tmp_path / "scan.png"))
+    scan = tmp_path / "scan.pdf"                     # 2026-12-12: plans are PDF/DWG/DXF only, so the scan is a PDF
+    floor_plan().convert("RGB").save(scan, "PDF", resolution=DPI)
+    eid, ps = upload_read(db, tmp_path, scan)
     m = building.build(db, CTX, estimate_id=eid)
     assert m["method"] == "raster" and m["needs_review"] is True and building.RASTER_NOTE in m["notes"]
     a = trades.answers(db, CTX, "electrical", estimate_id=eid)

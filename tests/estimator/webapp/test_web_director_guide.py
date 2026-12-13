@@ -42,7 +42,10 @@ def test_measuring_means_ai_auto_run_and_the_wiring_run(call, db):              
     _plans(db, e2["id"])
     _, todo2 = _todo(call, e2["id"])
     assert "AI Auto Measure/Count" in todo2["measure"]["text"] and "Run wiring" not in todo2["measure"]["text"]
-    assert "AI Auto Measure/Count" in todo2["price_roofing"]["text"] and "Update from the plans" in todo2["price_roofing"]["text"]
+    # 2026-12-11 (David): with plans, pricing a trade opens it on 📐 Estimate from the plans (its sheets, measure,
+    # approve, price buttons), not the quick estimate.
+    assert "from the plans" in todo2["price_roofing"]["text"]
+    assert todo2["price_roofing"]["link"] == f"#/plan-estimate/{e2['id']}?module=roofing"
 
 
 def test_then_approve_what_it_found(call, db):                                             # DG-02

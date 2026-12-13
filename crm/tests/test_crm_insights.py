@@ -63,6 +63,30 @@ def test_low_rating_is_at_risk(db_path):
     assert health_of(db_path, "CUST-0002")[0] == "At risk"
 
 
+def test_old_low_rating_stays_old_after_a_later_edit(db_path):
+    """2026-12-08: the rating's own date counts, not the request's last edit.
+    A 1-star rating from 200 days ago must not put the customer back At risk
+    just because someone re-assigned the old request today."""
+    r = svc.create_request(db_path, "CUST-0002", "Missed spots")
+    svc.update_request(db_path, r["request_id"], status="Resolved")
+    svc.set_satisfaction(db_path, r["request_id"], 1)
+    long_ago = (datetime.datetime.now(UTC) - datetime.timedelta(days=200)).isoformat(timespec="milliseconds")
+    run(db_path, "UPDATE crm_service_requests SET satisfaction_at = ?, resolved_at = ?, created_at = ? "
+        "WHERE request_id = ?", long_ago, long_ago, long_ago, r["request_id"])
+    svc.update_request(db_path, r["request_id"], assigned_to="Sam")        # today's edit
+    ins.refresh_health(db_path)
+    score, reason = health_of(db_path, "CUST-0002")
+    assert "rated us 1 or 2" not in (reason or "")
+    assert score != "At risk"
+
+
+def test_set_satisfaction_stamps_rating_time(db_path):
+    r = svc.create_request(db_path, "CUST-0001", "x")
+    assert svc.get_request(db_path, r["request_id"])["satisfaction_at"] is None
+    got = svc.set_satisfaction(db_path, r["request_id"], 5)
+    assert got["satisfaction_at"] and got["satisfaction_at"] == got["last_edited_at"]
+
+
 def test_needs_attention_order_and_exclusions(db_path):
     svc.create_request(db_path, "CUST-0002", "Late", priority="Urgent", now=NOW - datetime.timedelta(hours=3))
     add_invoice(db_path, "INV-0002", "CUST-0001", "2026-12-02", 50, 0)

@@ -579,6 +579,16 @@ import crm_extras_tools  # noqa: E402
 TOOLS = TOOLS + crm_extras_tools.TOOLS
 MANAGER_ONLY = MANAGER_ONLY | crm_extras_tools.MANAGER_ONLY
 
+# Licenses, insurance, bonds + license / permit rules and checks - see crm_compliance_tools.py.
+import crm_compliance_tools  # noqa: E402
+TOOLS = TOOLS + crm_compliance_tools.TOOLS
+MANAGER_ONLY = MANAGER_ONLY | crm_compliance_tools.MANAGER_ONLY
+
+# Lead sources, reply timer, lead webhooks + public bids (Bid Scout) - see crm_leads_bids_tools.py.
+import crm_leads_bids_tools  # noqa: E402
+TOOLS = TOOLS + crm_leads_bids_tools.TOOLS
+MANAGER_ONLY = MANAGER_ONLY | crm_leads_bids_tools.MANAGER_ONLY
+
 
 # Server mode: roles that may use the CRM. Same tiers AI Prowler already
 # treats as unrestricted for customers, jobs, quotes and invoices; field crew
@@ -620,15 +630,30 @@ def _role_guard(fn, current_user, context_cls):
     return guarded
 
 
-def register(mcp, current_user=None, context_cls=None, create_customer=None) -> list:
+def register(mcp, current_user=None, context_cls=None, create_customer=None, senders=None,
+             update_customer=None) -> list:
     """Register every CRM tool on a FastMCP-style server. Returns the names.
 
     current_user: AI Prowler's _current_user(ctx). When given, each tool
     checks the caller's role on the server (see CRM_ROLES).
     create_customer: AI Prowler's create_customer(updates) - lets Sales turn
-    a lead into a customer with the normal CUST-#### numbering."""
+    a lead into a customer with the normal CUST-#### numbering, and lets the
+    CRM app add customers to the Jobs app's list (crm_customers).
+    update_customer: (customer_id, updates, expected_version) -> str, the Jobs
+    app's own Customers update - name, phone, email and address edits from the
+    CRM app go through it (crm_customers.edit_contact).
+    senders: {"sms": (send, ready), "email": (send, ready)} - AI Prowler's own
+    send_sms / send_email and their is-it-set-up checks, so an owner or
+    manager can send a group message's ready drafts (crm_bulk.send_ready)."""
+    import crm_customers
     if create_customer is not None:
         crm_sales_tools.CREATE_CUSTOMER = create_customer
+        crm_customers.CREATE = create_customer
+    if update_customer is not None:
+        crm_customers.UPDATE = update_customer
+    if senders:
+        import crm_bulk
+        crm_bulk.SENDERS.update(senders)
     names = []
     if current_user is not None and context_cls is None:
         from mcp.server.fastmcp import Context as context_cls
@@ -636,4 +661,11 @@ def register(mcp, current_user=None, context_cls=None, create_customer=None) -> 
         tool = _role_guard(fn, current_user, context_cls) if current_user is not None else fn
         mcp.tool()(tool)
         names.append(fn.__name__)
+    try:                    # License Research + Change Watch run on their own (COMPLIANCE_AGENTS=off stops them)
+        from compliance import scheduler as compliance_scheduler
+        import crm_bid_scout
+        compliance_scheduler.register_daily("bid_scout", lambda _path: crm_bid_scout.daily(_db()))
+        compliance_scheduler.start_background()
+    except Exception:  # noqa: BLE001 - the agents must never stop the CRM loading
+        pass
     return names

@@ -37,7 +37,7 @@ def state_dir(monkeypatch, tmp_path):
     (tmp_path / "tool_config.json").write_text(json.dumps({
         "schema_version": 1,
         "optional_groups": {m: {"job_tracker": True, "sms_whatsapp": True,
-                                "service_desk": True}
+                                "service_desk": True, "crm": True}      # + the CRM (2026-12-10)
                             for m in ("personal", "server")}}), encoding="utf-8")
     return tmp_path
 
@@ -360,7 +360,7 @@ def test_estimator_group_row_popup_and_save(state_dir, gui, dialogs, monkeypatch
     panel = _panel(gui)
     mode = _mode(panel)
     tools = [n for n in tc.tools_in_category("estimator") if mode in tc.modes_of(n)]
-    assert len(tools) == 121          # -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +3 takeoff parity tools, +4 company assemblies (2026-12-03)
+    assert len(tools) == 134          # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view (2026-12-11), +1 plan_find_views (2026-12-11), +10 bid package tools (2026-12-09), +1 est_compliance_action, +1 est_compliance_review (2026-12-09), -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +3 takeoff parity tools, +4 company assemblies (2026-12-03)
     cat = next(c for c, _t in _categories(mode) if c.key == "estimator")
     cb, count, btn = _row_widgets(panel, cat.label)
     assert btn.cget("text") == "Configure\u2026"

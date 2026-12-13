@@ -218,6 +218,67 @@ def hr_agent_digest_line() -> str:
             if st["pending"] else "")
 
 
+_crm_last = {"scan": None}
+
+
+def crm_agent_tick(tickets_db: str | None, *, edition: str, now: datetime.datetime | None = None,
+                   business: str = "") -> dict:
+    """The CRM agent (CRM spec 9.15; its own database, desk_agent_crm_store.py): copy the shared runner settings, look
+    at the CRM every 5 minutes, start a run when one is due. Only while the CRM tool group is on. Never raises."""
+    did = {}
+    try:
+        from pathlib import Path
+
+        import desk_agent
+        import desk_agent_crm_store
+        import desk_crm_agent
+        if not Path(desk_agent_crm_store.path()).exists():
+            return did                                     # never turned on — nothing to do
+        try:                                               # the CRM switched off = its agent is off (switches kept)
+            import desk_rules
+            import tool_config_store
+            if not tool_config_store.group_enabled("server" if edition == desk_rules.BUSINESS else "personal", "crm"):
+                return did
+        except Exception:  # noqa: BLE001
+            pass
+        s = desk_agent_crm_store.sync_shared(tickets_db)
+        if not s.get("agent_crm_enabled"):
+            return did
+        now = now or datetime.datetime.now().astimezone()
+        adb = desk_agent_crm_store.path()
+        crm_db = desk_crm_agent.crm_db()
+        last = _crm_last["scan"]
+        if last is None or now - last >= JOBS_SCAN_EVERY or now < last:
+            _crm_last["scan"] = now
+            n = desk_crm_agent.scan(adb, crm_db, settings=s, edition=edition, now=now)
+            if n:
+                did["crm_agent_queued"] = n
+        if s.get("agent_provider", "chat_only") != "chat_only" and \
+                not desk_agent.why_not_run(adb, s, edition=edition, now=now):
+            if desk_agent.run_in_background(adb, edition=edition, business=business, jobs_db=crm_db):
+                did["crm_agent_run"] = True
+    except Exception as e:  # noqa: BLE001
+        log.warning("CRM agent tick failed: %s", e)
+    return did
+
+
+def crm_agent_digest_line() -> str:
+    """'🤝 CRM agent: 2 suggestions waiting for your OK …' or ''."""
+    try:
+        from pathlib import Path
+
+        import desk_agent
+        import desk_agent_crm_store
+        p = desk_agent_crm_store.path()
+        if not Path(p).exists() or not desk_agent_crm_store.settings(p).get("agent_crm_enabled"):
+            return ""
+        st = desk_agent.status(p)
+    except Exception:  # noqa: BLE001
+        return ""
+    return (f"🤝 CRM agent: {st['pending']} suggestion(s) waiting for your OK (CRM app → 🤖 Agent)."
+            if st["pending"] else "")
+
+
 def jobs_agent_digest_line() -> str:
     """'🧰 Jobs agent: 2 suggestions waiting for your OK …' or ''."""
     try:
@@ -321,6 +382,7 @@ def run_once(db_path: str, *, edition: str, now: datetime.datetime | None = None
         biz = desk_alerts._call("business", default="") or ""
         did.update(jobs_agent_tick(db_path, edition=edition, now=now, business=biz))
         did.update(hr_agent_tick(db_path, edition=edition, now=now, business=biz))
+        did.update(crm_agent_tick(db_path, edition=edition, now=now, business=biz))
     except Exception as e:  # noqa: BLE001
         log.warning("Jobs agent tick failed: %s", e)
     today = now.date().isoformat()
@@ -338,6 +400,9 @@ def run_once(db_path: str, *, edition: str, now: datetime.datetime | None = None
         hagent = hr_agent_digest_line()
         if hagent:
             text = (text + "\n\n" if text else "") + hagent
+        cagent = crm_agent_digest_line()
+        if cagent:
+            text = (text + "\n\n" if text else "") + cagent
         if text and send_digest:
             try:
                 send_digest(text)
@@ -409,6 +474,7 @@ def start_jobs_agent(get_edition, desk_on, get_tickets_db=None) -> None:
                     tdb = get_tickets_db() if get_tickets_db else None
                     jobs_agent_tick(tdb, edition=get_edition())
                     hr_agent_tick(tdb, edition=get_edition())
+                    crm_agent_tick(tdb, edition=get_edition())
             except Exception as e:  # noqa: BLE001
                 log.warning("Jobs agent timer tick failed: %s", e)
 

@@ -36,7 +36,8 @@ SRC = Path(__file__).resolve().parent
 DST = Path(os.environ.get("AI_PROWLER_INSTALL_DIR", r"C:\Program Files\AI-Prowler"))
 BACKUPS = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "AI-Prowler" / "deploy_backups"
 KEEP_BACKUPS = 5
-EXTRA_FOLDERS = ("estimator", "crm")              # copied whole, in addition to the release list
+EXTRA_FOLDERS = ("estimator", "crm", "compliance")  # copied whole, in addition to the release list
+#   compliance\ (2026-12-09): the shared licenses / permits / bid-screen package the CRM and Estimator import.
 #   crm\ (2026-12-06): the CRM add-on + CRM app (/crm/); its files are on scripts\release.py's list but not
 #   in update_manifest.json until the next release is cut.
 SKIP_PARTS = {"__pycache__", ".git"}

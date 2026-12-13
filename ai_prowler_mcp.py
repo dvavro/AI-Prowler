@@ -816,22 +816,34 @@ async def _crm_signup_serve(path: str, scope, receive, send, _root: str) -> None
         _cs_sys.path.insert(0, _root)
     import crm_signup as _cs
     _method = (scope or {}).get("method", "GET").upper()
-    if path == "/crm/signup":
+    # 2026-12-10 (David, spec 9.14): the company's Request-a-bid page uses the same plumbing:
+    # /crm/request (the page), /crm/request-info, /crm/request-send -> crm\crm_request.py.
+    _req = path.startswith("/crm/request")
+    if _req:
+        import crm_request as _cs_page
+    else:
+        _cs_page = _cs
+    if path in ("/crm/signup", "/crm/request"):
         try:
-            with open(_os_path_join(_root, "signup.html"), "rb") as _f:
+            with open(_os_path_join(_root, "request.html" if _req else "signup.html"), "rb") as _f:
                 await _out(200, _f.read(), b"text/html; charset=utf-8")
         except Exception as _cs_e:
-            _log.error("CRM sign-up page: %s", _cs_e)
+            _log.error("CRM public page %s: %s", path, _cs_e)
             await _out(404, b"Not Found", b"text/plain; charset=utf-8")
         return
-    if path == "/crm/signup-info":
-        try:
-            await _json(200, _cs.page_info(_cs.db_path()))
-        except Exception as _cs_e:
-            _log.error("CRM sign-up info: %s", _cs_e)
-            await _json(200, {"on": False, "business": "", "mode": "lead", "title": "Sign up", "button": "Send"})
+    if _req and path != "/crm/request" and _crm_turned_off():      # the CRM switch is off: no requests taken
+        await _json(200, {"on": False, "business": "", "title": "Request a bid"} if path == "/crm/request-info"
+                    else {"ok": False, "message": "This page isn't taking requests right now."})
         return
-    # /crm/signup-send
+    if path in ("/crm/signup-info", "/crm/request-info"):
+        try:
+            await _json(200, _cs_page.page_info(_cs.db_path()))
+        except Exception as _cs_e:
+            _log.error("CRM public page info %s: %s", path, _cs_e)
+            await _json(200, {"on": False, "business": "", "mode": "lead", "title": "Request a bid" if _req else "Sign up",
+                              "button": "Send"})
+        return
+    # /crm/signup-send or /crm/request-send
     if _method != "POST" or receive is None:
         await _json(405, {"ok": False, "message": "Use the form to sign up."})
         return
@@ -849,9 +861,9 @@ async def _crm_signup_serve(path: str, scope, receive, send, _root: str) -> None
     _visitor = (_hdrs.get("cf-connecting-ip") or _hdrs.get("x-forwarded-for", "").split(",")[0].strip()
                 or ((scope or {}).get("client") or ["?"])[0])
     try:
-        _status, _ans = _cs.handle_json(_body, _visitor)
+        _status, _ans = _cs_page.handle_json(_body, _visitor)
     except Exception as _cs_e:
-        _log.error("CRM sign-up: %s", _cs_e)
+        _log.error("CRM public page send %s: %s", path, _cs_e)
         _status, _ans = 200, {"ok": False, "message": "Something went wrong. Please try again later."}
     _ans.pop("saved", None)
     await _json(_status, _ans)
@@ -862,7 +874,8 @@ def _os_path_join(*a):
     return _opj.path.join(*a)
 
 
-_CRM_SIGNUP_PATHS = frozenset({"/crm/signup", "/crm/signup-info", "/crm/signup-send"})
+_CRM_SIGNUP_PATHS = frozenset({"/crm/signup", "/crm/signup-info", "/crm/signup-send",
+                               "/crm/request", "/crm/request-info", "/crm/request-send"})
 
 
 async def _crm_app_serve(path: str, send, scope=None, receive=None) -> None:
@@ -7217,6 +7230,10 @@ def _append_audit_log(tool_name: str, kwargs: dict, ok: bool, error: str = "") -
         _secret = _AUDIT_SECRET_ARGS.get(tool_name, ())
         safe_kwargs = {k: ("<redacted>" if k in _secret else v)
                        for k, v in kwargs.items() if k != "ctx"}
+        # 2026-12-09: the CRM app's bid site sign-in actions carry a password / API key inside params.
+        if tool_name == "crm_app" and ("login" in str(kwargs.get("action", ""))
+                                       or str(kwargs.get("action", "")) == "bid_site_add"):
+            safe_kwargs["params"] = "<redacted>"
         input_summary = json.dumps(safe_kwargs, default=str)[:200]
         ts = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         line = f"[{ts}] mcp__ai-prowler__{tool_name} ok={ok} input={input_summary}"
@@ -8073,6 +8090,16 @@ def _jobs_agent_wire() -> None:
                                 and not _desk_app_turned_off())
     except Exception as _e:
         _log.warning("Jobs agent not wired (%s).", _e)
+    try:                                   # the CRM agent (CRM spec 9.15): the same senders; its tick runs on that timer
+        import desk_crm_agent as _dca
+
+        def _crm_sms(to, text):
+            if "send_sms" in _USER_DISABLED_TOOLS:
+                return "❌ Texting is switched off."
+            return send_sms(to, text)
+        _dca.install_ops(send_email=lambda to, subject, body: send_email(to, subject, body), send_sms=_crm_sms)
+    except Exception as _e:
+        _log.warning("CRM agent not wired (%s).", _e)
     _hr_agent_wire()
 
 
@@ -8671,6 +8698,43 @@ def jobs_agent(action: str = "status", proposal_id: str = "", edits: str = "", s
                               proposal_id=proposal_id, edits=edits, settings=settings or None,
                               tickets_db=None if _desk_app_turned_off() else _ddb5.default_db_path(),
                               business=_desk_business_name(), jobs_db=_resolve_job_db_path(None))
+
+
+@mcp.tool()
+def crm_agent(action: str = "status", proposal_id: str = "", edits: str = "", settings: str = "",
+              ctx: "Context | None" = None) -> str:
+    """
+    The CRM agent (CRM app → 🤖 Agent): the assistant that answers new leads fast, rates each
+    lead Hot / Maybe / Not for us, follows up quiet leads and deals, asks happy customers for a
+    review, and sums up the lead sources every week (and suggests keep / extend / stop when a
+    source's trial ends). Works with Service Desk and the Jobs app off; needs the CRM switched on.
+    It never buys leads, signs up or in anywhere, sends group messages, changes prices, deals or
+    stages, messages anyone marked Do not contact or who texted STOP, or decides a paid trial
+    on its own. Marketplace leads (Thumbtack, Angi, Yelp…) are drafted for a person to send there.
+
+    action: "status" (default) · "list" (suggestions waiting for a person) · "practice"
+            (practice-mode results) · "approve" / "edit" (edits = JSON like {"body": "…"}) /
+            "reject" / "up" / "down" with proposal_id (like "C12") · "run_now" (owner) ·
+            "settings" (settings + the diagram) · "set" (owner; settings = JSON like
+            {"agent_crm_enabled": true}) · "flow" (redraw the diagram for unsaved choices).
+    Owner or manager only. Read a suggestion back and approve only after a clear yes.
+    Returns JSON.
+
+    Voice examples:
+        "What is the CRM agent waiting on?"           -> list
+        "Approve CRM agent suggestion C4"             -> approve, proposal_id="C4"
+        "Turn on the CRM agent"                       -> set, settings={"agent_crm_enabled": true}
+    """
+    import json as _json_ca
+    import desk_db as _ddb6
+    import desk_tools as _dtools
+    if _crm_turned_off():
+        return _json_ca.dumps({"ok": False, "error": _CRM_OFF_MESSAGE})
+    _jobs_agent_wire()
+    return _dtools.crm_agent(_desk_actor_from_user(_current_user(ctx)), _desk_edition(), action=action,
+                             proposal_id=proposal_id, edits=edits, settings=settings or None,
+                             tickets_db=None if _desk_app_turned_off() else _ddb6.default_db_path(),
+                             business=_desk_business_name())
 
 
 @mcp.tool()
@@ -9982,7 +10046,15 @@ _ESTIMATOR_GUIDE = (
      "      est_get_change_order, est_assign, est_my_work,\n"
     "      est_bom (the materials to order per construction trade, waste included, with supplier and what's\n"
     "      already ordered), est_inspection_review (the Inspector agent's code-checklist review for the job's zip),\n"
-    "      est_tax_review (the Tax collection review of the tax collected per trade for the job's zip).\n"
+    "      est_tax_review (the Tax collection review of the tax collected per trade for the job's zip),\n"
+    "      est_compliance_review (licenses needed and held, and permits needed or exempt, per trade for the job's\n"
+    "      address in any state; no AI; a missing license then blocks approval in est_validate),\n"
+    "      est_compliance_action (subcontract a trade to a licensed sub, add the suggested permit lines, or the\n"
+    "      owner's override of a missing-license block).\n"
+    "    Public bids (Bid Package agent): bid_package_start, bid_package_documents (add the solicitation files the\n"
+    "      person downloaded, then read them into the bid sheet), bid_package_requirements, bid_questions,\n"
+    "      bid_price_schedule, bid_addendum_add, bid_package_checklist, bid_package_fill (the bid form's values from\n"
+    "      the approved estimate), bid_result_record, bid_package_status. Never signs, notarizes or submits.\n"
     "    Prices and history: pricebook_get, pricebook_update, pricebook_import, est_record_actuals,\n"
     "      est_compare_history.\n"
     "    Quotes (bids): bid_generate, bid_preview, bid_send, bid_set_status, bid_list, bid_convert_to_job\n"
@@ -9993,7 +10065,8 @@ _ESTIMATOR_GUIDE = (
     "      plan_get_legends, plan_get_crop, plan_get_rooms_walls, plan_trade_answers, plan_compare_revisions,\n"
     "      plan_processing_queue, plan_publish_to_server, plan_set_design_firm, est_server_compute,\n"
     "      plan_rename_sheets (fix a sheet's number/title/discipline), plan_scale_from_dimension (scale from the\n"
-    "      written dimension nearest a clicked point).\n"
+    "      written dimension nearest a clicked point), plan_find_views (the AI splits a sheet of several drawings\n"
+    "      into views, each with its own scale; notes sheets marked NTS).\n"
     "    Symbols: symbol_detections_list, symbol_detection_review, symbol_find_similar, symbol_library_list,\n"
     "      symbol_define.\n"
     "    Takeoffs and reviews (only approved measurements are priced): takeoff_propose, takeoff_manual,\n"
@@ -10307,6 +10380,7 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
         "      configure_email, send_email, send_alert, send_file,\n"
         "      list_outlook_accounts, send_sms, check_sms_replies,\n"
         "      check_sms_inbox, check_sms_configured, check_email_configured,\n"
+        "      twilio_setup (the Twilio number, texting and phone-assistant setup check and fixes),\n"
         "      send_whatsapp, check_whatsapp_replies,\n"
         "      list_sms_consents, delete_sms_consent\n"
         "    NOTE — multi-account Outlook: if you have Gmail AND Yahoo (or any\n"
@@ -10460,11 +10534,20 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
         "      change made anywhere applies from the next restart. While off these tools show\n"
         "      as DISABLED below and the app answers 'turned off'.\n"
         "\n"
+        # 2026-12-10 (David): the CRM has its own switch now.
+        "  • CRM (customers, sales, marketing — both modes): the crm_ tools (customers and timelines,\n"
+        "      service requests, follow-ups, leads and deals, marketing, lead sources, public bids, licenses)\n"
+        "      and the CRM app at https://<tunnel>/crm/ (its Lead sources tab, the public Request-a-bid page\n"
+        "      /crm/request). OFF on a new install until the owner ticks \"CRM (customers, sales, marketing)\"\n"
+        "      in Settings → MCP Tool Configuration or picks it in the Home page's Setup Center (the same\n"
+        "      switch); an install that already holds CRM data stays on. Applies from the next restart.\n"
+        "\n"
         "  • The agents (virtual assistants; each stage is Off, Suggest or Auto, with a Practice mode):\n"
         "      Service Desk and Booking: desk_agent_status (at a glance), desk_agent_review (list, approve, edit, reject\n"
         "      what waits for a person), desk_agent_run_now (start the self-running agent).\n"
         "      review_booking: website bookings waiting for approval.\n"
         "      jobs_agent: the Jobs app's agent and Route flow. hr_agent: the HR agent (server only).\n"
+        "      crm_agent: the CRM agent (CRM app → 🤖 Agent: answers new leads, follow-ups, reviews).\n"
         "      The code decides what an agent may do, not you: a guardrail holds a step for a person,\n"
         "      and you can't talk it past one. Never approve your own suggestions without the user's OK.\n"
         "\n"
@@ -34451,6 +34534,15 @@ def _run_server_mode(port: int, token: str,
                 await _voice_asgi(scope, receive, send)
                 return
 
+            # ── CRM lead webhooks (2026-12-09; no bearer — a secret in the path, checked by the CRM) ──
+            if path.startswith("/crm-webhook/"):
+                try:
+                    import crm_webhooks
+                    await crm_webhooks.asgi(scope, receive, send)
+                except ImportError:
+                    await _send_text(send, 404, "Not Found")
+                return
+
             # ── SMS / WhatsApp webhooks (no bearer — signed by Twilio) ────────
             if path in ("/sms-webhook", "/whatsapp-webhook") and method == "POST":
                 body_bytes = await _read_body(receive)
@@ -37090,6 +37182,15 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                 await _voice_asgi(scope, receive, send)
                 return
 
+            # CRM lead webhooks (2026-12-09): no bearer token - a secret in the path, checked by the CRM
+            if stype == "http" and path.startswith("/crm-webhook/"):
+                try:
+                    import crm_webhooks
+                    await crm_webhooks.asgi(scope, receive, send)
+                except ImportError:
+                    await oauth_only_app(scope, receive, send)      # 404
+                return
+
             # OAuth / health — no auth required
             if path in _OAUTH_PATHS or path.startswith("/authorize"):
                 _log.debug("ROUTE -> oauth_only_app  (%s)", path)
@@ -38337,6 +38438,18 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
 # crm_app, the CRM phone screens' JSON entry point (CRM\crm_pwa_api.py), with
 # the same owner/manager/staff check. Empty when the CRM did not load.
 _CRM_PWA_TOOLS = frozenset()
+_CRM_CORE_TOOL = "crm_list_customers"
+_CRM_OFF_MESSAGE = ("The CRM is turned off on this AI-Prowler - the owner can turn it on in the Home page's Setup "
+                    "AI-Prowler (Change my choices) or in Settings → MCP Tool Configuration (CRM), then restart.")
+
+
+def _crm_turned_off(disabled=None) -> bool:
+    """True when the owner has the CRM off: its core read tool is disabled (normally by unticking the
+    "CRM (customers, sales, marketing)" group). Same rule as _jobs_app_turned_off(). 2026-12-10."""
+    _off = _USER_DISABLED_TOOLS if disabled is None else disabled
+    return _CRM_CORE_TOOL in _off
+
+
 try:
     _here = os.path.dirname(os.path.abspath(__file__))
     for _crm_dir in (os.path.join(_here, "crm"), os.path.join(os.path.dirname(_here), "crm")):   # folder is lower-case "crm" (2026-12-06)
@@ -38348,12 +38461,37 @@ try:
     # from the logged-in user, same as the job tools). Personal mode: no change.
     # create_customer: CRM Sales turns a lead into a customer with the normal
     # CUST-#### numbering (only after the CRM's own role check has passed).
-    crm_mcp_tools.register(mcp, current_user=_current_user, context_cls=Context,
-                           create_customer=lambda _crm_fields: create_customer(_crm_fields))
-    _log.info("CRM add-on: registered %d crm_ tools", len(crm_mcp_tools.TOOLS))
+    # senders (2026-12-08): an owner or manager can send a group message's ready
+    # drafts from the CRM (Send button / crm_campaign send_now) through the same
+    # send_sms / send_email everyone else uses — signature, STOP line and the
+    # SMS log included. Only reached after the CRM's own role check.
+    # update_customer (2026-12-08): the CRM app's name/phone/email/address edits go
+    # through the Jobs app's own Customers update, with its edit-conflict check.
+    # 2026-12-10 (David): with the CRM switched off nothing is registered and its agents (Bid Scout,
+    # license research) don't start - "off stops the tools, the screens and the automatic work".
+    if _crm_turned_off():
+        _log.info("CRM add-on: the CRM is switched off - no crm_ tools, the CRM app says it's off.")
+    else:
+        crm_mcp_tools.register(mcp, current_user=_current_user, context_cls=Context,
+                               create_customer=lambda _crm_fields: create_customer(_crm_fields),
+                               senders={
+                                   "sms": (lambda _to, _text: send_sms(_to, _text),
+                                           lambda: check_sms_configured().startswith("✅")),
+                                   "email": (lambda _to, _subj, _body: send_email(_to, _subj, _body),
+                                             lambda: check_email_configured().startswith("✅")),
+                               },
+                               update_customer=lambda _cid, _upd, _ver: update_job_spreadsheet(
+                                   _cid, _upd, id_column="CustomerID (CUST-####)", sheet_name="Customers",
+                                   expected_version=(_ver if _ver else -1)))
+        _log.info("CRM add-on: registered %d crm_ tools", len(crm_mcp_tools.TOOLS))
     try:
         import crm_pwa_api
         crm_app = crm_mcp_tools._role_guard(crm_pwa_api.crm_app, _current_user, Context)
+        if _crm_turned_off():
+            # 2026-12-10 (David): the CRM switch (Settings → MCP Tool Configuration "CRM", or the Setup
+            # Center) is off - the crm_ tools were not registered above, and the CRM app says so.
+            def crm_app(*_a, **_k):
+                return json.dumps({"ok": False, "error": _CRM_OFF_MESSAGE})
         _CRM_PWA_TOOLS = frozenset({"crm_app"})
     except Exception as _crm_pwa_exc:
         _log.warning("CRM add-on: phone screens not loaded (non-fatal): %s", _crm_pwa_exc)

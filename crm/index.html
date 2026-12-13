@@ -571,7 +571,7 @@ textarea::placeholder{color:#c0c6d8}
   <p class="auth-sub" id="authSub">Enter your Bearer Token from AI-Prowler Settings &rarr; Remote Access.</p>
   <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none">
   <div class="auth-input-wrap">
-    <input id="authCode" class="auth-input" type="password" placeholder="Password" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
+    <input id="authCode" class="auth-input" type="password" placeholder="Your token" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
     <button type="button" id="authEyeBtn" data-testid="auth-eye" class="auth-eye-btn" onclick="toggleAuthPasswordVisibility()" aria-label="Show password" tabindex="-1">&#x1F441;&#xFE0F;</button>
   </div>
   <button class="auth-btn" data-testid="auth-unlock" onclick="doAuth()">&#x1F513; Unlock</button>
@@ -688,7 +688,7 @@ function showAuthError(msg) {
 async function doAuth() {
   const entered = document.getElementById('authCode').value.trim();
   clearAuthError();
-  if (!entered) { showAuthError('Please enter your password.'); return; }
+  if (!entered) { showAuthError('Please enter your token.'); return; }
   if (!state.serverMode && !BEARER_TOKEN) await loadBearerToken();
   if (state.serverMode) {
     const enteredName = document.getElementById('authName').value.trim();
@@ -723,7 +723,7 @@ async function doAuth() {
     verified = vres.ok;
   } catch (e) { showAuthError('Could not reach the server. Check your connection and try again.'); return; }
   if (!verified) {
-    showAuthError('Incorrect password. Check your Bearer Token in AI-Prowler Settings.');
+    showAuthError('That token isn\'t right. Copy it again from AI-Prowler Settings, Remote Access.');
     document.getElementById('authCode').value = '';
     return;
   }
@@ -1001,11 +1001,30 @@ function _refreshForUpdate() { window.location.reload(); }
 #crmSheet .crm-li svg{width:18px;height:18px;color:var(--cyan);flex:none}
 #crmSheet .crm-li span{flex:1}
 #crmSheet .crm-li small{display:block;color:var(--muted);font-size:12px}
+/* 2026-12-08: buttons in a .crm-row on a screen card (Get started's Save was unstyled) */
+#screen-crm .crm-row{display:flex;gap:8px;margin-top:10px}
+#screen-crm .crm-row button{flex:1;min-height:42px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:14px;cursor:pointer}
+#screen-crm .crm-row .crm-go{background:var(--cyan);border-color:var(--cyan);color:#07080f;font-weight:700}
+#screen-crm .crm-tl small.crm-tl-d{color:var(--text);opacity:.75;font-size:12px;white-space:pre-wrap}
+#crmSheet .crm-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#crmSheet .crm-dup{border:1px solid var(--amber);border-radius:12px;padding:10px;margin-top:10px}
+/* The CRM's own "How the CRM works" guide reuses the Jobs app's wizard look (.wiz-*) */
+#crmWizard{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:980;display:none;align-items:flex-end;justify-content:center}
+#crmWizard.open{display:flex}
+#crmWizard .crm-wiz-sheet{width:100%;max-width:560px;max-height:88vh;overflow-y:auto;background:var(--surface);border:1px solid var(--border);border-radius:22px 22px 0 0;padding:14px 18px calc(18px + env(safe-area-inset-bottom));color:var(--text);font-family:Inter,system-ui,sans-serif}
+@media(min-width:700px){#crmWizard{align-items:center}#crmWizard .crm-wiz-sheet{border-radius:22px}}
 @media(prefers-reduced-motion:reduce){#crmSheet{transition:none}}
 </style>
 <button id="crmFab" type="button" aria-label="Add to the CRM" data-testid="crm-fab" onclick="crmOpenAdd()">+</button>
 <div id="crmSheetBg" onclick="crmCloseSheet()"></div>
 <div id="crmSheet" role="dialog" aria-modal="true" aria-label="CRM" data-testid="crm-sheet"></div>
+<!-- "How the CRM works" guide (2026-12-08). Opens only from the 🧙 button at the top of the CRM,
+     never by itself - same as the Jobs app's getting-started wizard. -->
+<div id="crmWizard" role="dialog" aria-modal="true" aria-label="How the CRM works" data-testid="crm-wizard" onclick="crmWizClose(event)">
+  <div class="crm-wiz-sheet"><div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+    <span class="wiz-step-tag" id="crmWizTag">STEP 1</span><div class="wiz-rail" id="crmWizRail"></div>
+    <button type="button" class="btn-ghost" style="width:auto;padding:6px 10px;border:none;font-size:18px;line-height:1;background:none;color:var(--text);cursor:pointer" onclick="crmWizClose()" aria-label="Close">&times;</button></div>
+    <div id="crmWizBody"></div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="crm-i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
 <symbol id="crm-i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
@@ -1074,8 +1093,18 @@ async function crmApi(action, params) {
   var raw = await mcpCall('crm_app', { action: action, params: params || {}, user: state.userName || '' });
   var out;
   try { out = JSON.parse(raw); } catch (e) { throw new Error(String(raw || 'The CRM did not answer.')); }
-  if (!out.ok) throw new Error(out.error || 'The CRM could not do that.');
+  if (!out.ok) {
+    var err = new Error(out.error || 'The CRM could not do that.');
+    err.conflict = !!out.conflict;
+    throw err;
+  }
   return out.data;
+}
+// 2026-12-08: someone else saved the same record first. Nothing was saved; close the form and
+// reload so the user sees the other person's change before making theirs.
+function _crmConflict(e) {
+  if (!e || !e.conflict) return false;
+  showToast(e.message, 'error'); crmCloseSheet(); crmLoad(); return true;
 }
 
 function crmAllowed() {
@@ -1097,8 +1126,9 @@ function crmShow(view, opts) {
   opts = opts || {};
   CRM.view = view;
   CRM.opts = opts;
-  if (['home', 'today', 'messages', 'calendar', 'customers', 'sales', 'marketing', 'requests', 'reports', 'settings'].indexOf(view) >= 0) { CRM.tab = view; CRM.cust = null; }
-  if (view === 'customer') { CRM.cust = opts.id; CRM.custName = opts.name || ''; }
+  if (['home', 'today', 'messages', 'calendar', 'customers', 'sales', 'bids', 'sources', 'marketing', 'requests', 'reports', 'agent', 'settings'].indexOf(view) >= 0) { CRM.tab = view; CRM.cust = null; }
+  if (view !== 'agent' && typeof CRCAG !== 'undefined') clearInterval(CRCAG.timer);
+  if (view === 'customer') { CRM.cust = opts.id; CRM.custName = opts.name || ''; CRM.tlKind = opts.tl || ''; }
   crmLoad();
   var el = document.getElementById('screen-crm');
   if (el && el.scrollIntoView) window.scrollTo(0, 0);
@@ -1108,9 +1138,16 @@ function _crmFrame(inner) {
   var name = (state.userName || state.ownerName || '').trim();
   var first = name ? name.split(/\s+/)[0] : '';
   var bell = (CRM.data.home && CRM.data.home.counts) ? CRM.data.home.counts.today : 0;
-  var tabs = [['home', 'Home'], ['today', 'Today'], ['messages', 'Messages'], ['calendar', 'Calendar'], ['customers', 'Customers'], ['sales', 'Sales'], ['marketing', 'Marketing'], ['requests', 'Requests'], ['reports', 'Reports'], ['settings', 'Settings']];
+  // 2026-12-09 (David): Public bids is a tab of its own, after Sales.
+  var tabs = [['home', 'Home'], ['today', 'Today'], ['messages', 'Messages'], ['calendar', 'Calendar'], ['customers', 'Customers'], ['sales', 'Sales'], ['bids', 'Public bids'], ['sources', 'Lead sources'], ['marketing', 'Marketing'], ['requests', 'Requests'], ['reports', 'Reports'], ['settings', 'Settings']];
+  // 2026-12-10 (spec 9.15): the CRM agent's tab, for owners and managers, before Settings.
+  if (typeof crgCanManage === 'function' && crgCanManage()) tabs.splice(tabs.length - 1, 0, ['agent', '🤖 Agent']);
+  // On the Public bids tab the 🧙 opens "How public bids work"; everywhere else "How the CRM works".
+  var wizHelp = CRM.tab === 'bids' && CRM.view === 'bids' ? 'How public bids work' : 'How the CRM works';
   return '<div class="crm-top"><div class="crm-hi"><small>' + (first ? 'Welcome back, ' + _crmEsc(first) + '!' : 'Welcome back!') +
     '</small><b>' + _crmEsc(CRM.view === 'customer' ? 'Customer' : ((tabs.filter(function (t) { return t[0] === CRM.tab; })[0] || [0, 'Customers'])[1])) + '</b></div>' +
+    '<button class="wizard-trigger" type="button" data-testid="crm-wizard-btn" title="' + wizHelp + '" aria-label="' + wizHelp + '" ' +
+    'onclick="crmWizOpen(' + (wizHelp === 'How public bids work' ? "'bids'" : '') + ')">🧙</button>' +
     '<button class="crm-ib" type="button" aria-label="Search customers" onclick="crmShow(\'customers\');setTimeout(function(){var i=document.getElementById(\'crmSearch\');if(i)i.focus()},60)">' + _crmI('search') + '</button>' +
     '<button class="crm-ib" type="button" aria-label="Today list" data-testid="crm-bell" onclick="crmShow(\'today\')">' + _crmI('bell') +
     (bell ? '<i>' + (bell > 99 ? '99+' : bell) + '</i>' : '') + '</button>' +
@@ -1178,7 +1215,9 @@ async function crmLoad() {
       try { cn = await crmApi('connections'); } catch (cnErr) { cn = null; }
       var dm = null;
       try { dm = await crmApi('demo'); } catch (dmErr) { dm = null; }
-      if (CRM.view === v) _crmRender(_crmConnections(cn) + _crmDemoCard(dm) + _crmSettings(s));
+      var tr = null;
+      try { tr = await crmApi('trades'); } catch (trErr) { tr = null; }
+      if (CRM.view === v) _crmRender(_crmConnections(cn) + _crmTradesCard(tr) + _crmDemoCard(dm) + _crmSettings(s));
     }
   } catch (e) {
     _crmRender('<div class="crm-empty">' + _crmEsc(e.message) + '</div>' +
@@ -1292,6 +1331,9 @@ async function crgLeadMsgMake() {
 
 // ── Today ──
 function _crmItem(it) {
+  if (['reply', 'campaign', 'step', 'plan'].indexOf(it.type) >= 0) return _crmItemMore(it);
+  if (['bid', 'bid_due', 'bid_manual', 'bid_mailbox', 'bid_signup'].indexOf(it.type) >= 0) return _crmItemBid(it);
+  if (it.type === 'source_trial') return _crmItemTrial(it);
   var isF = it.type === 'followup';
   var title = isF ? _crmKind(it.kind) + (it.note ? ': ' + it.note : '') : it.title;
   var sub = (it.name || it.customer_id || '') + (isF ? '' : ' · ' + (it.priority || ''));
@@ -1310,6 +1352,63 @@ function _crmItem(it) {
     h += '<div class="crm-btns"><button type="button" class="crm-go" onclick="crmRequestSheet(' + Number(it.id) + ')">Update</button></div>';
   }
   return h + '</div>';
+}
+// 2026-12-09: public bids on Today - a new or changed bid, a bid due soon, a bid site to check by hand.
+// A bid opens its sheet (Go after it, Open the bid package); a bid site opens its page.
+function _crmItemBid(it) {
+  var site = it.type === 'bid_manual' || (it.type === 'bid_signup' && Number(it.id) > 0), mbx = it.type === 'bid_mailbox';
+  var open = mbx ? 'crgBidEmailOpen()' : (it.type === 'bid_signup' && !(Number(it.id) > 0)) ? "crmShow('bids')" :
+    site ? (/^https?:\/\//i.test(it.note || '') ? 'crgOpenPackage(' + _crmJs(it.note) + ')' : '') : 'crgBidSheet(' + Number(it.id) + ')';
+  var cls = it.overdue ? 'red' : (it.type === 'bid_due' ? 'amber' : '');
+  return '<div class="crm-ev" data-testid="crm-item" data-type="' + _crmEsc(it.type) + '"><div class="crm-ev-row" onclick="' + open + '">' +
+    _crmI('rule') + '<b>' + _crmEsc(it.title) + '<small>' + _crmEsc(site ? '' : (it.note || '')) + '</small></b>' +
+    '<span class="crm-chip ' + cls + '">' + _crmEsc(it.label) + '</span><small>' + (it.due ? 'Due ' + _crmEsc(_crmWhen(it.due)) : '') + '</small></div>' +
+    '<div class="crm-btns">' + (open ? '<button type="button" class="crm-go" onclick="' + open + '">' + (site ? 'Open the site' : mbx ? 'Set up' : 'Open') + '</button>' : '') +
+    '</div></div>';
+}
+// 2026-12-10: a lead source trial ending (spec 9.14) - Keep / Extend 2 weeks / Stop right on the card.
+function _crmItemTrial(it) {
+  var mg = typeof crgCanManage === 'function' && crgCanManage();
+  var k = _crmJs(it.id), h = '<div class="crm-ev" data-testid="crm-item" data-type="source_trial"><div class="crm-ev-row" onclick="crlsOpen(' + k + ')">' +
+    _crmI('rule') + '<b>' + _crmEsc(it.title) + '<small>' + _crmEsc(it.note || '') + '</small></b>' +
+    '<span class="crm-chip ' + (it.overdue ? 'red' : 'amber') + '">' + _crmEsc(it.label) + '</span><small>' + (it.due ? 'Ends ' + _crmEsc(_crmWhen(it.due)) : '') + '</small></div><div class="crm-btns">';
+  if (mg) {
+    h += '<button type="button" class="crm-go" data-testid="crls-today-keep" onclick="crlsTrial(' + k + ',\'keep\')">Keep it</button>' +
+      '<button type="button" onclick="crlsTrial(' + k + ',\'extend\',14)">2 more weeks</button>' +
+      '<button type="button" onclick="crlsTrial(' + k + ',\'stop\')">Stop</button>';
+  } else {
+    h += '<button type="button" class="crm-go" onclick="crlsOpen(' + k + ')">Open</button>';
+  }
+  return h + '</div></div>';
+}
+// 2026-12-08: the rest of Today - customers waiting for a reply, group messages to send,
+// marketing steps and plans waiting for approval - so Home, the bell and Today agree.
+function _crmItemMore(it) {
+  var icon = { reply: 'msg', campaign: 'cal', step: 'cal', plan: 'rule' }[it.type];
+  var cls = it.overdue ? 'red' : (it.type === 'reply' || it.type === 'plan' ? 'amber' : '');
+  var sub = it.type === 'reply' ? (it.name || '') : (it.note || '');
+  var when = it.type === 'reply' ? 'Since ' + _crmWhen(it.due) : (it.due ? (it.overdue ? 'Was due ' : 'Due ') + _crmWhen(it.due) : '');
+  var open = it.type === 'reply' ? "crmShow('customer',{id:" + _crmJs(it.customer_id) + ",tl:'msg'})"
+           : it.type === 'campaign' ? "crmShow('campaign',{id:" + Number(it.id) + "})"
+           : "crmShow('plan',{id:" + Number(it.type === 'step' ? it.plan_id : it.id) + "})";
+  var h = '<div class="crm-ev" data-testid="crm-item" data-type="' + _crmEsc(it.type) + '"><div class="crm-ev-row" onclick="' + open + '">' +
+    _crmI(icon) + '<b>' + _crmEsc(it.title) + '<small>' + _crmEsc(sub) + '</small></b>' +
+    '<span class="crm-chip ' + cls + '">' + _crmEsc(it.label) + '</span><small>' + _crmEsc(when) + '</small></div><div class="crm-btns">';
+  if (it.type === 'reply') {
+    h += '<button type="button" class="crm-go" onclick="crmShow(\'customer\',{id:' + _crmJs(it.customer_id) + ',tl:\'msg\'});setTimeout(function(){crmForm(\'draft\')},400)">Reply</button>' +
+      '<button type="button" data-testid="crm-no-reply" onclick="crmReplyDone(' + _crmJs(it.customer_id) + ')">No reply needed</button>';
+  } else if (it.type === 'step' && typeof crgCanManage === 'function' && crgCanManage()) {
+    h += '<button type="button" class="crm-go" onclick="' + open + '">Open plan</button>' +
+      '<button type="button" onclick="_crgDo(\'step_update\',{step_id:' + Number(it.id) + ',status:\'done\'},function(){crmLoad()})">Done</button>';
+  } else {
+    h += '<button type="button" class="crm-go" onclick="' + open + '">Open</button>';
+  }
+  return h + '</div></div>';
+}
+async function crmReplyDone(cid) {
+  try { var r = await crmApi('reply_done', { customer_id: cid }); showToast(r.message, 'success'); }
+  catch (e) { showToast(e.message, 'error'); }
+  crmLoad();
 }
 function _crmToday(t) {
   var items = t.items || [], un = t.unmatched || [];
@@ -1367,17 +1466,21 @@ function crmTagInput(v) {
 function _crmCustRows(rows) {
   if (!rows || !rows.length) return '<div class="crm-empty">No customers match.</div>';
   return '<div class="crm-list">' + rows.map(function (r) {
+    // 2026-12-08: phone, town and last contact under the name (the ID only when there is nothing else),
+    // plus the health badge when it isn't Good.
+    var bits = [r.phone, r.city, r.last_contact_at ? 'last contact ' + _crmWhen(r.last_contact_at) : '', (r.tags || []).filter(function (t) { return t.indexOf('source:') !== 0; }).join(', ')].filter(Boolean);
+    if (!bits.length) bits = [r.email || r.customer_id];
+    var hl = r.health_score && r.health_score !== 'Good' ? '<span class="crm-tag ' + _crmTagCls(r.health_score) + '" style="margin:0 0 0 4px">' + _crmEsc(r.health_score) + '</span>' : '';
     return '<button class="crm-li" type="button" onclick="crmShow(\'customer\',{id:' + _crmJs(r.customer_id) + '})">' +
       _crmAv(r.display_name, r.customer_id) + '<span>' + _crmEsc(r.display_name) + '<small>' +
-      _crmEsc([r.phone || r.email || r.customer_id,
-               r.last_contact_at ? 'last contact ' + _crmWhen(r.last_contact_at) : '',
-               (r.tags || []).join(', ')].filter(Boolean).join(' · ')) +
-      '</small></span><em><span class="crm-tag ' + _crmTagCls(r.crm_status) + '" style="margin:0">' + _crmEsc(r.crm_status) + '</span></em></button>';
+      _crmEsc(bits.join(' · ')) +
+      '</small></span><em><span class="crm-tag ' + _crmTagCls(r.crm_status) + '" style="margin:0">' + _crmEsc(r.crm_status) + '</span>' + hl + '</em></button>';
   }).join('') + '</div>';
 }
 function _crmCustomers(rows) {
   var sts = ['', 'Active', 'Lead', 'At risk', 'Inactive', 'Do not contact'];
-  return '<div class="crm-search">' + _crmI('search') +
+  return '<div class="crm-btns" style="margin:0 0 10px"><button type="button" class="crm-go" data-testid="crm-new-customer" onclick="crmNewCustomer()">+ New customer</button></div>' +
+    '<div class="crm-search">' + _crmI('search') +
     '<input id="crmSearch" type="search" placeholder="Name, phone, email or ID" aria-label="Search customers" value="' + _crmEsc(CRM.search) +
     '" oninput="crmSearchInput(this.value)"></div>' +
     '<div class="crm-search"><input id="crmTag" type="search" placeholder="Filter by tag (for example vip)" aria-label="Filter customers by tag" value="' +
@@ -1385,7 +1488,7 @@ function _crmCustomers(rows) {
     '<div class="crm-seg">' + sts.map(function (s) {
       return '<button type="button" aria-pressed="' + (CRM.status === s) + '" onclick="CRM.status=\'' + s + '\';crmLoad()">' + (s || 'All') + '</button>';
     }).join('') + '</div><div id="crmCustList">' + _crmCustRows(rows) + '</div>' +
-    '<p class="crm-note">New customers are added in Jobs or the Database tab.</p>';
+    '<p class="crm-note">Customers you add here go into the Jobs app\'s customer list too. It\'s one list.</p>';
 }
 
 // ── Customer ──
@@ -1407,7 +1510,8 @@ function _crmCustomer(d) {
     '<button class="crm-act" type="button" onclick="crmForm(\'followup\')"><i>' + _crmI('clock') + '</i>Follow-up</button>' +
     '<button class="crm-act" type="button" onclick="crmForm(\'request\')"><i>' + _crmI('tool') + '</i>Request</button></div>';
   h += '<div class="crm-btns" style="margin:0 0 12px">' +
-    '<button type="button" data-testid="crm-edit-customer" onclick="crmEditCustomer()">✏️ Edit details</button>' +
+    '<button type="button" data-testid="crm-edit-contact" onclick="crmEditContact()">✏️ Name, phone, address</button>' +
+    '<button type="button" data-testid="crm-edit-customer" onclick="crmEditCustomer()">🏷️ Status, tags, notes</button>' +
     '<button type="button" data-testid="crm-add-contact" onclick="crmAddContact()">👥 Add contact</button>' +
     '<button type="button" onclick="crmForm(\'call\')">📞 Log call</button></div>';
   h += '<div class="crm-kv"><div><b>' + _crmMoney(s.lifetime_value) + '</b><span>Paid to date</span></div>' +
@@ -1440,10 +1544,19 @@ function _crmCustomer(d) {
     }).join('') + '</div>';
   }
   var ev = d.events || [];
-  h += '<div class="crm-card"><div class="crm-hd"><b>Timeline</b></div>';
-  h += ev.length ? '<ul class="crm-tl">' + ev.map(function (e) {
-    return '<li><i></i><span>' + _crmEsc(e.title) + (e.detail ? ' - ' + _crmEsc(e.detail) : '') + '<small>' + _crmEsc(_crmWhen(e.when)) + '</small></span></li>';
-  }).join('') + '</ul>' : '<div class="crm-empty">No history yet.</div>';
+  // 2026-12-08: filter the timeline (Messages opens it on "Messages"); the detail goes on its own line,
+  // and an item with no date says so instead of showing nothing.
+  var tk = CRM.tlKind || '';
+  var kinds = [['', 'All'], ['msg', 'Messages'], ['note', 'Notes'], ['money', 'Jobs and money'], ['request', 'Requests']];
+  var shown = tk ? ev.filter(function (e) { return (e.group || e.kind) === tk; }) : ev;
+  h += '<div class="crm-card" id="crmTimeline"><div class="crm-hd"><b>Timeline</b></div>' +
+    '<div class="crm-seg" data-testid="crm-tl-filter">' + kinds.map(function (k) {
+      return '<button type="button" aria-pressed="' + (tk === k[0]) + '" onclick="CRM.tlKind=\'' + k[0] + '\';_crmRender(_crmCustomer(CRM.data.customer))">' + k[1] + '</button>';
+    }).join('') + '</div>';
+  h += shown.length ? '<ul class="crm-tl">' + shown.map(function (e) {
+    return '<li><i></i><span>' + _crmEsc(e.title) + (e.detail ? '<small class="crm-tl-d">' + _crmEsc(e.detail) + '</small>' : '') +
+      '<small>' + _crmEsc(e.when ? _crmWhen(e.when) : 'No date') + '</small></span></li>';
+  }).join('') + '</ul>' : '<div class="crm-empty">' + (ev.length ? 'Nothing of this kind yet.' : 'No history yet.') + '</div>';
   h += '</div>';
   if (c.notes) h += '<div class="crm-card"><div class="crm-hd"><b>Notes</b></div><div style="font-size:13px;white-space:pre-wrap">' + _crmEsc(c.notes) + '</div></div>';
   return h;
@@ -1455,7 +1568,7 @@ function crmEditCustomer() {
   var c = p.crm || {};
   var sts = ['Lead', 'Active', 'Inactive', 'At risk', 'Do not contact'];
   _crmSheet('<h3>Edit customer details</h3><p class="crm-sub">For ' + _crmEsc(p.display_name) +
-    '. Name, phone and email stay in Jobs.</p>' +
+    '. To change the name, phone or address, use "Name, phone, address".</p>' +
     '<label for="crmEditStatus">Status</label><select id="crmEditStatus">' + sts.map(function (s) {
       return '<option value="' + _crmEsc(s) + '"' + (c.crm_status === s ? ' selected' : '') + '>' + _crmEsc(s) + '</option>';
     }).join('') + '</select>' +
@@ -1470,16 +1583,18 @@ function crmEditCustomer() {
     '<button type="button" class="crm-go" data-testid="crm-edit-save" onclick="crmSaveCustomer()">Save</button></div>');
 }
 async function crmSaveCustomer() {
+  var p = CRM.data.customer && CRM.data.customer.profile;
   try {
     var r = await crmApi('profile_update', {
       customer_id: CRM.cust, status: document.getElementById('crmEditStatus').value,
       tags: document.getElementById('crmEditTags').value,
       preferred_contact: document.getElementById('crmEditPref').value,
       best_time: document.getElementById('crmEditBest').value,
-      notes: document.getElementById('crmEditNotes').value
+      notes: document.getElementById('crmEditNotes').value,
+      version: (p && p.crm && p.crm.version) || 0
     });
     showToast(r.message, 'success'); crmCloseSheet(); crmLoad();
-  } catch (e) { showToast(e.message, 'error'); }
+  } catch (e) { if (!_crmConflict(e)) showToast(e.message, 'error'); }
 }
 function crmAddContact() {
   var p = CRM.data.customer && CRM.data.customer.profile;
@@ -1503,6 +1618,185 @@ async function crmSaveContact() {
     });
     showToast(r.message, 'success'); crmCloseSheet(); crmLoad();
   } catch (e) { showToast(e.message, 'error'); }
+}
+
+// ── Add a customer / change name, phone, address (2026-12-08) ──
+// One customer list: these go through the Jobs app's own create_customer and Customers update
+// (crm_customers.py), so the customer is in the Jobs app at once. A look-alike (same phone, email
+// or name) is shown first with "Open them" or "Add anyway".
+var _CRM_NC = [['first_name', 'First name', 'text'], ['last_name', 'Last name', 'text'], ['company_name', 'Company (optional)', 'text'],
+               ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['street_address', 'Street address', 'text'],
+               ['city', 'City', 'text'], ['state', 'State', 'text'], ['zip', 'ZIP', 'text'],
+               ['gate_code_notes', 'Gate code / access notes (optional)', 'text']];
+function _crmNcInputs(v, prefix) {
+  v = v || {};
+  var one = function (f) {
+    return '<div><label for="' + prefix + f[0] + '">' + _crmEsc(f[1]) + '</label><input id="' + prefix + f[0] + '" data-testid="' + prefix + f[0] +
+      '" type="' + f[2] + '" value="' + _crmEsc(v[f[0]] || '') + '"' + (f[2] === 'tel' ? ' inputmode="tel"' : '') + '></div>';
+  };
+  return '<div class="crm-two">' + one(_CRM_NC[0]) + one(_CRM_NC[1]) + '</div>' + one(_CRM_NC[2]) +
+    '<div class="crm-two">' + one(_CRM_NC[3]) + one(_CRM_NC[4]) + '</div>' + one(_CRM_NC[5]) +
+    '<div class="crm-two">' + one(_CRM_NC[6]) + '<div class="crm-two">' + one(_CRM_NC[7]) + one(_CRM_NC[8]) + '</div></div>' +
+    '<label>Type</label><div class="crm-quick" id="' + prefix + 'type">' + [['residential', 'Home'], ['commercial', 'Business']].map(function (t) {
+      var on = String(v.customer_type || '').toLowerCase().indexOf(t[0]) === 0;
+      return '<button type="button" aria-pressed="' + on + '" data-w="' + t[0] + '" onclick="crmQuick(this)">' + t[1] + '</button>';
+    }).join('') + '</div>' + one(_CRM_NC[9]);
+}
+function _crmNcRead(prefix) {
+  var out = {};
+  _CRM_NC.forEach(function (f) { var el = document.getElementById(prefix + f[0]); if (el) out[f[0]] = el.value.trim(); });
+  out.customer_type = _crmQuickVal(prefix + 'type');
+  return out;
+}
+function crmNewCustomer(v) {
+  v = v || CRM._nc || {};
+  _crmSheet('<h3>New customer</h3><p class="crm-sub">They go into the Jobs app\'s customer list too, with the next customer number.</p>' +
+    '<label>Are they booking a job, or just asking?</label><div class="crm-quick" id="ncKind">' +
+    '<button type="button" aria-pressed="' + (v.kind !== 'lead') + '" data-w="customer" data-testid="nc-kind-customer" onclick="crmQuick(this)">Booking: a customer</button>' +
+    '<button type="button" aria-pressed="' + (v.kind === 'lead') + '" data-w="lead" data-testid="nc-kind-lead" onclick="crmQuick(this)">Just asking: a lead</button></div>' +
+    _crmNcInputs(v, 'nc_') +
+    '<label for="ncSource">How did they find you? (optional)</label><select id="ncSource" data-testid="nc-source"><option value="">Not sure</option>' +
+    ['referral', 'google', 'website', 'facebook', 'flyer', 'yard sign', 'repeat', 'other'].map(function (s) {
+      return '<option value="' + s + '"' + (v.source === s ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>';
+    }).join('') + '</select>' +
+    '<label for="ncTags">Tags (optional, comma separated)</label><input id="ncTags" type="text" value="' + _crmEsc(v.tags || '') + '" placeholder="e.g. vip, monthly">' +
+    '<label for="ncNotes">Notes (optional)</label><textarea id="ncNotes">' + _crmEsc(v.notes || '') + '</textarea>' +
+    '<div class="crm-row"><button type="button" onclick="CRM._nc=null;crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="nc-save" onclick="crmSaveNewCustomer(false)">Add</button></div>');
+}
+function _crmNcCollect() {
+  var v = _crmNcRead('nc_');
+  v.kind = _crmQuickVal('ncKind') || 'customer';
+  v.source = (document.getElementById('ncSource') || {}).value || '';
+  v.tags = (document.getElementById('ncTags') || {}).value || '';
+  v.notes = (document.getElementById('ncNotes') || {}).value || '';
+  return v;
+}
+async function crmSaveNewCustomer(force) {
+  var v = force ? (CRM._nc || {}) : _crmNcCollect();
+  CRM._nc = v;
+  if (!v.first_name && !v.last_name && !v.company_name) { showToast('Add a name or a company name.', 'error'); return; }
+  try {
+    var r;
+    if (v.kind === 'lead') {
+      r = await crmApi('lead_create', { name: [v.first_name, v.last_name].filter(Boolean).join(' ') || v.company_name,
+        company: v.company_name, phone: v.phone, email: v.email, source: v.source, notes: v.notes });
+      showToast(r.message || 'Lead added.', 'success'); CRM._nc = null; crmCloseSheet(); crmShow('sales'); return;
+    }
+    var p = { tags: v.tags, source: v.source, notes: v.notes, force: !!force };
+    _CRM_NC.forEach(function (f) { p[f[0]] = v[f[0]] || ''; });
+    p.customer_type = v.customer_type || '';
+    r = await crmApi('customer_new', p);
+    if (r.duplicates && r.duplicates.length) { _crmDupSheet(r, 'new'); return; }
+    showToast(r.message, 'success'); CRM._nc = null; crmCloseSheet();
+    crmShow('customer', { id: r.customer_id });
+  } catch (e) { showToast(e.message, 'error'); }
+}
+function _crmDupSheet(r, mode) {
+  CRM._dups = r.duplicates || [];
+  _crmSheet('<h3>' + (mode === 'new' ? 'Already a customer?' : 'Someone else has that') + '</h3><p class="crm-sub">' + _crmEsc(r.message || '') + '</p>' +
+    CRM._dups.slice(0, 5).map(function (d, i) {
+      return '<div class="crm-dup" data-testid="crm-dup"><b>' + _crmEsc(d.name) + '</b> <span class="crm-chip amber">' + _crmEsc(d.why) + '</span>' +
+        '<small style="display:block;color:var(--muted);margin-top:4px">' + _crmEsc([d.customer_id, d.phone, d.email, d.city].filter(Boolean).join(' · ')) + '</small>' +
+        '<div class="crm-row"><button type="button" data-testid="crm-dup-open" onclick="crmCloseSheet();CRM._nc=null;crmShow(\'customer\',{id:' + _crmJs(d.customer_id) + '})">Open them</button></div></div>';
+    }).join('') +
+    '<div class="crm-row"><button type="button" onclick="' + (mode === 'new' ? 'crmNewCustomer()' : 'crmEditContact(CRM._ec)') + '">Back</button>' +
+    '<button type="button" class="crm-go" data-testid="crm-dup-anyway" onclick="' + (mode === 'new' ? 'crmSaveNewCustomer(true)' : 'crmSaveContactInfo(true)') + '">' +
+    (mode === 'new' ? 'Add anyway' : 'Save anyway') + '</button></div>');
+}
+function crmEditContact(v) {
+  var p = CRM.data.customer && CRM.data.customer.profile;
+  if (!p) { showToast('Open the customer first.', 'error'); return; }
+  v = v || p;
+  _crmSheet('<h3>Name, phone, address</h3><p class="crm-sub">For ' + _crmEsc(p.display_name) + '. This changes the Jobs app\'s customer record too.</p>' +
+    _crmNcInputs(v, 'ec_') +
+    '<div class="crm-row"><button type="button" onclick="CRM._ec=null;crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="ec-save" onclick="crmSaveContactInfo(false)">Save</button></div>');
+}
+async function crmSaveContactInfo(force) {
+  var p = CRM.data.customer && CRM.data.customer.profile;
+  if (!p) return;
+  var v = force ? (CRM._ec || {}) : _crmNcRead('ec_');
+  CRM._ec = v;
+  var params = { customer_id: p.customer_id, version: Number(p.version) || 0, force: !!force };
+  // Only what changed goes to the Jobs app, so an untouched odd old value never blocks the save.
+  Object.keys(v).forEach(function (k) {
+    var was = String(p[k] == null ? '' : p[k]).trim();
+    if (k === 'customer_type' && !v[k]) return;
+    if (String(v[k] || '') !== was && !(k === 'customer_type' && was.toLowerCase().indexOf(v[k]) === 0)) params[k] = v[k] || '';
+  });
+  try {
+    var r = await crmApi('customer_edit', params);
+    if (r.duplicates && r.duplicates.length) { _crmDupSheet(r, 'edit'); return; }
+    showToast(r.message, 'success'); CRM._ec = null; crmCloseSheet(); crmLoad();
+  } catch (e) { if (!_crmConflict(e)) showToast(e.message, 'error'); }
+}
+
+// ── "How the CRM works" (2026-12-08): opens only from the 🧙 button, like the Jobs app's wizard ──
+var CRM_WIZ = [
+  { t: 'How the CRM works', x: 'The CRM keeps every customer\'s story in one place and tells you who needs you today. It works on the same customers, jobs, quotes and invoices as the Jobs app, so there is nothing to copy over.',
+    l: ['Customers come in', 'Their messages land on them', 'Today tells you what to do', 'Answer, fix, follow up', 'Ask for reviews, win them back'] },
+  { t: 'Customers come in', x: 'Tap Customers, then + New customer. Pick "Booking" for a customer or "Just asking" for a lead (Sales keeps leads until they book). Customers you add in the Jobs app show up here by themselves.',
+    n: 'Same phone, email or name as someone already here? The CRM shows them first, so nobody is added twice.', v: 'Add a new customer: Blue Wave Cafe, 386-555-0101', go: 'customers' },
+  { t: 'Their messages land on them', x: 'Texts, emails, web-portal requests, calls and voicemails are matched to the customer by phone or email and put on their timeline. Messages from someone new wait under Messages, where you can make them a lead or link them to a customer.',
+    n: 'Settings, Connections shows which ways in are working.', go: 'messages' },
+  { t: 'Today tells you what to do', x: 'Today is one list: customers waiting for a reply, follow-ups that are due, service requests close to their reply time, group messages to send and plans waiting for your OK. Home and the bell count the same list.',
+    n: 'A message that needs no answer? Tap "No reply needed" and it leaves the list.', v: 'What do I need to do in the CRM today?', go: 'today' },
+  { t: 'Answer, fix, follow up', x: 'Open the customer: Message writes a reply (Send now sends it from your business number or email), Request opens a service request with a reply-by time, and Follow-up puts a reminder on Today and the Calendar.',
+    n: 'Resolve a request and the CRM sets a check-in for 3 days later. A 1 or 2 star reply puts a call back on Today.', v: 'Remind me to call Maria Torres on Friday', go: 'customers' },
+  { t: 'Keep an eye on everyone', x: 'Every customer gets Good, Watch or At risk with the reason: a late reply, a low rating, an overdue invoice or a long quiet spell. Home shows who needs attention first.',
+    v: 'Which customers are at risk?', go: 'home' },
+  { t: 'Sell and grow', x: 'Sales tracks leads and deals step by step. Marketing writes one personal message per person for a group (Send sends them, skipping anyone who opted out), asks happy customers for reviews and thanks referrals.',
+    n: 'Seasonal reminders bring last year\'s customers back every year by themselves.', v: 'Make a spring reminder for last year\'s pressure washing customers', go: 'marketing' },
+  { t: 'You\'re set', x: 'That\'s the loop. Reports shows how it is going, and Settings has your business name, reply-time targets and automatic follow-ups. Tap 🧙 any time to see this again.' }
+];
+// ── "How public bids work" (2026-12-09, David): opens only from the 🧙 on the Public bids tab (or its own button there).
+// Works for any state: the work area, licenses and permits all come from ZIP codes and addresses.
+var BID_WIZ = [
+  { t: 'How public bids work', x: 'Cities, counties, school districts, colleges, the state and federal agencies put work out to bid. The Bid Scout finds those bids for your trades in your work area, checks what they require, and hands the ones you want to the Estimator, which builds the bid package with you.',
+    l: ['Set your work area, trades and credentials', 'The Bid Scout builds a list of bid sites', 'It searches them and scores each bid', 'You look at a bid and decide', 'Go after it: estimate and bid package', 'Documents, checklist and prices', 'You sign and submit, then record the result'] },
+  { t: 'Your work area and trades', x: 'Tell the Bid Scout where you work: your business ZIP code, how many miles you travel, which states you work in, and the trades you do. Bids outside the area are never scored or shown on Today, and a bid in another state never counts as yours.',
+    n: 'Your licenses, insurance and bonds go in once (Credentials). Every bid\'s requirements are checked against them, so you see ✅ met, ❌ not met or ❔ check.',
+    v: 'Set my bid work area to ZIP 32168, 50 miles, Florida only, trades window cleaning and pressure washing' },
+  { t: 'The Bid Scout finds the bid sites', x: 'The Bid Scout is only as good as the sites it searches. Using your AI key it builds a list of the places that post bids near you: county, city and state purchasing, school districts, colleges, utilities and SAM.gov, plus private buyers that invite suppliers (large companies\' supplier portals, general contractors\' bid boards, property managers). On the Bid sites tab you approve, pause or retire each one, add sites you know, and tap 🔎 Find more sites any time.',
+    n: 'Many sites (especially company supplier portals) need you to register as a supplier. The Bid Scout never signs in or registers for you: sign up for their bid emails, or check them yourself and tap ✔ I checked it.',
+    v: 'Build my list of bid sites', go: 'bids' },
+  { t: 'Your bid email', x: 'Sites that only send bids by email need an address used just for bid alerts. With Gmail you don\'t need a new account: sign up on bid sites with yourname+bids@gmail.com (it arrives in yourname@gmail.com), and in Gmail add a filter - To: yourname+bids@gmail.com, Skip the Inbox, label Bids. On the Bid Scout card (Change) enter your Gmail address, its app password and the label Bids; the app shows the address to sign up with on every email site.',
+    n: 'With 30 sites that can be hundreds of alerts. The Bid Scout reads only mail from your bid sites, skips the AI for alerts that mention none of your trades, and marks each alert read when it\'s done (or flags the ones with a bid for you), so you never have to manage that inbox.',
+    go: 'bids' },
+  { t: 'It searches them on your schedule', x: 'Every day, every weekday, once a week or once a month (you pick it on the Bid Scout card on this tab), the Bid Scout reads the approved sites for new bids and changes (a new due date or an addendum). Each bid gets a fit score from your trades, the distance, the time left and the requirements. New and changed bids show on this tab and on Today.',
+    n: 'It uses the agent budget you set; every run and its cost is logged.', v: 'Search my bid sites now', go: 'bids' },
+  { t: 'Look at a bid and decide', x: 'Tap a bid to see the scope, where it is, the due date, the pre-bid meeting and every requirement with ✅, ❌ or ❔. Then pick: Go after it, Remind me in 3 days, or Not for us (say why; it teaches the Bid Scout what you skip).',
+    n: 'Always check the official bid page (🔗 The bid page): the agency\'s documents win over anything summarized here.', go: 'bids' },
+  { t: 'Go after it', x: 'Go after it asks first, then adds the agency as a lead, a deal in Sales, an estimate in the Estimator (due 2 days before the bid) and its bid package. The bid moves to Estimating, and 🏛 Open the bid package takes you there.',
+    n: 'If the Estimator couldn\'t be reached, the bid still moves on, and 🏛 Start bid package makes the package later.', v: 'Go after the City Hall window cleaning bid' },
+  { t: 'The bid package in the Estimator', x: 'Download the solicitation, the bid form and every addendum from the official site and add them to the package. 🤖 Read the documents with AI turns them into a checklist of requirements and forms (each with its page), questions for the agency and the agency\'s price lines.',
+    n: 'Match each price line to a trade on the estimate, price it, and approve the estimate. The checklist says "Ready" only when every item is done and every addendum is acknowledged.' },
+  { t: 'Sign, submit and record the result', x: 'The fill sheet lists every value to write on the agency\'s bid form, from the approved estimate. You sign, get notarized or bonded if needed, and submit it the way the agency asks. Then mark it submitted, and after the bid opening record won or lost, the winning price and your rank.',
+    n: 'Nothing in AI-Prowler signs, notarizes or submits a bid for you.' },
+  { t: 'You\'re set', x: 'That\'s the loop: the Bid Scout finds, you decide, the Estimator builds the package, you submit. Tap 🧙 on this tab any time to see this again.', go: 'bids' }
+];
+var _crmWizI = 0, _crmWizSteps = CRM_WIZ;
+function crmWizOpen(which) {
+  _crmWizSteps = which === 'bids' ? BID_WIZ : CRM_WIZ;
+  _crmWizI = 0; _crmWizRender(); document.getElementById('crmWizard').classList.add('open');
+}
+function crmWizClose(e) { var w = document.getElementById('crmWizard'); if (w && (!e || e.target === w)) w.classList.remove('open'); }
+function crmWizStep(d) { _crmWizI = Math.max(0, Math.min(_crmWizSteps.length - 1, _crmWizI + d)); _crmWizRender(); }
+function crmWizGo(view) { crmWizClose(); crmCloseSheet(); crmShow(view); }
+function _crmWizRender() {
+  var W = _crmWizSteps, s = W[_crmWizI], last = _crmWizI === W.length - 1;
+  document.getElementById('crmWizTag').textContent = 'STEP ' + (_crmWizI + 1) + '/' + W.length;
+  document.getElementById('crmWizRail').innerHTML = W.map(function (_, i) { return '<i class="' + (i < _crmWizI ? 'wiz-done' : i === _crmWizI ? 'wiz-current' : '') + '"></i>'; }).join('');
+  var h = '<div class="wiz-title" data-testid="crm-wiz-title">' + _crmEsc(s.t) + '</div><div class="wiz-text">' + _crmEsc(s.x) + '</div>';
+  if (s.l) h += '<ol class="wiz-list">' + s.l.map(function (x) { return '<li>' + _crmEsc(x) + '</li>'; }).join('') + '</ol>';
+  if (s.n) h += '<div class="wiz-note">' + _crmEsc(s.n) + '</div>';
+  if (s.v) h += '<div class="wiz-voice"><b>🎤 Or tell Claude:</b> “' + _crmEsc(s.v) + '”</div>';
+  if (s.go) h += '<div class="crm-btns" style="margin-top:12px"><button type="button" data-testid="crm-wiz-show" onclick="crmWizGo(\'' + s.go + '\')">Show me</button></div>';
+  h += '<div class="wiz-footer"><button class="wiz-skip" type="button" onclick="crmWizClose()"' + (last ? ' style="visibility:hidden"' : '') + '>Close</button><div class="wiz-nav">' +
+    (_crmWizI ? '<button class="btn btn-ghost" type="button" onclick="crmWizStep(-1)">Back</button>' : '') +
+    '<button class="btn ' + (last ? 'btn-success' : 'btn-primary') + '" type="button" data-testid="crm-wiz-next" onclick="' + (last ? 'crmWizClose()' : 'crmWizStep(1)') + '">' + (last ? 'Done' : 'Next') + '</button></div></div>';
+  document.getElementById('crmWizBody').innerHTML = h;
 }
 
 // ── Requests ──
@@ -1610,15 +1904,23 @@ function _crmMessages(d) {
   if (!convs.length) {
     h += '<div class="crm-empty">' + (only ? 'Nobody is waiting for a reply. Nice work!' : 'No customer messages yet. Texts, emails, calls and voicemails show up here once they are connected (see Settings).') + '</div>';
   } else {
-    h += '<div class="crm-list">' + convs.map(function (c) {
-      return '<button class="crm-li" type="button" data-testid="crm-conv" onclick="crmShow(\'customer\',{id:' + _crmJs(c.customer_id) + ',name:' + _crmJs(c.name) + '})">' +
+    // 2026-12-08: waiting ones as cards with Reply / No reply needed; tapping opens the customer on their messages.
+    var waiting = convs.filter(function (c) { return c.needs_reply; }), rest = convs.filter(function (c) { return !c.needs_reply; });
+    h += waiting.map(function (c) {
+      return '<div class="crm-ev" data-testid="crm-conv"><div class="crm-ev-row" onclick="crmShow(\'customer\',{id:' + _crmJs(c.customer_id) + ',name:' + _crmJs(c.name) + ',tl:\'msg\'})">' +
+        _crmI(_crmMsgIcon(c.channel)) + '<b>' + _crmEsc(c.name) + '<small>' + _crmEsc(c.channel_label) + ' · ' + _crmEsc(c.summary) + '</small></b>' +
+        '<span class="crm-chip amber">Needs a reply</span><small>' + _crmEsc(_crmWhen(c.at)) + '</small></div>' +
+        '<div class="crm-btns"><button type="button" class="crm-go" onclick="crmShow(\'customer\',{id:' + _crmJs(c.customer_id) + ',tl:\'msg\'});setTimeout(function(){crmForm(\'draft\')},400)">Reply</button>' +
+        '<button type="button" data-testid="crm-no-reply" onclick="crmReplyDone(' + _crmJs(c.customer_id) + ')">No reply needed</button></div></div>';
+    }).join('');
+    if (rest.length) h += '<div class="crm-list">' + rest.map(function (c) {
+      return '<button class="crm-li" type="button" data-testid="crm-conv" onclick="crmShow(\'customer\',{id:' + _crmJs(c.customer_id) + ',name:' + _crmJs(c.name) + ',tl:\'msg\'})">' +
         _crmI(_crmMsgIcon(c.channel)) + '<span>' + _crmEsc(c.name) +
-        (c.needs_reply ? ' <span class="crm-tag amber" style="margin:0 0 0 4px">Needs a reply</span>' : '') +
         '<small>' + _crmEsc(c.channel_label) + ' · ' + (c.direction === 'in' ? '' : 'You: ') + _crmEsc(c.summary) + '</small></span>' +
         '<em>' + _crmEsc(_crmWhen(c.at)) + '</em></button>';
     }).join('') + '</div>';
   }
-  return h + '<p class="crm-note">Tap a customer to see the whole conversation and write a reply. Replies open in your own email or text app, so you check them before they go.</p>';
+  return h + '<p class="crm-note">Tap a customer to see their messages. Reply writes the answer; you check it, then send it from here or from your phone.</p>';
 }
 function crmMsgFilter(only) { CRM.msgOnly = only || ''; crmLoad(); }
 async function crmUnknownLead(id) {
@@ -1635,16 +1937,85 @@ function _crmConnections(c) {
   var h = '<div class="crm-card" data-testid="crm-connections"><div class="crm-hd"><b>Connections</b><span class="crm-chip">' + Number(c.connected) + ' of ' + Number(c.total) + ' working</span></div>';
   CRM._connTiles = c.tiles;
   h += c.tiles.map(function (t, i) {
-    var on = t.status === 'connected';
-    return '<button type="button" class="crm-li" data-testid="crm-conn-' + _crmEsc(t.key) + '" onclick="crmConnOpen(' + i + ')">' + _crmI(on ? 'check' : 'gear') + '<span>' + _crmEsc(t.name) +
+    var on = t.status === 'connected', half = t.status === 'partial';   // partial (2026-12-09): e.g. email sends but isn't read
+    return '<button type="button" class="crm-li" data-testid="crm-conn-' + _crmEsc(t.key) + '" data-status="' + _crmEsc(t.status) + '" onclick="crmConnOpen(' + i + ')">' + _crmI(on ? 'check' : 'gear') + '<span>' + _crmEsc(t.name) +
       '<small>' + _crmEsc(t.what) + '. ' + _crmEsc(t.detail) + '</small></span>' +
-      '<em><span class="crm-tag ' + (on ? 'green' : 'amber') + '" style="margin:0">' + (on ? 'Working' : 'Set up ›') + '</span></em></button>';
+      '<em><span class="crm-tag ' + (on ? 'green' : 'amber') + '" style="margin:0">' + (on ? 'Working' : half ? 'Half set up ›' : 'Set up ›') + '</span></em></button>';
   }).join('');
   h += '<p class="crm-note" style="margin:8px 0 0">Tap any line for step-by-step help.</p>';
   if ((c.later || []).length) {
     h += '<p class="crm-note" style="margin:8px 0 0">Coming later: ' + c.later.map(function (t) { return _crmEsc(t.name); }).join(', ') + '.</p>';
   }
   return h + '</div>';
+}
+
+// ── Trades & services (2026-12-09, David): what the business does - the Bid Scout looks for bid sites and bids for
+// EACH one picked. Kept in the CRM's own settings (never the Jobs app's service types: some users don't use the Jobs
+// app). Shown on the Settings tab and in Public bids > Search area; both open the same picker.
+function _crmTradesCard(t) {
+  if (!t) return '';
+  CRM._trades = t;
+  var p = t.picked || [], mg = crgCanManage();
+  return '<div class="crm-card" data-testid="crm-trades"><div class="crm-hd"><b>Trades &amp; services</b>' +
+    '<span class="crm-chip">' + p.length + ' picked</span></div>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 6px">What your business does. The Bid Scout looks for bid sites and bids for each one you pick.</p>' +
+    (p.length ? '<div data-testid="crm-trades-picked" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px">' + p.map(function (x) {
+      return '<span class="crm-tag green" style="margin:0">' + _crmEsc(x) + '</span>'; }).join('') + '</div>'
+      : '<p class="crm-note" data-testid="crm-trades-none" style="text-align:left;margin:0 0 6px;color:var(--red)">None picked yet — the Bid Scout can\'t search until you pick at least one.</p>') +
+    (t.keywords ? '<p class="crm-note" style="text-align:left;margin:0 0 6px">Extra words: ' + _crmEsc(t.keywords) + '</p>' : '') +
+    (mg ? '<div class="crm-btns"><button type="button" class="crm-go" data-testid="crm-trades-change" onclick="crmTradesSheet()">✏️ Pick trades &amp; services</button></div>' : '') +
+    '</div>';
+}
+async function crmTradesSheet() {
+  var t = CRM._trades;
+  if (!t) { try { t = CRM._trades = await crmApi('trades'); } catch (e) { showToast(e.message, 'error'); return; } }
+  var picked = {}; (t.picked || []).forEach(function (x) { picked[x.toLowerCase()] = true; });
+  var names = (t.choices || []).map(function (c) { return c.name; }).concat(t.own || []);
+  var box = function (n) {
+    return '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:0;padding:6px 8px;border:1px solid var(--border);border-radius:10px">' +
+      '<input type="checkbox" class="crm-trade-cb" value="' + _crmEsc(n) + '"' + (picked[n.toLowerCase()] ? ' checked' : '') + '> <span>' + _crmEsc(n) + '</span></label>';
+  };
+  _crmSheet('<h3>Trades &amp; services</h3><p class="crm-sub">Pick everything your business does — as many as you like (up to ' + Number(t.max || 25) +
+    '). The Bid Scout looks for bid sites and bids for each one, and scores bids on them.</p>' +
+    '<div id="crmTradeList" data-testid="crm-trades-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px">' + names.map(box).join('') + '</div>' +
+    '<label for="crmTradeOwn" style="margin-top:10px">Add your own trade or service</label>' +
+    '<div style="display:flex;gap:6px"><input id="crmTradeOwn" data-testid="crm-trades-own" maxlength="60" placeholder="e.g. Hood cleaning" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();crmTradeAddOwn()}">' +
+    '<button type="button" onclick="crmTradeAddOwn()">+ Add</button></div>' +
+    '<label for="crmTradeWords">Extra search words (optional, comma between)</label>' +
+    '<input id="crmTradeWords" data-testid="crm-trades-words" maxlength="300" placeholder="e.g. storefront, high-rise" value="' + _crmEsc(t.keywords || '') + '">' +
+    '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crm-trades-save" onclick="crmTradesSave(this)">Save</button></div>');
+}
+function crmTradeAddOwn() {
+  var el = document.getElementById('crmTradeOwn'), list = document.getElementById('crmTradeList');
+  var v = ((el || {}).value || '').trim().replace(/\s+/g, ' ');
+  if (!v || !list) return;
+  var have = Array.prototype.slice.call(list.querySelectorAll('.crm-trade-cb')).filter(function (c) { return c.value.toLowerCase() === v.toLowerCase(); });
+  if (have.length) { have[0].checked = true; el.value = ''; return; }
+  var lab = document.createElement('label');
+  lab.setAttribute('style', 'display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:0;padding:6px 8px;border:1px solid var(--cyan);border-radius:10px');
+  var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'crm-trade-cb'; cb.value = v; cb.checked = true;
+  var sp = document.createElement('span'); sp.textContent = v;
+  lab.appendChild(cb); lab.appendChild(document.createTextNode(' ')); lab.appendChild(sp);
+  list.appendChild(lab);
+  el.value = '';
+}
+async function crmTradesSave(btn) {
+  var picked = Array.prototype.slice.call(document.querySelectorAll('#crmTradeList .crm-trade-cb')).filter(function (c) { return c.checked; })
+    .map(function (c) { return c.value; });
+  var own = ((document.getElementById('crmTradeOwn') || {}).value || '').trim();
+  if (own) picked.push(own);
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    var r = await crmApi('trades_save', { picked: picked, keywords: ((document.getElementById('crmTradeWords') || {}).value || '').trim() });
+    CRM._trades = r;
+    showToast(r.message, r.picked && r.picked.length ? 'success' : 'error');
+    crmCloseSheet();
+    crmLoad();
+  } catch (e) {
+    showToast(e.message, 'error');
+    if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+  }
 }
 
 // Tap a Connections tile: step-by-step help, and for the safe ones a box to set it right here (2026-12-06).
@@ -1876,13 +2247,14 @@ function _calDayBox(day, todayIso, showEmpty) {
 }
 // "Show" filter (2026-12-06): pick what appears on the calendar; remembered on this phone/computer.
 var CAL_GROUPS = [['meetings', 'Meetings, calls and follow-ups'], ['reminders', 'Reminders'], ['jobs', 'Booked jobs'],
-                  ['sales', 'Sales steps, demos, trials and renewals'], ['holidays', 'Holidays']];
+                  ['sales', 'Sales steps, demos, trials and renewals'], ['marketing', 'Group messages and marketing steps'], ['holidays', 'Holidays']];
 function _calHidden() {
   try { return JSON.parse(localStorage.getItem('crmCalHide') || '[]') || []; } catch (e) { return []; }
 }
 function _calGroup(it) {
   if (it.kind === 'reminder') return 'reminders';
   if (it.kind === 'job') return 'jobs';
+  if (it.kind === 'campaign' || it.kind === 'plan_step') return 'marketing';
   if (it.open && it.open.type === 'deal') return 'sales';
   return 'meetings';
 }
@@ -2041,6 +2413,8 @@ function crmCalOpen(n) {
   if (!it) return;
   if (it.open.type === 'deal') crgDealSheet(it.open.id);
   else if (it.open.type === 'customer') crmShow('customer', { id: it.open.id });
+  else if (it.open.type === 'campaign') crmShow('campaign', { id: it.open.id });     // 2026-12-08
+  else if (it.open.type === 'plan') crmShow('plan', { id: it.open.id });
 }
 function crmCalIcs(n) {
   var it = (CRM._calItems || [])[n];
@@ -2262,6 +2636,8 @@ function crmOpenAdd() {
   var who = CRM.view === 'customer' && CRM.data.customer ? CRM.data.customer.profile.display_name : '';
   var opts = [['note', 'note', 'Note'], ['call', 'phone', 'Log a call'], ['followup', 'clock', 'Follow-up'],
               ['request', 'tool', 'Service request'], ['draft', 'msg', 'Draft a message']];
+  // 2026-12-08: a new customer from anywhere in the CRM (goes into the Jobs app's list too)
+  opts.unshift(['customer', 'user', 'New customer (into the Jobs app too)']);
   if (typeof crmGrowthForm === 'function') opts.push(['lead', 'user', 'New lead (someone who might buy)'], ['deal', 'money', 'New deal (a sale you are working on)']);
   _crmSheet('<h3>Add</h3><p class="crm-sub">' + (who ? 'For ' + _crmEsc(who) : 'You will pick the customer next.') + '</p>' +
     opts.map(function (o) {
@@ -2297,6 +2673,7 @@ function crmPicked(i) {
   if (r && CRM.pick) CRM.pick({ id: r.customer_id, name: r.display_name });
 }
 function crmForm(kind, cust) {
+  if (kind === 'customer') { CRM._nc = null; crmNewCustomer(); return; }
   if (kind === 'lead' || kind === 'deal') { crmGrowthForm(kind); return; }
   if (!cust) {
     if (CRM.view === 'customer' && CRM.cust) cust = { id: CRM.cust, name: CRM.data.customer ? CRM.data.customer.profile.display_name : CRM.cust };
@@ -2332,7 +2709,7 @@ function crmForm(kind, cust) {
       '<label for="crmFChannel">Send by</label><select id="crmFChannel">' +
       '<option value="">Their preferred way</option><option value="sms">Text</option><option value="email">Email</option></select>' +
       '<label for="crmFText">Message</label><textarea id="crmFText" placeholder="Hi {first_name}, …"></textarea>' +
-      '<p class="crm-sub" style="margin-top:8px">The CRM never sends on its own. You will see the text and send it yourself.</p>' +
+      '<p class="crm-sub" style="margin-top:8px">Nothing goes out yet. You see the text first, then send it.</p>' +
       '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button><button type="button" class="crm-go" onclick="crmSave(\'draft\')">Make draft</button></div>';
     crmApi('settings').then(function (s) {
       var sel = document.getElementById('crmFTpl');
@@ -2393,9 +2770,32 @@ function crmShowDraft(d) {
     (d.subject ? '<label>Subject</label><div class="crm-draft">' + _crmEsc(d.subject) + '</div><label>Message</label>' : '') +
     '<div class="crm-draft" data-testid="crm-draft">' + _crmEsc(d.body) + '</div>' +
     (d.can_send ? '' : '<div class="crm-warn">' + _crmEsc(d.blocked_reason || 'This customer should not be messaged.') + '</div>') +
+    '<div id="crmSendOneBox"></div>' +
     '<div class="crm-row"><button type="button" onclick="crmCopyDraft()">Copy</button>' +
     (link ? '<a class="crm-go" href="' + _crmEsc(link) + '">Open in ' + (d.channel === 'email' ? 'Email' : 'Messages') + '</a>' : '') +
     '</div><div class="crm-row"><button type="button" onclick="crmCloseSheet()">Done</button></div>');
+  // 2026-12-08: "Send now" through AI Prowler's own texting / email, when it is set up (two taps).
+  if (d.can_send && to && d.customer_id && (d.channel === 'sms' || d.channel === 'email')) {
+    crmApi('can_send').then(function (cs) {
+      var box = document.getElementById('crmSendOneBox');
+      if (!box || CRM._draft !== d || !cs || !cs[d.channel]) return;
+      box.innerHTML = '<div class="crm-row"><button type="button" class="crm-go" data-testid="crm-send-one" onclick="crmSendOneAsk()">Send now from ' +
+        (d.channel === 'email' ? 'your business email' : 'your business number') + '</button></div>';
+    }).catch(function () {});
+  }
+}
+function crmSendOneAsk() {
+  var box = document.getElementById('crmSendOneBox');
+  if (box) box.innerHTML = '<div class="crm-row"><button type="button" onclick="crmShowDraft(CRM._draft)">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crm-send-one-yes" onclick="crmSendOneNow(this)">Yes, send it</button></div>';
+}
+async function crmSendOneNow(btn) {
+  var d = CRM._draft || {};
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    var r = await crmApi('send_one', { customer_id: d.customer_id, body: d.body, channel: d.channel, subject: d.subject || '', confirm: 'yes' });
+    showToast(r.message, 'success'); crmCloseSheet(); crmLoad();
+  } catch (e) { showToast(e.message, 'error'); if (btn) { btn.disabled = false; btn.textContent = 'Yes, send it'; } }
 }
 function crmCopyDraft() {
   var d = CRM._draft || {};
@@ -2415,6 +2815,7 @@ async function crmRequestSheet(id) {
   if (!reqs) return;
   var r = (reqs.requests || []).filter(function (x) { return Number(x.request_id) === Number(id); })[0];
   if (!r) { showToast('Request not found.', 'error'); return; }
+  CRM._reqVer = { id: Number(r.request_id), v: Number(r.version) || 0 };
   var sts = ['New', 'In progress', 'Waiting on customer', 'Resolved', 'Closed'];
   var pris = ['Low', 'Normal', 'High', 'Urgent'];
   var done = r.status === 'Resolved' || r.status === 'Closed';
@@ -2443,10 +2844,11 @@ async function crmReqAssign(id) {
 async function crmReqUpdate(id, fields) {
   try {
     fields.request_id = id;
+    if (CRM._reqVer && CRM._reqVer.id === Number(id) && !fields.responded) fields.version = CRM._reqVer.v;
     var r = await crmApi('request_update', fields);
     showToast(r.message, 'success');
     crmCloseSheet(); crmLoad();
-  } catch (e) { showToast(e.message, 'error'); }
+  } catch (e) { if (!_crmConflict(e)) showToast(e.message, 'error'); }
 }
 async function crmRating(id) {
   try { var r = await crmApi('satisfaction', { request_id: id }); crmShowDraft(r.draft); }
@@ -2499,8 +2901,8 @@ async function crmRating(id) {
 </svg>
 <script>
 // ── CRM Sales & Marketing screens (2026-12-05) ─────────────────────────────
-var _CRG_VIEWS = ['sales', 'leads', 'marketing', 'campaign', 'plan'];
-var CRG = { stage: null, leadFilter: 'open', leadSearch: '', wiz: {}, sales: null, mkt: null };
+var _CRG_VIEWS = ['sales', 'leads', 'marketing', 'campaign', 'plan', 'bids', 'sources', 'agent'];
+var CRG = { stage: null, leadFilter: 'open', leadSearch: '', wiz: {}, sales: null, mkt: null, bidFilter: 'open' };
 
 function crgCanManage() {
   var r = (state.userRole || '').trim().toLowerCase();
@@ -2528,7 +2930,7 @@ async function _crgDo(action, params, after) {
     if (r && r.message) showToast(r.message, 'success');
     if (after) after(r); else { crmCloseSheet(); crmLoad(); }
     return r;
-  } catch (e) { showToast(e.message, 'error'); return null; }
+  } catch (e) { if (!_crmConflict(e)) showToast(e.message, 'error'); return null; }
 }
 
 async function crmGrowthLoad(v) {
@@ -2549,7 +2951,1079 @@ async function crmGrowthLoad(v) {
   } else if (v === 'plan') {
     var p = await crmApi('plan', { plan_id: CRM.opts.id });
     if (CRM.view === v) _crmRender(_crgPlan(p));
+  } else if (v === 'bids') {
+    try { CRG.scout = (await crmApi('bid_scout')).scout; } catch (scErr) { CRG.scout = null; }
+    if (CRG.bidsSub === 'sites') {
+      var bs = await crmApi('bid_sites');
+      if (CRM.view === v) _crmRender(_crgBidSites(bs));
+    } else {
+      var bl = await crmApi('bids', { status: CRG.bidFilter || 'open' });
+      if (CRM.view === v) _crmRender(_crgBids(bl.bids || []));
+    }
+    if (CRG.scout && CRG.scout.running) _crgScoutWatch();   // a run already going (scheduled, or started elsewhere)
+  } else if (v === 'sources') {
+    CRG.ls = await crmApi('lead_sources');
+    if (CRM.view === v) _crmRender(_crlsTab(CRG.ls));
+  } else if (v === 'agent') {
+    await crcAgentLoad();
   }
+}
+
+// ── Lead sources tab (2026-12-10, David; spec 9.14) ──────────────────────────
+// One card per place leads come from: what it is, how it charges, how its leads reach the CRM, your numbers, a
+// trial you start on purpose, spend, sign-in (encrypted). A coverage plan on top, the Request-a-bid page below.
+var _CRLS_INP = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+function _crlsMoney(n) { return n == null ? '—' : '$' + Number(n).toLocaleString(undefined, { maximumFractionDigits: 0 }); }
+function _crlsChip(st, words) {
+  var cls = { using: 'green', trying: 'amber', paused: '', stopped: 'red', not_tried: '' }[st] || '';
+  return '<span class="crm-chip ' + cls + '">' + _crmEsc(words || st) + '</span>';
+}
+function _crlsTab(d) {
+  d = d || {};
+  var p = d.plan || {}, mg = crgCanManage();
+  var h = '<div class="crm-card" data-testid="crls-plan"><div class="crm-hd"><b>Your coverage plan</b></div>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 6px">This month: <b>' + (p.month ? p.month.leads : 0) + '</b> leads · <b>' +
+      (p.month ? p.month.booked : 0) + '</b> booked · <b>' + _crlsMoney(p.month ? p.month.spend : 0) + '</b> spent</p>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 6px">Using: ' + ((p.using || []).length ? _crmEsc(p.using.map(function (x) { return x.name; }).join(', ')) : 'none yet') + '</p>';
+  (p.trying || []).forEach(function (t) {
+    h += '<p class="crm-note" data-testid="crls-plan-trying" style="text-align:left;margin:0 0 6px">🧪 Trying <b>' + _crmEsc(t.name) + '</b> — ' +
+      (t.days_left == null ? '' : (t.days_left < 0 ? 'ended' : t.days_left + ' days left') + ' · ') + t.leads + ' leads · ' + t.booked + ' booked · ' + _crlsMoney(t.spend) + ' spent' +
+      (t.budget ? ' of ' + _crlsMoney(t.budget) : '') + '</p>';
+  });
+  if (p.best) h += '<p class="crm-note" style="text-align:left;margin:0 0 6px">Best cost per booked job: <b>' + _crmEsc(p.best.name) + '</b> ' + _crlsMoney(p.best.cost) +
+    (p.worst ? ' · highest: ' + _crmEsc(p.worst.name) + ' ' + _crlsMoney(p.worst.cost) : '') + '</p>';
+  (p.gaps || []).forEach(function (g) { h += '<p class="crm-note" data-testid="crls-gap" style="text-align:left;margin:0 0 6px;color:var(--amber,#f5b942)">⚠️ ' + _crmEsc(g) + '</p>'; });
+  var next = (p.order || []).filter(function (o) { return o.status === 'not_tried'; }).slice(0, 3);
+  if (next.length) h += '<p class="crm-note" style="text-align:left;margin:0">Try next: ' + next.map(function (o) {
+    return '<a href="#" onclick="crlsOpen(' + _crmJs(o.key) + ');return false">' + _crmEsc(o.name) + '</a>'; }).join(' → ') + '</p>';
+  h += '</div>' + _crlsRequestCard(d.request_page || {});
+  (d.groups || []).forEach(function (g) {
+    if (!g.cards || !g.cards.length) return;
+    h += '<h3 class="crm-sec" style="margin:14px 4px 2px">' + _crmEsc(g.title) + '</h3><p class="crm-note" style="text-align:left;margin:0 4px 6px">' + _crmEsc(g.why) + '</p>';
+    g.cards.forEach(function (c) {
+      h += '<div class="crm-card" data-testid="crls-card" data-key="' + _crmEsc(c.key) + '" onclick="crlsOpen(' + _crmJs(c.key) + ')" style="cursor:pointer">' +
+        '<div class="crm-hd"><b>' + _crmEsc(c.name) + '</b>' + _crlsChip(c.status, c.status_words) + '</div>' +
+        '<p class="crm-note" style="text-align:left;margin:0">' + _crmEsc([c.cost_words, c.typical].filter(Boolean).join(' · ')) + '</p>' +
+        (c.suits ? '<p class="crm-note" style="text-align:left;margin:2px 0 0">Good for: ' + _crmEsc(c.suits) + '</p>' : '') +
+        '<p class="crm-note" style="text-align:left;margin:2px 0 0">Last 90 days: ' + (c.q.leads || 0) + ' leads · ' + (c.q.booked_jobs || 0) + ' booked' +
+          (c.q.spend ? ' · ' + _crlsMoney(c.q.spend) + ' spent' : '') + (c.has_login ? ' · 🔑' : '') + '</p></div>';
+    });
+  });
+  if (mg) h += '<div class="crm-row" style="margin:12px 0"><button type="button" data-testid="crls-add" onclick="crlsAddSheet()">+ Add a source that isn\'t listed</button></div>';
+  return h;
+}
+async function crlsOpen(key) {
+  try {
+    var s = (await crmApi('lead_source', { key: key })).source;
+    CRG.lsCur = s;
+    var mg = crgCanManage(), paths = {};
+    if (mg && (s.webhook_provider || s.zapier)) {
+      try { paths = (await crmApi('lead_source_connect', { key: key })).paths || {}; } catch (pe) { paths = {}; }
+    }
+    _crmSheet(_crlsSheet(s, paths, mg));
+  } catch (e) { showToast(e.message, 'error'); }
+}
+function _crlsFill(step, paths) {
+  var base = location.origin;
+  return String(step).replace(/\{webhook:(\w+)\}/g, function (m, p) { return paths[p] ? base + paths[p] : '(only the owner or a manager can see this address)'; })
+    .replace(/\{request_page\}/g, base + '/crm/request').replace(/\{source_key\}/g, (CRG.lsCur || {}).key || '');
+}
+function _crlsSheet(s, paths, mg) {
+  var h = '<h3>' + _crmEsc(s.name) + ' ' + _crlsChip(s.status, s.status_words) + '</h3>';
+  if (s.what) h += '<p class="crm-sub">' + _crmEsc(s.what) + '</p>';
+  if (s.charges) h += '<p class="crm-sub" data-testid="crls-charges"><b>How it charges:</b> ' + _crmEsc(s.charges) + (s.typical ? ' <i>(' + _crmEsc(s.typical) + ')</i>' : '') +
+    (s.checked ? ' <small>Prices checked ' + _crmEsc(s.checked) + ' — they change.</small>' : '') + '</p>';
+  if (s.suits) h += '<p class="crm-sub"><b>Good for:</b> ' + _crmEsc(s.suits) + '</p>';
+  if ((s.connections || []).length) h += '<p class="crm-sub"><b>How its leads reach the CRM:</b> ' + s.connections.map(function (c) { return _crmEsc(c[1]); }).join(' · ') + '</p>';
+  if ((s.steps || []).length) h += '<div class="crm-card" data-testid="crls-steps"><b>Set it up</b><ol style="margin:6px 0 0 18px;padding:0">' + s.steps.map(function (st) {
+    return '<li style="margin:0 0 6px;word-break:break-word">' + _crmEsc(_crlsFill(st, paths)) + '</li>'; }).join('') + '</ol>' +
+    (Object.keys(paths).length ? Object.keys(paths).map(function (p) {
+      return '<button type="button" onclick="_copyText(' + _crmJs(location.origin + paths[p]) + ').then(function(){showToast(\'Address copied.\',\'success\')})">📋 Copy the ' + _crmEsc(p) + ' address</button>'; }).join(' ') : '') + '</div>';
+  (s.links || []).forEach(function (l) { h += '<p class="crm-sub" style="margin:2px 0"><a href="' + _crmEsc(l[1] || l.url || '') + '" target="_blank" rel="noopener">↗ ' + _crmEsc(l[0] || l.name || '') + '</a></p>'; });
+  var q = s.q || {};
+  h += '<div class="crm-card"><b>Your numbers (90 days)</b><p class="crm-note" style="text-align:left;margin:4px 0 0">' + (q.leads || 0) + ' leads · ' + (q.replied_in_time || 0) + ' answered in time · ' +
+    (q.booked_jobs || 0) + ' booked · ' + _crlsMoney(q.revenue || 0) + ' sales · ' + _crlsMoney(q.spend || 0) + ' spent' +
+    (q.cost_per_booked_job != null ? ' · ' + _crlsMoney(q.cost_per_booked_job) + ' per booked job' : '') + '</p>' +
+    ((s.spend_months || []).length ? '<p class="crm-note" style="text-align:left;margin:4px 0 0">Spend: ' + s.spend_months.map(function (m) { return _crmEsc(m.month) + ' ' + _crlsMoney(m.amount); }).join(' · ') + '</p>' : '') + '</div>';
+  if (s.status === 'trying') h += '<p class="crm-sub" data-testid="crls-trial">🧪 Trial until <b>' + _crmEsc(s.trial_end || '') + '</b>' + (s.trial_budget ? ' · budget ' + _crlsMoney(s.trial_budget) : '') +
+    (s.trial_goal ? ' · goal: ' + _crmEsc(s.trial_goal) : '') + '</p>';
+  h += '<div class="crm-card"><b>Leads from ' + _crmEsc(s.name) + '</b>' + ((s.leads || []).length ? s.leads.map(function (l) {
+    return '<div style="display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap"><span style="flex:1">' + _crmEsc(l.name || '') + ' <small>' + _crmEsc(l.interest || '') + ' · ' + _crmEsc(l.status || '') +
+      (l.lead_cost != null ? ' · ' + _crlsMoney(l.lead_cost) : '') + '</small></span>' +
+      '<button type="button" onclick="crlsEstimate(' + _crmJs(JSON.stringify({ name: l.name, phone: l.phone, email: l.email, request: l.interest })) + ')">Start an estimate</button></div>';
+  }).join('') : '<p class="crm-note" style="text-align:left">None yet.</p>') +
+    '<button type="button" data-testid="crls-lead-add" onclick="crlsLeadSheet()">+ Add a lead from here</button></div>';
+  if (s.notes) h += '<p class="crm-sub"><b>Notes:</b> ' + _crmEsc(s.notes) + '</p>';
+  if (s.account_url) h += '<p class="crm-sub"><a href="' + _crmEsc(s.account_url) + '" target="_blank" rel="noopener">↗ Your account</a></p>';
+  h += '<div class="crm-row" style="flex-wrap:wrap">';
+  if (mg) {
+    if (s.status !== 'trying') h += '<button type="button" class="crm-go" data-testid="crls-try" onclick="crlsTrialSheet()">🧪 Try it</button>';
+    else h += '<button type="button" class="crm-go" onclick="crlsTrial(' + _crmJs(s.key) + ',\'keep\')">Keep it</button><button type="button" onclick="crlsTrial(' + _crmJs(s.key) + ',\'extend\',14)">2 more weeks</button>' +
+      '<button type="button" onclick="crlsTrial(' + _crmJs(s.key) + ',\'stop\')">Stop the trial</button>';
+    h += '<button type="button" data-testid="crls-spend" onclick="crlsSpendSheet()">$ Add spend</button>' +
+      '<button type="button" data-testid="crls-login" onclick="crlsLoginSheet()">🔑 Sign-in</button>' +
+      '<button type="button" data-testid="crls-edit" onclick="crlsEditSheet()">✏️ Status &amp; notes</button>';
+  }
+  return h + '<button type="button" onclick="crmCloseSheet()">Close</button></div>';
+}
+function crlsEstimate(json) {
+  var d = {}; try { d = JSON.parse(json); } catch (e) { d = {}; }
+  var q = ['request', 'name', 'email', 'phone', 'address'].filter(function (k) { return d[k]; }).map(function (k) { return k + '=' + encodeURIComponent(d[k]); }).join('&');
+  window.open('/estimator/#/start' + (q ? '?' + q : ''), '_blank', 'noopener');
+}
+async function crlsTrial(key, step, days, budget, goal) {
+  var p = { key: key, step: step };
+  if (days) p.days = days;
+  if (budget) p.budget = budget;
+  if (goal) p.goal = goal;
+  await _crgDo('lead_source_trial', p, function () { crmCloseSheet(); crmLoad(); });
+}
+function crlsTrialSheet() {
+  var s = CRG.lsCur || {};
+  _crmSheet('<h3>🧪 Try ' + _crmEsc(s.name || '') + '</h3><p class="crm-sub">A trial is on purpose: an end date, a budget and a goal. Today reminds you when it ends, with the leads, spend and booked jobs so far. Try one paid source at a time so you can tell what worked. This doesn\'t sign you up anywhere.</p>' +
+    '<label for="crlsDays">How many days</label><input id="crlsDays" inputmode="numeric" value="30" ' + _CRLS_INP + '>' +
+    '<label for="crlsBudget">Budget for the trial ($, optional)</label><input id="crlsBudget" inputmode="decimal" placeholder="e.g. 200" ' + _CRLS_INP + '>' +
+    '<label for="crlsGoal">Goal (optional)</label><input id="crlsGoal" maxlength="200" placeholder="e.g. 2 booked jobs" ' + _CRLS_INP + '>' +
+    '<div class="crm-row"><button type="button" onclick="crlsOpen(' + _crmJs(s.key) + ')">Back</button><button type="button" class="crm-go" data-testid="crls-trial-start" onclick="crlsTrial(' + _crmJs(s.key) +
+    ',\'start\',document.getElementById(\'crlsDays\').value,document.getElementById(\'crlsBudget\').value.trim(),document.getElementById(\'crlsGoal\').value.trim())">Start the trial</button></div>');
+}
+function crlsSpendSheet() {
+  var s = CRG.lsCur || {}, m = new Date().toISOString().slice(0, 7);
+  _crmSheet('<h3>$ Spend · ' + _crmEsc(s.name || '') + '</h3><p class="crm-sub">What you paid this source: a subscription, ad spend or credits bought. Leads that come with their own cost (Thumbtack, Angi) are counted on their own.</p>' +
+    '<label for="crlsMonth">Month</label><input id="crlsMonth" type="month" value="' + m + '" ' + _CRLS_INP + '>' +
+    '<label for="crlsAmt">Amount ($)</label><input id="crlsAmt" inputmode="decimal" placeholder="e.g. 120" ' + _CRLS_INP + '>' +
+    '<label for="crlsSpNote">Note (optional)</label><input id="crlsSpNote" maxlength="300" ' + _CRLS_INP + '>' +
+    '<div class="crm-row"><button type="button" onclick="crlsOpen(' + _crmJs(s.key) + ')">Back</button><button type="button" class="crm-go" data-testid="crls-spend-save" onclick="_crgDo(\'lead_source_spend\',{key:' + _crmJs(s.key) +
+    ',month:document.getElementById(\'crlsMonth\').value,amount:document.getElementById(\'crlsAmt\').value.trim(),note:document.getElementById(\'crlsSpNote\').value.trim()},function(){crlsOpen(' + _crmJs(s.key) + ');crmLoad()})">Save</button></div>');
+}
+function crlsLeadSheet() {
+  var s = CRG.lsCur || {};
+  _crmSheet('<h3>+ A lead from ' + _crmEsc(s.name || '') + '</h3><p class="crm-sub">For leads you see in the site\'s app or inbox. It goes to Sales → Leads, counted for this source, with the reply timer.</p>' +
+    '<label for="crlsLName">Name</label><input id="crlsLName" maxlength="120" ' + _CRLS_INP + '>' +
+    '<label for="crlsLPhone">Phone</label><input id="crlsLPhone" type="tel" maxlength="40" ' + _CRLS_INP + '>' +
+    '<label for="crlsLEmail">Email</label><input id="crlsLEmail" type="email" maxlength="200" ' + _CRLS_INP + '>' +
+    '<label for="crlsLSvc">What they want</label><input id="crlsLSvc" maxlength="200" ' + _CRLS_INP + '>' +
+    '<label for="crlsLMsg">Their message (optional)</label><textarea id="crlsLMsg" rows="3" maxlength="2000" ' + _CRLS_INP + '></textarea>' +
+    '<label for="crlsLCost">What the lead cost ($, optional)</label><input id="crlsLCost" inputmode="decimal" ' + _CRLS_INP + '>' +
+    '<div class="crm-row"><button type="button" onclick="crlsOpen(' + _crmJs(s.key) + ')">Back</button><button type="button" class="crm-go" data-testid="crls-lead-save" onclick="crlsLeadSave()">Add the lead</button></div>');
+}
+async function crlsLeadSave() {
+  var v = function (x) { return (document.getElementById(x) || {}).value || ''; }, s = CRG.lsCur || {};
+  await _crgDo('lead_source_lead_add', { key: s.key, name: v('crlsLName').trim(), phone: v('crlsLPhone').trim(), email: v('crlsLEmail').trim(),
+    service: v('crlsLSvc').trim(), message: v('crlsLMsg').trim(), cost: v('crlsLCost').trim() }, function () { crlsOpen(s.key); crmLoad(); });
+}
+function crlsEditSheet() {
+  var s = CRG.lsCur || {}, L = CRG.ls || {};
+  _crmSheet('<h3>✏️ ' + _crmEsc(s.name || '') + '</h3>' +
+    '<label for="crlsSt">Status</label><select id="crlsSt" ' + _CRLS_INP + '>' + (L.statuses || []).map(function (x) {
+      return '<option value="' + _crmEsc(x[0]) + '"' + (x[0] === s.status ? ' selected' : '') + '>' + _crmEsc(x[1]) + '</option>'; }).join('') + '</select>' +
+    '<label for="crlsWhy">Why (optional)</label><input id="crlsWhy" maxlength="300" placeholder="e.g. leads were too far away" value="' + _crmEsc(s.status_reason || '') + '" ' + _CRLS_INP + '>' +
+    '<label for="crlsCn">How its leads come in</label><select id="crlsCn" ' + _CRLS_INP + '>' + (L.connections || []).map(function (x) {
+      return '<option value="' + _crmEsc(x[0]) + '"' + (x[0] === s.connection ? ' selected' : '') + '>' + _crmEsc(x[1]) + '</option>'; }).join('') + '</select>' +
+    '<label for="crlsUrl">Your account page (optional)</label><input id="crlsUrl" type="url" maxlength="500" placeholder="https://..." value="' + _crmEsc(s.account_url || '') + '" ' + _CRLS_INP + '>' +
+    '<label for="crlsRm">Reply within (minutes)</label><input id="crlsRm" inputmode="numeric" value="' + _crmEsc(s.reply_minutes == null ? '' : s.reply_minutes) + '" ' + _CRLS_INP + '>' +
+    '<label for="crlsNotes">Notes</label><textarea id="crlsNotes" rows="3" maxlength="2000" ' + _CRLS_INP + '>' + _crmEsc(s.notes || '') + '</textarea>' +
+    '<div class="crm-row"><button type="button" onclick="crlsOpen(' + _crmJs(s.key) + ')">Back</button><button type="button" class="crm-go" data-testid="crls-edit-save" onclick="crlsEditSave()">Save</button></div>');
+}
+async function crlsEditSave() {
+  var v = function (x) { return (document.getElementById(x) || {}).value || ''; }, s = CRG.lsCur || {};
+  await _crgDo('lead_source_save', { key: s.key, status: v('crlsSt'), status_reason: v('crlsWhy').trim(), connection: v('crlsCn'),
+    account_url: v('crlsUrl').trim(), reply_minutes: v('crlsRm').trim(), notes: v('crlsNotes').trim() }, function () { crlsOpen(s.key); crmLoad(); });
+}
+function crlsLoginSheet() {
+  var s = CRG.lsCur || {};
+  _crmSheet('<h3>🔑 Account &amp; key · ' + _crmEsc(s.name || '') + '</h3><p class="crm-sub">Which account you use on this site, and its API key if it gives you one (kept encrypted). AI-Prowler never signs in for you, so it doesn\'t keep site passwords - keep them in your password manager.</p>' +
+    '<label for="crlsLgUser">User name / email</label><input id="crlsLgUser" autocomplete="off" maxlength="200" value="' + _crmEsc(s.login_user || '') + '" ' + _CRLS_INP + '>' +
+    '<label for="crlsLgKey">API key / account number</label><input id="crlsLgKey" type="password" autocomplete="off" maxlength="500" placeholder="' + (s.has_api_key ? 'Saved — leave blank to keep it' : 'Only if the site gives you one') + '" ' + _CRLS_INP + '>' +
+    (s.has_api_key ? '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="crlsLgKeyClear"> Remove the saved key</label>' : '') +
+    '<label for="crlsLgNote">Note (optional)</label><input id="crlsLgNote" maxlength="300" value="' + _crmEsc(s.login_note || '') + '" ' + _CRLS_INP + '>' +
+    '<div class="crm-row">' + (s.has_api_key ? '<button type="button" onclick="crlsLoginShow(this)">👁 Show key</button>' : '') +
+    '<button type="button" onclick="crlsOpen(' + _crmJs(s.key) + ')">Back</button><button type="button" class="crm-go" data-testid="crls-login-save" onclick="crlsLoginSave()">Save</button></div>');
+}
+async function crlsLoginShow(btn) {
+  try {
+    var lg = (await crmApi('lead_source_login', { key: (CRG.lsCur || {}).key })).login || {};
+    var k = document.getElementById('crlsLgKey');
+    if (k && lg.api_key) { k.type = 'text'; k.value = lg.api_key; }
+    if (lg.problem) showToast(lg.problem, 'error');
+    if (btn) btn.style.display = 'none';
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crlsLoginSave() {
+  var v = function (x) { return (document.getElementById(x) || {}).value || ''; };
+  var chk = function (x) { var el = document.getElementById(x); return !!(el && el.checked); }, s = CRG.lsCur || {};
+  await _crgDo('lead_source_login_save', { key: s.key, login_user: v('crlsLgUser').trim(), api_key: v('crlsLgKey').trim(),
+    login_note: v('crlsLgNote').trim(), clear_api_key: chk('crlsLgKeyClear') }, function () { crlsOpen(s.key); crmLoad(); });
+}
+function crlsAddSheet() {
+  _crmSheet('<h3>+ Add a lead source</h3><p class="crm-sub">A place leads come from that isn\'t listed: a local Facebook group, a supplier\'s referral program, a door hanger route.</p>' +
+    '<label for="crlsAName">Name</label><input id="crlsAName" maxlength="80" ' + _CRLS_INP + '>' +
+    '<label for="crlsAUrl">Web address (optional)</label><input id="crlsAUrl" type="url" maxlength="500" placeholder="https://..." ' + _CRLS_INP + '>' +
+    '<label for="crlsANotes">Notes (optional)</label><input id="crlsANotes" maxlength="2000" ' + _CRLS_INP + '>' +
+    '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button><button type="button" class="crm-go" data-testid="crls-add-save" onclick="_crgDo(\'lead_source_add\',{name:document.getElementById(\'crlsAName\').value.trim(),url:document.getElementById(\'crlsAUrl\').value.trim(),notes:document.getElementById(\'crlsANotes\').value.trim()})">Add</button></div>');
+}
+// The company's own Request-a-bid page (/crm/request): free leads, no fee per lead.
+function _crlsRequestCard(rp) {
+  var url = location.origin + '/crm/request';
+  var h = '<div class="crm-card" data-testid="crls-request"><div class="crm-hd"><b>Your Request-a-bid page</b>' + _crlsChip(rp.on ? 'using' : 'not_tried', rp.on ? 'On' : 'Off') + '</div>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 6px">Your own page where customers ask you for a bid. Each request becomes a lead here with the reply timer. Nothing to pay per lead.</p>' +
+    '<p class="crm-note" style="text-align:left;margin:0 0 6px">' + (rp.visits || 0) + ' visits · ' + (rp.requests || 0) + ' requests · ' + (rp.customers || 0) + ' became customers</p>';
+  if (rp.on) h += '<p class="crm-note" style="text-align:left;margin:0 0 6px;word-break:break-all"><a href="' + _crmEsc(url) + '" target="_blank" rel="noopener">' + _crmEsc(url) + '</a></p>';
+  if (crgCanManage()) h += '<div class="crm-row" style="flex-wrap:wrap">' +
+    '<button type="button" class="crm-go" data-testid="crls-request-onoff" onclick="_crgDo(\'request_page_save\',{on:' + (rp.on ? 'false' : 'true') + '})">' + (rp.on ? 'Turn it off' : 'Turn it on') + '</button>' +
+    '<button type="button" data-testid="crls-request-edit" onclick="crlsRequestSheet()">✏️ Words &amp; services</button>' +
+    (rp.on ? '<button type="button" onclick="_copyText(' + _crmJs(url) + ').then(function(){showToast(\'Link copied.\',\'success\')})">📋 Copy the link</button>' +
+      '<button type="button" onclick="crlsRequestCode()">&lt;/&gt; Button for your website</button>' : '') + '</div>';
+  return h + '</div>';
+}
+function crlsRequestCode() {
+  var url = location.origin + '/crm/request';
+  var code = '<a href="' + url + '" target="_blank" rel="noopener" style="display:inline-block;background:#00d4ff;color:#04121a;font:700 16px/1 Inter,Arial,sans-serif;padding:14px 22px;border-radius:12px;text-decoration:none">Request a bid</a>';
+  _crmSheet('<h3>A "Request a bid" button</h3><p class="crm-sub">Paste this into your website. Add <code>?from=google_ads</code> (or nextdoor, facebook…) to the link in an ad so its requests count for that source.</p>' +
+    '<textarea readonly rows="5" ' + _CRLS_INP + '>' + _crmEsc(code) + '</textarea><div class="crm-row"><button type="button" onclick="crmCloseSheet()">Close</button>' +
+    '<button type="button" class="crm-go" onclick="_copyText(' + _crmJs(code) + ').then(function(){showToast(\'Copied.\',\'success\')})">📋 Copy</button></div>');
+}
+async function crlsRequestSheet() {
+  try {
+    var r = await crmApi('request_page'), s = r.settings || {};
+    _crmSheet('<h3>✏️ Your Request-a-bid page</h3>' + (r.business ? '' : '<p class="crm-sub" style="color:var(--red)">Tip: set your business name in Settings so the page shows it.</p>') +
+      '<label for="crlsRTitle">Title</label><input id="crlsRTitle" maxlength="80" value="' + _crmEsc(s.title || '') + '" ' + _CRLS_INP + '>' +
+      '<label for="crlsRIntro">Words under the title</label><textarea id="crlsRIntro" rows="3" maxlength="600" ' + _CRLS_INP + '>' + _crmEsc(s.intro || '') + '</textarea>' +
+      '<label for="crlsRSvc">Services on the page (one per line; blank = your Trades &amp; services)</label><textarea id="crlsRSvc" rows="4" placeholder="' + _crmEsc((r.offered || []).join('\n')) + '" ' + _CRLS_INP + '>' +
+        _crmEsc((s.services || []).join('\n')) + '</textarea>' +
+      '<label for="crlsRPromise">We\'ll get back to you…</label><input id="crlsRPromise" maxlength="60" value="' + _crmEsc(s.reply_promise || '') + '" ' + _CRLS_INP + '>' +
+      '<label for="crlsRMin">Reply timer (minutes)</label><input id="crlsRMin" inputmode="numeric" value="' + _crmEsc(s.reply_minutes || 60) + '" ' + _CRLS_INP + '>' +
+      '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="crlsRAuto"' + (s.auto_reply ? ' checked' : '') + '> Send a thank-you right away (a text only if they said texts are OK, else an email)</label>' +
+      '<label for="crlsRAutoText">Thank-you words (optional; {name} {business} {services} {promise})</label><input id="crlsRAutoText" maxlength="300" value="' + _crmEsc(s.auto_reply_text || '') + '" ' + _CRLS_INP + '>' +
+      '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button><button type="button" class="crm-go" data-testid="crls-request-save" onclick="crlsRequestSave()">Save</button></div>');
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crlsRequestSave() {
+  var v = function (x) { return (document.getElementById(x) || {}).value || ''; };
+  await _crgDo('request_page_save', { title: v('crlsRTitle').trim(), intro: v('crlsRIntro').trim(),
+    services: v('crlsRSvc').split('\n').map(function (x) { return x.trim(); }).filter(Boolean), reply_promise: v('crlsRPromise').trim(),
+    reply_minutes: v('crlsRMin').trim(), auto_reply: !!(document.getElementById('crlsRAuto') || {}).checked, auto_reply_text: v('crlsRAutoText').trim() });
+}
+
+// ── 🤖 Agent tab (2026-12-10, David: "the same controls and look and feel as the jobs and service desk AI Agent
+// control"; spec 9.15). Everything is decided server-side (desk_crm_agent.py through crm_app agent_* actions); this
+// screen shows what the CRM agent suggested, lets the owner / a manager approve, edit or reject it, and shows its
+// settings with the diagram — the same cards, chips, switches and drawing as the Jobs app's 🤖 Agent screen.
+var CRCAG = { data: null, filter: '', settings: null, timer: null };
+var CRCAG_SYNC_MS = 5000;
+var CRCAG_STAGE = { intake: 'Speed to lead', qualify: 'Qualify', followup: 'Follow up', after_job: 'Reviews', sources: 'Lead sources' };
+var _CRCAG_BTN = 'class="btn btn-ghost" style="width:auto;padding:6px 10px"';
+
+async function crcAgentLoad() {
+  var st, pend, prac;
+  try {
+    st = await crmApi('agent_status'); pend = await crmApi('agent_list'); prac = await crmApi('agent_list', { practice: 1 });
+  } catch (e) { if (CRM.view === 'agent') _crmRender('<div class="crm-empty">' + _crmEsc(e.message) + '</div>'); return; }
+  CRCAG.data = { st: st, pending: pend.items || [], practice: prac.items || [] };
+  if (CRM.view !== 'agent') return;
+  _crmRender('<div data-testid="crm-agent" style="padding:0 4px">' +
+    '<div class="card" style="margin-bottom:8px"><div class="card-body" id="crcAgStatus"></div></div>' +
+    '<div id="crcAgChips" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"></div>' +
+    '<h3 style="font-size:15px;margin:10px 0 6px">Waiting for your OK</h3><div id="crcAgPending"></div>' +
+    '<h3 id="crcAgPracticeHead" style="font-size:15px;margin:14px 0 6px">Practice — what it would have done (rate it)</h3>' +
+    '<div id="crcAgPractice"></div>' +
+    '<details style="margin-top:14px" data-testid="crm-agent-settings"><summary style="cursor:pointer;font-weight:600">⚙️ CRM agent settings and diagram</summary>' +
+    '<div id="crcAgSettings" style="margin-top:8px">Loading…</div></details></div>');
+  _crcAgStatus();
+  _crcAgDraw();
+  _crcAgSettings();
+}
+
+function _crcAgHead(st) {
+  return st.enabled ? (st.practice ? '🟣 CRM agent on — practice mode' : '🟢 CRM agent on') : '⚪ CRM agent off';
+}
+
+function _crcAgStatus() {
+  var st = CRCAG.data.st, box = document.getElementById('crcAgStatus');
+  if (!box) return;
+  var runs = st.runs_on_its_own ? 'Runs on its own (' + _crmEsc(st.provider) + ') · $' + Number(st.spent_usd || 0).toFixed(2) +
+    ' of $' + Number(st.budget_usd || 0).toFixed(0) + ' this month (one budget for every agent)' : 'Can\'t run: ' + _crmEsc(st.ready_note || '');
+  var rb = (st.rated_by || {}).crm;
+  box.innerHTML = '<b id="crcAgHeadLine">' + _crcAgHead(st) + '</b> · ' + st.waiting + ' waiting in its queue · ' + st.pending +
+    ' for your OK<div style="font-size:13px;color:var(--muted);margin-top:4px">' + runs + '</div>' +
+    (rb ? '<div style="font-size:13px;color:var(--muted);margin-top:4px"><b>Your practice ratings</b>: 👍 ' + rb.good + ' good · 👎 ' +
+      rb.not_right + ' not right. When you trust it, turn Practice off in the settings below.</div>' : '') +
+    (st.can_change_settings ? '<button ' + _CRCAG_BTN + ' id="crcAgRunNow" style="margin-top:8px">▶ Run now</button>' : '');
+  var rn = document.getElementById('crcAgRunNow');
+  if (rn) rn.onclick = async function () {
+    rn.disabled = true;
+    try { var o = await crmApi('agent_run'); showToast(o.started ? 'Started — tap 🤖 Agent again in a minute.' : o.why); }
+    catch (e) { showToast(e.message, 'error'); } finally { rn.disabled = false; }
+  };
+  var by = st.by_stage || {}, keys = Object.keys(by), chips = document.getElementById('crcAgChips');
+  chips.innerHTML = keys.length ? ['<button ' + _CRCAG_BTN + ' data-f="">All ' + st.pending + '</button>'].concat(keys.map(function (k) {
+    var s = k.split(':')[1];
+    return '<button class="btn btn-ghost" style="width:auto;padding:4px 10px' + (CRCAG.filter === k ? ';border-color:#d97706' : '') +
+      '" data-f="' + _crmEsc(k) + '">🤝 ' + _crmEsc(CRCAG_STAGE[s] || s) + ' ' + by[k] + '</button>';
+  })).join('') : '';
+  chips.querySelectorAll('[data-f]').forEach(function (c) { c.onclick = function () { CRCAG.filter = c.dataset.f; _crcAgStatus(); _crcAgDraw(); }; });
+}
+
+function _crcAgDetail(p) {
+  var x = p.payload || {}, out = [];
+  if (x.rating) out.push({ hot: 'Hot', maybe: 'Maybe', not: 'Not for us' }[x.rating] || x.rating);
+  if (x.step) out.push(x.step);
+  if (x.reason) out.push(x.reason);
+  return out.join(' · ');
+}
+
+function _crcAgCard(p, practice) {
+  var x = p.payload || {}, text = x.body || '';
+  var head = '🤝 ' + _crmEsc(p.who || p.ref) + ' — ' + _crmEsc(CRCAG_STAGE[p.stage] || p.stage);
+  var act = _crmEsc(String(p.action || '').replace(/^cr_/, '').replace(/_/g, ' '));
+  var btns = practice
+    ? '<button ' + _CRCAG_BTN + ' data-ag="up">👍 Good</button><button ' + _CRCAG_BTN + ' data-ag="down">👎 Not right</button>' +
+      (p.feedback ? '<span style="font-size:12px;color:var(--muted)">you said ' + (p.feedback === 'up' ? '👍' : '👎') + '</span>' : '')
+    : (p.paused || x.refused ? '' :
+        '<button class="btn" style="width:auto;padding:6px 12px" data-ag="approve">✅ Approve</button>' +
+        (text ? '<button ' + _CRCAG_BTN + ' data-ag="edit">✏️ Edit</button>' : '')) +
+      '<button class="btn btn-ghost" style="width:auto;padding:6px 10px;color:#f87171" data-ag="reject">✖ Reject</button>';
+  return '<div class="card" style="margin-bottom:8px" data-pid="' + _crmEsc(p.proposal_id) + '" data-testid="crm-agent-card"><div class="card-body">' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>' + head + '</b>' +
+    '<span style="font-size:12px;border:1px solid var(--muted);border-radius:10px;padding:1px 8px">' + act + '</span></div>' +
+    (_crcAgDetail(p) ? '<div style="font-size:13px;color:var(--muted)">' + _crmEsc(_crcAgDetail(p)) + '</div>' : '') +
+    (text ? '<div style="white-space:pre-wrap;margin:6px 0;padding:6px 8px;border-left:3px solid var(--muted)">' + _crmEsc(text) + '</div>' : '') +
+    '<div style="font-size:13px;color:var(--muted)">Why: ' + _crmEsc(p.why || '—') +
+    (p.confidence != null ? ' · ' + Math.round(p.confidence * 100) + '% sure' : '') +
+    (p.hold_reason && !practice && !p.paused && !x.refused ? ' · waiting because ' + _crmEsc(p.hold_reason) : '') + '</div>' +
+    (x.refused && !practice ? '<div style="margin-top:6px;padding:6px 8px;border-left:3px solid #f87171">⛔ <b>' + _crmEsc(p.hold_reason || '') + '</b></div>' : '') +
+    (p.paused && !practice ? '<div style="font-size:13px;color:var(--muted);margin-top:4px">⏸ Paused — ' + _crmEsc(p.paused) + '</div>' : '') +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + btns + '</div>' +
+    '<p class="crcag-err" style="color:#f87171;margin:6px 0 0;font-size:13px"></p></div></div>';
+}
+
+function _crcAgDraw() {
+  var d = CRCAG.data; if (!d) return;
+  var want = function (p) { return !CRCAG.filter || (p.kind + ':' + p.stage) === CRCAG.filter; };
+  var pend = d.pending.filter(want), prac = d.practice.filter(want);
+  var pb = document.getElementById('crcAgPending'); if (!pb) return;
+  pb.innerHTML = pend.length ? pend.map(function (p) { return _crcAgCard(p, false); }).join('')
+    : '<div class="card"><div class="card-body" style="color:var(--muted)">Nothing waiting.</div></div>';
+  document.getElementById('crcAgPracticeHead').style.display = prac.length ? '' : 'none';
+  document.getElementById('crcAgPractice').innerHTML = prac.map(function (p) { return _crcAgCard(p, true); }).join('');
+  document.querySelectorAll('[data-testid="crm-agent"] [data-pid]').forEach(function (c) {
+    c.querySelectorAll('[data-ag]').forEach(function (b) {
+      b.onclick = async function () {
+        var p = d.pending.concat(d.practice).filter(function (x) { return String(x.proposal_id) === c.dataset.pid; })[0];
+        var what = b.dataset.ag, args = { proposal_id: p.proposal_id, decision: what };
+        if (what === 'edit') {
+          var t = prompt('Edit the text, then OK to approve it:', (p.payload && p.payload.body) || '');
+          if (t === null) return;
+          args.edits = { body: t };
+        }
+        b.disabled = true;
+        try {
+          var out = await crmApi('agent_review', args);
+          showToast(what === 'reject' ? 'Rejected.' : (what === 'up' || what === 'down') ? 'Thanks — noted.' : 'Done: ' + (out.result || 'applied'), 'success');
+          crcAgentLoad();
+        } catch (e) { c.querySelector('.crcag-err').textContent = e.message; b.disabled = false; }
+      };
+    });
+  });
+}
+
+// The diagram: the same drawing as the Jobs app's _agFlow and Service Desk's renderAgentFlow.
+function crcAgFlow(f, id) {
+  var box = document.getElementById(id); if (!box || !f) return;
+  var PURPLE = '#7c3aed', arrow = function (c) { return 'url(#' + id + 'Arr' + c.replace('#', '') + ')'; };
+  var colors = f.edges.map(function (e) { return e.color; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
+  var defs = colors.map(function (c) { return '<marker id="' + id + 'Arr' + c.replace('#', '') + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="' + c + '"/></marker>'; }).join('');
+  var edges = f.edges.map(function (e) { return '<line x1="' + e.x1 + '" y1="' + e.y1 + '" x2="' + e.x2 + '" y2="' + e.y2 + '" stroke="' + e.color + '" stroke-width="' + (e.kind === 'step' && !e.dash ? 2.5 : 1.5) + '" ' + (e.dash ? 'stroke-dasharray="4 3" ' : '') + 'marker-end="' + arrow(e.color) + '"' + (e.both ? ' marker-start="' + arrow(e.color) + '"' : '') + '/>'; }).join('');
+  var states = f.states.map(function (s) { return '<g><title>' + _crmEsc(s.label) + '</title><rect x="' + s.x + '" y="' + s.y + '" width="' + s.w + '" height="' + s.h + '" rx="16" fill="' + s.color + '" fill-opacity="' + (s.lit ? 0.22 : 0) + '" stroke="' + s.color + '" stroke-width="' + (s.lit ? 2.5 : 1) + '"/><text x="' + (s.x + s.w / 2) + '" y="' + (s.y + s.h / 2 + 4) + '" text-anchor="middle" font-size="12" font-weight="' + (s.lit ? 700 : 400) + '" fill="currentColor">' + _crmEsc(s.label) + '</text></g>'; }).join('');
+  var steps = f.steps.map(function (p) {
+    var dim = p.mode === 'off' || p.mode === 'inactive';
+    var ring = p.practice ? '<rect x="' + (p.x - 4) + '" y="' + (p.y - 4) + '" width="' + (p.w + 8) + '" height="' + (p.h + 8) + '" rx="11" fill="none" stroke="' + PURPLE + '" stroke-width="1.5" stroke-dasharray="5 3"/>' : '';
+    return '<g class="agStep" data-step="' + _crmEsc(p.id) + '" data-chosen="' + _crmEsc(p.chosen) + '" style="cursor:help"><title>' + _crmEsc(p.label + ' — ' + p.word + (p.practice ? ' (practice mode: shows only)' : '') + '\n\n' + p.help) + '</title>' + ring +
+      '<rect x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="8" fill="' + p.color + '" fill-opacity="' + (dim ? 0.06 : 0.2) + '" stroke="' + p.color + '" stroke-width="' + (p.mode === 'off' ? 1 : dim ? 1.5 : 2.5) + '"' + (dim ? ' stroke-dasharray="4 3"' : '') + '/>' +
+      '<text x="' + (p.x + p.w / 2) + '" y="' + (p.y + 17) + '" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">' + _crmEsc(p.label) + '</text>' +
+      '<text x="' + (p.x + p.w / 2) + '" y="' + (p.y + 32) + '" text-anchor="middle" font-size="11" font-weight="600" fill="' + p.color + '">' + _crmEsc(p.word) + '</text>' +
+      (p.practice ? '<text x="' + (p.x + p.w / 2) + '" y="' + (p.y + 46) + '" text-anchor="middle" font-size="10" font-style="italic" fill="currentColor">practice</text>' : '') + '</g>';
+  }).join('');
+  box.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:4px">How a lead moves — the top and bottom boxes are the agent\'s steps (hover or long-press for details)</div>' +
+    '<svg viewBox="-6 -6 ' + (f.w + 12) + ' ' + (f.h + 12) + '" style="width:100%;height:auto;display:block"><defs>' + defs + '</defs>' + edges + states + steps + '</svg>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px;margin:6px 0">' + f.legend.map(function (l) {
+      return '<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;' + (l[0] === 'practice' ? 'border:1.5px dashed ' + l[1] : 'background:' + l[1]) + ';margin-right:4px"></span>' + _crmEsc(l[2]) + '</span>'; }).join('') + '</div>' +
+    '<p style="font-size:13px;margin:0">' + _crmEsc(f.summary) + '</p>';
+}
+
+async function _crcAgSettings() {
+  var box = document.getElementById('crcAgSettings'); if (!box) return;
+  var r;
+  try { r = await crmApi('agent_settings'); } catch (e) { box.textContent = e.message; return; }
+  var s = r.settings, O = r.options, can = r.can_change_settings, dis = can ? '' : ' disabled';
+  var modes = [['off', 'Off'], ['suggest', 'Suggest (a person approves)'], ['auto', 'Auto']];
+  var sel = function (key) {
+    return '<select data-cak="' + key + '"' + dis + ' style="width:100%;margin:2px 0 8px">' + modes.map(function (m) {
+      return '<option value="' + m[0] + '"' + (s[key] === m[0] ? ' selected' : '') + '>' + _crmEsc(m[1]) + '</option>'; }).join('') + '</select>';
+  };
+  var tog = function (key, label, help) {
+    return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0" title="' + _crmEsc(help || '') + '"><input type="checkbox" data-cak="' + key + '"' +
+      (s[key] ? ' checked' : '') + dis + '> ' + _crmEsc(label) + '</label>';
+  };
+  var small = function (t) { return '<p style="font-size:12px;color:var(--muted);margin:0 0 2px">' + _crmEsc(t) + '</p>'; };
+  var num = function (id, key, label, lo, hi, help) {
+    return '<label style="flex:1" title="' + _crmEsc(help || '') + '">' + _crmEsc(label) + '<input id="' + id + '" type="number" min="' + lo + '" max="' + hi +
+      '" value="' + _crmEsc(s[key]) + '"' + dis + '></label>';
+  };
+  box.innerHTML = (can ? '' : '<p style="font-size:13px;color:var(--muted)">' + (state.serverMode
+      ? 'On a server these are changed at the server PC (AI-Prowler → 🏢 Small Business → 🤝 CRM Agent & settings).' : 'Only the owner changes these.') + '</p>') +
+    tog('agent_crm_enabled', 'CRM agent on') + tog('agent_crm_shadow', 'Practice mode — only show what it would do', O.practice_help) +
+    '<div style="display:flex;flex-wrap:wrap;gap:16px"><div style="flex:1 1 280px;min-width:0">' +
+    O.stages.map(function (st) { return '<b style="font-size:13px">' + _crmEsc(st[1]) + '</b>' + small(O.stage_help[st[0]]) + sel('agent_crm_stage_' + st[0]); }).join('') +
+    tog('agent_crm_texts', 'May text people who said texts are OK', O.texts_help) +
+    '<div style="display:flex;gap:8px">' + num('crcAgFu', 'agent_crm_followup_days', 'Follow up leads after (days)', 1, 30, O.followup_help) +
+    num('crcAgDeal', 'agent_crm_deal_quiet_days', 'Follow up deals after (days)', 2, 60, O.deal_help) + '</div>' +
+    '<div style="display:flex;gap:8px">' + num('crcAgMax', 'agent_crm_max_followups', 'Most follow-ups each', 1, 5, O.max_help) +
+    '<label style="flex:1">Weekly summary on<select data-cak="agent_crm_summary_weekday" data-num="1"' + dis + ' style="width:100%">' +
+    O.weekdays.map(function (w, i) { return '<option value="' + i + '"' + (s.agent_crm_summary_weekday === i ? ' selected' : '') + '>' + _crmEsc(w) + '</option>'; }).join('') +
+    '</select></label></div>' +
+    (can ? '<button class="btn" style="width:auto;padding:6px 12px;margin-top:6px" id="crcAgSave">Save CRM agent settings</button>' : '') +
+    '</div><div style="flex:1 1 300px;min-width:0" id="crcAgFlowBox"></div></div>';
+  crcAgFlow(r.crm_flow, 'crcAgFlowBox');
+  // A change saved elsewhere (AI-Prowler on the PC, another phone) shows here by itself while this screen is open;
+  // a box follows unless the person is in it or changed it without saving (same rule as the Jobs agent screen).
+  CRCAG.settings = s;
+  clearInterval(CRCAG.timer);
+  CRCAG.timer = setInterval(async function () {
+    if (!box.isConnected) { clearInterval(CRCAG.timer); return; }
+    if (document.hidden) return;
+    var n;
+    try { n = await crmApi('agent_settings'); } catch (e) { return; }
+    if (CRCAG.settings !== s) return;
+    var changed = false;
+    var follow = function (el, was, now) {
+      if (!el) return;
+      var v = function (x) { return el.type === 'checkbox' ? !!x : String(x == null ? '' : x); };
+      if (v(was) === v(now)) return;
+      changed = true;
+      if (el !== document.activeElement && (el.type === 'checkbox' ? el.checked : el.value) === v(was)) {
+        if (el.type === 'checkbox') el.checked = v(now); else el.value = v(now);
+      }
+    };
+    box.querySelectorAll('[data-cak]').forEach(function (c) { follow(c, s[c.dataset.cak], n.settings[c.dataset.cak]); });
+    var boxes = { crcAgFu: 'agent_crm_followup_days', crcAgDeal: 'agent_crm_deal_quiet_days', crcAgMax: 'agent_crm_max_followups' };
+    Object.keys(boxes).forEach(function (id) { follow(document.getElementById(id), s[boxes[id]], n.settings[boxes[id]]); });
+    Object.keys(s).forEach(function (k) { s[k] = n.settings[k]; });
+    if (!changed) return;
+    crcAgFlow(n.crm_flow, 'crcAgFlowBox');
+    var head = document.getElementById('crcAgHeadLine');
+    if (head) head.innerHTML = _crcAgHead({ enabled: n.settings.agent_crm_enabled, practice: n.settings.agent_crm_shadow });
+  }, CRCAG_SYNC_MS);
+  if (!can) return;
+  var save = async function (vals) {
+    var x = await crmApi('agent_set', { settings: vals });
+    Object.assign(s, x.settings); crcAgFlow(x.crm_flow, 'crcAgFlowBox'); showToast('Saved.', 'success');
+    try { CRCAG.data.st = await crmApi('agent_status'); _crcAgStatus(); } catch (e) { /* the card refreshes next time */ }
+  };
+  box.querySelectorAll('[data-cak]').forEach(function (c) {
+    c.onchange = async function () {
+      var v = c.type === 'checkbox' ? c.checked : c.dataset.num ? parseInt(c.value, 10) : c.value, o = {};
+      o[c.dataset.cak] = v;
+      try { await save(o); } catch (e) { showToast(e.message, 'error'); if (c.type === 'checkbox') c.checked = !c.checked; }
+    };
+  });
+  document.getElementById('crcAgSave').onclick = async function () {
+    var whole = function (id, lo, hi, what) {
+      var t = String(document.getElementById(id).value).trim(), v = /^\d+$/.test(t) ? Number(t) : NaN;
+      if (!(v >= lo && v <= hi)) throw new Error(what + ' must be a whole number between ' + lo + ' and ' + hi + '.');
+      return v;
+    };
+    try {
+      await save({ agent_crm_followup_days: whole('crcAgFu', 1, 30, 'Lead follow-up (days)'),
+        agent_crm_deal_quiet_days: whole('crcAgDeal', 2, 60, 'Deal follow-up (days)'),
+        agent_crm_max_followups: whole('crcAgMax', 1, 5, 'Most follow-ups') });
+    } catch (e) { showToast(e.message, 'error'); }
+  };
+}
+
+// ── Public bids (2026-12-09): the Bid Scout's bids, Go after it, and the Estimator's bid package ──
+var _CRG_BID_WORDS = { found: 'New', reviewing: 'Looking at it', pursuing: 'Going after it', estimating: 'Estimating',
+  submitted: 'Submitted', won: 'Won', lost: 'Lost', no_bid: 'Not for us', expired: 'Expired' };
+function _crgBidWhen(b) { return b.due_at ? 'Due ' + _crgDay(String(b.due_at).slice(0, 10)) : 'No due date'; }
+// The Public bids tab has two parts: the bids, and the bid sites the Bid Scout searches (2026-12-09).
+function _crgBidsSubTabs() {
+  var n = CRG.scout ? (CRG.scout.sites_to_approve || 0) : (CRG.scoutSitesToApprove || 0);
+  return '<div class="crm-seg" data-testid="crg-bids-sub">' +
+    '<button type="button" data-testid="crg-sub-bids" aria-pressed="' + (CRG.bidsSub !== 'sites') + '" onclick="CRG.bidsSub=\'bids\';crmLoad()">Bids</button>' +
+    '<button type="button" data-testid="crg-sub-sites" aria-pressed="' + (CRG.bidsSub === 'sites') + '" onclick="CRG.bidsSub=\'sites\';crmLoad()">Bid sites' +
+    (n ? ' · ' + n + ' to approve' : '') + '</button></div>' + _crgBusyBar(CRG.scout) + _crgAreaCard(CRG.scout);
+}
+// Busy bar (2026-12-09, David: "there is no busy indicator for the bid site search or bids checking at sites"):
+// shown on both sub-tabs while the Bid Scout runs, with the site it is on; _crgScoutWatch updates it every 5 s.
+function _crgBusyText(sc) {
+  if (!sc || !sc.running) return '';
+  return sc.progress || (sc.running_kind === 'build_sources' ? 'Looking for bid sites (takes a few minutes)' : 'Checking bid sites for new bids');
+}
+function _crgBusyBar(sc) {
+  var on = !!(sc && sc.running);
+  return '<div id="crgBusy" data-testid="crg-scout-busy" class="crm-card" role="status" aria-live="polite" style="display:' + (on ? 'flex' : 'none') + ';align-items:center;gap:10px;border-color:var(--cyan)"><div class="spinner"></div>' +
+    '<span><b>Bid Scout is working…</b><br><small id="crgBusyText" style="color:var(--muted,#c0c6d8)">' + _crmEsc(_crgBusyText(sc)) +
+    '</small></span></div>';
+}
+// Search area right on the tab (2026-12-09, David: "the search control zip code and miles radius should be there in
+// the bid tab so the user can make changes on the fly").
+function _crgAreaCard(sc) {
+  if (!sc) return '';
+  var mg = crgCanManage(), inp = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+  var where = sc.home_found ? 'Searching within ' + sc.radius_miles + ' miles of ' + sc.home_zip_used + (sc.home_place ? ' (' + sc.home_place + ')' : '') +
+    (sc.states ? ' · states ' + sc.states : '') + (!sc.home_zip && sc.home_zip_used ? ' · ZIP from your business address' : '')
+    : 'No work area yet — enter your ZIP code so the Bid Scout can find the bid sites near you.';
+  var tl = sc.trades_list || [];
+  var trades = '<div data-testid="crg-area-trades" style="margin:0 0 8px"><b style="font-size:13px">Trades &amp; services</b> ' +
+    (tl.length ? '<span class="crm-note" style="text-align:left">' + _crmEsc(tl.join(' · ')) + '</span>'
+               : '<span class="crm-note" style="text-align:left;color:var(--red)">none picked yet — the Bid Scout can\'t search until you pick some</span>') +
+    (mg ? ' <button type="button" data-testid="crg-area-trades-change" onclick="CRM._trades=null;crmTradesSheet()">' + (tl.length ? '✏️ Change' : '✏️ Pick trades') + '</button>' : '') +
+    '</div>';
+  var h = '<div class="crm-card" data-testid="crg-area"><div class="crm-hd"><b>Search area</b></div>' +
+    '<p class="crm-note" data-testid="crg-area-say" style="text-align:left;margin:0 0 6px' + (sc.home_found ? '' : ';color:var(--red)') + '">' + _crmEsc(where) + '</p>' + trades;
+  if (!mg) return h + '</div>';
+  return h + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:end">' +
+    '<div><label for="crgAreaZip">ZIP code</label><input id="crgAreaZip" data-testid="crg-area-zip" inputmode="numeric" maxlength="5" placeholder="e.g. 32168" value="' +
+      _crmEsc(sc.home_zip || sc.home_zip_used || '') + '" ' + inp + '></div>' +
+    '<div><label for="crgAreaMiles">Miles</label><input id="crgAreaMiles" data-testid="crg-area-miles" inputmode="numeric" maxlength="4" value="' +
+      _crmEsc(sc.radius_miles || '50') + '" ' + inp + '></div>' +
+    '<div><label for="crgAreaStates">States (optional)</label><input id="crgAreaStates" data-testid="crg-area-states" maxlength="60" placeholder="e.g. FL, GA" value="' +
+      _crmEsc(sc.states || '') + '" ' + inp + '></div></div>' +
+    '<div class="crm-btns" style="margin-top:8px"><button type="button" class="crm-go" data-testid="crg-area-save" onclick="crgAreaSave(this)">Save area</button></div></div>';
+}
+async function crgAreaSave(btn) {
+  var v = function (id) { return ((document.getElementById(id) || {}).value || '').trim(); };
+  if (!/^\d{5}$/.test(v('crgAreaZip'))) { showToast('Enter a 5-digit ZIP code.', 'error'); return; }
+  if (!/^\d+(\.\d+)?$/.test(v('crgAreaMiles'))) { showToast('Enter the miles as a number, e.g. 50.', 'error'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    var r = await crmApi('bid_area_save', { home_zip: v('crgAreaZip'), radius_miles: v('crgAreaMiles'), states: v('crgAreaStates') });
+    CRG.scout = r.scout;
+    showToast(r.message, r.scout && r.scout.home_found ? 'success' : 'error');
+    crmLoad();
+  } catch (e) {
+    showToast(e.message, 'error');
+    if (btn) { btn.disabled = false; btn.textContent = 'Save area'; }
+  }
+}
+function _crgBidSites(d) {
+  var s = d.sites || {}, c = d.counts || {}, mg = crgCanManage();
+  CRG.scoutSitesToApprove = c.proposed || 0;
+  CRG.siteLists = { levels: d.levels || [], reads: d.read_methods || [] };
+  var h = _crgBidsSubTabs() +
+    '<div class="crm-card" data-testid="crg-sites-intro"><div class="crm-hd"><b>Bid sites</b>' +
+    '<button type="button" onclick="crmWizOpen(\'bids\')">🧙 How it works</button></div>' +
+    '<p class="crm-note" style="text-align:left;margin:0">The Bid Scout is only as good as the sites it searches. ' +
+    'Public buyers (county, city, state, schools, colleges, utilities, SAM.gov) and private buyers that invite suppliers ' +
+    '(large companies\' supplier portals, general contractors\' bid boards, property managers). Approve the ones that fit; ' +
+    'sites that need a sign-in or a supplier registration you check yourself or sign up for their bid emails.</p>' +
+    (mg ? '<div class="crm-btns" style="margin-top:8px">' +
+      '<button type="button" class="crm-go" data-testid="crg-sites-find"' + (CRG.scout && CRG.scout.running ? ' disabled' : '') +
+      ' onclick="crgSitesFind(this)">🔎 Find more sites</button>' +
+      '<button type="button" data-testid="crg-sites-add" onclick="crgSiteAddSheet()">+ Add a site</button></div>' : '') + '</div>';
+  var groups = [['proposed', 'To approve', 'The Bid Scout suggested these. Approve the ones worth searching.'],
+                ['approved', 'Being searched', ''], ['paused', 'Paused', ''], ['retired', 'Retired', '']];
+  groups.forEach(function (g) {
+    var rows = s[g[0]] || [];
+    if (!rows.length && g[0] !== 'approved') return;
+    if (g[0] === 'retired' && !CRG.showRetired) {
+      h += '<button class="crg-wide alt" type="button" onclick="CRG.showRetired=true;crmLoad()">Show ' + rows.length + ' retired site(s)</button>';
+      return;
+    }
+    h += '<div class="crm-card" data-testid="crg-sites-' + g[0] + '"><div class="crm-hd"><b>' + g[1] + ' · ' + rows.length + '</b></div>' +
+      (g[2] ? '<p class="crm-note" style="text-align:left;margin:0 0 6px">' + g[2] + '</p>' : '');
+    h += rows.length ? rows.map(function (r) { return _crgSiteRow(r, mg); }).join('')
+                     : '<div class="crm-empty">No sites being searched yet' + (mg ? ' — tap 🔎 Find more sites or + Add a site.' : '.') + '</div>';
+    h += '</div>';
+  });
+  return h;
+}
+function _crgSiteRow(r, mg) {
+  var info = [r.level_words, r.area, r.read_words].filter(Boolean).join(' · ');
+  if (r.read_method === 'email_alert') info += r.sign_up_with ? ' · sign up with ' + r.sign_up_with : ' · set up your bid email first (Bid Scout > Change)';
+  var su = r.read_method === 'email_alert' ? _crgSignupSay(r.signup || {}) : null;
+  var stats = [r.found_count ? r.found_count + ' bid(s) found' : '', r.last_checked_at ? 'checked ' + _crmWhen(r.last_checked_at) : '',
+               r.created_by === 'bid_scout' ? 'suggested by the Bid Scout' : ''].filter(Boolean).join(' · ');
+  var id = Number(r.source_id), b = '';
+  CRG.siteRows = CRG.siteRows || {};
+  CRG.siteRows[id] = r;
+  var login = [r.login_user ? 'account ' + r.login_user : '', r.has_api_key ? 'API key saved' : '']
+    .filter(Boolean).join(' · ');
+  if (/^https?:\/\//i.test(r.url || '')) b += '<button type="button" onclick="crgOpenPackage(' + _crmJs(r.url) + ')">🔗 Open</button>';
+  if (mg) b += '<button type="button" data-testid="crg-site-login" onclick="crgSiteLoginSheet(' + id + ')">🔑 Account &amp; key</button>';
+  if (mg) {
+    if (r.status === 'proposed') b += '<button type="button" class="crm-go" data-testid="crg-site-approve" onclick="crgSiteStatus(' + id + ',\'approved\')">Approve</button>' +
+      '<button type="button" onclick="crgSiteStatus(' + id + ',\'retired\')">Not this one</button>';
+    if (r.status === 'approved') b += '<button type="button" onclick="crgSiteStatus(' + id + ',\'paused\')">Pause</button>' +
+      '<button type="button" onclick="crgSiteStatus(' + id + ',\'retired\')">Retire</button>';
+    if (r.status === 'paused') b += '<button type="button" class="crm-go" onclick="crgSiteStatus(' + id + ',\'approved\')">Resume</button>' +
+      '<button type="button" onclick="crgSiteStatus(' + id + ',\'retired\')">Retire</button>';
+    if (r.status === 'retired') b += '<button type="button" onclick="crgSiteStatus(' + id + ',\'proposed\')">Bring back</button>';
+  }
+  if (r.status === 'approved' && r.read_method === 'manual') b += '<button type="button" onclick="crgSiteChecked(' + id + ')">✔ I checked it</button>';
+  if (mg && r.read_method === 'email_alert' && r.status !== 'retired') {
+    var sg = (r.signup || {}).status || 'not_signed';
+    b += '<button type="button" data-testid="crg-site-signup-btn" class="' + (sg === 'not_signed' || sg === 'ended' || sg === 'renew_soon' ? 'crm-go' : '') +
+      '" onclick="crgSignupSheet(' + id + ')">' + (sg === 'not_signed' || sg === 'receiving' ? '✔ I signed up' : '↻ Renewed') + '</button>';
+  }
+  return '<div class="crm-ev" data-testid="crg-site" data-site="' + id + '"><div class="crm-ev-row" style="cursor:default">' + _crmI('rule') +
+    '<b>' + _crmEsc(r.name) + '<small>' + _crmEsc(info) + '</small>' +
+    (r.why ? '<small>' + _crmEsc(r.why) + '</small>' : '') + (stats ? '<small>' + _crmEsc(stats) + '</small>' : '') +
+    (login ? '<small data-testid="crg-site-login-say">🔑 ' + _crmEsc(login) + '</small>' : '') +
+    (su ? '<small data-testid="crg-site-signup" style="color:' + su.color + '">' + _crmEsc(su.say) + '</small>' : '') +
+    (r.last_error ? '<small style="color:var(--red)">Last problem: ' + _crmEsc(r.last_error) + '</small>' : '') + '</b></div>' +
+    (b ? '<div class="crm-btns">' + b + '</div>' : '') + '</div>';
+}
+// 2026-12-12 (David): is the owner still on each site's bid alert list? Some lists end after 90 days.
+function _crgSignupSay(s) {
+  var d = function (x) { return x ? _crgDay(x) : ''; }, last = s.last_alert ? ' · last alert ' + d(s.last_alert) : ' · no alerts yet';
+  if (s.status === 'not_signed') return { say: '✉️ Not signed up yet', color: 'var(--amber,#b45309)' };
+  if (s.status === 'receiving') return { say: '✉️ Alerts arriving' + last + ' - tap ✔ I signed up to track renewals', color: 'inherit' };
+  if (s.status === 'ended') return { say: '❌ Sign-up ended ' + d(s.renew_by) + ' - sign up again, then tap ↻ Renewed', color: 'var(--red)' };
+  var say = (s.status === 'renew_soon' ? '⚠️ Renew by ' + d(s.renew_by) : '✅ Signed up ' + d(s.signed_at) +
+    (s.renew_by ? ' · renew by ' + d(s.renew_by) : ' · doesn\'t expire')) + last;
+  if (s.quiet) say += ' - no alerts in a while: check you are still on the list';
+  return { say: say, color: s.status === 'renew_soon' || s.quiet ? 'var(--amber,#b45309)' : 'var(--green,#15803d)' };
+}
+function crgSignupSheet(id) {
+  var r = (CRG.siteRows || {})[id] || {}, s = r.signup || {};
+  var sel = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+  var cur = String(s.days || 0);
+  _crmSheet('<h3>✉️ Bid alerts · ' + _crmEsc(r.name || '') + '</h3>' +
+    '<p class="crm-sub">Signed up (or renewed) today' + (r.sign_up_with ? ' with <b>' + _crmEsc(r.sign_up_with) + '</b>' : '') +
+    '. Some sites drop you from their bid list after a while - Today reminds you ' + '2 weeks before it ends.</p>' +
+    '<label for="crgSignupDays">The sign-up lasts</label><select id="crgSignupDays" ' + sel + '>' +
+    [['0', 'It doesn\'t expire'], ['90', '90 days'], ['180', '6 months'], ['365', '1 year']].map(function (o) {
+      return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>' +
+    '<div class="crm-row">' + (s.signed_at ? '<button type="button" onclick="crgSignupSave(' + Number(id) + ', false)">Not signed up</button>' : '') +
+    '<button type="button" onclick="crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-signup-save" onclick="crgSignupSave(' + Number(id) + ', true)">Save</button></div>');
+}
+async function crgSignupSave(id, on) {
+  var days = (document.getElementById('crgSignupDays') || {}).value || '0';
+  await _crgDo('bid_site_signup', { source_id: id, signed: on, days: days }, function () { crmCloseSheet(); crmLoad(); });
+}
+async function crgSiteStatus(id, status) { await _crgDo('bid_site_status', { source_id: id, status: status }, function () { crmLoad(); }); }
+async function crgSiteChecked(id) { await _crgDo('bid_site_checked', { source_id: id }, function () { crmLoad(); }); }
+async function crgSitesFind(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
+  try {
+    var r = await crmApi('bid_sites_find', {});
+    CRG.scout = r.scout;
+    showToast(r.message, r.started ? 'success' : 'error');
+    crmLoad();
+    if (r.started) _crgScoutWatch();
+  } catch (e) {
+    showToast(e.message, 'error');
+    if (btn) { btn.disabled = false; btn.textContent = '🔎 Find more sites'; }
+  }
+}
+// A bid site's account user name, note and API key (2026-12-09; no password since 2026-12-12 - the Bid Scout never
+// signs in). The API key is kept encrypted and only comes back with 👁 Show key; SAM.gov's key is how federal bids are read.
+function crgSiteLoginSheet(id) {
+  var r = (CRG.siteRows || {})[id] || {};
+  var inp = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+  var isSam = /sam\.gov/i.test(r.url || '');
+  _crmSheet('<h3>🔑 Account &amp; key · ' + _crmEsc(r.name || '') + '</h3>' +
+    '<p class="crm-sub">' + (isSam
+      ? 'SAM.gov: paste your free Public API Key (SAM.gov → your name → Account details → Public API Key). The Bid Scout uses it to read federal bids.'
+      : 'The Bid Scout uses an API key when the site has one (kept encrypted). It never signs in to sites, so AI-Prowler doesn\'t keep site passwords - keep them in your password manager. The user name reminds you which account you registered with.') + '</p>' +
+    '<label for="crgLgUser">User name / email</label><input id="crgLgUser" data-testid="crg-login-user" autocomplete="off" maxlength="200" value="' + _crmEsc(r.login_user || '') + '" ' + inp + '>' +
+    '<label for="crgLgKey">API key</label><input id="crgLgKey" data-testid="crg-login-key" type="password" autocomplete="off" maxlength="500" placeholder="' +
+      (r.has_api_key ? 'Saved — leave blank to keep it' : (isSam ? 'Paste your SAM.gov Public API Key' : 'Only if the site gives you one')) + '" ' + inp + '>' +
+    (r.has_api_key ? '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="crgLgKeyClear"> Remove the saved API key</label>' : '') +
+    '<label for="crgLgNote">Note (optional)</label><input id="crgLgNote" maxlength="300" placeholder="e.g. vendor number, which email gets the alerts" value="' + _crmEsc(r.login_note || '') + '" ' + inp + '>' +
+    '<div class="crm-row">' + (r.has_api_key ? '<button type="button" data-testid="crg-login-show" onclick="crgSiteLoginShow(' + Number(id) + ', this)">👁 Show key</button>' : '') +
+    '<button type="button" onclick="crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-login-save" onclick="crgSiteLoginSave(' + Number(id) + ', this)">Save</button></div>');
+}
+async function crgSiteLoginShow(id, btn) {
+  try {
+    var lg = (await crmApi('bid_site_login', { source_id: id })).login || {};
+    var k = document.getElementById('crgLgKey');
+    if (k && lg.api_key) { k.type = 'text'; k.value = lg.api_key; }
+    if (lg.problem) showToast(lg.problem, 'error');
+    if (btn) btn.style.display = 'none';
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crgSiteLoginSave(id, btn) {
+  var v = function (x) { var el = document.getElementById(x); return el ? el.value : ''; };
+  var chk = function (x) { var el = document.getElementById(x); return !!(el && el.checked); };
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    var r = await crmApi('bid_site_login_save', { source_id: id, login_user: v('crgLgUser').trim(),
+      api_key: v('crgLgKey').trim(), login_note: v('crgLgNote').trim(), clear_api_key: chk('crgLgKeyClear') });
+    showToast(r.message, 'success');
+    crmCloseSheet();
+    crmLoad();
+  } catch (e) {
+    showToast(e.message, 'error');
+    if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+  }
+}
+function crgSiteAddSheet() {
+  var L = CRG.siteLists || { levels: [], reads: [] };
+  var sel = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+  _crmSheet('<h3>Add a bid site</h3><p class="crm-sub">A place that posts bids you want: a purchasing page, a supplier portal or a contractor\'s bid board. It is searched from the next run.</p>' +
+    '<label for="crgSiteName">Name</label><input id="crgSiteName" maxlength="200" placeholder="e.g. Volusia County Purchasing">' +
+    '<label for="crgSiteUrl">Web address</label><input id="crgSiteUrl" type="url" inputmode="url" maxlength="1000" placeholder="https://...">' +
+    '<label for="crgSiteLevel">Who posts the bids</label><select id="crgSiteLevel" ' + sel + '>' + L.levels.map(function (x) {
+      return '<option value="' + _crmEsc(x[0]) + '"' + (x[0] === 'county' ? ' selected' : '') + '>' + _crmEsc(x[1]) + '</option>'; }).join('') + '</select>' +
+    '<label for="crgSiteRead">How the Bid Scout gets the bids</label><select id="crgSiteRead" ' + sel + '>' + L.reads.map(function (x) {
+      return '<option value="' + _crmEsc(x[0]) + '"' + (x[0] === 'page' ? ' selected' : '') + '>' + _crmEsc(x[1]) + '</option>'; }).join('') + '</select>' +
+    '<label for="crgSiteArea">Area it covers (optional)</label><input id="crgSiteArea" maxlength="200" placeholder="e.g. Volusia County">' +
+    '<p class="crm-sub" style="margin-top:10px">🔑 Account and API key (optional). The API key is kept encrypted; no password is kept - the Bid Scout never signs in.</p>' +
+    '<label for="crgSiteUser">Account user name / email</label><input id="crgSiteUser" data-testid="crg-site-add-user" autocomplete="off" maxlength="200">' +
+    '<label for="crgSiteKey">API key / passkey</label><input id="crgSiteKey" data-testid="crg-site-add-key" type="password" autocomplete="off" maxlength="500">' +
+    '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-site-save" onclick="crgSiteAdd()">Add site</button></div>');
+}
+async function crgSiteAdd() {
+  var v = function (id) { return ((document.getElementById(id) || {}).value || '').trim(); };
+  if (!v('crgSiteName') || !/^https?:\/\//i.test(v('crgSiteUrl'))) { showToast('Add a name and the web address (https://...).', 'error'); return; }
+  await _crgDo('bid_site_add', { name: v('crgSiteName'), url: v('crgSiteUrl'), level: v('crgSiteLevel'),
+                                 read_method: v('crgSiteRead'), area: v('crgSiteArea'), login_user: v('crgSiteUser'),
+                                 api_key: v('crgSiteKey') });
+}
+function _crgBids(rows) {
+  var fs = [['open', 'Open'], ['found', 'New'], ['estimating', 'Estimating'], ['all', 'All']];
+  var h = _crgBidsSubTabs() + '<div class="crm-card" data-testid="crg-bids-intro"><div class="crm-hd"><b>Public bids</b>' +
+    '<button type="button" data-testid="crg-bids-wizard" onclick="crmWizOpen(\'bids\')">🧙 How it works</button></div>' +
+    '<p class="crm-note" style="text-align:left;margin:0">Bids from agencies, schools and contractors that the Bid Scout found for your trades in ' +
+    'your work area. Go after one to start its estimate and bid package in the Estimator; you download the documents and submit the bid yourself.</p></div>' +
+    _crgScoutCard(CRG.scout) +
+    '<div class="crm-seg">' + fs.map(function (f) {
+      return '<button type="button" aria-pressed="' + (CRG.bidFilter === f[0]) + '" onclick="CRG.bidFilter=\'' + f[0] + '\';crmLoad()">' + f[1] + '</button>';
+    }).join('') + '</div>';
+  if (!rows.length) return h + '<div class="crm-empty" data-testid="crg-bids-none">No bids here. The Bid Scout looks for new ones each day.</div>';
+  return h + '<div class="crm-list" data-testid="crg-bids">' + rows.map(function (b) {
+    var sub = [b.agency, _crgBidWhen(b), b.fit_score != null ? 'fit ' + b.fit_score : '', b.missing ? b.missing + ' requirement(s) not met' : '',
+               b.doc_status === 'read' ? '📄 documents read' : b.doc_status === 'needs_you' ? '📎 add the documents' : '']
+      .filter(Boolean).join(' · ');
+    return '<button class="crm-li" type="button" data-testid="crg-bid" data-bid="' + Number(b.bid_id) + '" onclick="crgBidSheet(' + Number(b.bid_id) + ')">' +
+      _crmI('rule') + '<span>' + _crmEsc(b.title) + '<small>' + _crmEsc(sub) + '</small></span>' +
+      '<em>' + _crmEsc(_CRG_BID_WORDS[b.status] || b.status) + '</em></button>';
+  }).join('') + '</div>';
+}
+// The Bid Scout's schedule (2026-12-09, David: "Can the bid scout run times be set like daily, weekly, monthly?")
+var _CRG_DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+function _crgScoutCard(sc) {
+  if (!sc) return '';
+  var on = sc.on === 'on';
+  var say = on ? 'Searches ' + sc.words + (sc.next_search ? ' · next ' + _crgDay(sc.next_search) : '')
+               : 'Off — it won\'t search by itself.';
+  var area = sc.home_found ? sc.radius_miles + ' miles from ' + sc.home_zip_used + (sc.states ? ' · ' + sc.states : '') : 'Work area not set yet';
+  var lr = sc.last_run, run = '';
+  if (sc.running) run = '';
+  else if (lr) run = 'Last run ' + _crmWhen(lr.finished_at || lr.started_at) + ': ' +
+    (lr.kind === 'build_sources' ? (lr.note || 'bid sites proposed') :
+     lr.status === 'ok' ? lr.sources_checked + ' site(s) checked, ' + lr.bids_found + ' bid(s) read, ' + lr.bids_new + ' new'
+                        : (lr.note || lr.status)) + (lr.ai_cost ? ' · AI $' + Number(lr.ai_cost).toFixed(2) : '');
+  return '<div class="crm-card" data-testid="crg-scout"><div class="crm-hd"><b>Bid Scout</b>' +
+    (crgCanManage() ? '<button type="button" data-testid="crg-scout-change" onclick="crgScoutSheet()">Change</button>' : '') + '</div>' +
+    '<div class="crm-li" style="cursor:default">' + _crmI('cal') + '<span data-testid="crg-scout-say">' + _crmEsc(say) +
+    '<small>' + _crmEsc(area) + (sc.last_search ? ' · last search ' + _crmEsc(_crgDay(sc.last_search)) : '') + '</small></span>' +
+    '<em>' + (on ? 'On' : 'Off') + '</em></div>' +
+    (run ? '<p class="crm-note" style="text-align:left;margin:6px 0 0" data-testid="crg-scout-run-say">' + _crmEsc(run) + '</p>' : '') +
+    _crgBidEmailLine(sc) +
+    (crgCanManage() ? '<div class="crm-btns" style="margin-top:8px"><button type="button" class="crm-go" data-testid="crg-scout-run"' +
+      (sc.running ? ' disabled' : '') + ' onclick="crgScoutRun(this)">' + (sc.running ? '⏳ Running…' : '▶ Run now') + '</button></div>' : '') + '</div>';
+}
+// Run now (2026-12-09): starts a search in the background. While it runs the busy bar shows what it is doing and
+// is refreshed every 5 s (only the bar, so typing in the search area isn't lost); the tab reloads when it finishes.
+var _crgScoutPoll = null;
+async function crgScoutRun(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
+  try {
+    var r = await crmApi('bid_scout_run', {});
+    CRG.scout = r.scout;
+    showToast(r.message, r.started ? 'success' : 'error');
+    crmLoad();
+    _crgScoutWatch();
+  } catch (e) {
+    showToast(e.message, 'error');
+    if (btn) { btn.disabled = false; btn.textContent = '▶ Run now'; }
+  }
+}
+function _crgScoutWatch() {
+  clearTimeout(_crgScoutPoll);
+  _crgScoutPoll = setTimeout(async function () {
+    if (CRM.view !== 'bids') return;
+    try {
+      var sc = (await crmApi('bid_scout')).scout;
+      var was = CRG.scout && CRG.scout.running;
+      CRG.scout = sc;
+      if (was && !sc.running) { showToast('The Bid Scout finished.', 'success'); crmLoad(); return; }
+      if (sc.running) {
+        var bar = document.getElementById('crgBusy'), t = document.getElementById('crgBusyText');
+        if (bar && t) { bar.style.display = 'flex'; t.textContent = _crgBusyText(sc); } else crmLoad();
+        _crgScoutWatch();
+      }
+    } catch (e) { _crgScoutWatch(); }
+  }, 5000);
+}
+function crgScoutSheet() {
+  var sc = CRG.scout || {};
+  var sel = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+  _crmSheet('<h3>Bid Scout</h3><p class="crm-sub">How often it looks for new bids on your approved bid sites. A search the PC missed (it was off) runs at the next chance.</p>' +
+    '<p class="crm-note" style="text-align:left">Bid email settings are further down ↓</p>' +
+    '<label for="crgScoutOn">Runs by itself</label><select id="crgScoutOn" ' + sel + '>' +
+    '<option value="on"' + (sc.on === 'on' ? ' selected' : '') + '>On</option><option value="off"' + (sc.on !== 'on' ? ' selected' : '') + '>Off</option></select>' +
+    '<label for="crgScoutSch">How often</label><select id="crgScoutSch" ' + sel + ' onchange="crgScoutDays()">' +
+    [['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'], ['weekly', 'Once a week'], ['monthly', 'Once a month']].map(function (o) {
+      return '<option value="' + o[0] + '"' + (sc.schedule === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>' +
+    '<div id="crgScoutDayBox"></div>' +
+      '<label for="crgScoutDocs">Read the documents of strong matches</label><select id="crgScoutDocs" ' + sel + '>' +
+      [['off', 'Off - only when I ask'], ['60', 'Fit 60 and up'], ['70', 'Fit 70 and up'], ['75', 'Fit 75 and up'], ['80', 'Fit 80 and up'], ['90', 'Fit 90 and up']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (String(sc.doc_read_fit || '75') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select>' +
+      '<p class="crm-note" style="text-align:left">For a strong match the Bid Scout gets the bid\'s documents from its public page and the AI reads them for a better fit (a few cents a bid). Sites that need a sign-in are marked "add the documents".</p>' +
+        crgMailboxBox(sc.mailbox || {}, sel) +
+    '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-scout-save" onclick="crgScoutSave()">Save</button></div>');
+  crgScoutDays();
+}
+function crgScoutDays() {
+  var box = document.getElementById('crgScoutDayBox');
+  var sch = (document.getElementById('crgScoutSch') || {}).value, cur = (CRG.scout || {}).run_day || '';
+  if (!box) return;
+  var sel = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
+  if (sch === 'weekly') {
+    box.innerHTML = '<label for="crgScoutDay">On</label><select id="crgScoutDay" ' + sel + '>' + _CRG_DAYS.map(function (d) {
+      return '<option value="' + d[0] + '"' + (cur === d[0] ? ' selected' : '') + '>' + d[1] + '</option>';
+    }).join('') + '</select>';
+  } else if (sch === 'monthly') {
+    var opts = '';
+    for (var i = 1; i <= 28; i++) opts += '<option value="' + i + '"' + (String(cur) === String(i) ? ' selected' : '') + '>' + i + '</option>';
+    box.innerHTML = '<label for="crgScoutDay">On day of the month</label><select id="crgScoutDay" ' + sel + '>' + opts + '</select>';
+  } else {
+    box.innerHTML = '';
+  }
+}
+// 2026-12-12: the mailbox bid alert emails are read from. Read-only: alerts stay unread.
+function crgMailboxBox(mb, sel) {
+  var own = mb.from === 'own';
+  var now = own ? mb.user : 'None yet - sites that send bids by email are waiting';
+  return '<h4 style="margin:16px 0 4px">Your bid email</h4>' +
+    '<p class="crm-sub">Use an address just for bid alerts - for example a free Gmail like yourcompany.bids@gmail.com with an app password - ' +
+    'and sign up for each bid site\'s alerts with it. The Bid Scout reads only this inbox (never your business email), only opens mail from your bid sites, ' +
+    'and skips the AI for alerts that mention none of your trades.</p>' +
+    '<p class="crm-note" style="text-align:left" data-testid="crg-mailbox-now">Bid email: ' + _crmEsc(now) + '</p>' +
+    '<label for="crgMailUser">Bid email address' + (own ? ' (clear it to stop reading bid emails)' : '') + '</label>' +
+    '<input id="crgMailUser" type="email" autocomplete="off" ' + sel + ' value="' + _crmEsc(own ? mb.user : '') + '" placeholder="bids@yourcompany.com">' +
+    '<label for="crgMailPass">App password' + (own && mb.has_password ? ' (saved - leave blank to keep it)' : '') + '</label>' +
+    '<input id="crgMailPass" type="password" autocomplete="new-password" ' + sel + ' placeholder="Gmail: Google account > Security > App passwords">' +
+    '<label for="crgMailHost">IMAP server (optional)</label>' +
+    '<input id="crgMailHost" type="text" autocomplete="off" ' + sel + ' value="' + _crmEsc(own ? (mb.host || '') : '') + '" placeholder="worked out from the address">' +
+    '<label for="crgMailFolder">Folder / label (optional - blank reads the inbox)</label>' +
+    '<input id="crgMailFolder" type="text" autocomplete="off" ' + sel + ' value="' + _crmEsc(own && mb.folder && mb.folder !== 'INBOX' ? mb.folder : '') + '" placeholder="e.g. Bids - the Gmail label your filter applies">' +
+    '<p class="crm-note" style="text-align:left">Gmail tip: in Gmail add a filter (To: yourname<b>+bids</b>@gmail.com → Skip the Inbox, label Bids) and type Bids here.</p>' +
+    '<label for="crgMailSignup">Sign up on bid sites with</label>' +
+    '<input id="crgMailSignup" type="email" autocomplete="off" ' + sel + ' value="' + _crmEsc(own ? (mb.signup || '') : '') + '" placeholder="filled in for you - e.g. yourname+bids@gmail.com">' +
+    '<p class="crm-note" style="text-align:left">Use this address when you sign up for each bid site\'s email alerts. Gmail delivers yourname<b>+bids</b>@gmail.com to yourname@gmail.com, so no new account is needed.</p>' +
+    '<label for="crgMailAfter">After reading an alert</label><select id="crgMailAfter" ' + sel + '>' +
+    [['read', 'Mark it read'], ['others', 'Flag alerts with a bid for me; mark the rest read'], ['leave', 'Leave it unread']].map(function (o) {
+      return '<option value="' + o[0] + '"' + ((mb.after || 'read') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
+}
+function _crgBidEmailLine(sc) {
+  var mb = sc.mailbox || {}, n = sc.email_sites || 0;
+  if (mb.from === 'own') return '<p class="crm-note" style="text-align:left;margin:6px 0 0" data-testid="crg-bid-email">Bid email: ' + _crmEsc(mb.user) +
+    (mb.folder && mb.folder !== 'INBOX' ? ' (label ' + _crmEsc(mb.folder) + ')' : '') + ' · sign up on bid sites with <b>' + _crmEsc(mb.signup || mb.user) + '</b>' +
+    (crgCanManage() ? ' <a href="#" data-testid="crg-bid-email-change" onclick="crgBidEmailEdit();return false">✉️ Change bid email</a>' : '') + '</p>';
+  if (!n) return '';
+  return '<p class="crm-note" style="text-align:left;margin:6px 0 0;color:var(--amber,#b45309)" data-testid="crg-bid-email">No bid email yet - ' + n +
+    ' site(s) send bids by email and are waiting.' + (crgCanManage() ? ' <a href="#" data-testid="crg-bid-email-change" onclick="crgBidEmailEdit();return false">✉️ Set up your bid email</a>' : '') + '</p>';
+}
+async function crgBidEmailOpen() {
+  try { var r = await crmApi('bid_scout', {}); CRG.scout = r.scout; crgBidEmailEdit(); }
+  catch (e) { showToast(e.message, 'error'); }
+}
+// Opens the Bid Scout sheet at "Your bid email" (2026-12-12: it was below the schedule and easy to miss).
+function crgBidEmailEdit() {
+  crgScoutSheet();
+  setTimeout(function () {
+    var el = document.getElementById('crgMailUser');
+    if (el) { el.scrollIntoView({ block: 'center' }); try { el.focus(); } catch (e) {} }
+  }, 80);
+}
+async function crgMailboxSave() {
+  var u = document.getElementById('crgMailUser'), p = document.getElementById('crgMailPass'), h = document.getElementById('crgMailHost');
+  var a = (document.getElementById('crgMailAfter') || {}).value || '';
+  var fo = ((document.getElementById('crgMailFolder') || {}).value || '').trim();
+  var sg = ((document.getElementById('crgMailSignup') || {}).value || '').trim();
+  if (!u) return null;
+  var mb = (CRG.scout || {}).mailbox || {}, user = u.value.trim();
+  if (!user && mb.from === 'own') return crmApi('bid_mailbox_save', { clear: true });
+  if (!user) return null;
+  if (user === mb.user && !p.value && (h.value.trim() === (mb.host || '') || !h.value.trim()) && a === mb.after && fo === (mb.folder && mb.folder !== 'INBOX' ? mb.folder : '') && sg === (mb.signup || '')) return null;
+  return crmApi('bid_mailbox_save', { mail_user: user, password: p.value, mail_host: h.value.trim(), after: a, folder: fo,
+                                      signup: sg === (mb.signup || '') ? '' : sg });
+}
+async function crgScoutSave() {
+  var sch = document.getElementById('crgScoutSch').value, day = document.getElementById('crgScoutDay');
+  try {
+    var m = await crgMailboxSave();
+    if (m) showToast(m.message, 'success');
+    var r = await crmApi('bid_scout_save', { on: document.getElementById('crgScoutOn').value, schedule: sch,
+                                             run_day: (sch === 'weekly' || sch === 'monthly') && day ? day.value : '',
+                                             doc_read_fit: (document.getElementById('crgScoutDocs') || {}).value || '' });
+    CRG.scout = r.scout;
+    showToast(r.message, 'success');
+    crmCloseSheet();
+    crmLoad();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+function crgOpenPackage(link) { if (link) window.open(link, '_blank', 'noopener'); }
+// 2026-12-13 (David): the bid's own documents - the AI reads the solicitation, specs and scope for a better fit.
+// The Bid Scout gets them itself for a strong match when the bid's link is public; otherwise 📎 Add the documents.
+var _CRG_MATCH = { strong: '✅ Strong match for your work', partial: '🟡 Partly your work', none: '⛔ Not your work' };
+function _crgBidDocs(b) {
+  var docs = b.documents || [], rv = b.doc_review, can = crgCanManage(), id = Number(b.bid_id);
+  var h = '<label>Bid documents</label><div data-testid="crg-bid-docs">';
+  if (rv) {
+    h += '<p class="crm-note" style="text-align:left" data-testid="crg-bid-doc-review"><b>' + _crmEsc(_CRG_MATCH[rv.trade_match] || '') + '</b>' +
+      (rv.trade_why ? ' - ' + _crmEsc(rv.trade_why) : '') + '</p>';
+    if (rv.summary) h += '<p style="white-space:pre-wrap;margin:0 0 8px">' + _crmEsc(rv.summary) + '</p>';
+    if ((rv.work_items || []).length) h += '<ul style="margin:0 0 8px;padding-left:18px">' + rv.work_items.slice(0, 12).map(function (x) { return '<li>' + _crmEsc(x) + '</li>'; }).join('') + '</ul>';
+    (rv.red_flags || []).forEach(function (x) { h += '<p class="crm-note" style="text-align:left;margin:2px 0;color:var(--amber,#b45309)">⚠️ ' + _crmEsc(x) + '</p>'; });
+    (rv.questions || []).forEach(function (x) { h += '<p class="crm-note" style="text-align:left;margin:2px 0">❓ Ask the buyer: ' + _crmEsc(x) + '</p>'; });
+  } else if (b.doc_status) {
+    h += '<p class="crm-note" style="text-align:left" data-testid="crg-bid-doc-status">' + _crmEsc(b.doc_note || b.doc_words) + '</p>';
+  } else {
+    h += '<p class="crm-note" style="text-align:left">Not read yet. The AI can read the solicitation, specs and scope of work for a better fit.</p>';
+  }
+  docs.forEach(function (d) {
+    h += '<div class="crm-li" style="cursor:default" data-testid="crg-bid-doc">📄<span>' + _crmEsc(d.name) + '<small>' + Math.max(1, Math.round((d.bytes || 0) / 1024)) + ' KB' +
+      (d.added_by === 'bid_scout' ? ' · found by the Bid Scout' : '') + '</small></span>' +
+      (can ? '<button type="button" data-testid="crg-bid-doc-remove" aria-label="Remove ' + _crmEsc(d.name) + '" onclick="crgBidDocRemove(' + id + ',' + Number(d.doc_id) + ')">✕</button>' : '') + '</div>';
+  });
+  if (can) {
+    h += '<div class="crm-btns" style="flex-wrap:wrap"><label class="crm-go" data-testid="crg-bid-doc-add" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:10px 14px;border-radius:12px">📎 Add the documents' +
+      '<input type="file" multiple accept=".pdf,.docx,.txt,.htm,.html,application/pdf" style="display:none" onchange="crgBidDocAdd(' + id + ',this)"></label>';
+    if (!docs.length && /^https?:\/\//i.test(b.url || '')) h += '<button type="button" data-testid="crg-bid-doc-fetch" onclick="crgBidDocsFetch(' + id + ',this)">🔎 Get the documents from the bid page</button>';
+    if (docs.length) h += '<button type="button" data-testid="crg-bid-doc-read" onclick="crgBidDocsRead(' + id + ',this)">🔄 Read them again</button>';
+    h += '</div><p class="crm-note" style="text-align:left">PDF, Word (.docx) or text. If the site needs you to sign in, download them there and add them here - AI-Prowler never signs in to a bid site.</p>';
+  }
+  return h + '</div>';
+}
+function _crgFileData(f) {
+  return new Promise(function (res, rej) {
+    var rd = new FileReader();
+    rd.onload = function () { res(String(rd.result || '')); };
+    rd.onerror = function () { rej(new Error('Could not read ' + f.name)); };
+    rd.readAsDataURL(f);
+  });
+}
+async function crgBidDocAdd(id, input) {
+  var files = Array.prototype.slice.call(input.files || []), added = 0;
+  input.value = '';
+  for (var i = 0; i < files.length; i++) {
+    var f = files[i];
+    if (f.size > 15000000) { showToast(f.name + ' is over 15 MB - add the specifications or scope of work part.', 'error'); continue; }
+    showToast('Adding ' + f.name + '…');
+    try { await crmApi('bid_doc_add', { bid_id: id, name: f.name, data: await _crgFileData(f), read: false }); added++; }
+    catch (e) { showToast(e.message, 'error'); }
+  }
+  if (!added) return;
+  showToast('Reading the documents…');
+  try { var r = await crmApi('bid_docs_read', { bid_id: id }); showToast(r.message, 'success'); }
+  catch (e) { showToast(e.message, 'error'); }
+  crgBidSheet(id);
+}
+async function crgBidDocsFetch(id, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Getting the documents…'; }
+  try { var r = await crmApi('bid_docs_fetch', { bid_id: id }); showToast(r.message, 'success'); }
+  catch (e) { showToast(e.message, 'error'); }
+  crgBidSheet(id);
+}
+async function crgBidDocsRead(id, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Reading…'; }
+  try { var r = await crmApi('bid_docs_read', { bid_id: id }); showToast(r.message, 'success'); }
+  catch (e) { showToast(e.message, 'error'); }
+  crgBidSheet(id);
+}
+async function crgBidDocRemove(id, docId) {
+  try { var r = await crmApi('bid_doc_remove', { bid_id: id, doc_id: docId }); showToast(r.message, 'success'); }
+  catch (e) { showToast(e.message, 'error'); }
+  crgBidSheet(id);
+}
+async function crgBidSheet(id) {
+  var d = await crmApi('bid', { bid_id: id }).catch(function (e) { showToast(e.message, 'error'); return null; });
+  if (!d) return;
+  var b = d.bid, h = '<h3>' + _crmEsc(b.title) + '</h3>';
+  h += '<p class="crm-sub">' + _crmEsc([b.agency, b.external_ref, _crgBidWhen(b), _CRG_BID_WORDS[b.status] || b.status].filter(Boolean).join(' · ')) + '</p>';
+  if (b.area_reason) h += '<p class="crm-note" style="text-align:left">' + _crmEsc(b.area_reason) + (b.distance_miles != null ? ' (' + Math.round(b.distance_miles) + ' mi)' : '') + '</p>';
+  if (b.fit_reason) h += '<p class="crm-note" style="text-align:left">Fit ' + _crmEsc(b.fit_score) + ': ' + _crmEsc(b.fit_reason) + '</p>';
+  if (b.scope) h += '<label>Scope</label><p style="white-space:pre-wrap;margin:0 0 8px">' + _crmEsc(String(b.scope).slice(0, 1200)) + '</p>';
+  h += _crgBidDocs(b);
+  if (b.prebid_at) h += '<p class="crm-note" style="text-align:left">Pre-bid meeting ' + _crmEsc(b.prebid_at) + (b.prebid_mandatory ? ' (mandatory)' : '') + '</p>';
+  var reqs = b.requirements || [];
+  if (reqs.length) {
+    h += '<label>Requirements</label>' + reqs.map(function (r) {
+      var m = r.met === 'yes' ? '✅' : r.met === 'no' ? '❌' : '❔';
+      return '<div class="crm-li" style="cursor:default">' + m + '<span>' + _crmEsc(r.item) + '<small>' + _crmEsc(r.why || r.kind || '') + '</small></span></div>';
+    }).join('');
+  }
+  if (b.package) {
+    h += '<label>Bid package</label>' + (b.package.items || []).map(function (i) {
+      return '<div class="crm-li" style="cursor:default">' + (i.done ? '✅' : '⬜') + '<span>' + _crmEsc(i.item) + (i.note ? '<small>' + _crmEsc(i.note) + '</small>' : '') + '</span></div>';
+    }).join('');
+  }
+  h += '<div class="crm-row" style="flex-wrap:wrap">';
+  if (/^https?:\/\//i.test(b.url || '')) h += '<button type="button" data-testid="crg-bid-page" onclick="crgOpenPackage(' + _crmJs(b.url) + ')">🔗 The bid page</button>';
+  if (b.package_link) {
+    h += '<button type="button" class="crm-go" data-testid="crg-bid-open-package" onclick="crgOpenPackage(' + _crmJs(b.package_link) + ')">🏛 Open the bid package</button>';
+  } else if (['found', 'reviewing'].indexOf(b.status) >= 0 && crgCanManage()) {
+    h += '<button type="button" class="crm-go" data-testid="crg-bid-pursue" onclick="crgBidPursue(' + Number(b.bid_id) + ',false)">🎯 Go after it…</button>';
+  } else if (['pursuing', 'estimating'].indexOf(b.status) >= 0 && crgCanManage()) {
+    h += '<button type="button" class="crm-go" data-testid="crg-bid-package-start" onclick="crgBidPackage(' + Number(b.bid_id) + ')">🏛 Start bid package</button>';
+  }
+  if (['found', 'reviewing'].indexOf(b.status) >= 0) {
+    h += '<button type="button" data-testid="crg-bid-remind" onclick="crgBidStatus(' + Number(b.bid_id) + ',\'remind\',' + Number(b.version) + ')">Remind me in 3 days</button>' +
+      '<button type="button" data-testid="crg-bid-nobid" onclick="crgBidNo(' + Number(b.bid_id) + ',' + Number(b.version) + ')">Not for us…</button>';
+  }
+  h += '<button type="button" onclick="crmCloseSheet()">Close</button></div>';
+  _crmSheet(h);
+}
+async function crgBidPursue(id, confirm) {
+  try {
+    var r = await crmApi('bid_pursue', { bid_id: id, confirm: !!confirm });
+    if (r.confirm_needed) {
+      _crmSheet('<h3>Go after this bid?</h3><p class="crm-sub" data-testid="crg-bid-question">' + _crmEsc(r.question) + '</p>' +
+        '<div class="crm-row"><button type="button" onclick="crgBidSheet(' + Number(id) + ')">Cancel</button>' +
+        '<button type="button" class="crm-go" data-testid="crg-bid-pursue-yes" onclick="crgBidPursue(' + Number(id) + ',true)">Yes, go after it</button></div>');
+      return;
+    }
+    showToast(r.message, 'success');
+    crmCloseSheet();
+    if (CRM.view === 'bids') crmLoad();
+    crgBidSheet(id);
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crgBidPackage(id) {
+  try {
+    var r = await crmApi('bid_package_start', { bid_id: id });
+    showToast(r.message, 'success');
+    crgBidSheet(id);
+  } catch (e) { showToast(e.message, 'error'); }
+}
+async function crgBidStatus(id, status, version, reason) {
+  try {
+    var r = await crmApi('bid_status', { bid_id: id, status: status, version: version || 0, reason: reason || '' });
+    showToast(r.message, 'success');
+    crmCloseSheet();
+    crmLoad();
+  } catch (e) { if (!_crmConflict(e)) showToast(e.message, 'error'); }
+}
+function crgBidNo(id, version) {
+  _crmSheet('<h3>Not for us</h3><label for="crgBidWhy">Why? (it helps the Bid Scout score the next ones)</label>' +
+    '<input id="crgBidWhy" maxlength="300" placeholder="e.g. too far, needs a license we don\'t have">' +
+    '<div class="crm-row"><button type="button" onclick="crgBidSheet(' + Number(id) + ')">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-bid-nobid-save" onclick="crgBidStatus(' + Number(id) + ',\'no_bid\',' + Number(version) +
+    ',(document.getElementById(\'crgBidWhy\')||{}).value||\'\')">Save</button></div>');
 }
 
 // ── Sales ──
@@ -2708,21 +4182,22 @@ async function crgDealSheet(id) {
   var d = await crmApi('deal', { deal_id: id }).catch(function (e) { showToast(e.message, 'error'); return null; });
   if (!d) return;
   var dl = d.deal;
+  var ver = Number(dl.version) || 0;
   var open = dl.status === 'open';
   var h = '<h3>' + _crmEsc(dl.title) + '</h3><p class="crm-sub">' + _crmEsc(dl.who || '') + ' · ' + _crmMoney(dl.value) + ' · ' + _crmEsc(dl.stage) + '</p>';
   if (open) {
     var steps = (d.stages || []).filter(function (s) { return s.kind === 'open'; });
     h += '<label>Move to</label><div class="crm-quick">' + steps.map(function (s) {
-      return '<button type="button" aria-pressed="' + (s.stage_id === dl.stage_id) + '" onclick="_crgDo(\'deal_update\',{deal_id:' + dl.deal_id + ',stage:' + s.stage_id + '})">' + _crmEsc(s.name) + '</button>';
+      return '<button type="button" aria-pressed="' + (s.stage_id === dl.stage_id) + '" onclick="_crgDo(\'deal_update\',{deal_id:' + dl.deal_id + ',stage:' + s.stage_id + ',version:' + ver + '})">' + _crmEsc(s.name) + '</button>';
     }).join('') + '</div>' +
-      '<div class="crm-row"><button type="button" class="crm-go" data-testid="crg-won" onclick="_crgDo(\'deal_update\',{deal_id:' + dl.deal_id + ',stage:\'Won\'})">Won it!</button>' +
+      '<div class="crm-row"><button type="button" class="crm-go" data-testid="crg-won" onclick="_crgDo(\'deal_update\',{deal_id:' + dl.deal_id + ',stage:\'Won\',version:' + ver + '})">Won it!</button>' +
       '<button type="button" onclick="crgDealLost(' + dl.deal_id + ')">Lost it</button></div>' +
       '<label for="crgNext">Next step</label><input id="crgNext" type="text" value="' + _crmEsc(dl.next_step || '') + '" placeholder="e.g. Call to book the visit">' +
       '<div class="crm-quick" id="crgWhen">' + ['tomorrow', 'in 3 days', 'in 1 week', 'in 2 weeks'].map(function (w, i) {
         return '<button type="button" aria-pressed="' + (i === 0) + '" data-w="' + w + '" onclick="crmQuick(this)">' + w + '</button>';
       }).join('') + '</div>' +
       '<label for="crgNote">Note (optional)</label><input id="crgNote" type="text" placeholder="What happened?">' +
-      '<div class="crm-row"><button type="button" class="crm-go" onclick="crgDealSave(' + dl.deal_id + ')">Save</button></div>';
+      '<div class="crm-row"><button type="button" class="crm-go" onclick="crgDealSave(' + dl.deal_id + ',' + ver + ')">Save</button></div>';
   } else {
     h += '<p class="crm-sub">' + (dl.status === 'won' ? 'Won.' : 'Lost' + (dl.lost_reason ? ': ' + _crmEsc(dl.lost_reason) : '.')) + '</p>';
   }
@@ -2737,10 +4212,10 @@ async function crgDealSheet(id) {
   h += '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Close</button></div>';
   _crmSheet(h);
 }
-function crgDealSave(id) {
+function crgDealSave(id, ver) {
   var next = document.getElementById('crgNext').value.trim();
   var note = document.getElementById('crgNote').value.trim();
-  var p = { deal_id: id };
+  var p = { deal_id: id, version: ver || 0 };
   if (next) { p.next_step = next; p.next_step_at = _crmQuickVal('crgWhen') || 'tomorrow'; }
   if (note) { p.log_note = note; p.log_channel = 'note'; }
   if (!next && !note) { showToast('Add a next step or a note.', 'error'); return; }
@@ -2837,7 +4312,7 @@ function crgSaveDeal() {
 
 // ── Marketing ──
 function _crgMarketing(d) {
-  var h = '<div class="crg-help">The CRM <b>writes</b> the messages. You <b>check</b> them and <b>send</b> them yourself. People who opted out are always left out.</div>';
+  var h = '<div class="crg-help">The CRM <b>writes</b> the messages. You <b>check</b> them, then <b>send</b> them all with one tap, or one at a time from your phone. People who opted out are always left out.</div>';
   h += '<div class="crg-big">' +
     '<button type="button" data-testid="crg-msg-group" onclick="CRG.wiz={};crgWizard(1)">' + _crmI('group') + 'Message a group<small>Many customers at once</small></button>' +
     '<button type="button" data-testid="crg-reviews" onclick="crgReviews()">' + _crmI('star') + 'Ask for reviews<small>' + (d.reviews || []).length + ' happy customer(s) to ask</small></button>' +
@@ -2896,6 +4371,48 @@ function _crgPlanCard(p) {
     (p.goal_target ? '<small>Goal: ' + _crmEsc(_crgGoalWords(p)) + '</small>' + _crgBar(p.actual || 0, p.goal_target) : '') + '</button>';
 }
 
+// 2026-12-08: "Send N now" sends the ready messages through AI Prowler's texting / email
+// (crm_bulk.send_ready), up to one batch per tap. Two taps: Send, then "Yes, send N".
+// Owners and managers only; staff see the one-at-a-time way below.
+function _crgSendAll(c, d, ready) {
+  if (!crgCanManage()) return '';
+  var can = d.can_send || {};
+  var needs = {};
+  ready.forEach(function (x) { needs[x.channel === 'email' ? 'email' : 'sms'] = true; });
+  var ok = Object.keys(needs).filter(function (k) { return can[k]; });
+  if (!ok.length) {
+    var miss = Object.keys(needs).map(function (k) { return k === 'sms' ? 'texting' : 'email'; }).join(' and ');
+    return '<div class="crg-help" data-testid="crg-send-setup"><b>Send them all from here:</b> set up ' + _crmEsc(miss) +
+      ' in AI Prowler\'s Settings first. Until then, send each one with <b>Open</b>.</div>';
+  }
+  var n = Math.min(ready.filter(function (x) { return can[x.channel === 'email' ? 'email' : 'sms']; }).length, Number(d.batch) || 25);
+  var note = ok.length < Object.keys(needs).length
+    ? '<p class="crm-note">' + (can.sms ? 'Emails' : 'Texts') + ' aren\'t set up, so those stay for you to send with Open.</p>' : '';
+  var errs = CRM._sendErrors; CRM._sendErrors = null;          // from the last Send, shown once
+  var errBox = errs && errs.length ? '<div class="crm-warn" data-testid="crg-send-errors"><b>Didn\'t go out (still ready):</b><br>' +
+    errs.map(_crmEsc).join('<br>') + '</div>' : '';
+  return errBox + '<div class="crm-card" id="crgSendBox" data-testid="crg-send-box">' +
+    '<button class="crg-wide" type="button" data-testid="crg-send-all" onclick="crgSendAsk(' + c.campaign_id + ',' + n + ')">Send ' + n +
+    ' now</button><p class="crm-note">Goes out from your business ' + (ok.length > 1 ? 'texting and email' : ok[0] === 'sms' ? 'texting number' : 'email') +
+    '. Anyone who opted out is skipped.' + (ready.length > n ? ' ' + (ready.length - n) + ' more after this batch.' : '') + '</p>' + note + '</div>';
+}
+function crgSendAsk(id, n) {
+  var box = document.getElementById('crgSendBox');
+  if (!box) return;
+  box.innerHTML = '<p style="margin:0 0 8px"><b>Send ' + n + ' message' + (n === 1 ? '' : 's') + ' now?</b> This can\'t be undone.</p>' +
+    '<div class="crm-row"><button type="button" onclick="crmLoad()">Cancel</button>' +
+    '<button type="button" class="crm-go" data-testid="crg-send-yes" onclick="crgSendNow(' + id + ',this)">Yes, send ' + n + '</button></div>';
+}
+async function crgSendNow(id, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    var r = await crmApi('campaign_send', { campaign_id: id, confirm: 'yes' });
+    showToast(r.message, r.failed ? 'error' : 'success');
+    if (r.errors && r.errors.length) CRM._sendErrors = r.errors;
+  } catch (e) { showToast(e.message, 'error'); }
+  crmLoad();
+}
+
 function _crgCampaign(d) {
   var c = d.campaign, drafts = d.drafts || [];
   var ready = drafts.filter(function (x) { return x.status === 'ready'; });
@@ -2914,7 +4431,8 @@ function _crgCampaign(d) {
     return h;
   }
   if (ready.length) {
-    h += '<div class="crg-help"><b>How to send:</b> tap <b>Open</b>, send it from your phone, then come back and tap <b>Sent</b>.</div>';
+    h += _crgSendAll(c, d, ready);
+    h += '<div class="crg-help"><b>Or one at a time:</b> tap <b>Open</b>, send it from your phone, then come back and tap <b>Sent</b>.</div>';
     h += ready.map(function (x) {
       var link = x.channel === 'email'
         ? 'mailto:' + encodeURIComponent(x.to_addr || '') + '?subject=' + encodeURIComponent(x.subject || '') + '&body=' + encodeURIComponent(x.body)

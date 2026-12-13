@@ -324,7 +324,42 @@ Source: "crm\crm_pwa_growth.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_software.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_seasonal.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_pwa_extras.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_customers.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_today.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+; 2026-12-09: shared compliance package (licenses, permits, credentials by place) - used by the CRM and the Estimator
+Source: "compliance\__init__.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\schema.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\geo.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\rules.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\credentials.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\check.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\seed_florida.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\service.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\agencies.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\ai.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\web.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\proposals.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\research.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\watch.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\scheduler.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
+Source: "compliance\screen.py"; DestDir: "{app}\compliance"; Flags: ignoreversion
 Source: "crm\crm_extras_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_compliance_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_lead_intake.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_lead_mail.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_webhooks.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_bids.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_bid_scout.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_bid_mail.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_bid_docs.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_leads_bids_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_pwa_bids.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_secrets.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_lead_catalog.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_request.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_pwa_leadsources.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_pwa_agent.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\request.html"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_trials.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_bulk.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 ; 2026-12-06: Business tab CRM section + the CRM app (PWA) served at /crm/
@@ -554,6 +589,7 @@ Source: "estimator\estimating\assemblies.py"; DestDir: "{app}\estimator\estimati
 Source: "estimator\estimating\company_assemblies.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\assembly_starters.json"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\api\assemblies_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\bid_packages_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\collab_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\estimating\change_orders.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\inspection_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -567,6 +603,8 @@ Source: "estimator\estimating\service.py"; DestDir: "{app}\estimator\estimating"
 Source: "estimator\estimating\setup.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\tax_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\tax_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\compliance_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\bid_package.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\validate.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\zip_lookup.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\inspection_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -759,6 +797,8 @@ Source: "estimator\symbols\review.py"; DestDir: "{app}\estimator\symbols"; Flags
 Source: "estimator\symbols\service.py"; DestDir: "{app}\estimator\symbols"; Flags: ignoreversion
 Source: "estimator\takeoff\__init__.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\auto_calibrate.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\find_views.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\trade_board.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\from_plans.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_electrical.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\wiring.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
@@ -845,6 +885,7 @@ Source: "estimator\ui\web\mobile.js"; DestDir: "{app}\estimator\ui\web"; Flags: 
 Source: "estimator\ui\web\quantities.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\reports.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\settings.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
+Source: "estimator\ui\web\bid_packages.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\tour.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\review.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\verify.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion

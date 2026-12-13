@@ -1,5 +1,5 @@
 # AI-Prowler — Complete User Guide
-## Version 9.7.1 — updated December 3, 2026
+## Version 9.7.1 — updated December 10, 2026
 
 ---
 
@@ -34,7 +34,8 @@
 26. Remote PWA App
 27. Service Desk (tickets)
 28. AI Agents — Service Desk, Booking & scheduling, Jobs (with Route flow) and HR
-29. Estimator — Estimates, Measuring and Bids
+29. Estimator — Estimates, Measuring and Bids (incl. public bid packages, license & permit and tax reviews)
+30. CRM — Customers, Sales & Marketing (incl. Lead sources, the Request-a-bid page and Public bids)
 
 ---
 
@@ -68,6 +69,16 @@ Beyond core document search, AI-Prowler includes:
 - **Remote Access & mobile apps** — reach AI-Prowler from Claude.ai on any phone or browser, plus two dedicated PWAs: the **Jobs App** for field crew (Section 25) and the **Remote PWA** for managing AI-Prowler itself remotely (Section 26).
 - **Agentic analysis task queue** — schedule recurring or one-off AI analysis tasks (e.g. "check overdue invoices every Monday") that run autonomously and record their findings as learnings. See **Section 10** and **Section 26**.
 - **Proactive email alerts** — background jobs (morning briefing, overdue invoices, weather watch, etc.) with independent per-job scheduling. See **Section 17**.
+
+### What's New — December 10, 2026
+
+**🤝 CRM — Customers, Sales & Marketing** — a phone/browser app at **https://your-tunnel-address/crm/** and 56 `crm_` tools for Claude, Muse or Grok: every customer's history in one place, service requests and follow-ups, leads and deals, group messages and marketing plans, licenses and insurance, where your leads come from, your own **Request-a-bid page**, and **Public bids** found for you by the Bid Scout agent. The **CRM agent** (CRM app → 🤖 Agent) answers new leads fast, rates them, follows up quiet leads and deals, asks happy customers for reviews and sums up your lead sources — with the same Off / Suggest / Auto and Practice controls as the Jobs agent. See **Section 30**.
+
+**CRM on/off switch** — the CRM is now a group in **Settings → 🧩 MCP Tool Configuration** (**CRM (customers, sales, marketing)**) and a choice in the Home page's **🧭 Set up AI-Prowler** (**🤝 Keep in touch with customers and find new work (CRM)**) — the same switch. It starts off on a new install and stays on where the CRM already holds data. Off = no `crm_` tools, the CRM app and Request-a-bid page say it's off, and the Bid Scout doesn't run; your data is kept.
+
+**Lead sources tab and Request-a-bid page** — one card per lead source (Google Business Profile, Nextdoor, Yelp, Thumbtack, Angi, Bark, Porch, Networx, HomeGuide, Houzz, Google Ads and LSA, ServiceChannel and more): what it is, how it charges, how its leads reach the CRM, your numbers, trials with a reminder when they end, spend, and the sign-in kept encrypted. See **Section 30 → Lead sources**.
+
+**Estimator: public bid packages, license & permit review, tax review** — see **Section 29**.
 
 ### What's New — December 3, 2026 (v10.0.0)
 
@@ -310,12 +321,13 @@ Three layers decide whether a tool is available, in this order:
 **Using the MCP Tool Configuration panel.** The panel is folded by default, like the Home page's **🧭 Set up AI-Prowler** panel: its header row always shows a **▸ / ▾** button and the live tool count; click the button to open or close the panel. AI-Prowler remembers whether you left it open. When open, each feature group is one row:
 
 - 🔒 groups (Status & System, Core Knowledge Base & Search, Self-Learning, Email, Agentic Analysis, File & Code Tools) are always on. Click **Details…** to see every tool in the group and what it does.
-- Groups with a checkbox (Job Tracker & Routing, SMS & WhatsApp, and on a server HR apps) can be turned on or off. Click the checkbox to turn the whole group on or off, or click **Configure…** to pick individual tools. A dash in the checkbox means some of the group's tools are off.
+- Groups with a checkbox (Job Tracker & Routing, SMS & WhatsApp, Service Desk (tickets), CRM (customers, sales, marketing), Estimator, and on a server HR apps) can be turned on or off. Click the checkbox to turn the whole group on or off, or click **Configure…** to pick individual tools. A dash in the checkbox means some of the group's tools are off.
 - **Turning a tool off also turns it off in the Jobs App.** The app can't use a tool you've switched off here — for example, turning off *Send an SMS* removes texting from the app too. Every tool the app uses is marked, and you're asked to confirm before turning one off.
 - **The Jobs App is optional.** Turn off the whole **Job Tracker & Routing** group and the Jobs App is switched off: anyone who tries to sign in is told the Jobs App is turned off on this AI-Prowler.
-- **Job Tracker & Routing and SMS & WhatsApp start off on a new install** (personal and server mode). Tick the group and click **💾 Save**, then restart AI-Prowler, to turn it on. An install that already uses them — customers or jobs in the jobs database, or an SMS provider set up — keeps them on when it's updated. **↺ Reset to Defaults** turns them off again (until you Save).
+- **Job Tracker & Routing, SMS & WhatsApp, Service Desk and the CRM start off on a new install** (personal and server mode). Tick the group and click **💾 Save**, then restart AI-Prowler, to turn it on — or pick it in the Home page's **🧭 Set up AI-Prowler → Change my choices** (the same switch). An install that already uses them — customers or jobs in the jobs database, an SMS provider set up, tickets, or CRM data (leads, deals, requests, follow-ups, timeline entries) — keeps them on when it's updated. **↺ Reset to Defaults** turns them off again (until you Save).
+- **The CRM is optional too.** Untick **CRM (customers, sales, marketing)** and, after the restart, Claude, Muse and Grok are offered no `crm_` tools, the CRM app and the Request-a-bid page say the CRM is turned off, and the Bid Scout and license-research agents don't run. Your CRM data is kept. See **Section 30**.
 - **HR apps (HR Admin + HR Portal)** — *AI-Prowler Server only.* This one checkbox turns on both HR apps and Claude, Muse, or Grok's HR tools together; it starts **off**. Turning it off closes both apps straight away; the HR tools follow after a restart. See *HR Admin and HR Portal* below.
-- Ticking and unticking boxes changes nothing until you click **💾 Save (restart required)**; then restart AI-Prowler — tools are registered at startup, so changes don't apply to a running session. **↺ Reset to Defaults** puts every box back to its default — on, except Job Tracker & Routing, SMS & WhatsApp and (on a server) HR apps, which default to off; it too is saved only when you click Save.
+- Ticking and unticking boxes changes nothing until you click **💾 Save (restart required)**; then restart AI-Prowler — tools are registered at startup, so changes don't apply to a running session. **↺ Reset to Defaults** puts every box back to its default — on, except Job Tracker & Routing, SMS & WhatsApp, Service Desk, CRM and (on a server) HR apps, which default to off; it too is saved only when you click Save.
 - **Save changes only your tool choices.** It writes `tool_config.json` and nothing else, and afterwards checks your other settings files (`config.json`, email, remote access, scheduler and analysis settings) — if any of them came out missing or damaged, it puts the previous copy back. The message after saving confirms *"Saved MCP tool choices only — your other settings were not changed."*
 
 Personal and server mode keep separate settings (saved in `~/.ai-prowler/tool_config.json`), so changing one never alters the other.
@@ -878,6 +890,25 @@ The four AI agents (Service Desk, Booking & scheduling, Jobs with its Route flow
 | `calendar_mark_synced` | Step 3: the Google event ids (or errors) for what was written. Owner. | Personal only |
 | `calendar_sync_status` | Last sync, stale warning, waiting items, errors, clashes and the sync prompt. | Personal only |
 
+#### CRM tools (December 2026)
+
+The CRM's 56 tools, all in the **CRM (customers, sales, marketing)** group of Settings → 🧩 MCP Tool Configuration, in both modes. On a server only owner, manager and staff accounts may use them; the ones marked *(owner/manager)* refuse staff. How the CRM works: **§30 CRM.**
+
+| Area | Tools |
+|---|---|
+| Customers | `crm_list_customers`, `crm_get_customer`, `crm_update_customer_profile` (status, tags, preferred contact, notes), `crm_add_contact` (another person at a customer), `crm_add_interaction` (log a call, text, visit), `crm_get_customer_timeline` |
+| Today, requests & follow-ups | `crm_today`, `crm_create_service_request`, `crm_update_service_request`, `crm_list_service_requests`, `crm_schedule_followup`, `crm_update_followup`, `crm_set_response_targets` |
+| Messages | `crm_sync_messages` (texts, emails, calls and tickets onto timelines), `crm_unmatched_inbox`, `crm_resolve_unmatched`, `crm_draft_message` (opt-outs respected; nothing is sent), `crm_satisfaction_check` ("How did we do? 1 to 5"), `crm_message_templates` |
+| Insights & reports | `crm_needs_attention` (At risk / Watch with the reason), `crm_winback_list`, `crm_followup_rules`, `crm_report`, `crm_health_settings` |
+| Sales | `crm_sales_today`, `crm_add_lead`, `crm_leads`, `crm_update_lead` (incl. turn into a customer), `crm_add_deal`, `crm_deals` (pipeline), `crm_update_deal`, `crm_sales_settings`, `crm_sales_report` |
+| Marketing | `crm_marketing_lists`, `crm_campaign` *(owner/manager)*, `crm_campaign_drafts`, `crm_review_requests`, `crm_referral`, `crm_marketing_plan` *(owner/manager)*, `crm_plan_step` *(owner/manager)*, `crm_marketing_today`, `crm_marketing_results`, `crm_seasonal_reminders` *(owner/manager)* |
+| Software sales | `crm_software_account` (trials and renewals), `crm_trial_signups` |
+| Licenses & permits | `crm_credentials` *(owner/manager)* (licenses, insurance, bonds, expiry reminders), `crm_license_rules` *(owner/manager)*, `crm_compliance_check` (may we do this work at this address? permit needed?), `crm_compliance_agents` *(owner/manager)* |
+| Lead sources | `crm_lead_sources` *(owner/manager)*, `crm_lead_replied` (the reply timer) |
+| Public bids | `crm_bid_settings` *(owner/manager)* (work area, trades, schedule), `crm_bid_sources` *(owner/manager)* (bid sites), `crm_bid_scout_run` *(owner/manager)*, `crm_bids`, `crm_bid_pursue` *(owner/manager)* (Go after it — starts the Estimator bid package) |
+| CRM agent | `crm_agent` *(owner/manager)* — the AI agent: answers new leads, rates them, follows up, asks for reviews, sums up lead sources; list / approve / reject its suggestions, settings |
+
+The CRM phone app uses one more entry point, `crm_app`, which is never offered to Claude, Muse or Grok.
 
 
 
@@ -3269,7 +3300,8 @@ Alerts go by email, by text if **Also alert by text** is ticked on the ticket, a
 
 ### Picking addresses, watchers and customer updates
 
-- **Address book:** as you type an email on a new ticket (or a name under Watchers), the app suggests addresses from your team, **your own** saved contacts (on a server each person's saved contacts stay private to them), your Jobs app customers and past ticket contacts. Pick one and the name and phone fill in. **Assign to** suggests your team as you type.
+- **Address book:** as you type an email on a new ticket (or a name under Watchers), the app suggests addresses from your team, **your own** saved contacts (on a server each person's saved contacts stay private to them), your Jobs app customers and past ticket contacts. Pick one and the name and phone fill in. **Assign to** is a list of your team (you are marked *(me)*) — pick a person and tap **Assign**; tickets show the person's name. Whoever assigns a ticket — this app, the board or Claude — the server stores that person's user account, so the ticket shows under their **My tickets**; a name that isn't on the team is refused ("no team member named …"). *(Fixed 2026-12-12: tickets assigned on a phone by typing a name didn't appear under My tickets; tickets saved that way are corrected automatically the first time My tickets is opened.)*
+- **Board:** drag a card to another column to move the ticket. **On a phone, press and hold the card for a moment until it lifts, then slide it** (a quick swipe still scrolls the board); with a mouse, just drag. The column under your finger is outlined. Dropping an unassigned ticket on **Assigned** asks *"Assign it to you?"* and assigns it to you. *(Fixed 2026-12-12: cards couldn't be dragged on phones.)*
 - **Watchers** (team edition and Solo): people on your side who are emailed whenever the ticket changes state — From → To, the reason, and who did it. Never the person who made the change, and never twice for the same change. The owner, managers and the ticket's assignee can add or remove anyone; everyone else can only **👁 Watch this ticket** / **Stop watching** themselves. Customers and subcontractors never see the list, and a ticket's own customer can't be a watcher.
 - **Customer updates:** the customer hears just two short lines — when work is **in progress** and when it's **closed** (with the reopen link) — by email, or text if there's no email. No reasons, notes or other details, and nothing for changes they made themselves. Turn it off in ⚙︎ Settings → **Tell customers (one line) when their request is in progress and when it's closed**.
 - By voice: "Add Vicki to ticket 42", "Who's watching 42?", "Take Sam off 42".
@@ -3859,7 +3891,7 @@ The tab's **🔧 CAD and tools** section shows what this PC can open:
 
 - **DXF drawings** — read directly; support ships with AI-Prowler.
 - **DWG drawings** — need the free **ODA File Converter** from the Open Design Alliance (opendesign.com → Guest Files → ODA File Converter). Without it, DWG files can't be opened.
-- **Scanned plans and photos** — text is read with **Tesseract OCR**; without it, scanned plans can't be text-read.
+- **Scanned PDF plans** — text is read with **Tesseract OCR**; without it, scanned plans can't be text-read. (Photos of plans can't be uploaded — plans are PDF, DWG or DXF; photos still work for quick service estimates.)
 
 Each line shows ✅ or ❌, so you can see at a glance what to install before a plan set arrives.
 
@@ -3870,6 +3902,31 @@ Different agents do different jobs — measuring, symbol counting, reviewing, th
 ### Data and backups
 
 Everything lives in one database file, `estimator.db`, in the Estimator data folder (the tab shows where). **Back up now** on the tab takes a copy on the spot, and the tab lists recent backups. To move between a PC and a server, use the Estimator's data export/import ("Pack up my Estimator data to move to the server") — it carries the whole company, prices and history.
+
+### Public bid packages (RFPs, RFQs, invitations to bid)
+
+A public bid — from a city, county, school district, state agency or a company's supplier portal — comes with a pile of documents, forms, addenda and a deadline. A **bid package** keeps all of it with the estimate. Start one from the CRM's **Public bids** tab (**🎯 Go after it** or **🏛 Start bid package**), or ask: *"Start a bid package for the Volusia County window cleaning RFQ, due January 15 at 2 pm."* It gets its own estimate, due two days before the bid.
+
+1. **Documents** — download the solicitation from the official site yourself and add the files (PDF, Word or text). They're sorted by kind: specifications, drawings, bid form, price schedule, site list, addenda, forms, contract. The AI then reads every document (not the drawings) into the package.
+2. **Requirements and forms** — a checklist built from the documents: licenses, insurance, bonds, registrations, certifications, experience and every form. Each one is To do, Ready, Needs a signature, Needs a notary, Needs a bond, Needs an insurance certificate, or Not needed. License, insurance and bond items are checked against what the CRM has on file (**Licenses & insurance**).
+3. **Questions** — questions for the agency are drafted as the documents are read. You send them yourself, by the questions deadline, the way the solicitation says, and record the answers.
+4. **Price schedule** — the agency's own line numbers. Map each line to a trade on the estimate and price it from that trade's total, or type unit prices.
+5. **Addenda** — add each addendum when the agency issues it; the documents are read again so the requirements, prices and dates follow it. Acknowledge every one — the package isn't ready until you do.
+6. **Bid / no-bid** — record the decision, with a reason for a no-bid.
+7. **Fill sheet** — once the estimate is approved, a sheet of everything to write on the agency's bid form: company details, license number, total, every line's unit and extended price, and each addendum acknowledged — plus what only you can do (sign, notarize, bond, submit by the deadline).
+8. **Ready?** — the checklist says **ready** only when the documents are complete, the decision is made, the estimate is approved, every addendum is acknowledged, every requirement is met, every form is ready and every price line is priced.
+9. **Result** — record that you submitted it, then after the bid opening: won, lost or no award, your price, the winning price and bidder, your rank and the number of bidders (and the tabulation file). A won bid becomes a job with **Make it a job in AI-Prowler…**.
+
+**AI-Prowler never signs in to a bid site, registers you, signs, notarizes or submits a bid** — it tells you what to do and when. Tools: `bid_package_start`, `bid_package_status`, `bid_package_documents`, `bid_package_requirements`, `bid_questions`, `bid_price_schedule`, `bid_addendum_add`, `bid_package_fill`, `bid_package_checklist`, `bid_result_record`.
+
+### License & permit review and tax review
+
+Two checks to run on an estimate before you approve it — ask Claude, Muse or Grok (*"Check the licenses and permits on the Miller estimate"*, *"Is the tax right on this estimate?"*):
+
+- **License & permit review** — for each trade, whether your company may do this work at the job's address (the licenses needed by the state, county and city, and the ones you hold — every state is covered) and whether a permit is needed or the work is exempt, with the reason and the source. It uses the same license and permit rules as the CRM. Places nobody has researched yet show **unknown**. If a trade is done by a licensed subcontractor, record the sub's name and license number — a license you don't hold then no longer blocks approval. The review can also add the permit lines it suggests to the estimate. Tools: `est_compliance_review`, `est_compliance_action`.
+- **Tax review** — checks the sales tax collected on each trade against the rules for the job's ZIP code: whether it's right, what should be collected and what doesn't match, and whether it treated the building as residential or nonresidential (and why). Tool: `est_tax_review`.
+
+These sit alongside the **Inspector's code review** (`est_inspection_review` — each construction trade checked against its code checklist for the ZIP code) and the **materials list** (`est_bom` — what to order per trade, waste included, with the supplier and what's already ordered).
 
 ### When something isn't right
 
@@ -3883,6 +3940,142 @@ Everything lives in one database file, `estimator.db`, in the Estimator data fol
 - **Clicking a measurement doesn't highlight anything** — the AI read the size from written dimensions and found no drawn edge to outline (dotted plan lines). The measurement is still used; draw it with ▭ Area if you want to see it.
 - **⬇ PDF says it needs Edge or Chrome** — install either browser, or use ⬇ DXF.
 - **Can't find a wiring drawing or schematic** — Projects → the project → Plans and documents → *Drawings made from this project*.
+
+---
+
+## 30. CRM — Customers, Sales & Marketing
+
+The CRM keeps everything about your customers and the work you're chasing in one place: every text, email, call, job, quote and invoice on one timeline; service requests and follow-ups that don't get forgotten; leads and deals; group messages and marketing plans; your licenses and insurance; where your leads come from; your own **Request-a-bid page**; and **public bids** found for you. Use it in the **CRM app** on your phone or PC, or just ask Claude, Muse or Grok (*"Who needs a follow-up this week?"*, *"Add a lead: Pat Diaz, 386-555-1234, wants a window cleaning quote"*, *"Which lead source gets me the cheapest jobs?"*).
+
+It works in personal and server mode and uses the same customer list as the Jobs app — a customer added in one shows up in the other. **You don't need the Jobs app to use the CRM.**
+
+### Turning it on — or off
+
+Home tab → **🧭 Set up AI-Prowler → Change my choices** → tick **🤝 Keep in touch with customers and find new work (CRM)** → Save, then restart AI-Prowler. The Setup panel then has a **CRM (customers, sales, marketing)** step with the CRM app's QR code, **📋 Copy link**, **📧 Email it to me**, and your Request-a-bid page link. It's the same switch as **Settings → 🧩 MCP Tool Configuration → CRM (customers, sales, marketing)**, so either place works; unticking it asks first.
+
+The CRM starts **off** on a new install and stays **on** where it already holds data. Personal and server mode each keep their own choice. While it's off:
+- Claude, Muse and Grok are offered none of the `crm_` tools;
+- the CRM app and the Request-a-bid page say the CRM is turned off;
+- the Bid Scout and the license-research agents don't run;
+- the Business tab's CRM section shows *(not enabled)*.
+
+Nothing is deleted — tick it again and everything is as you left it.
+
+### The CRM app
+
+Open **https://your-tunnel-address/crm/** on your phone (through **Remote Access**) or on this PC, and add it to your home screen. The **🏢 Small Business** tab has it ready under **🤝 CRM — Mobile URL for Customers, Sales & Marketing**: Copy, Email or QR, plus **⚙ CRM settings** (business name, the sign-up page's words and pictures).
+
+Sign in the same way as the Jobs app (your Bearer Token on a personal install; your AI-Prowler name and token on a server). The **🧙** button at the top explains how the CRM works, step by step — it opens only when you tap it.
+
+| Tab | What it's for |
+|---|---|
+| **Home** | Counts at a glance and what to do first. |
+| **Today** | One list: follow-ups due, service requests waiting for an answer, customers waiting for a reply, group messages ready to send, marketing steps due, plans waiting for approval, new or changed public bids and bids due soon, and lead-source trials ending. The 🔔 counts the same list. |
+| **Messages** | Conversations waiting for you, with **Reply** (a draft; **Send now** asks Yes first) and **No reply needed**. The unmatched inbox: texts and emails from numbers nobody knows — link them to a customer or ignore them. |
+| **Calendar** | Jobs, follow-ups, requests, campaigns and plan steps; tap to open. |
+| **Customers** | Search; health badge (Good / Watch / At risk, with the reason); **+ New customer** (it checks for look-alikes first — same phone, email, name or company — and offers *Open them* or *Add anyway*). A customer's page: profile, tags, extra contacts, the timeline (filter by Messages, Notes, Money, Requests), requests and follow-ups. |
+| **Sales** | Leads (with their source and the reply timer) and deals on a pipeline: stage, value, next step, expected close, won or lost with a reason. |
+| **Public bids** | Bids the Bid Scout found, and the bid sites it searches. See *Public bids* below. |
+| **Lead sources** | Where your leads come from, what each costs and how it's going, plus your Request-a-bid page. See *Lead sources* below. |
+| **Marketing** | Lists, group messages (one personal draft per person; **Send N** then **Yes**, 25 at a time), review requests, referrals, seasonal reminders, marketing plans and results. |
+| **Requests** | Service requests by priority, with response targets. |
+| **Reports** | Requests, response times, satisfaction, customers, sales and where your jobs come from; CSV export. |
+| **Settings** | Connections (texting, email, WhatsApp — **Connected**, **Half set up ›** or **Not set up**), response targets, follow-up rules, health limits, **Trades & services**, licenses and insurance. |
+
+**Resolving a request** schedules a check-in 3 days later and a "How did we do? Reply 1 to 5" text; a 1 or 2 puts a call-back on Today. **Nothing is ever sent on its own** — every text and email needs a person's Send and Yes, and Do-not-contact and text/email opt-outs are checked when drafting and again just before sending.
+
+### Who can do what
+
+| | Personal install | Owner | Manager | Staff | Field crew |
+|---|---|---|---|---|---|
+| Use the CRM | Everything | Everything | Everything | Yes | No — *"The CRM is only available to owner, manager and staff accounts."* |
+| Group sends, marketing plans, settings, lead-source trials and spend, sign-ins, Bid Scout settings, Go after a bid | Yes | Yes | Yes | No | — |
+
+### Trades & services
+
+**Settings → Trades & services** lists what your company does (pick from about 30 trades — window cleaning, pressure washing, roofing, HVAC, plumbing, electrical, painting, landscaping… — or type your own; up to 25). It's used by the Bid Scout to find bids that fit, by the Lead sources plan to suggest where to start, and by the Request-a-bid page for its list of services. It doesn't depend on the Jobs app's service types, so it works even if you don't use the Jobs app.
+
+### Lead sources
+
+The **Lead sources** tab has one card per place leads can come from, grouped as **Free**, **Pay per lead**, **Ads** and **Commercial**: Google Business Profile, your Request-a-bid page, your website, referrals, Nextdoor, Yelp, Facebook, Google Local Services Ads, Thumbtack, Angi, Bark, Porch, Networx, HomeGuide, Houzz, Home Depot Pro Referral, Google Ads, ServiceChannel, property managers and public bids. **+ Add a source that isn't listed** adds your own (a local Facebook group, a supplier's referral program).
+
+At the top, **Your coverage plan** shows this month's leads, booked jobs and spend; what you're using and trying; the source with the best (and highest) cost per booked job; gaps (for example *"Your Google Business Profile isn't set up here yet"*, or two paid trials at once); and the next sources to try for your trades.
+
+Tap a card to see:
+- **What it is** and **who it suits**.
+- **How it charges** — free, pay per lead, credits, subscription or ads — with typical prices. Prices are marked with the month they were checked; they change, so check the site.
+- **How its leads reach the CRM**, with the setup steps and your own private address filled in, ready to copy:
+  - **Thumbtack** and **Angi** send leads straight to AI-Prowler (a webhook).
+  - **Bark, Yelp, Nextdoor, Facebook** and others go through **Zapier** to AI-Prowler's Zapier address.
+  - Many also email you each new lead — AI-Prowler reads the lead emails from Thumbtack, Angi, Bark, Porch, Networx, HomeGuide, Houzz and ServiceChannel.
+  - Or type one in with **+ Add a lead from here**.
+- **Your numbers** for the last 90 days — leads, answered in time, booked jobs, sales, spend and cost per booked job — and its leads, each with **Start an estimate** (opens the Estimator with the customer filled in).
+- **🧪 Try it** — a trial on purpose: how many days, a budget and a goal. **Today** reminds you when it's ending, with the leads, spend and booked jobs so far: **Keep it**, **2 more weeks** or **Stop**.
+- **$ Add spend** (a subscription, ad spend or credits bought), **✏️ Status & notes**, and **🔑 Sign-in** — the user name, password and API key are kept **encrypted** on your AI-Prowler and never shown in lists; **👁 Show** reveals them to an owner or manager.
+
+AI-Prowler never signs up, buys leads or signs in to a site for you.
+
+### Your Request-a-bid page
+
+Your own public page at **https://your-tunnel-address/crm/request** where homeowners and businesses ask you for a bid — no app or sign-in for them, and nothing to pay per lead. Turn it on and set its title, words, services, reply promise ("we'll get back to you within one business day") and an optional thank-you on the **Lead sources** tab's **Your Request-a-bid page** card. The card also has **📋 Copy the link** and **</> Button for your website**.
+
+Each request becomes a lead with the reply timer running and shows on Today:
+- It's counted for the source the customer picked under "How did you hear about us?". Add `?from=google_ads` (or `nextdoor`, `facebook`…) to the link you use in an ad, and its requests count for that source.
+- A job outside your work area is still accepted, but marked **OUTSIDE YOUR WORK AREA**.
+- The thank-you goes by text only if the customer ticked "It's OK to text me", otherwise by email.
+- The card shows visits, requests and how many became customers.
+- It's protected against robots and floods (a hidden spam field, a time check and limits per visitor).
+
+### Public bids (Bid Scout)
+
+The **Bid Scout** is an agent that searches public and private bid sites for work that fits your trades and area — cities, counties, school districts, state and federal buyers (SAM.gov), utilities, companies' supplier portals and general contractors' bid boards.
+
+1. **Search area** — on the Public bids tab: your ZIP code and how many miles around it, and your trades. Change them any time.
+2. **Bid sites** — the **Bid sites** part of the tab lists where it searches: To approve, Being searched, Paused and Retired. **🔎 Find more sites** asks the agent to look for more (15 to 30 at a time); **+ Add a site** adds one you know. **🔑 Account & key** keeps which account you use on a site and its API key (encrypted) — for **SAM.gov**, paste your free Public API Key there; that key is how federal bids are searched. The agent never registers or signs in, so AI-Prowler doesn't keep site passwords — keep them in your password manager. Sites that need a sign-in are marked for you to check by hand (Today reminds you) or send their bids to your bid email.
+3. **Your bid email** — many sites (OpenGov, VendorLink, MyFloridaMarketPlace, BidNet, county vendor lists) only send bids by email. Use an address just for bid alerts. The easy way with Gmail: sign up on bid sites with your Gmail address plus **+bids** — *yourname+bids@gmail.com* arrives in *yourname@gmail.com* — and in Gmail add a filter (search options → To: *yourname+bids@gmail.com* → Create filter → **Skip the Inbox**, **Apply the label** *Bids*, **Never send it to Spam**). Then on the **Bid Scout** card (**Change → Your bid email**) enter your Gmail address, its app password (Google Account → Security → App passwords) and the label **Bids**; the app fills in **Sign up on bid sites with** *yourname+bids@gmail.com*. A separate free mailbox works too. Then sign up for each site's bid alerts **with that sign-up address** (each email site on **Bid sites** shows "sign up with …"). The Bid Scout reads **only** that inbox, never your business email (it won't accept AI-Prowler's own address). It only opens mail from your bid sites, skips the AI for alerts that mention none of your trades, and when it's done with an alert it **marks it read** — or, if you pick it, **flags the ones with a bid for you** and marks the rest read — so you never have to manage that inbox. Nothing is moved or deleted. Until you add a bid email, those sites wait and Today says **Set up your bid email**. **Keeping your sign-ups current:** after you sign up on a site, tap **✔ I signed up** on it in **Bid sites** and pick how long the sign-up lasts (doesn't expire, 90 days, 6 months, 1 year). Each email site then shows *Signed up … · renew by …* and when its last alert came; Today reminds you 2 weeks before a sign-up ends (**↻ Renewed** after you sign up again), lists the email sites you haven't signed up for yet, and warns when a signed-up site has sent nothing for 45 days.
+4. **Schedule** — daily, weekdays, weekly or monthly; **▶ Run now** searches straight away. A busy bar shows which site it's on.
+5. **Bids** — each with its scope, area, due date, how well it fits, and which requirements you meet. **🎯 Go after it…** adds a lead and a deal and starts the Estimator's **bid package** (see **Section 29 → Public bid packages**); **Not for us…** asks why; **Remind me in 3 days**.
+6. **Bid documents** — an alert or a listing only gives a title and a line or two; the solicitation says whether the work really fits. For a **strong match** (fit 75 and up — change it on **Bid Scout → Change → Read the documents of strong matches**, or turn it off) the Bid Scout gets the bid's documents from its public page and the AI reads them: what the buyer wants, the work items, whether it's really your work, the official due date and pre-bid meeting, the insurance / bond / license requirements (checked against yours), ⚠️ red flags and ❓ questions to ask the buyer. The fit score is updated and says *documents read*. It never signs in, registers or gets past a "verify you are human" page, and never downloads from SAM.gov — when a site needs you, the bid says **📎 add the documents**: download them on the bid site yourself, open the bid and tap **📎 Add the documents** (PDF, Word or text, several at once). **🔎 Get the documents from the bid page** tries any bid on demand, and **🔄 Read them again** after you add an addendum. Reading a bid's documents costs a few cents of the AI budget.
+
+The Bid Scout uses the AI agents' key and budget (🏢 Small Business tab → 🔑 Agent API Key).
+
+### Licenses, insurance and permits
+
+**Settings → Licenses & insurance** keeps your licenses, insurance and bonds with their expiry dates (reminders on Today). The license and permit rules — what each state, county and city needs for a kind of work — are shared with the Estimator, and research agents keep them up to date. Ask *"Can we do electrical work in DeLand?"*; a public bid's license and insurance requirements are checked against this too.
+
+### The CRM agent (🤖 Agent tab)
+
+The same AI assistant as the Service Desk and Jobs agents can work your CRM for you. It has the same controls: each step is **Off**, **Suggest** (it drafts, you approve) or **Auto**, with its own **Practice mode** (it only shows what it would do — turn it off when you trust it), and the same diagram colours.
+
+| Step | What it does |
+| --- | --- |
+| **Speed to lead** | A new lead with no reply yet: a short, friendly first reply in your name (no prices, no links); sending it stops the reply timer |
+| **Qualify** | Rates each new lead **Hot**, **Maybe** or **Not for us**, with the reason, as a note on the lead (nothing is sent) |
+| **Follow up** | A lead you answered who went quiet, or a deal with no activity: a short check-in, or a call-back task for you |
+| **Reviews** | A happy customer from a recent job: your saved review-request message with your review link (needs the link saved in Marketing) |
+| **Lead sources** | Once a week, which sources bring booked jobs and at what cost; when a source's trial ends, it suggests keep, 2 more weeks or stop |
+
+**Where:** the CRM app's **🤖 Agent** tab (owners and managers) — what's waiting for your OK (✅ Approve / ✏️ Edit / ✖ Reject), practice results to rate 👍 / 👎, and **⚙️ CRM agent settings and diagram**. The same settings are on the PC under **🏢 Small Business → 🤝 CRM Agent & settings** (on a server, settings are changed there). You can also ask Claude, Muse or Grok — the tool is `crm_agent` (*"What is the CRM agent waiting on?"*).
+
+**Always, whatever the settings:** email first; a text only to someone who said texts are OK (the Request-a-bid page's tick box, or a customer with texts on); nobody marked **Do not contact** or who texted STOP; leads from **Thumbtack, Angi, Yelp** and other marketplaces are drafted for you to send on that site; a lead-source trial decision always waits for you. It never buys leads, signs up or signs in anywhere, sends group messages, or changes prices or deals. It uses the agents' shared key and monthly budget (🏢 Small Business → 🔑 Agent API Key) and stops when the CRM is switched off.
+
+### The sign-up page
+
+The **🏢 Small Business** tab's CRM section also sets up a public sign-up page at **https://your-tunnel-address/crm/signup** (Copy / Email / QR / website code) — people leave their details and become leads. (AI-Prowler's own software trials use it in *trial* mode.)
+
+### Tools
+
+All 56 `crm_` tools are listed in **Section 6 → CRM tools**.
+
+### When something isn't right
+
+- **The CRM app says the CRM is turned off** — tick **CRM (customers, sales, marketing)** in Settings → MCP Tool Configuration (or pick it in Set up AI-Prowler) and restart.
+- **"The CRM is only available to owner, manager and staff accounts"** — field crew accounts have no CRM.
+- **A Send button is missing** — group sends, settings and approvals are for owners and managers.
+- **The Bid Scout found almost nothing** — check the search area (ZIP and miles) and that at least one trade is picked; approve the sites waiting in **Bid sites**; add your SAM.gov API key.
+- **Email bid sites say "Waiting for your bid email"** — add your bid email (Bid Scout → Change). If it says the sign-in was refused, check the app password (Gmail: Google account → Security → App passwords) and that IMAP is on in Gmail's settings. A bid you know about wasn't found? Check you signed up on that site with the bid email, and add a keyword if the bid uses unusual wording for your trade.
+- **Connections show "Half set up"** — tap it to see what's missing (for example email sending set up but not reading, or texting with no number).
+- **Request-a-bid page says it isn't taking requests** — turn it on in **Lead sources → Your Request-a-bid page** (and check the CRM is on).
 
 ---
 
