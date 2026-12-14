@@ -60,6 +60,7 @@ a{color:var(--acc)}
 .topcart .n.zero{background:#9aa3b2}
 body.look .top{background:rgba(255,255,255,.93);border-radius:var(--r);padding:10px 14px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 body.bgpic{background-size:cover;background-position:center;background-attachment:fixed}
+.banner{display:block;width:100%;height:auto;border-radius:var(--r);margin:0 0 12px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 body.look .card{box-shadow:0 1px 3px rgba(0,0,0,.12)}
 body.look .live{background:rgba(255,255,255,.93);display:inline-block;border-radius:8px;padding:2px 8px}
 /* the choices, each with a line saying what it's for (2026-11-02, David: "if I am confused the customer
@@ -142,8 +143,27 @@ function applyLook(L) {
     const img = $('#logo'); img.src = L.logo_url; img.alt = P.business || ''; img.classList.remove('hide');
     document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = L.logo_url; });
   }
-  if (L.bg_mode === 'color' && /^#[0-9a-f]{6}$/i.test(L.bg_color || '')) {
-    b.style.background = L.bg_color; b.classList.add('look');
+  // the page colour; a dark one (navy, dark blue…) fades into black down the page (2026-12-12, Jamie)
+  const paint = c => {
+    b.style.background = c; b.classList.add('look');
+    const h = c.slice(1), lum = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255)
+      .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    if (0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2] < 0.06) {
+      b.style.background = `linear-gradient(165deg, ${c} 0%, ${c} 18%, #05070c 78%)`;
+      b.style.backgroundAttachment = 'fixed'; b.style.minHeight = '100vh'; b.classList.add('darkbg');
+    }
+  };
+  const okColor = /^#[0-9a-f]{6}$/i.test(L.bg_color || '');
+  if (L.bg_mode === 'color' && okColor) {
+    paint(L.bg_color);
+  } else if (L.bg_mode === 'banner' && L.bg_url) {
+    // "A banner on top" (2026-12-12, Jamie): the picture across the top of the page, the colour below it
+    if (okColor) paint(L.bg_color); else b.classList.add('look');
+    if (!document.getElementById('banner')) {
+      const img = document.createElement('img');
+      img.id = 'banner'; img.className = 'banner'; img.src = L.bg_url; img.alt = P.business || '';
+      document.querySelector('main').prepend(img);
+    }
   } else if (L.bg_mode === 'picture' && L.bg_url) {
     b.style.backgroundColor = '#d9dde6'; b.style.backgroundImage = `url("${L.bg_url}")`;
     b.classList.add('look', 'bgpic');

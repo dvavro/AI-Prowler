@@ -1339,7 +1339,8 @@ def _build_webforms(app, f, db, edition):
 
 # ── Page look: icon, background and accent of the customer pages (2026-10-30) ──
 
-BG_LABELS = {"plain": "Plain (light grey)", "color": "A colour", "picture": "A picture"}
+BG_LABELS = {"plain": "Plain (light grey)", "color": "A colour", "picture": "A picture",
+             "banner": "A banner on top"}       # 2026-12-12 (Jamie): picture at the top, colour below
 
 
 def look_status(db: str) -> dict:
@@ -1373,8 +1374,8 @@ def save_look(db: str, edition: str, *, bg_mode: str | None = None, bg_color: st
             return True, "Background picture removed."
         for key, val in (("page_bg_color", bg_color), ("page_accent", accent), ("page_bg_mode", bg_mode)):
             if val is not None:
-                if key == "page_bg_mode" and val == "picture" and not look_status(db)["background"]:
-                    return False, "Choose a background picture first."
+                if key == "page_bg_mode" and val in ("picture", "banner") and not look_status(db)["background"]:
+                    return False, "Choose a picture first (Picture…)."
                 ok, msg = set_one(db, key, val, edition)
                 if not ok:
                     return ok, msg
@@ -1423,7 +1424,10 @@ def _build_look(app, f, db, edition):
         cur = look_status(db)[kind]
         got = colorchooser.askcolor(color=cur, title="Background colour" if kind == "bg_color" else "Accent colour")
         if got and got[1]:
-            run(**({"bg_color": got[1], "bg_mode": "color"} if kind == "bg_color" else {"accent": got[1]}))
+            # a new background colour switches to "A colour" — except with a banner, which keeps its picture on top
+            keep_banner = look_status(db)["bg_mode"] == "banner"
+            run(**({"bg_color": got[1], "bg_mode": "banner" if keep_banner else "color"} if kind == "bg_color"
+                   else {"accent": got[1]}))
 
     r = ttk.Frame(box); r.pack(fill="x")
     w = ttk.Label(r, text="Icon", font=small, width=11); w.pack(side="left"); _tooltip(w, pl.HELP["logo"])
@@ -1432,7 +1436,7 @@ def _build_look(app, f, db, edition):
     ttk.Label(r, textvariable=info["logo"], font=small, foreground="gray").pack(side="left")
     r = ttk.Frame(box); r.pack(fill="x", pady=(4, 0))
     w = ttk.Label(r, text="Background", font=small, width=11); w.pack(side="left"); _tooltip(w, pl.HELP["background"])
-    cb = _calm(ttk.Combobox(r, textvariable=mode, state="readonly", width=18, values=list(BG_LABELS.values())))
+    cb = _calm(ttk.Combobox(r, textvariable=mode, state="readonly", width=20, values=list(BG_LABELS.values())))
     cb.pack(side="left"); _tooltip(cb, pl.HELP["background"])
     code = {v: k for k, v in BG_LABELS.items()}
     cb.bind("<<ComboboxSelected>>", lambda _e: run(bg_mode=code[mode.get()]), add="+")
@@ -1883,8 +1887,31 @@ def _build_calendar(app, f, db, edition):
 # ── Share & embed, waitlist, reminders (§4, §9.4; Phase 6) ───────────────────
 
 EMBED_HELP = {
-    "sites": ("Websites that may show the booking page inside their own page (the embed). Blank = nobody can; the "
-              "link and button still work everywhere. Set only here, on this PC."),
+    "sites": ("Type your own website here, like  ai-prowler.com, www.ai-prowler.com  (separate with commas). Only "
+              "these websites may show your booking page inside their pages (the 'Copy embed HTML' code). Blank = "
+              "nobody can, so an embed shows up blank; the link and the button still work everywhere. For safety this "
+              "is set only here, on this PC."),
+    # the three copy buttons and the service box (2026-12-13, Jamie: "confusing for customers and business owners")
+    "section": ("Put your booking page on your own website, or share its link. 1) Click 'Preview in browser' to see "
+                "how customers will see it. 2) Pick a way to share it: Copy link (texts, emails, social posts), Copy "
+                "button HTML (a 'Book online' button on your website) or Copy embed HTML (the whole page inside your "
+                "website). 3) Paste it with Ctrl+V. Below that: the waitlist for earlier times and visit reminders."),
+    "preview": ("Opens your booking page in your web browser, exactly as customers see it, with your Page look "
+                "(icon, background, colours) and the service picked on the left, if any. Use it to check your "
+                "changes before you put the page on your website. After a change, press Ctrl+F5 in the browser "
+                "to see it."),
+    "service": ("Optional. Type a service code from 'Services offered online' (like SRV-001) and the link, button "
+                "and embed you copy open with that service already picked, so the customer skips that step. "
+                "Leave it blank to let customers choose."),
+    "link": ("Copies the web address of your booking page, like https://…/book. Paste it anywhere a customer can "
+             "click it: a text message, an email, Facebook or Instagram, Google Business, a QR code. Nothing else "
+             "to set up."),
+    "button": ("Copies the code for a ready-made 'Book online' button in your accent colour. Paste it into your "
+               "website's editor (Wix, WordPress, GoDaddy, Squarespace: use their 'HTML' or 'Embed code' block). "
+               "Customers click it and your booking page opens in a new tab. Nothing else to set up."),
+    "embed": ("Copies the code that shows your whole booking page INSIDE one of your website's pages, so customers "
+              "book without leaving your site. Paste it into your website's 'HTML' or 'Embed code' block. Before it "
+              "works, type your website in 'Allowed websites' just below, or the box shows up blank."),
     "booking_waitlist": ("Customers with a booking can tick 'Tell me if an earlier time opens'. When one opens (a "
                          "cancellation, a moved job, an extra opening…) the first one waiting gets it held for them."),
     "booking_waitlist_hold_hours": "How long an offered opening is held before it passes to the next person.",
@@ -1935,23 +1962,49 @@ def _build_embed(app, f, db, edition):
     from desk_gui_agent import _tooltip
     small = ("Arial", 8)
     s = desk_db.get_settings(db)
-    em = ttk.LabelFrame(f, text="Share & embed, waitlist and reminders  (hover for details)", padding=(6, 4))
+    title = ttk.Label(f, text="Embed in your website, waitlist and reminders  (hover for details)")
+    _tooltip(title, EMBED_HELP["section"])
+    em = ttk.LabelFrame(f, labelwidget=title, padding=(6, 4))
     em.pack(fill="x", pady=(6, 0))
     url = base_url()
     if not url:
         ttk.Label(em, font=small, foreground="#a40", text="Remote access isn't set up yet, so there's no public link "
                   "to share — set it up in Settings → Remote Access.").pack(anchor="w")
+    ttk.Label(em, font=small, foreground="gray", wraplength=900, justify="left",
+              text="Check your page with 'Preview in browser', then pick one of the three ways to share it, click its "
+                   "button and paste (Ctrl+V) where it says. Hover over anything for more.").pack(anchor="w")
     r = ttk.Frame(em); r.pack(fill="x")
-    ttk.Label(r, text="Pre-select a service (code, optional)", font=small).pack(side="left")
-    svc = tk.StringVar(); ttk.Entry(r, textvariable=svc, width=14).pack(side="left", padx=(4, 10))
+    w = ttk.Label(r, text="Pre-select a service (code, optional)", font=small); w.pack(side="left")
+    _tooltip(w, EMBED_HELP["service"])
+    svc = tk.StringVar(); e = ttk.Entry(r, textvariable=svc, width=14); e.pack(side="left", padx=(4, 10))
+    _tooltip(e, EMBED_HELP["service"])
+    done = {"link": "Link copied: paste it into a text, an email or a social post.",
+            "button": "Button code copied: paste it into your website editor's HTML / Embed code block.",
+            "embed": "Page code copied: paste it into your website editor's HTML / Embed code block "
+                     "(and add your website to 'Allowed websites')."}
 
     def copy(kind):
         text = desk_embed.snippets(url, service_code=svc.get().strip(), accent=s.get("page_accent") or "")[kind]
         f.clipboard_clear(); f.clipboard_append(text)
-        _say(app, True, {"link": "Link", "button": "Button HTML", "embed": "Embed HTML"}[kind] + " copied.")
+        _say(app, True, done[kind])
 
+    def preview():
+        if not url:
+            _say(app, False, "There's no public link yet. Set up remote access first: Settings → Remote Access.")
+            return
+        import webbrowser
+        webbrowser.open(desk_embed.page_url(url, svc.get().strip()))
+        _say(app, True, "Opening your booking page in the browser…")
+
+    b = ttk.Button(r, text="🌐 Preview in browser", command=preview); b.pack(side="left", padx=(0, 10))
+    _tooltip(b, EMBED_HELP["preview"])
     for kind, lab in (("link", "📋 Copy link"), ("button", "📋 Copy button HTML"), ("embed", "📋 Copy embed HTML")):
-        ttk.Button(r, text=lab, command=lambda k=kind: copy(k)).pack(side="left", padx=(0, 6))
+        b = ttk.Button(r, text=lab, command=lambda k=kind: copy(k)); b.pack(side="left", padx=(0, 6))
+        _tooltip(b, EMBED_HELP[kind])
+    r = ttk.Frame(em); r.pack(fill="x")
+    for txt in ("Link: for texts, emails and social posts", "Button: a 'Book online' button on your website",
+                "Embed: the whole booking page inside your website"):
+        ttk.Label(r, text="•  " + txt, font=small, foreground="gray").pack(side="left", padx=(0, 14))
     r = ttk.Frame(em); r.pack(fill="x", pady=(4, 0))
     w = ttk.Label(r, text="Allowed websites (for the embed)", font=small); w.pack(side="left"); _tooltip(w, EMBED_HELP["sites"])
     v = {"sites": tk.StringVar(value=", ".join(s.get("booking_allowed_sites") or []))}

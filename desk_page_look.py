@@ -30,14 +30,14 @@ BG_REL = "page/background.jpg"
 LOGO_SIDE = 256
 BG_MAX_SIDE = 1920
 MAX_BYTES = 12 * 1024 * 1024
-BG_MODES = ("plain", "color", "picture")
+BG_MODES = ("plain", "color", "picture", "banner")   # banner (2026-12-12, Jamie): the picture across the top, colour below
 DEFAULT_BG = "#f6f7fb"
 DEFAULT_ACCENT = "#0b7fab"
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 DEFAULTS = {
     "page_logo": "",                  # "" or LOGO_REL (set by set_logo)
-    "page_bg_mode": "plain",          # plain | color | picture
+    "page_bg_mode": "plain",          # plain | color | picture | banner
     "page_bg_color": DEFAULT_BG,
     "page_background": "",            # "" or BG_REL (set by set_background)
     "page_accent": DEFAULT_ACCENT,
@@ -49,7 +49,9 @@ HELP = {
              "status page) and as the icon on the browser tab and phone home screen. Square pictures look best; "
              "others are padded, never cropped."),
     "background": ("Behind the page: the standard light grey, a colour you pick, or a picture (a photo of your "
-                   "work, your van…). The form itself stays on white cards, so it's always easy to read."),
+                   "work, your van…). Or \"A banner on top\": the picture shows across the top of the page and "
+                   "your colour fills the background below it. The form itself stays on white cards, so it's "
+                   "always easy to read."),
     "accent": ("The colour of buttons, links and the times a customer picks. It has to be dark enough for white "
                "writing on the buttons."),
 }
@@ -185,6 +187,8 @@ def clear_background(db_path: str, *, actor=None, edition: str = "business") -> 
     s = desk_db.set_setting(db_path, "page_background", "", actor=actor, edition=edition)
     if s.get("page_bg_mode") == "picture":
         s = desk_db.set_setting(db_path, "page_bg_mode", "plain", actor=actor, edition=edition)
+    elif s.get("page_bg_mode") == "banner":                     # no picture left to show: keep the colour
+        s = desk_db.set_setting(db_path, "page_bg_mode", "color", actor=actor, edition=edition)
     return s
 
 
@@ -215,8 +219,11 @@ def public_look(db_path: str) -> dict:
     bg_url = url(BG_REL, "page_background", "background")
     if mode == "picture" and not bg_url:
         mode = "plain"
+    if mode == "banner" and not bg_url:            # banner with no picture: just the colour
+        mode = "color"
     color = s.get("page_bg_color") or DEFAULT_BG
+    coloured = mode in ("color", "banner")
     return {"logo_url": url(LOGO_REL, "page_logo", "logo"), "bg_mode": mode,
-            "bg_color": color if mode == "color" else DEFAULT_BG,
-            "bg_url": bg_url if mode == "picture" else "", "accent": s.get("page_accent") or DEFAULT_ACCENT,
-            "heading_color": text_on(color) if mode == "color" else "#1a1d29"}
+            "bg_color": color if coloured else DEFAULT_BG,
+            "bg_url": bg_url if mode in ("picture", "banner") else "", "accent": s.get("page_accent") or DEFAULT_ACCENT,
+            "heading_color": text_on(color) if coloured else "#1a1d29"}

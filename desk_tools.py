@@ -1310,7 +1310,7 @@ SETTING_HELP = {
     "agent_bk_weather": "booking agent checks tomorrow's weather for outdoor services and offers a new time if rain/wind is likely",
     "agent_bk_check_hour": "hour (0-23) the booking agent checks tomorrow's visits (weather, overfull days)",
     "page_logo": "the customer pages' logo / icon (set in AI-Prowler → Service Desk → Web forms → Page look)",
-    "page_bg_mode": "customer pages' background: plain, color (page_bg_color) or picture (set in AI-Prowler)",
+    "page_bg_mode": "customer pages' background: plain, color (page_bg_color), picture, or banner (the picture across the top, page_bg_color below; pictures are set in AI-Prowler)",
     "page_bg_color": "customer pages' background colour when page_bg_mode is color, like #e8f4f8",
     "page_background": "the customer pages' background picture (set in AI-Prowler → Web forms → Page look)",
     "page_accent": "customer pages' button / link colour, like #0b7fab (must be dark enough for white text)",
@@ -1459,7 +1459,7 @@ def tickets_settings(db_path, actor, edition, *, setting="", value=None) -> str:
             return ("🔒 The backup folder can only be changed in AI-Prowler on this PC "
                     "(🏢 Small Business tab → Service Desk → Data & backups)." if setting == "backup_dir" else
                     "🔒 Allowed websites can only be changed in AI-Prowler on this PC "
-                    "(Service Desk → 🌐 Web forms → Share & embed).")
+                    "(Service Desk → 🌐 Web forms → Embed in your website).")
         if setting.startswith("agent_jb_"):           # the Jobs agent's own database
             import desk_agent_store
             desk_agent_store.set_setting(setting, v, actor=actor, edition=edition)
