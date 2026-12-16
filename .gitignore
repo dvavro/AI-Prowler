@@ -176,3 +176,7 @@ update_install_server.bat
 update_install_shared_dir.bat
 # run_tests.bat's temporary copy of a run's log; left behind only when a run is stopped
 *.rawutf16
+
+# 2026-12-16 (Vicki): a stray empty jobs.db at the top of the work folder and the test runners' logs
+/jobs.db
+/test_logs/
