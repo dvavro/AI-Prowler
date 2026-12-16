@@ -151,9 +151,27 @@ def _snapshot(est: dict, registry=None, picture_for=None) -> dict:
             sections.append({"module_id": sec["module_id"], "title": title, "lines": lines,
                              "subtotal_cents": sum(x["price_cents"] for x in lines)})
     total = int((est["totals"] or {}).get("total_cents", 0))
-    return {"estimate_id": est["id"], "estimate_rev": est["rev"], "sections": sections,
+    snap = {"estimate_id": est["id"], "estimate_rev": est["rev"], "sections": sections,
             "totals": {"lines_cents": line_sum, "tax_cents": tax, "adjustment_cents": total - line_sum - tax,
                        "total_cents": total}}
+    # 2026-12-16 (David: "when charging tax note why in the estimate"): the tax guide's notes go with the quote - the
+    # customer's short line on the quote, the full note (tax paid on materials) on the job for the owner.
+    notes = (est["totals"] or {}).get("tax_notes") or []
+    if notes:
+        snap["tax_notes"] = [{"trade": n.get("trade"), "customer_text": n.get("customer_text") or "",
+                              "text": n.get("text") or "", "pending": bool(n.get("pending"))} for n in notes]
+        snap["totals"]["contractor_tax_cents"] = int((est["totals"] or {}).get("contractor_tax_cents") or 0)
+    return snap
+
+
+def _job_tax_note(snap: dict) -> str:
+    """One line for the job's notes: why the job has the sales tax it has (owner-facing)."""
+    notes = snap.get("tax_notes") or []
+    if not notes:
+        return ""
+    paid = int(snap["totals"].get("contractor_tax_cents") or 0)
+    head = "Sales tax: " + "; ".join(n["text"].split(" Why:")[0] for n in notes if n.get("text"))
+    return head + (f" (tax you pay on materials: {format_cents(paid)})" if paid and "You pay" not in head else "")
 
 
 def _row_to_bid(row) -> dict:
@@ -579,23 +597,39 @@ def convert_to_job(conn, ctx: RequestContext, bid_id: int, *, confirm: bool = Fa
         "City": cust.get("city", ""), "Service Type": service_type,
         "Service Details / Notes": f"From Estimator quote {b['number']}"
                                    + (f" (Quote {quote_id})" if quote_id else "") + f": {details}"[:1000],
-        "Quote Amount ($)": dollars(totals["total_cents"]),
-        # Decision A (David, 2026-11-22): the quote total already includes the Estimator's tax, so the job is marked
-        # No Sales Tax and its invoice equals what the customer accepted (before, the invoice added tax again).
-        "No Sales Tax": 1,
+        # Decision A (David, 2026-11-22) kept: the invoice equals what the customer accepted. 2026-12-16 (David: "is the
+        # tax charged reflected in the jobs app"): the job now carries the price before tax and the exact sales tax
+        # (Sales Tax ($)), so the invoice shows the tax line and the Jobs reports count the tax collected. A quote with
+        # no customer tax (a construction trade where the contractor pays the tax on materials, or none applies) is
+        # still No Sales Tax; the job's notes say why.
+        "Quote Amount ($)": dollars(totals["total_cents"] - totals["tax_cents"]),
+        "No Sales Tax": 0 if totals["tax_cents"] else 1,
     }
+    if totals["tax_cents"]:
+        job_updates["Sales Tax ($)"] = dollars(totals["tax_cents"])
+    tax_line = _job_tax_note(b["snapshot"])
+    if tax_line:
+        job_updates["Service Details / Notes"] = (job_updates["Service Details / Notes"] + " | " + tax_line)[:1000]
     if service_date:
         job_updates.update({"Service Date": service_date, "Job Status": "Scheduled"})
     once_job_id = None
     if split:
         # Decision B: the repeating job is billed per visit; one-time work gets a job of its own.
-        job_updates["Quote Amount ($)"] = dollars(split["visit_cents"])
+        # the tax goes with each job in proportion to its share of the quote (2026-12-16)
+        tot = max(1, int(totals["total_cents"]))
+        visit_tax = round(totals["tax_cents"] * split["visit_cents"] / tot)
+        job_updates["Quote Amount ($)"] = dollars(split["visit_cents"] - visit_tax)
+        if totals["tax_cents"]:
+            job_updates["Sales Tax ($)"] = dollars(visit_tax)
         job_updates["Service Details / Notes"] = (
             f"Per visit: {format_cents(split['month_cents'])} a month / {split['visits']} visit"
             f"{'s' if split['visits'] != 1 else ''}. " + job_updates["Service Details / Notes"])[:1000]
         if split["once_cents"] > 0:
             once_updates = {k: v for k, v in job_updates.items() if k != "Service Details / Notes"}
-            once_updates["Quote Amount ($)"] = dollars(split["once_cents"])
+            once_tax = round(totals["tax_cents"] * split["once_cents"] / tot)
+            once_updates["Quote Amount ($)"] = dollars(split["once_cents"] - once_tax)
+            if totals["tax_cents"]:
+                once_updates["Sales Tax ($)"] = dollars(once_tax)
             once_updates["Service Details / Notes"] = (
                 f"One-time work from Estimator quote {b['number']}" + (f" (Quote {quote_id})" if quote_id else "")
                 + ": " + "; ".join(f"{ln['description']} {ln['quantity']} {ln['unit']}" for ln in split["once_lines"]))[:1000]

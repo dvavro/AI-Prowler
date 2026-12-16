@@ -24,3 +24,13 @@
   answers: {roof_area_sqft: 1200, pitch: flat, material: flat, layers: 2, permit: false}
   expected_lines: {tearoff: 132000, underlayment: 33000, tpo: 252000, install_flat: 144000, drip_edge: 36488}
   expected_total_cents: 597488
+- name: "2,000 sq ft gable roof, 5/12, architectural shingles, 1 layer off - equipment: own"
+  # 2026-12-16: the same job with the Equipment answer 'own'
+  answers: {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural", "equipment": "own"}
+  expected_lines: {tearoff: 119130, underlayment: 59565, architectural: 297825, install_shingle: 184110, drip_edge: 46988, starter: 22554, ridge: 16538, permit: 35000, equip_own: 4000}
+  expected_total_cents: 785710
+- name: "2,000 sq ft gable roof, 5/12, architectural shingles, 1 layer off - equipment: rent"
+  # 2026-12-16: the same job with the Equipment answer 'rent'
+  answers: {"roof_area_sqft": 2000, "pitch": "5/12", "material": "architectural", "equipment": "rent"}
+  expected_lines: {tearoff: 119130, underlayment: 59565, architectural: 297825, install_shingle: 184110, drip_edge: 46988, starter: 22554, ridge: 16538, permit: 35000, equip_rent: 15000, equip_delivery: 7500}
+  expected_total_cents: 804210

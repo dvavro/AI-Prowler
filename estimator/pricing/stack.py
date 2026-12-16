@@ -9,6 +9,12 @@ Order per line item (design spec, Trade module framework → Pricing stack):
   6. profit    = (cost + overhead) × profit %
   7. tax       = taxable base × tax %                   (only kinds listed as taxable, e.g. materials)
   8. total     = cost + overhead + profit + tax
+Who pays the sales tax (Markups.tax_mode, 2026-12-15): "collect" charges it to the customer (step 7). "contractor"
+- and "by_trade" for a construction trade - is the real-property contractor rule most states use (Florida: Rule
+12A-1.051(4), F.A.C.): the contractor pays the tax on the materials it buys and charges the customer none. That tax
+is then the contractor's own cost: it is added to the line's cost in step 4 (contractor_tax), so overhead and profit
+are figured on it and the price covers it; step 7 is 0. "by_trade" uses that for construction trades (flooring,
+roofing ...) and charges the customer on services (cleaning ...).
 Then at estimate level: optional rounding to an increment and a minimum job charge.
 
 Every step is kept, so a bid can show or hide any layer and every number is
@@ -25,6 +31,7 @@ from estimator.core.units.units import normalize_unit
 
 LINE_KINDS = ("material", "labor", "equipment", "sub", "other")
 TAX_BASES = ("cost", "price")
+TAX_MODES = ("collect", "contractor", "by_trade")
 
 
 class PricingError(ValueError):
@@ -52,6 +59,7 @@ class Markups:
     tax_pct: Decimal = Decimal(0)
     taxable_kinds: tuple[str, ...] = ("material",)
     tax_base: str = "cost"            # "cost": tax on cost (incl. waste); "price": tax on marked-up price
+    tax_mode: str = "collect"         # who pays the sales tax - see the module docstring
 
     def __post_init__(self):
         object.__setattr__(self, "overhead_pct", _pct(self.overhead_pct, "overhead_pct"))
@@ -63,6 +71,12 @@ class Markups:
             raise PricingError(f"unknown taxable kinds: {bad}")
         if self.tax_base not in TAX_BASES:
             raise PricingError(f"tax_base must be one of {TAX_BASES}")
+        if self.tax_mode not in TAX_MODES:
+            raise PricingError(f"tax_mode must be one of {TAX_MODES}")
+
+    def contractor_pays(self, category: str = "") -> bool:
+        """True when the contractor pays the tax on its materials (real-property work) instead of charging it."""
+        return self.tax_mode == "contractor" or (self.tax_mode == "by_trade" and category == "construction")
 
 
 @dataclass(frozen=True)
@@ -74,6 +88,13 @@ class LineInput:
     waste_pct: Decimal = Decimal(0)
     description: str = ""
     ref: str = ""                     # caller's id (line item id, price key) for traceability
+    category: str = ""                # the trade's category ("construction", "service") - decides who pays the tax
+    # The tax guide's rule for this line's trade at the job site (estimating/tax_guide.py). When tax_rate is set it
+    # replaces the company's manual tax settings for this line: tax_payer "contractor" / "customer" / "none" and the
+    # kinds the tax is on.
+    tax_rate: Decimal | None = None
+    tax_payer: str = ""
+    tax_kinds: tuple = ()
 
     def __post_init__(self):
         if self.kind not in LINE_KINDS:
@@ -104,6 +125,7 @@ class LinePrice:
     profit_cents: int
     tax_cents: int
     total_cents: int
+    contractor_tax_cents: int = 0     # sales tax the contractor pays on this line's materials - inside cost_cents
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -114,17 +136,29 @@ def price_line(item: LineInput, m: Markups) -> LinePrice:
     waste = _cents(base * item.waste_pct)
     burden = _cents((base + waste) * m.labor_burden_pct) if item.kind == "labor" else 0
     cost = base + waste + burden
+    if item.tax_rate is not None:                      # the tax guide's rule for the job site and trade
+        pct = Decimal(0) if item.tax_payer == "none" else Decimal(item.tax_rate)
+        kinds, pays = tuple(item.tax_kinds), item.tax_payer == "contractor"
+    else:                                              # the company's manual setting (no home zip saved)
+        pct, kinds, pays = m.tax_pct, m.taxable_kinds, m.contractor_pays(item.category)
+    taxed_kind = item.kind in kinds and bool(pct)
+    paid = 0
+    if taxed_kind and pays:
+        if item.kind != "labor":                       # the contractor pays tax on what it buys, never on its labor
+            paid = _cents(cost * pct)                  # paid to the supplier: part of the contractor's cost
+            cost += paid
+        taxed_kind = False                             # ... and the customer is charged no sales tax
     overhead = _cents(cost * m.overhead_pct)
     profit = _cents((cost + overhead) * m.profit_pct)
-    if item.kind in m.taxable_kinds and m.tax_pct:
+    if taxed_kind:
         taxable = cost if m.tax_base == "cost" else cost + overhead + profit
-        tax = _cents(taxable * m.tax_pct)
+        tax = _cents(taxable * pct)
     else:
         tax = 0
     return LinePrice(
         ref=item.ref, kind=item.kind, base_cents=base, waste_cents=waste, burden_cents=burden,
         cost_cents=cost, overhead_cents=overhead, profit_cents=profit, tax_cents=tax,
-        total_cents=cost + overhead + profit + tax,
+        total_cents=cost + overhead + profit + tax, contractor_tax_cents=paid,
     )
 
 
@@ -141,6 +175,7 @@ class EstimateTotals:
     minimum_charge_adjustment_cents: int = 0
     total_cents: int = 0
     margin_pct: Decimal = Decimal(0)  # (price before tax - cost) / price before tax
+    contractor_tax_cents: int = 0     # sales tax the contractor pays on materials, built into cost (and the price)
 
     def as_dict(self) -> dict:
         d = dict(self.__dict__)
@@ -189,5 +224,5 @@ def price_estimate(
         lines=lines, cost_by_kind=by_kind, cost_cents=cost, overhead_cents=overhead,
         profit_cents=profit, tax_cents=tax, subtotal_cents=subtotal,
         rounding_adjustment_cents=rounding_adj, minimum_charge_adjustment_cents=min_adj,
-        total_cents=total, margin_pct=margin,
+        total_cents=total, margin_pct=margin, contractor_tax_cents=sum(ln.contractor_tax_cents for ln in lines),
     )

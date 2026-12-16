@@ -65,13 +65,13 @@ def _merged_markups(conn, company_id: str, changes: dict) -> dict:
     row = conn.execute("SELECT * FROM markups WHERE company_id = ?", (company_id,)).fetchone()
     cur = {"overhead_pct": "0", "profit_pct": "0", "labor_burden_pct": "0", "tax_pct": "0",
            "taxable_kinds": ("material",), "tax_base": "cost", "round_to_cents": None, "rounding_mode": "half_up",
-           "minimum_charge_cents": None}
+           "minimum_charge_cents": None, "tax_mode": "collect"}
     if row:
         cur.update(overhead_pct=row["overhead_pct"], profit_pct=row["profit_pct"],
                    labor_burden_pct=row["labor_burden_pct"], tax_pct=row["tax_pct"],
                    taxable_kinds=tuple(k for k in row["taxable_kinds"].split(",") if k), tax_base=row["tax_base"],
                    round_to_cents=row["round_to_cents"], rounding_mode=row["rounding_mode"],
-                   minimum_charge_cents=row["minimum_charge_cents"])
+                   minimum_charge_cents=row["minimum_charge_cents"], tax_mode=service._tax_mode(row))
     cur.update(changes)
     return cur
 
@@ -102,7 +102,7 @@ def _apply(conn, ctx, step: str, data: dict) -> dict:
             reg.get(m)          # raises not_found with the list
         return {"modules": mods}
     if step in ("tax", "markups"):
-        allowed = (("tax_pct", "taxable_kinds", "tax_base") if step == "tax" else
+        allowed = (("tax_pct", "taxable_kinds", "tax_base", "tax_mode") if step == "tax" else
                    ("overhead_pct", "profit_pct", "labor_burden_pct", "round_to_cents", "minimum_charge_cents",
                     "minimum_charge"))
         bad = sorted(set(data) - set(allowed))

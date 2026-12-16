@@ -260,8 +260,8 @@ def test_bids_label_on_a_plus_address(db, monkeypatch):
     crm_bids.add_source(db, "Volusia County (OpenGov)", "https://procurement.opengov.com/portal/volusia",
                         read_method="email_alert", status="approved")
     with pytest.raises(crm_bids.CRMError):
-        crm_bid_mail.set_mailbox(db, user="aiprowlerllc@gmail.com", password="s3cret", folder='Bi"ds')
-    mb = crm_bid_mail.set_mailbox(db, user="aiprowlerllc@gmail.com", password="s3cret", folder="Bids")
+        crm_bid_mail.set_mailbox(db, user="aiprowlerllc@gmail.com", password="abcd efgh ijkl mnop", folder='Bi"ds')
+    mb = crm_bid_mail.set_mailbox(db, user="aiprowlerllc@gmail.com", password="abcd efgh ijkl mnop", folder="Bids")
     assert mb["folder"] == "Bids" and mb["signup"] == "aiprowlerllc+bids@gmail.com"   # the +bids sign-up address
     assert crm_pwa_bids.bid_sites(db)["sites"]["approved"][0]["sign_up_with"] == "aiprowlerllc+bids@gmail.com"
     assert crm_bid_mail.signup_address("bids@roofco.example", "Bids") == "bids@roofco.example"  # not Gmail: as is
@@ -284,7 +284,7 @@ def test_signup_tracking_renewals_and_today(db):
     src = crm_bids.add_source(db, "Volusia County (OpenGov)", "https://procurement.opengov.com/portal/volusia",
                               read_method="email_alert", status="approved")
     sid = src["source_id"]
-    crm_bid_mail.set_mailbox(db, user="aiprowlerllc@gmail.com", password="s3cret", folder="Bids")
+    crm_bid_mail.set_mailbox(db, user="aiprowlerllc@gmail.com", password="abcd efgh ijkl mnop", folder="Bids")
     assert crm_bid_mail.signup_info(db, src)["status"] == "not_signed"
     item = next(i for i in crm_bids.today_items(db) if i["type"] == "bid_signup")
     assert item["title"] == "Sign up for bid alerts on 1 bid site" and item["id"] == 0

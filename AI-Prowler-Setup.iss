@@ -603,6 +603,7 @@ Source: "estimator\estimating\service.py"; DestDir: "{app}\estimator\estimating"
 Source: "estimator\estimating\setup.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\tax_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\tax_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\tax_guide.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\compliance_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\bid_package.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\validate.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion

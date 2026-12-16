@@ -18,3 +18,6 @@ rf_ridge_lf,Ridge cap per linear ft (sample),material,lf,3.50
 rf_access_sq,Two-story access per square (sample),labor,sq,25.00
 rf_permit_ea,Roofing permit (sample),other,ea,350.00
 rf_inspect_ea,Roofing inspection fee (sample),other,ea,100.00
+rf_equip_own_day,"Material lift (ladder hoist) you own per day - wear, blades, fuel (sample)",other,day,40.00
+rf_equip_rent_day,Material lift (ladder hoist) rental per day (sample),equipment,day,150.00
+rf_equip_delivery_ea,Material lift (ladder hoist) rental delivery and pickup (sample),equipment,ea,75.00

@@ -40,6 +40,19 @@ questions:
      help: "Total length of 4 in parking lines and markings to paint."}
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "A driveway apron or a new lot usually needs one. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: paver and roller"
+    type: choice
+    default: own
+    help: "The paver and the roller. About 6,000 sq ft a day. Paving labor is the crew only."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: operated, label: "Hired with an operator", factor: "3"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 scenarios:
   - {id: good, label: "Good: sealcoat", answers: {work: sealcoat}}
@@ -59,7 +72,7 @@ lines:
      price_key: ap_tack_sqft, when: "work == 3"}
   - {id: hot_mix, description: "Hot-mix asphalt", kind: material, unit: ton, quantity: "ceil(area_sqft * thickness_in * 0.006)",
      price_key: ap_hma_ton, when: "work <= 3"}
-  - {id: paving, description: "Lay and roll the asphalt (crew and equipment)", kind: labor, unit: sqft, quantity: "area_sqft",
+  - {id: paving, description: "Lay and roll the asphalt (crew - the paver and roller are their own line)", kind: labor, unit: sqft, quantity: "area_sqft",
      price_key: ap_pave_sqft, when: "work <= 3"}
   - {id: sealcoat, description: "Clean and sealcoat", kind: labor, unit: sqft, quantity: "area_sqft",
      price_key: ap_seal_sqft, when: "work == 4"}
@@ -70,3 +83,8 @@ lines:
   - {id: permit, description: "Paving permit", kind: other, unit: ea, quantity: "1", price_key: ap_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ap_inspect_ea,
      when: "inspections > 0"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Paver and roller - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 6000), 1)", price_key: ap_equip_own_day, when: "equipment == 1 and (work <= 3)"}
+  - {id: equip_rent, description: "Paver and roller rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 6000), 1)", price_key: ap_equip_rent_day, when: "equipment == 2 and (work <= 3)"}
+  - {id: equip_delivery, description: "Paver and roller rental - delivery and pickup", kind: equipment, unit: ea, quantity: "1", price_key: ap_equip_delivery_ea, when: "equipment == 2 and (work <= 3)"}
+  - {id: equip_operated, description: "Paver and roller with operator (hired)", kind: sub, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 6000), 1)", price_key: ap_equip_operated_day, when: "equipment == 3 and (work <= 3)"}

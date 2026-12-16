@@ -18,3 +18,4 @@ ms_lintel_ea,Steel lintel over an opening (sample),material,ea,85.00
 ms_scaffold_sqft,Scaffolding per sq ft of wall over 6 ft (sample),equipment,sqft,1.50
 ms_permit_ea,Masonry permit (sample),other,ea,150.00
 ms_inspect_ea,Masonry inspection fee (sample),other,ea,100.00
+ms_scaffold_own_sqft,Your own scaffolding per sq ft of wall over 6 ft - wear and moving (sample),other,sqft,0.40

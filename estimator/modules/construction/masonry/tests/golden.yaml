@@ -20,3 +20,8 @@
   # repointing never tears off the wall, even with remove_old ticked
   expected_lines: {repoint: 120000}
   expected_total_cents: 120000
+- name: "300 sq ft manufactured stone over 6 ft, 16 lf of corners, old siding off, permit - equipment: own"
+  # 2026-12-16: the same job with the Equipment answer 'own'
+  answers: {"wall_sqft": 300, "material": "stone_mfg", "corners_lf": 16, "height": "high", "remove_old": true, "permit": true, "equipment": "own"}
+  expected_lines: {removal: 90000, lath: 60000, stone_mfg: 330000, corners: 28800, stone_labor: 360000, scaffold_own: 12000, permit: 15000}
+  expected_total_cents: 895800

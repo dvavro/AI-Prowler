@@ -99,6 +99,12 @@ def profile() -> dict:
                profit_pct=_show_pct(m["profit_pct"] if m else 0),
                minimum_charge=f"{(m['minimum_charge_cents'] or 0) / 100:.2f}" if m and m["minimum_charge_cents"]
                else "")
+    try:                                    # 2026-12-16: the tax guide's home zip replaces the manual Sales tax %
+        from estimator.estimating import tax_guide
+        with _open() as conn:
+            out["home_zip"] = tax_guide.settings(conn, _ctx().company_id)["home_zip"] or ""
+    except Exception:  # noqa: BLE001
+        out["home_zip"] = ""
     return out
 
 
@@ -147,7 +153,13 @@ def save_profile(values: dict) -> tuple[bool, str]:
         with _open() as conn:
             prof = {k: (values.get(k) or "").strip() or None for k in ("address", "phone", "license_no")}
             setup.setup_step(conn, _ctx(), "company_profile", {"name": (values.get("name") or "").strip(), **prof})
-            setup.setup_step(conn, _ctx(), "tax", {"tax_pct": _pct(values.get("tax_pct"), "Sales tax")})
+            if "tax_pct" in values:          # the manual rate (only the web Settings' manual box shows it now)
+                setup.setup_step(conn, _ctx(), "tax", {"tax_pct": _pct(values.get("tax_pct"), "Sales tax")})
+            if "home_zip" in values:         # 2026-12-16: the tax guide - the agent looks up each job site's tax
+                from estimator.estimating import tax_guide
+                tax_guide.save_settings(conn, _ctx(), home_zip=(values.get("home_zip") or "").strip())
+                if "tax_pct" not in values:
+                    setup.setup_step(conn, _ctx(), "tax", {})       # the setup checklist's tax step is done
             mk = {"overhead_pct": _pct(values.get("overhead_pct"), "Overhead"),
                   "profit_pct": _pct(values.get("profit_pct"), "Profit")}
             if (values.get("minimum_charge") or "").strip():

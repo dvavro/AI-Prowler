@@ -43,7 +43,7 @@ from estimator.agents import ai_log, providers, roles
 from estimator.context import RequestContext
 from estimator.errors import EstimatorError, InvalidInput, NotFound
 from estimator.estimating import service
-from estimator.estimating.tax_refs import tax_reference_items
+from estimator.estimating.tax_refs import county_surtax, tax_reference_items
 from estimator.estimating.zip_lookup import lookup_zip, parse_zip_from_address
 
 ROLE = "tax_collector"           # the agent role that turns this on (roles.py)
@@ -122,9 +122,11 @@ def _ref_lines(items) -> str:
 def _line_text(ln: dict) -> str:
     """One priced line as the AI sees it: kind, quantity, cost, and the tax actually charged on it."""
     price = (ln.get("calc") or {}).get("price") or {}
-    return ("- %s %s — %s (%s, cost %s, tax charged %s)"
+    paid = price.get("contractor_tax_cents") or 0
+    return ("- %s %s — %s (%s, cost %s, tax charged %s%s)"
             % (ln["quantity"], ln["unit"], ln["description"], ln["kind"],
-               _dollars(price.get("cost_cents") or 0), _dollars(price.get("tax_cents") or 0)))
+               _dollars(price.get("cost_cents") or 0), _dollars(price.get("tax_cents") or 0),
+               f", contractor pays tax {_dollars(paid)} - included in the cost" if paid else ""))
 
 
 def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> tuple[str, str]:
@@ -132,6 +134,10 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
     markups, the jurisdiction, the building type (or that none was given), and the reference
     taxability rules the AI checks against."""
     trade_ids = [s["module_id"] for s in est["sections"] if s["lines"]]
+    # The tax guide (2026-12-16): when the estimate was priced from the guide, its per-trade notes say what was
+    # charged and why - the review checks those, never the manual rate (which isn't used then).
+    notes = ((est.get("totals") or {}).get("tax_notes") or [])
+    guide = {n.get("trade"): n.get("text") or "" for n in notes}
     if jurisdiction.get("city"):
         place = f"{jurisdiction['city']}, {jurisdiction['state']} ({jurisdiction['state_abbr']})"
     else:
@@ -140,6 +146,10 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
     if jurisdiction.get("county"):
         county = (f"{jurisdiction['county']} (from the zip code's center - a zip that crosses a county line may be "
                   f"in the other county; say to verify when that matters)")
+        known = county_surtax(jurisdiction.get("state_abbr"), jurisdiction.get("county"))
+        if known:
+            county += (f". Its discretionary sales surtax is CONFIRMED at {known[0]} ({known[1]}) - use the state rate "
+                       f"plus this surtax, and don't call the surtax unconfirmed")
     else:
         county = "not looked up - name the county this zip code is in and flag it to verify"
     total_tax = sum((ln.get("calc") or {}).get("price", {}).get("tax_cents") or 0
@@ -149,7 +159,18 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
         if not s["lines"]:
             continue
         charged = sum((ln.get("calc") or {}).get("price", {}).get("tax_cents") or 0 for ln in s["lines"])
-        sections.append(f"\n{_trade_name(s['module_id'])} (tax charged on this trade: {_dollars(charged)}):\n"
+        cat = service.trade_category(s["module_id"])
+        kind = ("construction - installs into the building (a real-property contract)" if cat == "construction"
+                else "service" if cat == "service" else "custom lines")
+        note = guide.get(_trade_name(s["module_id"])) if guide else None
+        if guide:                       # 2026-12-16: the tax guide's rule for the job site, not the manual setting
+            who = ("tax guide: " + note) if note else "tax guide: no rule looked up for this trade"
+        else:
+            who = "company setting: " + (
+                "the contractor pays the tax on its materials, built into the price - the customer is charged none"
+                if markups.contractor_pays(cat) else "sales tax is charged to the customer")
+        sections.append(f"\n{_trade_name(s['module_id'])} [{kind}; {who}] "
+                        f"(tax charged on this trade: {_dollars(charged)}):\n"
                         + "\n".join(_line_text(ln) for ln in s["lines"]))
     if building_type in ("residential", "nonresidential"):
         building = (f"The owner says this job is {building_type.upper()} - use that, do not second-guess it, "
@@ -160,16 +181,36 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
                     "on this, so never silently assume: the assumption is shown on the review.")
     refs = _ref_lines(tax_reference_items(jurisdiction.get("state_abbr")))
     kinds = ", ".join(markups.taxable_kinds) or "(none)"
+    if guide:
+        settings_text = (
+            f"\nHow the tax was figured: the company uses the TAX GUIDE - the tax agent looked up the sales tax rate "
+            f"and who pays it for each trade at the job site's zip code ({(est.get('totals') or {}).get('tax_zip') or jurisdiction['zip']}); "
+            f"each trade's rule is shown with its lines below. The company's manual tax rate is NOT used - never "
+            f"mention or compare it. The tax base is the line's {markups.tax_base}. "
+            f"The estimate's total tax collected from the customer is {_dollars(total_tax)}.\n")
+        rate_text = ("Then add the \"rate\" item (trade \"company\"): the tax guide's rate (in the trades' notes) against "
+                     "the state's rate plus the county surtax - tax_charged_cents is the estimate's total tax collected, "
+                     "tax_should_be_cents is the sum of the trades' tax_should_be_cents, tax_ref is the rate rule's id; "
+                     "the description says 'Tax guide rate ...', never 'Company tax rate'.\n")
+    else:
+        settings_text = (
+            f"\nThe company's tax settings: tax rate {markups.tax_pct} (as a decimal, e.g. 0.07 is 7%), who pays: "
+            f"{markups.tax_mode} (collect = charged to the customer; contractor = the contractor pays it on materials, "
+            f"built into the price; by_trade = contractor for construction trades, collect for services), on "
+            f"lines whose kind is in ({kinds}), on the {markups.tax_base} "
+            f"('cost' means the line's cost before overhead and profit; 'price' means cost + overhead + profit). "
+            f"The estimate's total tax collected is {_dollars(total_tax)}.\n")
+        rate_text = ("Then add the \"rate\" item (trade \"company\"): the company's tax rate against the state's rate plus "
+                     "the county surtax (the rate the contractor pays on materials and charges on taxed services) - "
+                     "tax_charged_cents is the estimate's total tax collected, tax_should_be_cents is the sum of the "
+                     "trades' tax_should_be_cents, tax_ref is the rate rule's id.\n")
     user = (
         f"Estimate: {est['title']} (#{est['id']}) — {est.get('address') or 'no address'}\n"
         f"Job zip code: {jurisdiction['zip']}\n"
         f"Jurisdiction: {place}\n"
         f"County: {county}\n"
         f"\nBuilding type: {building}\n"
-        f"\nThe company's tax settings: tax rate {markups.tax_pct} (as a decimal, e.g. 0.07 is 7%), charged on "
-        f"lines whose kind is in ({kinds}), on the {markups.tax_base} "
-        f"('cost' means the line's cost before overhead and profit; 'price' means cost + overhead + profit). "
-        f"The estimate's total tax collected is {_dollars(total_tax)}.\n"
+        + settings_text +
         f"\nLine items, per trade (the tax charged is what the estimate actually collects on each line):"
         + "".join(sections) +
         "\n\nReference - the sales-tax rules to check the estimate against (do not add other rules):\n" + refs +
@@ -180,10 +221,14 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
         "company's tax_base is 'price'); the rate is the state's rate plus any county surtax - when the surtax "
         "rate isn't confirmed, use the state rate as the floor, say in the note that the surtax is still to "
         "confirm, and flag the item rather than calling it ok. A line kind the reference list doesn't cover "
-        "is flagged, not guessed. tax_ref is the reference id the trade was matched against.\n"
-        "Then add the \"rate\" item (trade \"company\"): the company's tax rate against the state's rate - "
-        "tax_charged_cents is the estimate's total tax collected, tax_should_be_cents is the sum of the "
-        "trades' tax_should_be_cents, tax_ref is the rate rule's id.\n"
+        "is flagged, not guessed. A construction trade (installed into the building) is matched against the "
+        "real-property contractor rule when the state's list has one: the customer should be charged NO sales tax "
+        "(tax_should_be_cents 0); the contractor's own tax on materials is a cost, and when the company's setting "
+        "already has the contractor pay it, the trade is ok - say in the note how much tax the contractor pays and "
+        "that the price covers it. A construction trade that charges the customer sales tax is 'over': say to set "
+        "'Who pays the sales tax' to 'By trade' in Settings so the tax moves into the price. "
+        "tax_ref is the reference id the trade was matched against.\n"
+        + rate_text +
         "\n\nReply with ONLY one JSON object: {\"building_type\": \"residential|nonresidential\", "
         "\"assumption\": \"...\", \"checklist\": [{\"id\", \"trade\", \"description\", \"tax_ref\", "
         "\"status\": \"ok|over|under|flag\", \"note\", \"tax_charged_cents\", \"tax_should_be_cents\"}]}.")
@@ -316,7 +361,14 @@ def latest_review(conn, company_id: str, estimate_id: int) -> dict | None:
     """The estimate's latest tax review, or None."""
     row = conn.execute("SELECT * FROM tax_reviews WHERE company_id = ? AND estimate_id = ?"
                        " ORDER BY id DESC LIMIT 1", (company_id, estimate_id)).fetchone()
-    return _shape(row) if row else None
+    if not row:
+        return None
+    out = _shape(row)
+    # 2026-12-16 (David: "it still refers to the 7% tax setting"): a review made before the estimate was last priced
+    # (e.g. before the tax guide re-priced it) describes old numbers - the card says so and asks to run it again.
+    est = conn.execute("SELECT updated_at FROM estimates WHERE id = ?", (estimate_id,)).fetchone()
+    out["outdated"] = bool(est and (est["updated_at"] or "") > (row["created_at"] or ""))
+    return out
 
 
 def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None = None,

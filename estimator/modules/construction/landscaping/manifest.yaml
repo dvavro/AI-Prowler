@@ -40,6 +40,19 @@ questions:
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Most landscaping doesn't need a permit, but some cities or HOAs require one for grading or walls."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
   - {id: survey, more: true, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: skid steer and sod cutter"
+    type: choice
+    default: own
+    help: "For clearing, grading and moving sod, rock and base. About 4,000 sq ft a day."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: operated, label: "Hired with an operator", factor: "3"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 lines:
   - {id: clearing, description: "Clear and haul away", kind: other, unit: sqft, quantity: "clear_sqft",
@@ -84,3 +97,8 @@ lines:
   - {id: permit, description: "Permit", kind: other, unit: ea, quantity: "1", price_key: ls_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ls_inspect_ea, when: "inspections > 0"}
   - {id: survey, description: "Survey and stake-out (subcontract)", kind: sub, unit: ea, quantity: "1", price_key: ls_survey_ea, when: "survey"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Skid steer and sod cutter - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft) / 4000), 1)", price_key: ls_equip_own_day, when: "equipment == 1 and (clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft > 0)"}
+  - {id: equip_rent, description: "Skid steer and sod cutter rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft) / 4000), 1)", price_key: ls_equip_rent_day, when: "equipment == 2 and (clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft > 0)"}
+  - {id: equip_delivery, description: "Skid steer and sod cutter rental - delivery and pickup", kind: equipment, unit: ea, quantity: "1", price_key: ls_equip_delivery_ea, when: "equipment == 2 and (clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft > 0)"}
+  - {id: equip_operated, description: "Skid steer and sod cutter with operator (hired)", kind: sub, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft) / 4000), 1)", price_key: ls_equip_operated_day, when: "equipment == 3 and (clear_sqft + sod_sqft + turf_sqft + rock_sqft + pavers_sqft > 0)"}

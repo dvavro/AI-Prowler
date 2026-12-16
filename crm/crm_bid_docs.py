@@ -93,6 +93,12 @@ def list_documents(db: str, bid_id: int) -> list:
             " ORDER BY doc_id", (int(bid_id),))]
 
 
+def doc_counts(db: str) -> dict:
+    """{bid_id: number of documents} for every bid that has some (the bid list's status marks, 2026-12-15)."""
+    with reading(db) as conn:
+        return {r[0]: r[1] for r in conn.execute("SELECT bid_id, COUNT(*) FROM crm_bid_docs GROUP BY bid_id")}
+
+
 def _doc_path(db: str, bid_id: int, doc_id: int) -> Path:
     with reading(db) as conn:
         r = conn.execute("SELECT path FROM crm_bid_docs WHERE doc_id = ? AND bid_id = ?", (int(doc_id), int(bid_id))).fetchone()

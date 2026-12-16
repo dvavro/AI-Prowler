@@ -16,3 +16,5 @@ fn_drive_gate_ea,Drive gate (sample),material,ea,900.00
 fn_permit_ea,Fence or wall permit (sample),other,ea,150.00
 fn_inspect_ea,Fence inspection fee (sample),other,ea,100.00
 fn_survey_ea,Boundary survey and line stakes (sample),sub,ea,450.00
+fn_equip_own_day,"Post-hole auger you own per day - wear, blades, fuel (sample)",other,day,35.00
+fn_equip_rent_day,Post-hole auger rental per day (sample),equipment,day,110.00

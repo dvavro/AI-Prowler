@@ -333,6 +333,17 @@ def _api(req: Request, open_db) -> Response:
         conn.close()
 
 
+def _tax_review_outdated(conn, ctx, eid: int) -> bool:
+    """2026-12-16 (Vicki): the Director says "Something changed?" when the estimate's Tax collection review is older
+    than its current prices (e.g. re-priced with the tax guide). False when there's no review or it's current."""
+    try:
+        from estimator.estimating import tax_review
+        r = tax_review.latest_review(conn, ctx.company_id, eid)
+        return bool(r and r.get("outdated"))
+    except Exception:  # noqa: BLE001 - a hint only, never stops the panel
+        return False
+
+
 def _plans_changed(conn, ctx, eid: int):
     """After approval the Director is on approving / sending; if the plans were measured again since (new counts waiting,
     or approved counts the prices don't match), the panel leads with that (2026-11-21, David: the Director is the master
@@ -524,7 +535,8 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
         bid = bids.latest_for_estimate(conn, ctx, out["job"]["estimate_id"])
         return _json(200, _no_paths(redact({**out, "bid": bids._public(bid) if bid else None,
                                             "can_open_bids": nav.can_open(ctx.role, "bids"),
-                                            "plans_changed": _plans_changed(conn, ctx, out["job"]["estimate_id"])},
+                                            "plans_changed": _plans_changed(conn, ctx, out["job"]["estimate_id"]),
+                                            "tax_review_outdated": _tax_review_outdated(conn, ctx, out["job"]["estimate_id"])},
                                            see)))
 
     mm = _EST.match(sub)
@@ -973,11 +985,13 @@ def _price_book(m: str, sub: str, req: Request, ctx, conn) -> Response:
         return _ok(**_price_history(conn, ctx, mm.group(1)))
     if sub == "/price-book/markups" and m == "GET":
         from estimator.api import settings_api
+        from estimator.estimating import service
         row = conn.execute("SELECT * FROM markups WHERE company_id = ?", (ctx.company_id,)).fetchone()
         keys = ("overhead_pct", "profit_pct", "labor_burden_pct", "tax_pct")
         return _ok(**{k: settings_api._pct(row[k] if row else 0) for k in keys},
                    taxable_kinds=[k for k in (row["taxable_kinds"] if row else "material").split(",") if k],
                    tax_base=row["tax_base"] if row else "cost",
+                   tax_mode=service._tax_mode(row) if row else "collect",
                    minimum_charge_cents=row["minimum_charge_cents"] if row else None,
                    can_change=nav.can_open(ctx.role, "settings"))
     return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")

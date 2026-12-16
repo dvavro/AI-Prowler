@@ -170,7 +170,12 @@ def test_florida_reference_list_names_the_real_authorities():
     items = tax_refs.tax_reference_items("FL")
     by_id = {r["id"]: r for r in items}
     assert set(by_id) == {"fl_rate", "fl_nonres_cleaning", "fl_res_cleaning", "fl_carpet_cleaning",
-                          "fl_pressure_cleaning", "fl_supplies_consumed", "fl_tangible_goods"}
+                          "fl_pressure_cleaning", "fl_supplies_consumed", "fl_tangible_goods",
+                          "fl_real_property_contractor"}          # 2026-12-15: installing into a building
+    assert "12A-1.051(4)" in by_id["fl_real_property_contractor"]["tax_ref"]
+    assert "NO sales tax" in by_id["fl_real_property_contractor"]["description"]
+    assert tax_refs.county_surtax("FL", "Volusia County")[0] == "0.005"
+    assert tax_refs.county_surtax("FL", "Brevard County") is None          # not confirmed: never guessed
     assert "212.05(1)(i)" in by_id["fl_nonres_cleaning"]["tax_ref"]
     assert "12A-1.0091" in by_id["fl_nonres_cleaning"]["tax_ref"]
     assert "GT-800015" in by_id["fl_nonres_cleaning"]["tax_ref"]

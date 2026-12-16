@@ -194,6 +194,22 @@ def test_invoice_for_taxable_job_computes_tax_normally(db_path):
     assert inv["total_due"] == round(180.0 + 12.60, 2) == 192.60
 
 
+def test_invoice_uses_the_quotes_own_sales_tax(db_path):
+    """2026-12-16: a job from an Estimator quote carries its exact Sales Tax ($) (the tax guide's rate, on the taxed
+    items only). The invoice uses it - scaled by the discount - not Settings' rate times the whole price."""
+    cust_id = _make_customer(db_path)
+    job_id = _make_priced_job(db_path, cust_id, {"No Sales Tax": 0, "Sales Tax ($)": 13.00})
+    assert _job_row(db_path, job_id)["sales_tax_amount"] == 13.0
+    row = _job_row(db_path, job_id)
+    subtotal, taxable = row["quote_amount"], row["quote_amount"] - (row["discount_applied"] or 0)
+    result = db_create_invoice(db_path, job_id, "david", tax_rate=0.07)
+    assert result.startswith("✅"), result
+    assert "Tax (from the quote)" in result
+    inv = _invoices(db_path)[0]
+    assert inv["tax"] == round(13.0 * taxable / subtotal, 2)
+    assert inv["total_due"] == round(taxable + inv["tax"], 2)
+
+
 def test_invoice_for_legacy_null_no_sales_tax_computes_tax(db_path):
     """A row whose no_sales_tax is explicitly NULL (e.g. a blank write that
     cleared it) is treated as taxable -- the NULL guard path, not the 1 path.

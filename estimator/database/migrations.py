@@ -1390,6 +1390,43 @@ CREATE INDEX ix_view_rebuilds ON view_rebuilds (company_id, plan_set_id, page_no
 DROP TABLE IF EXISTS sheet_flatten;
 DROP TABLE IF EXISTS view_rebuilds
 """),
+    # 2026-12-15 (David: "make sure the final price charged to the customer makes up for the sales tax the contractor
+    # is paying for materials"): who pays the sales tax - collect (charge the customer; what every company had),
+    # contractor (the contractor pays it on materials, built into the price), by_trade (construction trades:
+    # contractor; services: collect). See pricing/stack.py.
+    (47, "who pays the sales tax", """
+ALTER TABLE markups ADD COLUMN tax_mode TEXT NOT NULL DEFAULT 'collect'
+    CHECK (tax_mode IN ('collect', 'contractor', 'by_trade'))
+"""),
+    # 2026-12-16 (David: "we need an agent that can lookup the rates and we should cache these rates per zipcode and
+    # per trade"): the tax guide (estimating/tax_guide.py). The home zip turns it on; tax_delivery says where materials
+    # are delivered (job_site or shop - the local surtax follows the delivery address).
+    (48, "tax guide per zip and trade", """
+ALTER TABLE company_profile ADD COLUMN home_zip TEXT;
+ALTER TABLE company_profile ADD COLUMN tax_delivery TEXT NOT NULL DEFAULT 'job_site'
+    CHECK (tax_delivery IN ('job_site', 'shop'));
+CREATE TABLE tax_rules (
+    company_id   TEXT NOT NULL,
+    zip          TEXT NOT NULL,
+    module_id    TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    county       TEXT,
+    city         TEXT,
+    state_rate   TEXT NOT NULL,
+    local_rate   TEXT NOT NULL,
+    rate         TEXT NOT NULL,
+    who_pays     TEXT NOT NULL CHECK (who_pays IN ('contractor', 'customer', 'none')),
+    taxed_kinds  TEXT NOT NULL DEFAULT '',
+    why          TEXT,
+    rule_ref     TEXT,
+    note         TEXT,
+    sources_json TEXT,
+    looked_up_at TEXT NOT NULL,
+    good_until   TEXT NOT NULL,
+    web          INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (company_id, zip, module_id)
+)
+"""),
 ]
 
 

@@ -2527,6 +2527,8 @@ function parseJobs(raw, taxRatePercent) {
         originalStart: g('Original Start Time'), originalEnd: g('Original End Time'),
         quote: quote, discount: discount, billingAmount: billingAmount,
         tax: tax, invoiceTotal: invoiceTotal,
+        // 2026-12-16: the exact sales tax of an Estimator quote (the invoice uses it) and the job's No Sales Tax flag
+        salesTax: g('Sales Tax \\('), noSalesTax: g('No Sales Tax'),
         recurrence: g('Recurrence'), invoiceId: g('InvoiceID'),
         invoiceSentDate: g('Invoice Sent Date'),
       receiptSentDate: g('Receipt Sent Date'),
@@ -4370,6 +4372,7 @@ function sendReceiptPrompted(jobId) {
 //
 // State: _ifJobId tracks which job the open form belongs to.
 let _ifJobId = '';
+let _ifFixedTax = null, _ifExempt = false;   // 2026-12-16: the job's own sales tax (Estimator quote) / No Sales Tax
 
 function openInvoiceForm(jobId) {
   const j = state.jobs.find(x => x.id === jobId);
@@ -4383,6 +4386,14 @@ function openInvoiceForm(jobId) {
   document.getElementById('ifQuote').value       = j.quote    || '';
   document.getElementById('ifDiscount').value    = j.discount || '0';
   document.getElementById('ifTaxRate').value     = '7';           // default 7%
+  // 2026-12-16: a job from an Estimator quote carries its exact sales tax (or is No Sales Tax) - the invoice uses
+  // that, not the rate, so the rate box is locked and the strip shows the quote's tax.
+  _ifFixedTax = (j.salesTax !== undefined && String(j.salesTax).trim() !== '' && !isNaN(parseFloat(j.salesTax)))
+    ? parseFloat(j.salesTax) : null;
+  _ifExempt = _noSalesTaxIsSet(j.noSalesTax);
+  const rateBox = document.getElementById('ifTaxRate');
+  rateBox.disabled = _ifExempt || _ifFixedTax !== null;
+  rateBox.title = _ifExempt ? 'No Sales Tax on this job' : (_ifFixedTax !== null ? 'Sales tax from the quote: $' + _ifFixedTax.toFixed(2) : '');
   document.getElementById('ifServiceType').value = j.service  || '';
   document.getElementById('ifDescription').value = j.notes    || '';
   document.getElementById('ifDueDays').value     = '30';
@@ -4450,7 +4461,10 @@ function ifRecalc() {
   const taxRate  = parseFloat(document.getElementById('ifTaxRate').value)  || 7;
 
   const taxable  = round2(Math.max(0, quote - disc));
-  const tax      = ceilPenny(taxable * taxRate / 100);
+  // the server's rule (create_invoice): No Sales Tax = $0; a quote's own tax, scaled by any discount; else the rate
+  const tax      = _ifExempt ? 0
+                 : _ifFixedTax !== null ? (quote > 0 ? round2(_ifFixedTax * taxable / quote) : 0)
+                 : ceilPenny(taxable * taxRate / 100);
   const total    = round2(taxable + tax);
 
   const fmt = v => '$' + v.toFixed(2);
@@ -13803,16 +13817,75 @@ function _crmMoney(v) {
 }
 function _crmKind(k) { return String(k || '').replace(/_/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); }); }
 
-async function crmApi(action, params) {
-  var raw = await mcpCall('crm_app', { action: action, params: params || {}, user: state.userName || '' });
-  var out;
-  try { out = JSON.parse(raw); } catch (e) { throw new Error(String(raw || 'The CRM did not answer.')); }
-  if (!out.ok) {
-    var err = new Error(out.error || 'The CRM could not do that.');
-    err.conflict = !!out.conflict;
-    throw err;
+// 2026-12-15 (David: "when I add the bid documents it does not show it's busy ... add a busy icon for any operations
+// that take time"): every CRM call that takes more than a moment shows a busy sign with a spinner at the top of the
+// screen until it finishes; the slow ones say what is happening.
+var _CRM_BUSY_WORDS = {
+  bid_doc_add: 'Uploading the bid document…',
+  bid_docs_read: 'The AI is reading the bid documents… this can take a minute',
+  bid_docs_fetch: 'Getting the documents from the bid page…',
+  bid_scout_run: 'Starting the Bid Scout…',
+  bid_sites_find: 'Looking for bid sites… this takes a few minutes',
+  bid_mailbox_test: 'Testing the bid email…',
+  bid_pursue: 'Setting up the estimate…',
+  bid_package_start: 'Starting the bid package…'
+};
+var _crmBusyN = 0, _crmBusyWord = '';
+function _crmBusyEl() {
+  var el = document.getElementById('crmBusyPill');
+  if (el) return el;
+  if (!document.getElementById('crmBusyCss')) {
+    var css = document.createElement('style');
+    css.id = 'crmBusyCss';
+    css.textContent = '@keyframes crmBusySpin{to{transform:rotate(360deg)}}' +
+      '#crmBusyPill{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10050;display:none;align-items:center;gap:10px;' +
+      'max-width:92vw;padding:10px 16px;border-radius:999px;background:#0f1724;border:1px solid var(--cyan,#22d3ee);color:#fff;' +
+      'font-size:14px;font-weight:600;box-shadow:0 4px 18px rgba(0,0,0,.45)}' +
+      '.crm-busy-spin{flex:0 0 auto;width:18px;height:18px;border:2px solid rgba(255,255,255,.25);border-top-color:var(--cyan,#22d3ee);' +
+      'border-radius:50%;animation:crmBusySpin .7s linear infinite}';
+    document.head.appendChild(css);
   }
-  return out.data;
+  el = document.createElement('div');
+  el.id = 'crmBusyPill';
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.setAttribute('data-testid', 'crm-busy');
+  el.innerHTML = '<div class="crm-busy-spin"></div><span id="crmBusyPillText">Working…</span>';
+  document.body.appendChild(el);
+  return el;
+}
+function crmBusyShow(text, specific) {
+  if (!specific && _crmBusyWord) return;          // a named job stays on screen
+  if (specific) _crmBusyWord = text;
+  var el = _crmBusyEl();
+  document.getElementById('crmBusyPillText').textContent = text || 'Working…';
+  el.style.display = 'flex';
+}
+function crmBusyHide() {
+  _crmBusyWord = '';
+  var el = document.getElementById('crmBusyPill');
+  if (el) el.style.display = 'none';
+}
+async function crmApi(action, params) {
+  var word = _CRM_BUSY_WORDS[action];
+  _crmBusyN++;
+  var t = setTimeout(function () { crmBusyShow(word || 'Working…', !!word); }, word ? 0 : 700);
+  try {
+    var raw = await mcpCall('crm_app', { action: action, params: params || {}, user: state.userName || '' });
+    var out;
+    try { out = JSON.parse(raw); } catch (e) { throw new Error(String(raw || 'The CRM did not answer.')); }
+    if (!out.ok) {
+      var err = new Error(out.error || 'The CRM could not do that.');
+      err.conflict = !!out.conflict;
+      throw err;
+    }
+    return out.data;
+  } finally {
+    clearTimeout(t);
+    _crmBusyN = Math.max(0, _crmBusyN - 1);
+    if (word && _crmBusyWord === word) _crmBusyWord = '';
+    if (!_crmBusyN) crmBusyHide();
+  }
 }
 // 2026-12-08: someone else saved the same record first. Nothing was saved; close the form and
 // reload so the user sees the other person's change before making theirs.
@@ -14475,7 +14548,7 @@ var BID_WIZ = [
   { t: 'The Bid Scout finds the bid sites', x: 'The Bid Scout is only as good as the sites it searches. Using your AI key it builds a list of the places that post bids near you: county, city and state purchasing, school districts, colleges, utilities and SAM.gov, plus private buyers that invite suppliers (large companies\' supplier portals, general contractors\' bid boards, property managers). On the Bid sites tab you approve, pause or retire each one, add sites you know, and tap 🔎 Find more sites any time.',
     n: 'Many sites (especially company supplier portals) need you to register as a supplier. The Bid Scout never signs in or registers for you: sign up for their bid emails, or check them yourself and tap ✔ I checked it.',
     v: 'Build my list of bid sites', go: 'bids' },
-  { t: 'Your bid email', x: 'Sites that only send bids by email need an address used just for bid alerts. With Gmail you don\'t need a new account: sign up on bid sites with yourname+bids@gmail.com (it arrives in yourname@gmail.com), and in Gmail add a filter - To: yourname+bids@gmail.com, Skip the Inbox, label Bids. On the Bid Scout card (Change) enter your Gmail address, its app password and the label Bids; the app shows the address to sign up with on every email site.',
+  { t: 'Your bid email', x: 'Sites that only send bids by email need an address used just for bid alerts. With Gmail you don\'t need a new account: sign up on bid sites with yourname+bids@gmail.com (it arrives in yourname@gmail.com), and in Gmail add a filter - To: yourname+bids@gmail.com, Skip the Inbox, label Bids. On the AI-Prowler PC (Small Business tab > CRM settings > Scout bid email setup) enter the address, read it with Outlook on that PC (no password) or its app password, and the sub-folder Bids (recommended); the app shows the address to sign up with on every email site.',
     n: 'With 30 sites that can be hundreds of alerts. The Bid Scout reads only mail from your bid sites, skips the AI for alerts that mention none of your trades, and marks each alert read when it\'s done (or flags the ones with a bid for you), so you never have to manage that inbox.',
     go: 'bids' },
   { t: 'It searches them on your schedule', x: 'Every day, every weekday, once a week or once a month (you pick it on the Bid Scout card on this tab), the Bid Scout reads the approved sites for new bids and changes (a new due date or an addendum). Each bid gets a fit score from your trades, the distance, the time left and the requirements. New and changed bids show on this tab and on Today.',
@@ -16156,9 +16229,54 @@ async function _crcAgSettings() {
 }
 
 // ── Public bids (2026-12-09): the Bid Scout's bids, Go after it, and the Estimator's bid package ──
-var _CRG_BID_WORDS = { found: 'New', reviewing: 'Looking at it', pursuing: 'Going after it', estimating: 'Estimating',
-  submitted: 'Submitted', won: 'Won', lost: 'Lost', no_bid: 'Not for us', expired: 'Expired' };
-function _crgBidWhen(b) { return b.due_at ? 'Due ' + _crgDay(String(b.due_at).slice(0, 10)) : 'No due date'; }
+var _CRG_BID_WORDS = { found: 'New', reviewing: '⭐ Interested', pursuing: '🎯 Going after it', estimating: '📐 Estimating',
+  submitted: '📨 Submitted', won: '🏆 Won', lost: 'Lost', no_bid: '🚫 Not interested', expired: 'Expired', removed: '🗑 Removed' };
+// 2026-12-15 (David: "add status indicators to the right like Docs Uploaded, Analyzed, interested/not interested, so the
+// user can see what he has done and where he is at with the bid"): a documents mark next to the bid's own status.
+var _CRG_MATCH_SHORT = { strong: 'strong match', partial: 'partly your work', none: 'not your work' };
+function _crgDocChip(b) {
+  var st = b.doc_status || '';
+  if (st === 'read') return { t: '✅ Analyzed' + (_CRG_MATCH_SHORT[b.doc_match] ? ' - ' + _CRG_MATCH_SHORT[b.doc_match] : ''),
+                              c: b.doc_match === 'none' ? '#f59e0b' : '#22c55e' };
+  if (st === 'needs_you') return { t: '📎 Needs docs', c: '#f59e0b' };
+  if (st === 'unreadable' || st === 'error') return { t: '⚠️ Docs problem', c: '#f59e0b' };
+  if (b.doc_count) return { t: '📄 Docs uploaded (' + b.doc_count + ')', c: '#22d3ee' };
+  return null;
+}
+function _crgBidChips(b) {
+  var chip = function (t, c) {
+    return '<span data-testid="crg-bid-chip" style="display:inline-block;margin:2px 0 2px 6px;padding:2px 8px;border-radius:999px;border:1px solid ' +
+      c + ';color:' + c + ';font-style:normal;font-size:12px;white-space:nowrap">' + _crmEsc(t) + '</span>';
+  };
+  var colors = { found: '#c0c6d8', reviewing: '#facc15', pursuing: '#22d3ee', estimating: '#22d3ee', submitted: '#a78bfa',
+                 won: '#22c55e', lost: '#9ca3af', no_bid: '#9ca3af', expired: '#9ca3af' };
+  var dc = _crgDocChip(b);
+  var oc = b.found_in_email && b.found_on_site ? '🌐 Bid site + 📧 email' : b.found_in_email ? '📧 Email alert' : b.found_on_site ? '🌐 Bid site' : '';
+  return '<em style="display:flex;flex-direction:column;align-items:flex-end;font-style:normal" data-testid="crg-bid-status">' +
+    (b.closed ? chip('⛔ Closed', '#ef4444') : '') +
+    chip(_CRG_BID_WORDS[b.status] || b.status, colors[b.status] || '#c0c6d8') + (dc ? chip(dc.t, dc.c) : '') +
+    (oc ? chip(oc, '#94a3b8') : '') + '</em>';
+}
+// 2026-12-15 (David: "indicate open date, close date, timeline green/yellow/red line"): opened -> closes, with a bar
+// for how far along the bid is, coloured by the time left (green, yellow a week or less, red 2 days or less, grey closed).
+var _CRG_LINE_COLORS = { green: '#22c55e', yellow: '#facc15', red: '#ef4444', grey: '#6b7280' };
+function _crgBidLine(b) {
+  var t = b.timeline || {};
+  if (!t.color) return '';
+  var c = _CRG_LINE_COLORS[t.color] || '#6b7280';
+  var due = String(b.due_at || '').replace('T', ' '), tm = due.slice(11, 16);
+  var words = (t.opened ? (t.posted ? 'Opened ' : 'Found ') + _crgDay(t.opened) + ' → ' : '') +
+    (b.closed ? 'Closed ' : 'Closes ') + _crgDay(due.slice(0, 10)) + (tm ? ' ' + tm : '') + (b.closed ? '' : ' · ' + t.left);
+  return '<span data-testid="crg-bid-line" data-color="' + _crmEsc(t.color) + '" style="display:block;margin-top:4px">' +
+    '<span style="display:block;font-size:12px;color:' + c + '">' + _crmEsc(words) + '</span>' +
+    '<span style="display:block;height:5px;border-radius:3px;background:rgba(148,163,184,.25);margin-top:3px;max-width:420px">' +
+    '<span style="display:block;height:5px;border-radius:3px;width:' + Math.max(3, Number(t.pct) || 0) + '%;background:' + c + '"></span></span></span>';
+}
+function _crgBidWhen(b) {
+  if (!b.due_at) return 'No due date';
+  var t = String(b.due_at).replace('T', ' ').slice(11, 16);
+  return (b.closed ? 'Closed ' : 'Due ') + _crgDay(String(b.due_at).slice(0, 10)) + (t ? ' ' + t : '');
+}
 // The Public bids tab has two parts: the bids, and the bid sites the Bid Scout searches (2026-12-09).
 function _crgBidsSubTabs() {
   var n = CRG.scout ? (CRG.scout.sites_to_approve || 0) : (CRG.scoutSitesToApprove || 0);
@@ -16254,7 +16372,7 @@ function _crgBidSites(d) {
 }
 function _crgSiteRow(r, mg) {
   var info = [r.level_words, r.area, r.read_words].filter(Boolean).join(' · ');
-  if (r.read_method === 'email_alert') info += r.sign_up_with ? ' · sign up with ' + r.sign_up_with : ' · set up your bid email first (Bid Scout > Change)';
+  if (r.read_method === 'email_alert') info += r.sign_up_with ? ' · sign up with ' + r.sign_up_with : ' · set up the bid email first in AI-Prowler on the PC (Small Business tab > CRM settings > Scout bid email setup)';
   var su = r.read_method === 'email_alert' ? _crgSignupSay(r.signup || {}) : null;
   var stats = [r.found_count ? r.found_count + ' bid(s) found' : '', r.last_checked_at ? 'checked ' + _crmWhen(r.last_checked_at) : '',
                r.created_by === 'bid_scout' ? 'suggested by the Bid Scout' : ''].filter(Boolean).join(' · ');
@@ -16285,8 +16403,17 @@ function _crgSiteRow(r, mg) {
     (r.why ? '<small>' + _crmEsc(r.why) + '</small>' : '') + (stats ? '<small>' + _crmEsc(stats) + '</small>' : '') +
     (login ? '<small data-testid="crg-site-login-say">🔑 ' + _crmEsc(login) + '</small>' : '') +
     (su ? '<small data-testid="crg-site-signup" style="color:' + su.color + '">' + _crmEsc(su.say) + '</small>' : '') +
+    (r.read_method === 'email_alert' && r.plain_signup ? '<small data-testid="crg-site-noplus">' + _crmEsc(_crgNoPlusSay(r)) + '</small>' : '') +
     (r.last_error ? '<small style="color:var(--red)">Last problem: ' + _crmEsc(r.last_error) + '</small>' : '') + '</b></div>' +
     (b ? '<div class="crm-btns">' + b + '</div>' : '') + '</div>';
+}
+// 2026-12-13 (David: VendorLink said the + in aiprowlerllc+bids@gmail.com is an invalid symbol): what to do then.
+function _crgNoPlusSay(r) {
+  var from = (r.alert_from || []).slice(0, 4).join(' OR ');
+  return 'If the site won\'t take the + address: sign up with ' + r.plain_signup + ' - ' + (r.moves_alerts
+    ? 'the Bid Scout moves its alerts' + (from ? ' (from ' + from + ')' : '') + ' into ' + (r.bid_folder || 'the sub-folder') + ' for you.'
+    : 'then add a Gmail filter or Outlook rule: From ' + (from || 'the site') + ' -> ' + (r.bid_folder || 'your bids folder') +
+      ' (or turn on "Move bid alerts into this sub-folder" in Scout bid email setup).');
 }
 // 2026-12-12 (David): is the owner still on each site's bid alert list? Some lists end after 90 days.
 function _crgSignupSay(s) {
@@ -16401,7 +16528,7 @@ async function crgSiteAdd() {
                                  api_key: v('crgSiteKey') });
 }
 function _crgBids(rows) {
-  var fs = [['open', 'Open'], ['found', 'New'], ['estimating', 'Estimating'], ['all', 'All']];
+  var fs = [['open', 'Open'], ['found', 'New'], ['estimating', 'Estimating'], ['all', 'All'], ['removed', '🗑 Removed']];
   var h = _crgBidsSubTabs() + '<div class="crm-card" data-testid="crg-bids-intro"><div class="crm-hd"><b>Public bids</b>' +
     '<button type="button" data-testid="crg-bids-wizard" onclick="crmWizOpen(\'bids\')">🧙 How it works</button></div>' +
     '<p class="crm-note" style="text-align:left;margin:0">Bids from agencies, schools and contractors that the Bid Scout found for your trades in ' +
@@ -16412,12 +16539,21 @@ function _crgBids(rows) {
     }).join('') + '</div>';
   if (!rows.length) return h + '<div class="crm-empty" data-testid="crg-bids-none">No bids here. The Bid Scout looks for new ones each day.</div>';
   return h + '<div class="crm-list" data-testid="crg-bids">' + rows.map(function (b) {
-    var sub = [b.agency, _crgBidWhen(b), b.fit_score != null ? 'fit ' + b.fit_score : '', b.missing ? b.missing + ' requirement(s) not met' : '',
-               b.doc_status === 'read' ? '📄 documents read' : b.doc_status === 'needs_you' ? '📎 add the documents' : '']
+    var sub = [b.agency, _crgBidWhen(b), b.fit_score != null ? 'fit ' + b.fit_score : '', b.missing ? b.missing + ' requirement(s) not met' : '']
       .filter(Boolean).join(' · ');
-    return '<button class="crm-li" type="button" data-testid="crg-bid" data-bid="' + Number(b.bid_id) + '" onclick="crgBidSheet(' + Number(b.bid_id) + ')">' +
-      _crmI('rule') + '<span>' + _crmEsc(b.title) + '<small>' + _crmEsc(sub) + '</small></span>' +
-      '<em>' + _crmEsc(_CRG_BID_WORDS[b.status] || b.status) + '</em></button>';
+      // 2026-12-15 (David: "add a delete button to the right next to new ... not list it again if found again")
+      var id = Number(b.bid_id), side = '';
+      if (b.status === 'removed') {
+        side = '<button type="button" data-testid="crg-bid-putback" title="Put it back on the list" onclick="crgBidStatus(' + id + ',\'found\',0)">↩ Put back</button>' +
+          (crgCanManage() ? '<button type="button" data-testid="crg-bid-delete" title="Delete it for good" onclick="crgBidDelete(' + id + ')">Delete for good</button>' : '');
+      } else {
+        side = '<button type="button" data-testid="crg-bid-remove" title="Remove from the list - it won\'t be listed again" aria-label="Remove ' +
+          _crmEsc(b.title) + '" onclick="crgBidRemove(' + id + ',' + _crmJs(b.status) + ')">🗑</button>';
+      }
+      return '<div data-testid="crg-bid-row" style="display:flex;align-items:stretch;gap:6px">' +
+        '<button class="crm-li" type="button" data-testid="crg-bid" data-bid="' + id + '" style="flex:1;min-width:0" onclick="crgBidSheet(' + id + ')">' +
+        _crmI('rule') + '<span>' + _crmEsc(b.title) + '<small>' + _crmEsc(sub) + '</small>' + _crgBidLine(b) + '</span>' + _crgBidChips(b) + '</button>' +
+        (side ? '<span style="display:flex;align-items:center">' + side + '</span>' : '') + '</div>';
   }).join('') + '</div>';
 }
 // The Bid Scout's schedule (2026-12-09, David: "Can the bid scout run times be set like daily, weekly, monthly?")
@@ -16481,7 +16617,7 @@ function crgScoutSheet() {
   var sc = CRG.scout || {};
   var sel = 'style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text)"';
   _crmSheet('<h3>Bid Scout</h3><p class="crm-sub">How often it looks for new bids on your approved bid sites. A search the PC missed (it was off) runs at the next chance.</p>' +
-    '<p class="crm-note" style="text-align:left">Bid email settings are further down ↓</p>' +
+    '<p class="crm-note" style="text-align:left">The bid email is further down ↓</p>' +
     '<label for="crgScoutOn">Runs by itself</label><select id="crgScoutOn" ' + sel + '>' +
     '<option value="on"' + (sc.on === 'on' ? ' selected' : '') + '>On</option><option value="off"' + (sc.on !== 'on' ? ' selected' : '') + '>Off</option></select>' +
     '<label for="crgScoutSch">How often</label><select id="crgScoutSch" ' + sel + ' onchange="crgScoutDays()">' +
@@ -16494,7 +16630,7 @@ function crgScoutSheet() {
         return '<option value="' + o[0] + '"' + (String(sc.doc_read_fit || '75') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
       }).join('') + '</select>' +
       '<p class="crm-note" style="text-align:left">For a strong match the Bid Scout gets the bid\'s documents from its public page and the AI reads them for a better fit (a few cents a bid). Sites that need a sign-in are marked "add the documents".</p>' +
-        crgMailboxBox(sc.mailbox || {}, sel) +
+        crgMailboxBox(sc.mailbox || {}) +
     '<div class="crm-row"><button type="button" onclick="crmCloseSheet()">Cancel</button>' +
     '<button type="button" class="crm-go" data-testid="crg-scout-save" onclick="crgScoutSave()">Save</button></div>');
   crgScoutDays();
@@ -16516,71 +16652,64 @@ function crgScoutDays() {
     box.innerHTML = '';
   }
 }
-// 2026-12-12: the mailbox bid alert emails are read from. Read-only: alerts stay unread.
-function crgMailboxBox(mb, sel) {
-  var own = mb.from === 'own';
-  var now = own ? mb.user : 'None yet - sites that send bids by email are waiting';
-  return '<h4 style="margin:16px 0 4px">Your bid email</h4>' +
-    '<p class="crm-sub">Use an address just for bid alerts - for example a free Gmail like yourcompany.bids@gmail.com with an app password - ' +
-    'and sign up for each bid site\'s alerts with it. The Bid Scout reads only this inbox (never your business email), only opens mail from your bid sites, ' +
-    'and skips the AI for alerts that mention none of your trades.</p>' +
-    '<p class="crm-note" style="text-align:left" data-testid="crg-mailbox-now">Bid email: ' + _crmEsc(now) + '</p>' +
-    '<label for="crgMailUser">Bid email address' + (own ? ' (clear it to stop reading bid emails)' : '') + '</label>' +
-    '<input id="crgMailUser" type="email" autocomplete="off" ' + sel + ' value="' + _crmEsc(own ? mb.user : '') + '" placeholder="bids@yourcompany.com">' +
-    '<label for="crgMailPass">App password' + (own && mb.has_password ? ' (saved - leave blank to keep it)' : '') + '</label>' +
-    '<input id="crgMailPass" type="password" autocomplete="new-password" ' + sel + ' placeholder="Gmail: Google account > Security > App passwords">' +
-    '<label for="crgMailHost">IMAP server (optional)</label>' +
-    '<input id="crgMailHost" type="text" autocomplete="off" ' + sel + ' value="' + _crmEsc(own ? (mb.host || '') : '') + '" placeholder="worked out from the address">' +
-    '<label for="crgMailFolder">Folder / label (optional - blank reads the inbox)</label>' +
-    '<input id="crgMailFolder" type="text" autocomplete="off" ' + sel + ' value="' + _crmEsc(own && mb.folder && mb.folder !== 'INBOX' ? mb.folder : '') + '" placeholder="e.g. Bids - the Gmail label your filter applies">' +
-    '<p class="crm-note" style="text-align:left">Gmail tip: in Gmail add a filter (To: yourname<b>+bids</b>@gmail.com → Skip the Inbox, label Bids) and type Bids here.</p>' +
-    '<label for="crgMailSignup">Sign up on bid sites with</label>' +
-    '<input id="crgMailSignup" type="email" autocomplete="off" ' + sel + ' value="' + _crmEsc(own ? (mb.signup || '') : '') + '" placeholder="filled in for you - e.g. yourname+bids@gmail.com">' +
-    '<p class="crm-note" style="text-align:left">Use this address when you sign up for each bid site\'s email alerts. Gmail delivers yourname<b>+bids</b>@gmail.com to yourname@gmail.com, so no new account is needed.</p>' +
-    '<label for="crgMailAfter">After reading an alert</label><select id="crgMailAfter" ' + sel + '>' +
-    [['read', 'Mark it read'], ['others', 'Flag alerts with a bid for me; mark the rest read'], ['leave', 'Leave it unread']].map(function (o) {
-      return '<option value="' + o[0] + '"' + ((mb.after || 'read') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-    }).join('') + '</select>';
+// 2026-12-13 (David): the Bid Scout's bid email is set up in AI-Prowler on the PC (Small Business tab > CRM settings >
+// Scout bid email setup) - Outlook and passwords live there. The app shows it and can test it.
+var CRG_BID_EMAIL_WHERE = 'AI-Prowler on the PC: Small Business tab > CRM settings > Scout bid email setup';
+var _CRG_AFTER = { read: 'marked read', others: 'flagged when it has a bid for you, the rest marked read', leave: 'left unread' };
+function crgMailboxBox(mb) {
+  var h = '<h4 style="margin:16px 0 4px">Scout bid email setup</h4>';
+  if (mb.from !== 'own') {
+    return h + '<p class="crm-note" data-testid="crg-mailbox-now" style="text-align:left;color:var(--amber,#b45309)">No bid email yet - sites that send bids by email are waiting. ' +
+      'Set it up in ' + CRG_BID_EMAIL_WHERE + ' (read it with classic Outlook on that PC - no password; the new Outlook app can\'t - or an app password).</p>';
+  }
+  var sub = mb.folder && mb.folder !== 'INBOX';
+  h += '<p class="crm-note" data-testid="crg-mailbox-now" style="text-align:left">Bid email: <b>' + _crmEsc(mb.user) + '</b>' +
+    '<br>Read with: ' + (mb.via === 'outlook' ? 'classic Outlook on the AI-Prowler PC (no password)' : 'an app password' + (mb.has_password ? '' : ' - <b>none saved yet</b>')) +
+    '<br>Bid alerts in: ' + (sub ? 'the sub-folder <b>' + _crmEsc(mb.folder) + '</b>' + (mb.move ? ' - alerts from your bid sites are moved there from the Inbox' : '') : 'the inbox - a sub-folder just for bid alerts is recommended') +
+    '<br>Sign up on bid sites with: <b>' + _crmEsc(mb.signup || mb.user) + '</b>' +
+    '<br>After reading: ' + _crmEsc(_CRG_AFTER[mb.after] || _CRG_AFTER.read) + '</p>' +
+    '<p class="crm-note" style="text-align:left">To change it: ' + CRG_BID_EMAIL_WHERE + '.</p>';
+  if (crgCanManage()) h += '<div class="crm-row"><button type="button" data-testid="crg-mail-test" onclick="crgMailTest(this)">🔌 Test the bid email</button></div>' +
+    '<p class="crm-note" style="text-align:left" id="crgMailTestOut" data-testid="crg-mail-test-out"></p>';
+  return h;
 }
+async function crgMailTest(btn) {
+  var out = document.getElementById('crgMailTestOut'), label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
+  if (out) { out.textContent = ''; out.style.color = ''; }
+  try {
+    var r = await crmApi('bid_mailbox_test', {});
+    if (out) { out.textContent = r.message; out.style.color = r.ok ? 'var(--green,#16a34a)' : 'var(--red,#dc2626)'; }
+  } catch (e) { if (out) { out.textContent = e.message; out.style.color = 'var(--red,#dc2626)'; } }
+  if (btn) { btn.disabled = false; btn.textContent = label; }
+}
+
 function _crgBidEmailLine(sc) {
   var mb = sc.mailbox || {}, n = sc.email_sites || 0;
   if (mb.from === 'own') return '<p class="crm-note" style="text-align:left;margin:6px 0 0" data-testid="crg-bid-email">Bid email: ' + _crmEsc(mb.user) +
-    (mb.folder && mb.folder !== 'INBOX' ? ' (label ' + _crmEsc(mb.folder) + ')' : '') + ' · sign up on bid sites with <b>' + _crmEsc(mb.signup || mb.user) + '</b>' +
-    (crgCanManage() ? ' <a href="#" data-testid="crg-bid-email-change" onclick="crgBidEmailEdit();return false">✉️ Change bid email</a>' : '') + '</p>';
+    (mb.folder && mb.folder !== 'INBOX' ? ' (sub-folder ' + _crmEsc(mb.folder) + ')' : '') + (mb.via === 'outlook' ? ' · read with Outlook' : '') +
+    ' · sign up on bid sites with <b>' + _crmEsc(mb.signup || mb.user) + '</b>' +
+    ' <a href="#" data-testid="crg-bid-email-change" onclick="crgBidEmailEdit();return false">✉️ Bid email</a></p>';
   if (!n) return '';
   return '<p class="crm-note" style="text-align:left;margin:6px 0 0;color:var(--amber,#b45309)" data-testid="crg-bid-email">No bid email yet - ' + n +
-    ' site(s) send bids by email and are waiting.' + (crgCanManage() ? ' <a href="#" data-testid="crg-bid-email-change" onclick="crgBidEmailEdit();return false">✉️ Set up your bid email</a>' : '') + '</p>';
+    ' site(s) send bids by email and are waiting. Set it up in ' + CRG_BID_EMAIL_WHERE + '.' +
+    ' <a href="#" data-testid="crg-bid-email-change" onclick="crgBidEmailEdit();return false">✉️ Bid email</a></p>';
 }
 async function crgBidEmailOpen() {
   try { var r = await crmApi('bid_scout', {}); CRG.scout = r.scout; crgBidEmailEdit(); }
   catch (e) { showToast(e.message, 'error'); }
 }
-// Opens the Bid Scout sheet at "Your bid email" (2026-12-12: it was below the schedule and easy to miss).
+// Opens the Bid Scout sheet at the bid email.
 function crgBidEmailEdit() {
   crgScoutSheet();
   setTimeout(function () {
-    var el = document.getElementById('crgMailUser');
-    if (el) { el.scrollIntoView({ block: 'center' }); try { el.focus(); } catch (e) {} }
+    var el = document.querySelector('[data-testid="crg-mailbox-now"]');
+    if (el) el.scrollIntoView({ block: 'center' });
   }, 80);
-}
-async function crgMailboxSave() {
-  var u = document.getElementById('crgMailUser'), p = document.getElementById('crgMailPass'), h = document.getElementById('crgMailHost');
-  var a = (document.getElementById('crgMailAfter') || {}).value || '';
-  var fo = ((document.getElementById('crgMailFolder') || {}).value || '').trim();
-  var sg = ((document.getElementById('crgMailSignup') || {}).value || '').trim();
-  if (!u) return null;
-  var mb = (CRG.scout || {}).mailbox || {}, user = u.value.trim();
-  if (!user && mb.from === 'own') return crmApi('bid_mailbox_save', { clear: true });
-  if (!user) return null;
-  if (user === mb.user && !p.value && (h.value.trim() === (mb.host || '') || !h.value.trim()) && a === mb.after && fo === (mb.folder && mb.folder !== 'INBOX' ? mb.folder : '') && sg === (mb.signup || '')) return null;
-  return crmApi('bid_mailbox_save', { mail_user: user, password: p.value, mail_host: h.value.trim(), after: a, folder: fo,
-                                      signup: sg === (mb.signup || '') ? '' : sg });
 }
 async function crgScoutSave() {
   var sch = document.getElementById('crgScoutSch').value, day = document.getElementById('crgScoutDay');
   try {
-    var m = await crgMailboxSave();
-    if (m) showToast(m.message, 'success');
     var r = await crmApi('bid_scout_save', { on: document.getElementById('crgScoutOn').value, schedule: sch,
                                              run_day: (sch === 'weekly' || sch === 'monthly') && day ? day.value : '',
                                              doc_read_fit: (document.getElementById('crgScoutDocs') || {}).value || '' });
@@ -16623,6 +16752,39 @@ function _crgBidDocs(b) {
   }
   return h + '</div>';
 }
+// 2026-12-15 (David: "indicate where the bid came from email alert or web site ... provide an email copy ... because the
+// email may contain links to the bid"): the bid site it was found on, and a copy of each alert email that announced it,
+// with the email's own links (the bid's first) and its full text.
+function _crgMailHtml(t) {
+  return _crmEsc(t).replace(/https?:\/\/[^\s()<>"']+/g, function (u) {
+    return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>';
+  });
+}
+function _crgBidFrom(b) {
+  var em = b.emails || [], h = '';
+  if (b.found_on_site && b.source_name) {
+    h += '<p class="crm-note" style="text-align:left">🌐 Found on the bid site <b>' + _crmEsc(b.source_name) + '</b>' +
+      (/^https?:\/\//i.test(b.source_url || '') ? ' · <a href="#" data-testid="crg-bid-site-link" onclick="crgOpenPackage(' + _crmJs(b.source_url) + ');return false">open the site</a>' : '') + '</p>';
+  }
+  em.forEach(function (m) {
+    var links = (m.links || []).slice(0, 8);
+    h += '<div class="crm-li" data-testid="crg-bid-mail" style="cursor:default;display:block;text-align:left">' +
+      '<div>📧 <b>' + _crmEsc(m.subject || 'Bid alert email') + '</b></div>' +
+      '<small>From ' + _crmEsc(m.sender || 'unknown sender') + (m.received ? ' · ' + _crmEsc(m.received) : '') + '</small>' +
+      (links.length ? '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">' + links.map(function (l) {
+        return '<button type="button" data-testid="crg-bid-mail-link" onclick="crgOpenPackage(' + _crmJs(l.url) + ')">🔗 ' + _crmEsc(l.label) + '</button>';
+      }).join('') + '</div>' : '') +
+      '<details data-testid="crg-bid-mail-copy" style="margin-top:6px"><summary style="cursor:pointer">📄 Read the email</summary>' +
+      '<pre style="white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;font:13px/1.45 system-ui,sans-serif;margin:6px 0 0">' +
+      _crgMailHtml(m.body || '') + '</pre></details></div>';
+  });
+  if (b.found_in_email && !em.length) h += '<p class="crm-note" style="text-align:left">📧 Found in a bid alert email. The next Bid Scout run keeps a copy of the email here.</p>';
+  var ref = String(b.external_ref || '');
+  if ((b.found_in_email || em.length) && ref && !/^https?:/i.test(ref)) {
+    h += '<p class="crm-note" style="text-align:left" data-testid="crg-bid-mail-search">To find it in your email, search for <b>' + _crmEsc(ref) + '</b>.</p>';
+  }
+  return h ? '<label>Where it came from</label><div data-testid="crg-bid-from">' + h + '</div>' : '';
+}
 function _crgFileData(f) {
   return new Promise(function (res, rej) {
     var rd = new FileReader();
@@ -16631,30 +16793,54 @@ function _crgFileData(f) {
     rd.readAsDataURL(f);
   });
 }
+// 2026-12-15: while documents upload or the AI reads them, the Bid documents section shows a spinner line saying
+// which step it is on, and its buttons are off so nothing is pressed twice.
+function _crgDocBusy(text) {
+  var box = document.querySelector('[data-testid="crg-bid-docs"]');
+  if (!box) return;
+  var line = box.querySelector('[data-testid="crg-bid-doc-busy"]');
+  if (!text) { if (line) line.remove(); return; }
+  if (!line) {
+    _crmBusyEl();                                   // the spinner style
+    line = document.createElement('p');
+    line.setAttribute('data-testid', 'crg-bid-doc-busy');
+    line.setAttribute('role', 'status');
+    line.setAttribute('aria-live', 'polite');
+    line.className = 'crm-note';
+    line.style.cssText = 'display:flex;align-items:center;gap:10px;text-align:left;font-weight:600;color:var(--cyan,#22d3ee)';
+    line.innerHTML = '<span class="crm-busy-spin"></span><span></span>';
+    box.insertBefore(line, box.firstChild);
+  }
+  line.lastChild.textContent = text;
+  box.querySelectorAll('button, input').forEach(function (x) { x.disabled = true; });
+  box.querySelectorAll('label.crm-go').forEach(function (x) { x.style.opacity = '.5'; x.style.pointerEvents = 'none'; });
+}
 async function crgBidDocAdd(id, input) {
   var files = Array.prototype.slice.call(input.files || []), added = 0;
   input.value = '';
   for (var i = 0; i < files.length; i++) {
     var f = files[i];
     if (f.size > 15000000) { showToast(f.name + ' is over 15 MB - add the specifications or scope of work part.', 'error'); continue; }
-    showToast('Adding ' + f.name + '…');
+    _crgDocBusy('Uploading ' + f.name + (files.length > 1 ? ' (' + (i + 1) + ' of ' + files.length + ')' : '') + '…');
     try { await crmApi('bid_doc_add', { bid_id: id, name: f.name, data: await _crgFileData(f), read: false }); added++; }
     catch (e) { showToast(e.message, 'error'); }
   }
-  if (!added) return;
-  showToast('Reading the documents…');
+  if (!added) { _crgDocBusy(''); crgBidSheet(id); return; }
+  _crgDocBusy('The AI is reading ' + (added > 1 ? 'the ' + added + ' documents' : 'the document') + '… this can take a minute.');
   try { var r = await crmApi('bid_docs_read', { bid_id: id }); showToast(r.message, 'success'); }
   catch (e) { showToast(e.message, 'error'); }
   crgBidSheet(id);
 }
 async function crgBidDocsFetch(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Getting the documents…'; }
+  _crgDocBusy('Getting the documents from the bid page and reading them… this can take a minute.');
   try { var r = await crmApi('bid_docs_fetch', { bid_id: id }); showToast(r.message, 'success'); }
   catch (e) { showToast(e.message, 'error'); }
   crgBidSheet(id);
 }
 async function crgBidDocsRead(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Reading…'; }
+  _crgDocBusy('The AI is reading the documents again… this can take a minute.');
   try { var r = await crmApi('bid_docs_read', { bid_id: id }); showToast(r.message, 'success'); }
   catch (e) { showToast(e.message, 'error'); }
   crgBidSheet(id);
@@ -16669,9 +16855,11 @@ async function crgBidSheet(id) {
   if (!d) return;
   var b = d.bid, h = '<h3>' + _crmEsc(b.title) + '</h3>';
   h += '<p class="crm-sub">' + _crmEsc([b.agency, b.external_ref, _crgBidWhen(b), _CRG_BID_WORDS[b.status] || b.status].filter(Boolean).join(' · ')) + '</p>';
+  h += _crgBidLine(b);
   if (b.area_reason) h += '<p class="crm-note" style="text-align:left">' + _crmEsc(b.area_reason) + (b.distance_miles != null ? ' (' + Math.round(b.distance_miles) + ' mi)' : '') + '</p>';
   if (b.fit_reason) h += '<p class="crm-note" style="text-align:left">Fit ' + _crmEsc(b.fit_score) + ': ' + _crmEsc(b.fit_reason) + '</p>';
   if (b.scope) h += '<label>Scope</label><p style="white-space:pre-wrap;margin:0 0 8px">' + _crmEsc(String(b.scope).slice(0, 1200)) + '</p>';
+  h += _crgBidFrom(b);
   h += _crgBidDocs(b);
   if (b.prebid_at) h += '<p class="crm-note" style="text-align:left">Pre-bid meeting ' + _crmEsc(b.prebid_at) + (b.prebid_mandatory ? ' (mandatory)' : '') + '</p>';
   var reqs = b.requirements || [];
@@ -16695,9 +16883,12 @@ async function crgBidSheet(id) {
   } else if (['pursuing', 'estimating'].indexOf(b.status) >= 0 && crgCanManage()) {
     h += '<button type="button" class="crm-go" data-testid="crg-bid-package-start" onclick="crgBidPackage(' + Number(b.bid_id) + ')">🏛 Start bid package</button>';
   }
+  if (b.status === 'found') {
+    h += '<button type="button" data-testid="crg-bid-interested" onclick="crgBidStatus(' + Number(b.bid_id) + ',\'reviewing\',' + Number(b.version) + ')">⭐ Interested</button>';
+  }
   if (['found', 'reviewing'].indexOf(b.status) >= 0) {
     h += '<button type="button" data-testid="crg-bid-remind" onclick="crgBidStatus(' + Number(b.bid_id) + ',\'remind\',' + Number(b.version) + ')">Remind me in 3 days</button>' +
-      '<button type="button" data-testid="crg-bid-nobid" onclick="crgBidNo(' + Number(b.bid_id) + ',' + Number(b.version) + ')">Not for us…</button>';
+      '<button type="button" data-testid="crg-bid-nobid" onclick="crgBidNo(' + Number(b.bid_id) + ',' + Number(b.version) + ')">Not interested…</button>';
   }
   h += '<button type="button" onclick="crmCloseSheet()">Close</button></div>';
   _crmSheet(h);
@@ -16732,8 +16923,23 @@ async function crgBidStatus(id, status, version, reason) {
     crmLoad();
   } catch (e) { if (!_crmConflict(e)) showToast(e.message, 'error'); }
 }
+// 2026-12-15: 🗑 by hand. A bid being worked on asks first (David: "don't delete bids that were submitted and actively
+// worked on unless the user hits trash/delete button manually"); ↩ Put back under 🗑 Removed restores it.
+function crgBidRemove(id, status) {
+  var worked = ['pursuing', 'estimating', 'submitted', 'won', 'lost'].indexOf(status) >= 0;
+  if (worked && !window.confirm('This bid is ' + (_CRG_BID_WORDS[status] || status).replace(/^\W+\s*/, '').toLowerCase() +
+      '. Remove it from the list? Its Estimator job and bid package stay. It is kept under 🗑 Removed until you delete it there yourself.')) return;
+  crgBidStatus(id, 'removed', 0);
+}
+// "Delete for good" under 🗑 Removed - the only way a worked-on bid is ever deleted (David: "User must clean up manually
+// on actively worked bids").
+async function crgBidDelete(id) {
+  if (!window.confirm('Delete this bid for good? Its documents and email copies go too. Its Estimator job stays. This can\'t be undone.')) return;
+  try { var r = await crmApi('bid_delete', { bid_id: id }); showToast(r.message, 'success'); crmLoad(); }
+  catch (e) { showToast(e.message, 'error'); }
+}
 function crgBidNo(id, version) {
-  _crmSheet('<h3>Not for us</h3><label for="crgBidWhy">Why? (it helps the Bid Scout score the next ones)</label>' +
+  _crmSheet('<h3>Not interested</h3><label for="crgBidWhy">Why? (it helps the Bid Scout score the next ones)</label>' +
     '<input id="crgBidWhy" maxlength="300" placeholder="e.g. too far, needs a license we don\'t have">' +
     '<div class="crm-row"><button type="button" onclick="crgBidSheet(' + Number(id) + ')">Cancel</button>' +
     '<button type="button" class="crm-go" data-testid="crg-bid-nobid-save" onclick="crgBidStatus(' + Number(id) + ',\'no_bid\',' + Number(version) +

@@ -186,7 +186,9 @@ def test_company_form_saves(root, db_home, switch, wizard):  # S16-G02
     app = FakeApp(root)
     build_estimator_tab(app)
     tab = app._estimator_tab
-    for k, v in {"name": "Vavro Roofing", "tax_pct": "8.6", "overhead_pct": "10", "profit_pct": "15"}.items():
+    # 2026-12-16: the tab asks for the home zip (the tax guide) instead of a Sales tax %
+    assert "tax_pct" not in tab.company_vars
+    for k, v in {"name": "Vavro Roofing", "home_zip": "32168", "overhead_pct": "10", "profit_pct": "15"}.items():
         tab.company_vars[k].set(v)
     _find(tab.sections["company"], "💾 Save company").invoke()
     assert model.profile()["name"] == "Vavro Roofing" and model.setup_light() is True
@@ -266,10 +268,10 @@ def test_setup_step_saves_and_turns_on(root, db_home, switch, wizard):  # S16-G0
                                   progress=types.SimpleNamespace(set_state=states.__setitem__, services=[]))
     flow = make_flow(panel)
     flow.vars["name"].set("Garcia Pools")
-    flow.vars["tax_pct"].set("7")
+    flow.vars["home_zip"].set("32168")
     flow.save()
     assert switch["estimator"] is True and states["estimator"] == wizard.DONE
-    assert model.profile()["name"] == "Garcia Pools" and model.profile()["tax_pct"] == "7"
+    assert model.profile()["name"] == "Garcia Pools" and model.profile()["home_zip"] == "32168"
     flow.win.destroy()
 
 

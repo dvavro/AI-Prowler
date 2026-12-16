@@ -21,3 +21,7 @@ ls_edging_lf,Edging or curbing per linear ft (sample),other,lf,8.00
 ls_permit_ea,Landscaping or irrigation permit (sample),other,ea,100.00
 ls_inspect_ea,Landscaping inspection fee (sample),other,ea,100.00
 ls_survey_ea,Survey and stake-out by a licensed surveyor (sample),sub,ea,450.00
+ls_equip_own_day,"Skid steer and sod cutter you own per day - wear, blades, fuel (sample)",other,day,150.00
+ls_equip_rent_day,Skid steer and sod cutter rental per day (sample),equipment,day,375.00
+ls_equip_delivery_ea,Skid steer and sod cutter rental delivery and pickup (sample),equipment,ea,125.00
+ls_equip_operated_day,Skid steer and sod cutter with operator per day (sample),sub,day,950.00

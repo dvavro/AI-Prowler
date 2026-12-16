@@ -151,7 +151,7 @@ def crm_bid_settings(on: str = "", trades: str = "", keywords: str = "", home_zi
 
 
 def crm_bid_sources(action: str = "list", source_id: int = 0, name: str = "", url: str = "", level: str = "county",
-                    read_method: str = "page", area: str = "", why: str = "", status: str = "") -> str:
+                    read_method: str = "", area: str = "", why: str = "", status: str = "") -> str:
     """CRM Bid sites - where Bid Scout looks for bids: public buyers
     (federal, state, county, city, school, college, district, utility) and
     private buyers that invite suppliers (level company = a large company's
@@ -164,10 +164,16 @@ def crm_bid_sources(action: str = "list", source_id: int = 0, name: str = "", ur
     - action="add" + name + url (+ level, read_method, area, why): add a site
       yourself (approved at once).
     - action="checked" + source_id: you looked at a manual site today.
+    - action="area" + source_id + area: where the agency is, e.g. "Cape
+      Canaveral, FL 32920". A bid that lists no worksite uses its site's area
+      (a ZIP code is best; a city alone has its ZIP looked up); its open bids
+      with no worksite move to the new area now.
     The agent never signs in, registers or downloads restricted documents;
     sites that need an account are marked email_alert or manual.
     email_alert sites (2026-12-12): set up a bid email - an address used just
-    for bid alerts - in the CRM app (Public bids > Bid Scout > Change), sign up
+    for bid alerts - in AI-Prowler on the PC (Small Business tab > CRM settings >
+    Scout bid email setup: read with Outlook on that PC, no password, or an app
+    password; a sub-folder for bid alerts is recommended), sign up
     for each site's alerts with it, and the agent reads that mailbox only
     (never AI-Prowler's own email). Until it's set, these sites wait. It only
     opens mail from the site's own domain or its bid platform (OpenGov,
@@ -191,17 +197,22 @@ def crm_bid_sources(action: str = "list", source_id: int = 0, name: str = "", ur
         if not source_id:
             return "Give source_id (see action=list)."
         r = _bids.set_source_status(db, source_id, {"approve": "approved", "pause": "paused",
-                                                       "retire": "retired"}[act], read_method=read_method
-                                       if read_method != "page" or act != "approve" else "")
+                                                       "retire": "retired"}[act], read_method=(read_method or "").strip())
         return f"#{r['source_id']} {r['name']} is {r['status']} ({r['read_method']})."
     if act == "add":
-        r = _bids.add_source(db, name, url, level=level, read_method=read_method, area=area, why=why,
+        r = _bids.add_source(db, name, url, level=level, read_method=(read_method or "").strip() or "page", area=area, why=why,
                                 status="approved")
         return f"{'Already on the list' if r.get('already') else 'Added'}: #{r['source_id']} {r['name']} [{r['status']}]."
+    if act == "area":
+        if not source_id:
+            return "Give source_id (see action=list) and area."
+        r = _bids.set_source_area(db, source_id, area)
+        return (f"#{r['source_id']} {r['name']}: area is now {r.get('area') or '-'}"
+                + (f"; {r['bids_updated']} open bid(s) with no worksite moved to it." if r["bids_updated"] else "."))
     if act == "checked":
         r = crm_bid_scout.mark_checked(db, source_id)
         return f"Noted - {r['name']} checked today."
-    return "action must be list, approve, pause, retire, add or checked"
+    return "action must be list, approve, pause, retire, add, area or checked"
 
 
 def crm_bid_scout_run(step: str = "search", source_id: int = 0) -> str:

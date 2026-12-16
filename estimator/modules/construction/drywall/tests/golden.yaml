@@ -11,3 +11,13 @@
 - name: Small patch comes to the $750 minimum
   answers: {wall_lf: 10}
   expected_total_cents: 75000
+- name: "Room addition, 120 ft of 8 ft walls, 400 sq ft ceiling, 100 sq ft openings - equipment: own"
+  # 2026-12-16: the same job with the Equipment answer 'own'
+  answers: {"wall_lf": 120, "ceiling_sqft": 400, "openings_sqft": 100, "equipment": "own"}
+  expected_lines: {board_standard: 70560, supplies: 15120, hang: 56700, ceiling_extra: 10000, finish_l4: 81900, equip_own: 2000}
+  expected_total_cents: 236280
+- name: "Room addition, 120 ft of 8 ft walls, 400 sq ft ceiling, 100 sq ft openings - equipment: rent"
+  # 2026-12-16: the same job with the Equipment answer 'rent'
+  answers: {"wall_lf": 120, "ceiling_sqft": 400, "openings_sqft": 100, "equipment": "rent"}
+  expected_lines: {board_standard: 70560, supplies: 15120, hang: 56700, ceiling_extra: 10000, finish_l4: 81900, equip_rent: 6000}
+  expected_total_cents: 240280

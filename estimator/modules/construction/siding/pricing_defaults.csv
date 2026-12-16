@@ -18,3 +18,6 @@ sd_soffit_sqft,Soffit supplied and installed per sq ft (sample),material,sqft,9.
 sd_fascia_lf,Fascia supplied and installed per linear ft (sample),material,lf,8.00
 sd_permit_ea,Siding permit (sample),other,ea,150.00
 sd_inspect_ea,Siding inspection fee (sample),other,ea,100.00
+sd_equip_own_day,"Scaffolding or lift you own per day - wear, blades, fuel (sample)",other,day,45.00
+sd_equip_rent_day,Scaffolding or lift rental per day (sample),equipment,day,175.00
+sd_equip_delivery_ea,Scaffolding or lift rental delivery and pickup (sample),equipment,ea,100.00

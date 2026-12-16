@@ -321,11 +321,14 @@ class EstimatorTab:
                         "insurance, vehicle, office and phone \u2014 the costs that aren't tied to one job. It's "
                         "charged as a % of the job's direct cost (materials + labor + equipment + subs). Profit % "
                         "is then charged on top of cost + overhead, not on cost alone.", GREY, 8)
+        self._note(box, "Sales tax: enter your home zip code. The tax agent then looks up each job site's sales tax and "
+                        "who pays it, per trade (cached until January), and every estimate says why. See or look the "
+                        "rates up again in the web app: Settings → Tax, markups and labor.", GREY, 8)
         p = model.profile()
         grid = ttk.Frame(box)
         grid.pack(fill="x", pady=(6, 0))
         fields = (("name", "Company name *"), ("phone", "Phone"), ("address", "Address"), ("license_no", "License #"),
-                  ("tax_pct", "Sales tax %"), ("overhead_pct", "Overhead %"), ("profit_pct", "Profit %"),
+                  ("home_zip", "Home zip (sales tax)"), ("overhead_pct", "Overhead %"), ("profit_pct", "Profit %"),
                   ("minimum_charge", "Minimum charge $"))
         self.company_vars = {}
         for i, (key, label) in enumerate(fields):

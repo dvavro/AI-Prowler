@@ -195,6 +195,6 @@ def test_desktop_tab_removed_business_section_retained(db_path):
         "Open the page", "Form is on", "Business name", "Type of business",
         "Review link", "Free-trial sign-ups folder", "Reply within (hours)",
         "Customer health", "Automatic follow-ups", "Open CRM app",
-        "📋 Copy", "📧 Email", "📱 QR",
+        "📋 Copy", "📧 Email", "📱 QR", "Scout bid email setup", "Sub-folder for bid alerts",
     ):
         assert label in links, label

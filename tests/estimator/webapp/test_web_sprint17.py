@@ -320,7 +320,8 @@ def test_revision_compare_needs_an_edit_role(db, call, revs, session_for):  # C2
 def test_settings_reads_everything(call):                                       # C2S17-W17
     s = call("GET", f"{API}/settings").json()
     assert set(s["company_profile"]) == {"name", "address", "phone", "license_no", "logo_path"}
-    assert s["tax"] == {"tax_pct": "0", "taxable_kinds": ["material"], "tax_base": "cost"}
+    assert s["tax"] == {"tax_pct": "0", "taxable_kinds": ["material"], "tax_base": "cost", "tax_mode": "collect",
+                        "home_zip": "", "delivery": "job_site", "guide_in_use": False}   # 2026-12-16: the tax guide
     assert s["markups"]["overhead_pct"] == "0" and s["markups"]["profit_pct"] == "0"
     assert s["markups"]["labor_burden_pct"] == "0" and s["markups"]["minimum_charge_cents"] is None
     assert s["markups"]["round_to_cents"] is None
@@ -330,7 +331,7 @@ def test_settings_reads_everything(call):                                       
     assert set(s["approvals"]) == {"review_required_over_cents", "quick_send_limit_cents",
                                    "follow_up_days", "review_reminder_days", "auto_expire_bids"}
     assert "ai_privacy" not in s and isinstance(s["roles"], list) and len(s["roles"]) == 4   # four roles (David, 2026-12-07)
-    assert next(r for r in s["roles"] if r["role"] == "field")["screens"] == ["Dashboard", "Projects", "Plans", "Reviews", "Estimates", "Help"]
+    assert next(r for r in s["roles"] if r["role"] == "field")["screens"] == ["Dashboard", "Projects", "Plans", "Plan symbol check", "Estimates", "Help"]
     assert "Settings" in next(r["screens"] for r in s["roles"] if r["role"] == "owner")
     assert isinstance(s["roles_note"], str) and s["mode"] == "personal"
     assert s["backups"] == [] and s["backup_count"] == 0

@@ -46,6 +46,19 @@ questions:
   - {id: hazard_test, label: "Asbestos and lead test first?", type: boolean, default: false, help: "Older homes can have asbestos or lead paint. Testing first keeps the crew and family safe and is often required."}
   - {id: permit, more: true, label: "Pull a demolition permit?", type: boolean, default: false, help: "Many cities require a permit for demolition. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: skid steer and breaker"
+    type: choice
+    default: none
+    help: "For breaking out concrete and knocking down structures. Not needed when your per-sq-ft prices for those already include the machine."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: operated, label: "Hired with an operator", factor: "3"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 lines:
   - {id: hazard_test, description: "Asbestos and lead testing", kind: other, unit: ea, quantity: "1", price_key: dm_test_ea,
@@ -74,3 +87,8 @@ lines:
   - {id: permit, description: "Demolition permit", kind: other, unit: ea, quantity: "1", price_key: dm_permit_ea,
      when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: dm_inspect_ea, when: "inspections > 0"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Skid steer and breaker - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((concrete_sqft + structure_sqft) / 1500), 1)", price_key: dm_equip_own_day, when: "equipment == 1 and (concrete_sqft + structure_sqft > 0)"}
+  - {id: equip_rent, description: "Skid steer and breaker rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((concrete_sqft + structure_sqft) / 1500), 1)", price_key: dm_equip_rent_day, when: "equipment == 2 and (concrete_sqft + structure_sqft > 0)"}
+  - {id: equip_delivery, description: "Skid steer and breaker rental - delivery and pickup", kind: equipment, unit: ea, quantity: "1", price_key: dm_equip_delivery_ea, when: "equipment == 2 and (concrete_sqft + structure_sqft > 0)"}
+  - {id: equip_operated, description: "Skid steer and breaker with operator (hired)", kind: sub, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((concrete_sqft + structure_sqft) / 1500), 1)", price_key: dm_equip_operated_day, when: "equipment == 3 and (concrete_sqft + structure_sqft > 0)"}

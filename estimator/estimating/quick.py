@@ -328,7 +328,8 @@ def plan_items(conn, company_id: str, mod, answers: dict) -> tuple[list, bool, d
         cost += extra
         samples = samples or sample or bool(extra_samples)
         items.append(LineInput(rule.kind, p["quantity"], rule.unit, cost, p["waste_pct"],
-                               p.get("description", rule.description), p.get("key", rule.id)))
+                               p.get("description", rule.description), p.get("key", rule.id),
+                               getattr(mod, "category", "") or ""))
     return items, samples, stored
 
 
@@ -429,6 +430,13 @@ def answer(conn, ctx: RequestContext, estimate_id: int, module_id: str, answers:
     planned = build_lines(mod, variables)
     warnings: list[str] = check_warnings(mod, variables)
     carried = 0
+    # Price it: the tax agent looks up this trade's tax at the job site first when it isn't cached (outside the write
+    # transaction - it can take a minute). Its problem, if any, shows in the estimate's tax note.
+    from estimator.estimating import tax_guide
+    if conn.execute("SELECT 1 FROM estimates WHERE id = ?", (estimate_id,)).fetchone():
+        looked = tax_guide.ensure_rules(conn, ctx, estimate_id, [module_id])
+        if looked.get("problem"):
+            warnings.append(f"Sales tax wasn't looked up: {looked['problem']}")
     with service.transaction(conn):
         service._check_writable(conn, ctx, estimate_id, rev, service.QUICK_ROLES)
         seeded = ensure_sample_prices(conn, ctx.company_id, mod, actor=ctx.actor)

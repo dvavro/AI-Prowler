@@ -13,7 +13,7 @@ def make_flow(panel):
     import setup_wizard as sw
 
     class EstimatorFlow(sw._SimpleFlow):
-        FIELDS = (("name", "Company name *", 34), ("phone", "Phone", 18), ("tax_pct", "Sales tax %", 8),
+        FIELDS = (("name", "Company name *", 34), ("phone", "Phone", 18), ("home_zip", "Home zip (sales tax)", 8),
                   ("overhead_pct", "Overhead %", 8), ("profit_pct", "Profit %", 8),
                   ("minimum_charge", "Minimum charge $", 8))
 

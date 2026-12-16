@@ -473,6 +473,8 @@ async function renderProject(main, id) {
   if (est.editing_warning) parts.push(el("p", { class: "note warn" }, est.editing_warning));
   const editForm = projectEditForm(est);
   if (editForm) parts.push(editForm);
+  const editQs = projectEditQuestions(est, p);
+  if (editQs) parts.push(editQs);
   parts.push(el("div", { class: "tiles" },
     tile(money(st.estimate.total_cents), "total"),
     Object.assign(tile(st.trades.length, "trades"), { id: "tile-trades" }),
@@ -488,6 +490,15 @@ async function renderProject(main, id) {
     go2.append(el("a", { class: "button", id: "project-review", href: "#/takeoffs/" + est.id }, "📏 Measure from plans (takeoff)"));
   }
   if (go2.childNodes.length) parts.push(go2);
+  // 2026-12-16 (Vicki: "I don't know if I should hit Edit at the top or open estimate"): which one does what.
+  if (p.editable && st.trades.length) parts.push(el("div", { class: "note", id: "project-how-to-change" },
+    el("strong", {}, "🔁 Want to change this job and price it again?"),
+    el("ul", { class: "plain" },
+      el("li", {}, "Sizes, materials or options (the quick-estimate answers): press ✏️ Edit at the top, change the answers, then Price it. ",
+        "That re-prices every line and looks up the job site's sales tax again."),
+      el("li", {}, "One line, a price or a quantity — or to re-run the tax and code reviews: press 🧮 Open the estimate. ",
+        "Recalculate there re-prices after price or tax changes; each review card has its own Run again button."),
+      el("li", {}, "A new job-site address (different zip = different tax): ✏️ Edit, change the address and Save, then Price it."))));
 
   // Trades: per-trade subtotal and headline quantities (est_project_status)
   const trades = st.trades.length
@@ -1161,6 +1172,8 @@ function projectEditButton(est) {
     const form = $("proj-edit");
     if (!form) return;
     form.hidden = false;
+    const qs = $("proj-edit-questions");
+    if (qs) { qs.hidden = false; if (qs._load) qs._load(); }
     form.scrollIntoView({ behavior: "smooth", block: "start" });
     const title = $("proj-edit-title");
     if (title) title.focus();
@@ -1184,13 +1197,17 @@ function projectEditForm(est) {
     el("strong", {}, "Edit this project"),
     el("div", { class: "row" }, el("label", {}, "Name", title), el("label", {}, "Address", addr),
       el("label", {}, "Due date", due)),
-    el("p", { class: "muted small", id: "project-edit-note" }, "Only the name, address and due date change. " +
-      "The priced lines, totals and status stay exactly as they are. " +
+    el("p", { class: "muted small", id: "project-edit-note" }, "Save changes saves the name, address and due date. " +
+      "The job's quick-estimate questions are right below - change the answers, then press Price it to save and re-price. " +
       // 2026-12-01 (David): adding items to a quote that went out wasn't findable from here
       "To add, remove or change items (more windows, blinds...): a quote that went out - click ✏️ Customer wants changes… " +
       "on the Director card below; a draft - use the Change links or Open the estimate."),
     msg, el("div", { class: "row" }, save, cancel));
-  cancel.addEventListener("click", () => { form.hidden = true; msg.replaceChildren(); });
+  cancel.addEventListener("click", () => {
+    form.hidden = true; msg.replaceChildren();
+    const qs = $("proj-edit-questions");
+    if (qs) qs.hidden = true;
+  });
   form.addEventListener("submit", async ev => {
     ev.preventDefault();
     if (!title.value.trim()) {
@@ -1210,6 +1227,64 @@ function projectEditForm(est) {
     finally { save.disabled = false; }
   });
   return form;
+}
+
+// 2026-12-15 (David: "I hit edit and it just seem to allow only the project name ... I want it to change the quick
+// quote questions and it hard to find it ... I want the quick questions to show under the edit this project"): Edit
+// also opens the project's quick-estimate questions with its saved answers - the same form and the same saves as
+// ⚡ Quick estimate on this project (answers save a moment after you type; Price it re-prices). One trade at a time;
+// a project with several trades picks which. Loaded on the first Edit, not with every page view. A quote that went
+// out can't be changed here - the Director's ✏️ Customer wants changes… does that.
+function projectEditQuestions(est, p) {
+  if (!can("edit_estimate") || !can("quick_estimate")) return null;
+  const secs = (est.sections || []).filter(x => x.module_id && x.answers && Object.keys(x.answers).length);
+  const box = el("div", { class: "card section", id: "proj-edit-questions", hidden: true });
+  const head = el("strong", {}, "Quick-estimate questions");
+  if (!secs.length) {
+    box.append(head, el("p", { class: "muted small", id: "proj-edit-questions-none" }, "This project has no quick-estimate answers yet. ",
+      el("a", { href: "#/quick/" + est.id, id: "proj-edit-questions-add" }, "⚡ Add a quick estimate"), " to answer a trade's questions."));
+    return box;
+  }
+  if (p && p.editable === false) {
+    box.append(head, el("p", { class: "note small", id: "proj-edit-questions-locked" },
+      "This quote went out, so its answers can't change here. Use ✏️ Customer wants changes… on the Director card below - " +
+      "it makes a new version you can change."));
+    return box;
+  }
+  const form = el("form", { id: "quick-form", class: "proj-edit-qform" });
+  const result = el("div", { id: "quick-result" });
+  const next = el("p", { class: "muted small", id: "quick-next-hint" },
+    "Change any answers, then press Price it - nothing is saved or re-priced until you do.");
+  let pick = null;
+  if (secs.length > 1) {
+    pick = el("select", { id: "proj-edit-trade", "aria-label": "Trade" },
+      secs.map(x => el("option", { value: x.module_id }, x.module_name || x.name || x.module_id)));
+  }
+  box.append(...[head, pick ? el("label", {}, "Trade", pick) : null, next, form, result].filter(Boolean));
+  const load = async moduleId => {
+    if (form._stopAutosave) form._stopAutosave();
+    form.replaceChildren(el("p", { class: "muted" }, "Loading the questions…"));
+    result.replaceChildren();
+    try {
+      const fresh = (await api("GET", "/estimates/" + est.id + "/project")).estimate;   // the newest answers and rev
+      const q = await api("GET", "/modules/" + encodeURIComponent(moduleId) + "/questions");
+      buildQuickForm(form, result, q, fresh, next, { priceOnly: true });
+    } catch (e) { if (e.status !== 401) form.replaceChildren(errorBox(e)); }
+  };
+  if (pick) pick.addEventListener("change", () => load(pick.value));
+  let loaded = false;
+  box._load = async () => {
+    if (loaded) return;
+    loaded = true;
+    if (pick) {                                         // sections carry no name: the trade picker shows the module names
+      try {
+        const names = Object.fromEntries((await api("GET", "/modules")).modules.map(m => [m.id, m.name]));
+        for (const o of pick.options) if (names[o.value]) o.textContent = names[o.value];
+      } catch (e) { /* the ids still work */ }
+    }
+    load(pick ? pick.value : secs[0].module_id);
+  };
+  return box;
 }
 
 function projectAdminBox(est) {
@@ -2031,7 +2106,11 @@ function showPicture(url, caption) {
   document.body.append(box);
 }
 
-function buildQuickForm(form, result, q, est, next) {
+function buildQuickForm(form, result, q, est, next, opts = {}) {
+  // 2026-12-15 (David: "when I entered 10 it automatically went to display the new price when it should have waited for
+  // me to hit price it"): the project's Edit panel passes priceOnly - nothing goes to the server (no save, no re-price)
+  // until Price it; what's typed is still kept in this browser meanwhile. ⚡ Quick estimate keeps saving as you type.
+  const autoOn = !!est && !opts.priceOnly;
   // 2026-12-01 (David: "Make sure all trades autosave data the same way"): what's typed is kept in this browser as you
   // type and comes back if the page is left. Adding a trade to a project saves it a moment after you type (the same
   // save as Edit answers, same draft key, so Edit answers picks up anything left over). A brand-new project isn't
@@ -2067,7 +2146,7 @@ function buildQuickForm(form, result, q, est, next) {
   }
   const btn = el("button", { class: "primary", type: "submit", id: "quick-price" }, "Price it");
   const status = el("span", { class: "muted small", id: "autosave-quick-" + q.module.id, "aria-live": "polite" },
-    est ? "Changes save automatically a moment after you type." : "What you type is kept in this browser until you press Price it.");
+    autoOn ? "Changes save automatically a moment after you type." : "What you type is kept in this browser until you press Price it.");
   // 2026-11-27 (Jamie): services only - upload a drawing or photo and the AI fills in the questions below
   const upload = q.module.category === "service" ? drawingBox(form, q, est, next) : null;
   // list questions (tables) go full width above the rest
@@ -2092,8 +2171,10 @@ function buildQuickForm(form, result, q, est, next) {
   const names = [...groups.keys()].sort((a, b) => (a === "More options" ? -1 : b === "More options" ? 1 : 0));
   const mores = names.map((name, i) => {
     const g = groups.get(name);
+    // 2026-12-15 (David: "shouldn't it just layout all the quick questions?"): in the project's Edit panel every group
+    // opens - reviewing a priced job means seeing every answer; a new quick quote still folds the rarely-changed ones
     return el("details", { class: "card section more-options", id: i ? "quick-more-" + i : "quick-more", "data-group": name,
-                           open: g.qs.some(changedAnswer) },
+                           open: opts.priceOnly || g.qs.some(changedAnswer) },
       el("summary", {}, name + " (" + g.fields.length + ")"), el("div", { class: "qgrid" }, g.fields));
   });
   // replaceChildren writes a null as the word "null" (a trade has no drawing box), so leave the empty parts out
@@ -2155,7 +2236,11 @@ function buildQuickForm(form, result, q, est, next) {
   };
   const changed = () => {
     keepDraft();
-    if (!est) { status.replaceChildren("Kept in this browser " + stamp() + " — press Price it to save the project."); return; }
+    if (!autoOn) {
+      if (est) form.dataset.unsaved = "1";
+      status.replaceChildren("Kept in this browser " + stamp() + " — press Price it to " + (est ? "save and re-price." : "save the project."));
+      return;
+    }
     form.dataset.unsaved = "1";
     status.replaceChildren("Unsaved changes…");
     clearTimeout(timer);
@@ -2198,8 +2283,8 @@ function buildQuickForm(form, result, q, est, next) {
   };
   if (draft && draft.answers) {
     status.replaceChildren("Restored what you typed " + new Date(draft.at).toLocaleString() + " that wasn't saved" +
-      (est ? " — saving it now…" : " — press Price it to save the project."));
-    if (est) { form.dataset.unsaved = "1"; autoSave(); }
+      (autoOn ? " — saving it now…" : " — press Price it to " + (est ? "save and re-price." : "save the project.")));
+    if (autoOn) { form.dataset.unsaved = "1"; autoSave(); }
   }
 }
 
@@ -2484,7 +2569,9 @@ async function renderPriceBook(main, screen) {
     el("div", { class: "card section row", id: "pb-markups" }, el("strong", {}, "On top of these costs:"),
       el("span", {}, "overhead " + marks.overhead_pct + "%"), el("span", {}, "profit " + marks.profit_pct + "%"),
       el("span", {}, "labor burden " + marks.labor_burden_pct + "%"),
-      el("span", {}, "tax " + marks.tax_pct + "% on " + marks.taxable_kinds.map(words).join(", ") + " (" + marks.tax_base + ")"),
+      el("span", {}, "tax " + marks.tax_pct + "% on " + marks.taxable_kinds.map(words).join(", ") + " (" + marks.tax_base + ")" +
+      ({ by_trade: " · construction: you pay it on materials, in the price · services: charged to the customer",
+         contractor: " · you pay it on materials, in the price - never charged to the customer" }[marks.tax_mode] || "")),
       marks.minimum_charge_cents ? el("span", {}, "minimum " + money(marks.minimum_charge_cents)) : null,
       marks.can_change ? el("a", { href: "#/settings?section=money", id: "pb-markups-edit" }, "Change in Settings") : null)];
 
@@ -4628,6 +4715,12 @@ async function loadDirectorPanel(card, eid, notes, last) {
     }
     kids.push(box, msgPc);
   }
+  // 2026-12-16 (Vicki): the prices changed after the Tax collection review - say how to change and re-check
+  if (d.tax_review_outdated && !done) kids.push(el("div", { class: "note warn", id: "director-tax-outdated" },
+    el("strong", {}, "Something changed? "),
+    "The tax review is older than this estimate's prices. To change the job, press ✏️ Edit, change the answers, then Price it " +
+    "(the sales tax is looked up again). Then ", el("a", { href: "#/estimates/" + eid, id: "director-tax-open" }, "🧮 open the estimate"),
+    " and press Run the review again in the Tax collection review."));
   if (ns.say && !pc) kids.push(el("p", { id: "director-say" }, el("strong", {}, sayFor(ns))));
   else if (ns.say) kids.push(el("p", { class: "muted small" }, "After that: " + sayFor(ns)));
   if (!done && !pc && noticesOf(ns).length) {                      // U6: the warnings under the one-line next step

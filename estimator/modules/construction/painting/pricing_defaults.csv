@@ -14,3 +14,6 @@ pt_trim_lf,Trim painting per linear ft (sample),labor,lf,1.50
 pt_door_ea,Door painting (sample),labor,ea,65.00
 pt_permit_ea,Painting permit (sample),other,ea,50.00
 pt_inspect_ea,Painting inspection fee (sample),other,ea,100.00
+pt_equip_own_day,"Lift or scaffolding you own per day - wear, blades, fuel (sample)",other,day,45.00
+pt_equip_rent_day,Lift or scaffolding rental per day (sample),equipment,day,200.00
+pt_equip_delivery_ea,Lift or scaffolding rental delivery and pickup (sample),equipment,ea,100.00

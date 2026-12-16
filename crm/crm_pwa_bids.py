@@ -16,6 +16,7 @@ import datetime
 import json
 
 import crm_bid_docs
+import crm_bid_mail
 import crm_bids
 
 MANAGER_ACTIONS = {"bid_pursue", "bid_package_start"}
@@ -34,13 +35,78 @@ def _int(v, default=0) -> int:
         return default
 
 
-def _card(b: dict) -> dict:
+def closed(b: dict, now=None) -> bool:
+    """2026-12-15 (David: "indicate when a bid is closed or not list closed bids"): past its due date and time (a due
+    date with no time closes at the end of that day). The agency's local time is taken as this PC's."""
+    due = _s(b.get("due_at")).replace("T", " ")
+    if not due:
+        return False
+    now = now or datetime.datetime.now()
+    try:
+        if len(due) >= 16:
+            return datetime.datetime.fromisoformat(due[:16]) <= now
+        return datetime.date.fromisoformat(due[:10]) < now.date()
+    except ValueError:
+        return False
+
+
+TIMELINE_RED_DAYS = 2        # 2 days or less left: red
+TIMELINE_YELLOW_DAYS = 7     # a week or less: yellow; more: green; closed: grey
+
+
+def _when(v):
+    v = _s(v).replace("T", " ")
+    try:
+        return datetime.datetime.fromisoformat(v[:16]) if len(v) >= 16 else \
+            datetime.datetime.combine(datetime.date.fromisoformat(v[:10]), datetime.time(23, 59))
+    except ValueError:
+        return None
+
+
+def timeline(b: dict, now=None) -> dict:
+    """2026-12-15 (David: "indicate open date, close date, timeline green/yellow/red line"): the bid's open date (when
+    it was posted, or when the Bid Scout first found it), its close date, how far along it is and the colour by time
+    left. {} when the bid has no due date."""
+    now = now or datetime.datetime.now()
+    close = _when(b.get("due_at"))
+    if close is None:
+        return {}
+    opened = _when(b.get("posted_at")) or _when(b.get("found_at"))
+    if opened is not None and _s(b.get("posted_at")) and len(_s(b.get("posted_at"))) < 16:
+        opened = opened.replace(hour=0, minute=0)
+    left = (close - now).total_seconds() / 86400
+    if opened is None or opened >= close:
+        pct = 100 if left <= 0 else 0
+    else:
+        pct = max(0, min(100, round(100 * (now - opened).total_seconds() / (close - opened).total_seconds())))
+    if left <= 0:
+        color, words = "grey", "closed"
+    else:
+        color = "red" if left <= TIMELINE_RED_DAYS else "yellow" if left <= TIMELINE_YELLOW_DAYS else "green"
+        hours = left * 24
+        words = (f"{int(hours)} hour(s) left" if hours < 24 else f"{int(left)} day(s) left")
+    return {"opened": opened.strftime("%Y-%m-%d") if opened else "", "posted": bool(_s(b.get("posted_at"))),
+            "pct": pct, "color": color, "left": words}
+
+
+def _card(b: dict, doc_count=None, origin=None) -> dict:
     out = {k: b.get(k) for k in ("bid_id", "title", "agency", "external_ref", "url", "due_at", "status",
                                  "area_status", "area_reason", "distance_miles", "fit_score", "fit_reason",
                                  "estimate_id", "estimator_bid_id", "changed_at", "version", "doc_status")}
+    # 2026-12-15 (David: "add status indicators to the right like Docs Uploaded, Analyzed, interested/not interested"):
+    # how many documents the bid has and, once read, how well they match your work.
+    rv = crm_bid_docs.review_of(b) or {}
+    out["doc_match"] = rv.get("trade_match") or ""
+    if doc_count is not None:
+        out["doc_count"] = int(doc_count)
     reqs = b.get("requirements") or []
     out["missing"] = sum(1 for r in reqs if r.get("met") == "no")
     out["package_link"] = ESTIMATOR_LINK.format(id=b["estimator_bid_id"]) if b.get("estimator_bid_id") else ""
+    # 2026-12-15 (David: "indicate where the bid came from email alert or web site")
+    o = origin or {}
+    out["found_on_site"], out["found_in_email"] = bool(o.get("site")), bool(o.get("email"))
+    out["closed"] = closed(b)
+    out["timeline"] = timeline(b)
     return out
 
 
@@ -50,8 +116,7 @@ def _not_for_you(b: dict, s: dict) -> bool:
     worksite or an unknown place when set to skip, or a fit under your minimum."""
     if b["status"] not in crm_bids.OPEN_STATUSES:
         return False
-    due = str(b.get("due_at") or "")[:10]
-    if due and due < datetime.date.today().isoformat():      # already closed (SAM.gov returns recently closed notices)
+    if closed(b):                                             # past its due date and time (2026-12-15: the time counts too)
         return True
     area = b.get("area_status")
     if area == "outside" or (area == "no_site" and s["no_site"] == "skip") or \
@@ -64,16 +129,30 @@ def bids(db: str, status="open", search="", **_) -> dict:
     """status: open (default: found, reviewing, pursuing, estimating, submitted), all, or one status. Open and found
     leave out bids your settings skip (outside the area, no worksite, low fit); All shows every bid."""
     st = _s(status) or "open"
+    try:                                                      # 2026-12-15: the daily clean-up (once a day at most)
+        import crm_bid_cleanup
+        crm_bid_cleanup.cleanup(db)
+    except Exception:  # noqa: BLE001 - housekeeping; the list still shows
+        pass
+    try:                                                      # copies of one solicitation (David: "We still have
+        crm_bids.merge_duplicates(db)                         # duplicate bids") - every time the list opens, not only
+    except Exception:  # noqa: BLE001                         # when the Bid Scout searches
+        pass
     s = crm_bids.get_settings(db)
     if st == "open":
         rows = [b for b in crm_bids.list_bids(db, search=_s(search), limit=300) if b["status"] in _OPEN]
     else:
         rows = crm_bids.list_bids(db, status="" if st == "all" else st, search=_s(search), limit=300)
+        if st == "all":                                           # removed bids only under Removed (2026-12-15)
+            rows = [b for b in rows if b["status"] != "removed"]
     hidden = 0
     if st != "all":
         kept = [b for b in rows if not _not_for_you(b, s)]
         hidden, rows = len(rows) - len(kept), kept
-    return {"bids": [_card(b) for b in rows], "status": st, "hidden": hidden}
+    counts = crm_bid_docs.doc_counts(db)
+    orig = crm_bid_mail.origins(db)
+    return {"bids": [_card(b, counts.get(b["bid_id"], 0), orig.get(b["bid_id"])) for b in rows], "status": st,
+            "hidden": hidden}
 
 
 def _package(package_id: int) -> dict:
@@ -90,7 +169,15 @@ def _package(package_id: int) -> dict:
 
 def bid(db: str, bid_id=0, **_) -> dict:
     b = crm_bids.get_bid(db, _int(bid_id))
-    card = _card(b)
+    card = _card(b, origin=crm_bid_mail.origins(db, b["bid_id"]).get(b["bid_id"]))
+    src = {}
+    if b.get("source_id"):
+        try:
+            src = crm_bids.get_source(db, b["source_id"])
+        except crm_bids.CRMError:
+            src = {}
+    card["source_name"], card["source_url"] = src.get("name") or "", src.get("url") or ""
+    card["emails"] = crm_bid_mail.copies(db, b["bid_id"])
     card.update({k: b.get(k) for k in ("scope", "location", "prebid_at", "prebid_mandatory", "posted_at",
                                        "site_address", "site_city", "site_state", "site_zip", "no_bid_reason",
                                        "lead_id", "deal_id")})
@@ -154,13 +241,20 @@ def bid_docs_fetch(db: str, bid_id=0, user="", **_) -> dict:
 
 def bid_status(db: str, bid_id=0, status="", reason="", remind_days=0, version=0, user="", **_) -> dict:
     st = _s(status)
-    if st not in ("reviewing", "no_bid", "remind", "submitted", "won", "lost"):
-        raise crm_bids.CRMError("Pick reviewing, not for us, remind me, submitted, won or lost.")
+    if st not in ("reviewing", "no_bid", "remind", "submitted", "won", "lost", "removed", "found"):
+        raise crm_bids.CRMError("Pick reviewing, not for us, remind me, submitted, won, lost, removed or put back.")
+    if st in ("removed", "found"):                            # 🗑 / ↩ Put back (2026-12-15)
+        b = crm_bids.remove_bid(db, _int(bid_id), actor=user or "owner") if st == "removed" else \
+            crm_bids.restore_bid(db, _int(bid_id), actor=user or "owner")
+        return {"message": "Removed - it won't be listed again, even if the Bid Scout finds it again." if st == "removed"
+                else f"Put back ({_s(b['status'])}).", "bid": _card(b)}
     b = crm_bids.set_status(db, _int(bid_id), st, reason=_s(reason), remind_days=_int(remind_days, 3), actor=user,
                             expected_version=_int(version) or None)
-    words = {"reviewing": "Marked as looking at it.", "no_bid": "Marked not for us.",
+    words = {"reviewing": "Marked interested.", "no_bid": "Marked not interested.",
              "remind": f"I'll remind you on {b.get('remind_at')}.", "submitted": "Marked submitted.",
-             "won": "Marked won.", "lost": "Marked lost."}
+             "won": "Marked won.", "lost": "Marked lost.",
+             "removed": "Removed - it won't be listed again, even if the Bid Scout finds it again.",
+             "found": "Put back on the list."}
     return {"message": words[st], "bid": _card(b)}
 
 
@@ -258,7 +352,12 @@ def _site(r: dict, db: str = "") -> dict:
         try:
             import crm_bid_mail
             out["alert_from"] = crm_bid_mail.alert_senders(db, r)
-            out["sign_up_with"] = crm_bid_mail.mailbox_info(db)["signup"]
+            mb = crm_bid_mail.mailbox_info(db)
+            out["sign_up_with"] = mb["signup"]
+            # 2026-12-13 (David: VendorLink refused aiprowlerllc+bids@gmail.com): the plain address, and whether the
+            # Bid Scout moves this site's alerts into the sub-folder itself
+            out["plain_signup"] = mb["user"] if "+" in (mb["signup"] or "") else ""
+            out["moves_alerts"], out["bid_folder"] = mb.get("move", False), (mb["folder"] if mb["folder"] != "INBOX" else "")
             out["signup"] = crm_bid_mail.signup_info(db, r)
         except Exception:  # noqa: BLE001
             pass
@@ -396,30 +495,32 @@ _AFTER_WORDS = {"read": "each alert is marked read once handled",
                 "leave": "alerts are left unread"}
 
 
-def bid_mailbox_save(db: str, mail_user="", password="", mail_host="", after="", folder=None, signup=None,
-                     clear=False, **_) -> dict:
-    """Owner / manager: the business's bid email - the only mailbox bid alerts are read from (2026-12-12, David).
-    Blank password = keep the one saved; clear = remove it (bid-email sites then wait). The password is kept encrypted.
-    after: read / others / leave - what happens to an alert once handled."""
+def bid_mailbox_test(db: str, **_) -> dict:
+    """Owner / manager: 🔌 Test the saved bid email (2026-12-13: it is set up in AI-Prowler on the PC - Small Business
+    tab > CRM settings > Scout bid email setup - not in the app). Opens the mailbox and counts the last 2 weeks'
+    messages and those from your bid sites; reads and changes nothing."""
     import crm_bid_mail
-    mb = crm_bid_mail.set_mailbox(db, user=mail_user, password=password or None, host=mail_host, clear=bool(clear),
-                                  after=after or None, folder=folder, signup=signup)
-    where = "" if mb.get("folder", "INBOX") == "INBOX" else f" (label / folder '{mb['folder']}')"
-    msg = (f"Your bid email is {mb['user']}{where}: {_AFTER_WORDS.get(mb['after'], '')}. Sign up for each site's bid alerts "
-           f"with {mb['signup']}." if mb["from"] == "own" else
-           "Bid email removed - sites that send bids by email wait until you add one.")
-    return {"message": msg, "scout": _scout(db)}
+    return crm_bid_mail.check_mailbox(db)
 
 
-MANAGER_ACTIONS = MANAGER_ACTIONS | {"bid_scout_save", "bid_scout_run", "bid_site_add", "bid_site_status",
+def bid_delete(db: str, bid_id=0, **_) -> dict:
+    """Owner / manager: "Delete for good" under 🗑 Removed - by hand only (2026-12-15)."""
+    import crm_bid_cleanup
+    crm_bid_cleanup.delete_bid(db, _int(bid_id))
+    return {"message": "Deleted for good."}
+
+
+MANAGER_ACTIONS = MANAGER_ACTIONS | {"bid_delete", "bid_scout_save", "bid_scout_run", "bid_site_add", "bid_site_status",
                                      "bid_sites_find", "bid_area_save", "bid_site_login", "bid_site_login_save",
-                                     "trades_save", "bid_mailbox_save", "bid_site_signup",
-                                     "bid_doc_add", "bid_doc_remove", "bid_docs_read", "bid_docs_fetch"}
-ACTIONS = {"bids": bids, "bid": bid, "bid_status": bid_status, "bid_pursue": bid_pursue,
+                                     "trades_save", "bid_site_signup",
+                                     "bid_doc_add", "bid_doc_remove", "bid_docs_read", "bid_docs_fetch",
+                                     "bid_mailbox_test"}
+ACTIONS = {"bids": bids, "bid": bid, "bid_status": bid_status, "bid_delete": bid_delete, "bid_pursue": bid_pursue,
            "bid_package_start": bid_package_start, "bid_scout": bid_scout, "bid_scout_save": bid_scout_save,
            "bid_scout_run": bid_scout_run, "bid_sites": bid_sites, "bid_site_add": bid_site_add,
            "bid_site_status": bid_site_status, "bid_site_checked": bid_site_checked, "bid_sites_find": bid_sites_find,
            "bid_area_save": bid_area_save, "bid_site_login": bid_site_login, "bid_site_login_save": bid_site_login_save,
-           "trades": trades, "trades_save": trades_save, "bid_mailbox_save": bid_mailbox_save,
+           "trades": trades, "trades_save": trades_save,
            "bid_site_signup": bid_site_signup, "bid_doc_add": bid_doc_add, "bid_doc_remove": bid_doc_remove,
-           "bid_docs_read": bid_docs_read, "bid_docs_fetch": bid_docs_fetch}
+           "bid_docs_read": bid_docs_read, "bid_docs_fetch": bid_docs_fetch,
+           "bid_mailbox_test": bid_mailbox_test}

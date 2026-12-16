@@ -126,3 +126,72 @@ def test_section_builds_and_saves(db_path, state_dir):
         sec["toggle"]()                                    # hide again
     finally:
         root.destroy()
+
+
+def test_settings_save_as_you_go(db_path, state_dir, monkeypatch):
+    """2026-12-15 (David): "make the CRM settings save as you go instead of having to press save button"."""
+    import time
+    tk = pytest.importorskip("tkinter")
+    from tkinter import ttk
+    import crm_bid_mail
+    monkeypatch.setattr(crm_bid_mail, "detect", lambda *a, **k: {"has_account": False, "say": "no Outlook here"})
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        pytest.skip(f"no display: {exc}")
+    root.withdraw()
+
+    def wait():
+        end = time.time() + (L.AUTOSAVE_MS / 1000) + 0.6
+        while time.time() < end:
+            root.update()
+            time.sleep(0.02)
+    try:
+        class App:
+            pass
+        app = App()
+        app.root = root
+        app.status_var = tk.StringVar(value="Ready")
+        parent = ttk.Frame(root)
+        parent.pack()
+        sec = L.build_section(app, parent, db=db_path)
+        before = L.load_settings(db_path)
+        sec["toggle"]()                                    # loading the saved values is not a change
+        wait()
+        assert L.load_settings(db_path) == before and sec["message"].get() == ""
+        sec["settings"]["business_name"].set("Sparkle Windows")
+        sec["hours"]["Urgent"].set("2")
+        wait()                                             # no Save button: it saved itself
+        s = L.load_settings(db_path)
+        assert s["business_name"] == "Sparkle Windows" and s["response_hours"]["Urgent"] == 2
+        assert sec["message"].get().startswith("✓")
+        first_rule = next(iter(sec["rules"].values()))
+        first_rule["delay_days"].set("5")
+        wait()
+        assert L.load_settings(db_path)["rules"][0]["delay_days"] == 5
+        sec["hours"]["Low"].set("never")                   # can't be saved yet: says so, keeps the rest
+        wait()
+        assert "Not saved yet" in sec["message"].get() and L.load_settings(db_path)["response_hours"]["Low"] == 72
+        sec["hours"]["Low"].set("48")
+        wait()
+        assert L.load_settings(db_path)["response_hours"]["Low"] == 48
+        m = sec["mail"]                                    # the Scout bid email setup saves itself too
+        m["user"].set("bids.example@gmail.com")
+        m["via"].set("outlook")
+        m["folder"].set("Bids")
+        wait()
+        mb = crm_bid_mail.mailbox_info(db_path)
+        assert mb["user"] == "bids.example@gmail.com" and mb["via"] == "outlook" and mb["folder"] == "Bids" and mb["move"]
+        m["move"].set(False)
+        wait()
+        assert crm_bid_mail.mailbox_info(db_path)["move"] is False
+        m["via"].set("imap")
+        m["password"].set("abcd efgh")                     # half an app password: not saved yet
+        wait()
+        assert "Not saved yet" in sec["mail_message"].get() and crm_bid_mail.mailbox_info(db_path)["via"] == "outlook"
+        m["password"].set("abcd efgh ijkl mnop")
+        wait()
+        assert crm_bid_mail.mailbox_info(db_path)["via"] == "imap"
+        sec["toggle"]()
+    finally:
+        root.destroy()

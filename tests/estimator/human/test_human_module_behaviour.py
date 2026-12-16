@@ -317,14 +317,28 @@ def test_phone_layout(phone, db, module_id):
 # ------------------------------------------------------------------ field role
 @pytest.mark.parametrize("module_id", _params(lambda m: True))
 def test_field_role(page, db, module_id):
-    """Signed in as field: the price shows, no cost or margin is shown, and the Director says who approves the quote."""
+    """Signed in as field crew (2026-12-07 roles, David: field crews look at plans and estimates only - totals, never
+    costs or margins - and change nothing): no Quick estimate in the menu; an estimate priced by the office shows its
+    total, with no cost, margin or markup, and no buttons that change it.
+    (2026-12-16: this test still had field crews making quick estimates, from before the role change, so it failed for
+    every trade although the app did what the roles say.)"""
     from e2e_helpers import sign_in_as
     mod = REG.get(module_id)
     case = _golden(mod)
+    total, out = _api_total(db, module_id, case["answers"])               # priced by the office (owner)
+    assert total == case["expected_total_cents"]
     with sign_in_as(page, "field"):
-        w = Walk(page, module_id, mod.name, mod.category == "service" and "service" or "trade", "field role")
-        assert _price(w, page, mod, case["answers"]) == dollars(case["expected_total_cents"])
-        text = page.inner_text("#quick-result").lower()
-        assert "margin" not in text and "unit cost" not in text and "markup" not in text
-        if page.locator("#quick-approve-send").count() == 0:                 # over the field's one-tap reach
-            assert page.inner_text("#quick-say").startswith("Waiting for "), page.inner_text("#quick-say")
+        page.goto(page.base + "#/dashboard")
+        page.wait_for_selector("#nav a[data-screen]")
+        assert page.locator('#nav a[data-screen="quick"]').count() == 0      # field crews don't make estimates
+        page.goto(page.base + f"#/estimates/{out['id']}")
+        page.wait_for_selector("#estimate-totals", timeout=15000)
+        totals = page.inner_text("#estimate-totals")
+        assert dollars(total) in totals, totals
+        text = page.inner_text("#main").lower().replace("price (with markups)", "price")   # a column heading, no figure
+        leaks = [ln for ln in text.splitlines()
+                 if any(w in ln for w in ("margin", "unit cost", "markup", "overhead", "profit"))]
+        assert not leaks, leaks
+        for changer in ("#estimate-calc", "#tax-run", "#add-line-form"):        # nothing that changes the estimate
+            loc = page.locator(changer)
+            assert loc.count() == 0 or loc.first.is_disabled(), changer

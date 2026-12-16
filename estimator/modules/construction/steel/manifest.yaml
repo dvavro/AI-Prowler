@@ -35,6 +35,16 @@ questions:
      help: "Days of crane and rigging. A basement beam carried in by hand needs none."}
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Structural work needs a permit almost everywhere. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 50, help: "Special inspections (welds, bolts) or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): a crane hired with its operator is a service (not taxed as a rental); a bare rental is
+  - id: equipment
+    label: "Crane"
+    type: choice
+    default: operated
+    help: "Most cranes come with their operator (a service - no rental tax). A bare rental your crew runs is taxed as a rental in Florida, and that tax goes into your cost."
+    choices:
+      - {value: operated, label: "Hired with its operator", factor: "3"}
+      - {value: rent, label: "Rented - my crew runs it", factor: "2"}
+      - {value: own, label: "I own it", factor: "1"}
 
 lines:
   # tons: the plan takeoff's measured weight when there is one, else the typed lengths x weights per foot
@@ -57,8 +67,12 @@ lines:
      price_key: st_deck_sqft, when: "deck_sqft > 0"}
   - {id: deck_install, description: "Lay and fasten the deck", kind: labor, unit: sqft, quantity: "deck_sqft",
      price_key: st_deck_lab_sqft, when: "deck_sqft > 0"}
-  - {id: crane, description: "Crane and rigging", kind: equipment, unit: day, quantity: "crane_days",
-     price_key: st_crane_day, when: "crane_days > 0"}
+  - {id: crane, description: "Crane and rigging (with operator)", kind: sub, unit: day, quantity: "crane_days",
+     price_key: st_crane_day, when: "crane_days > 0 and equipment == 3"}
+  - {id: crane_rent, description: "Crane rental (your crew runs it)", kind: equipment, unit: day,
+     quantity: "crane_days", price_key: st_crane_rent_day, when: "crane_days > 0 and equipment == 2"}
+  - {id: crane_own, description: "Crane - your own (wear, fuel, moving it)", kind: other, unit: day,
+     quantity: "crane_days", price_key: st_crane_own_day, when: "crane_days > 0 and equipment == 1"}
   - {id: permit, description: "Structural permit", kind: other, unit: ea, quantity: "1", price_key: st_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: st_inspect_ea,
      when: "inspections > 0"}

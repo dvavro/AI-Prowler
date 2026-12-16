@@ -18,7 +18,7 @@ fl_diagonal_sqft,Diagonal layout extra labor per sq ft (sample),labor,sqft,0.75
 fl_baseboard_lf,Baseboard supplied and installed per linear ft (sample),material,lf,3.25
 fl_stair_ea,Stair step (sample),labor,ea,60.00
 fl_transition_ea,Transition strip (sample),material,ea,25.00
-fl_coat_grind_sqft,Diamond grind concrete for coating per sq ft (sample),labor,sqft,0.75
+fl_coat_grind_sqft,Diamond grind concrete labor per sq ft - the grinder is its own line (sample),labor,sqft,0.45
 fl_coat_etch_sqft,Acid etch and rinse concrete per sq ft (sample),labor,sqft,0.30
 fl_coat_crack_lf,Crack and joint fill per linear ft (sample),material,lf,2.50
 fl_coat_epoxy_sqft,Epoxy / enamel base coat per sq ft (sample),material,sqft,0.80
@@ -30,3 +30,8 @@ fl_lab_coat_sqft,Coating application labor per sq ft (sample),labor,sqft,1.50
 fl_coat_stem_lf,Stem wall or cove coating per linear ft (sample),labor,lf,4.00
 fl_permit_ea,Flooring permit (sample),other,ea,75.00
 fl_inspect_ea,Flooring inspection fee (sample),other,ea,100.00
+fl_equip_own_day,"Floor grinder and dust vacuum you own per day - wear, blades, fuel (sample)",other,day,95.00
+fl_equip_rent_day,Floor grinder and dust vacuum rental per day (sample),equipment,day,250.00
+fl_equip_delivery_ea,Floor grinder and dust vacuum rental delivery and pickup (sample),equipment,ea,75.00
+fl_equip_operated_day,Floor grinder and dust vacuum with operator per day (sample),sub,day,650.00
+fl_coat_tooling_sqft,Diamond tooling wear per sq ft ground (sample),material,sqft,0.10

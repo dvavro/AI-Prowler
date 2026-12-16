@@ -81,6 +81,20 @@ questions:
   - {id: transitions, more: true, label: "Transition strips", type: integer, default: 0, min: 0, max: 100, help: "Strips where the new floor meets another floor type or a doorway."}
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Flooring rarely needs a permit, but some buildings or HOAs require one."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: floor grinder and dust vacuum"
+    type: choice
+    default: own
+    show_if: {material: [coating_epoxy, coating_poly]}
+    help: "Coatings with diamond grinding: the grinder and its dust vacuum. Own: a day charge for wear, pads and fuel. Rent: the rental company's day rate plus delivery (Florida taxes the rental - it goes into your cost). About 800 sq ft a day per grinder."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: operated, label: "Hired with an operator", factor: "3"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 lines:
   - {id: remove_soft, description: "Remove old carpet / vinyl", kind: labor, unit: sqft, quantity: "area_sqft",
@@ -118,6 +132,8 @@ lines:
   # Concrete coatings (2026-11-27): prep, repair, base coat, chips, clear top coat, application, stem wall
   - {id: coat_grind, description: "Diamond grind concrete (coating prep)", kind: labor, unit: sqft, quantity: "area_sqft",
      price_key: fl_coat_grind_sqft, when: "material >= 6 and coat_prep == 1"}
+  - {id: coat_tooling, description: "Diamond tooling wear (grinding)", kind: material, unit: sqft, quantity: "area_sqft",
+     price_key: fl_coat_tooling_sqft, when: "material >= 6 and coat_prep == 1"}
   - {id: coat_etch, description: "Acid etch and rinse concrete (coating prep)", kind: labor, unit: sqft, quantity: "area_sqft",
      price_key: fl_coat_etch_sqft, when: "material >= 6 and coat_prep == 2"}
   - {id: coat_cracks, description: "Fill cracks and control joints", kind: material, unit: lf, quantity: "coat_crack_lf",
@@ -144,3 +160,8 @@ lines:
      price_key: fl_transition_ea, when: "transitions > 0"}
   - {id: permit, description: "Permit", kind: other, unit: ea, quantity: "1", price_key: fl_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: fl_inspect_ea, when: "inspections > 0"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Floor grinder and dust vacuum - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 800), 1)", price_key: fl_equip_own_day, when: "equipment == 1 and (material >= 6 and coat_prep == 1)"}
+  - {id: equip_rent, description: "Floor grinder and dust vacuum rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 800), 1)", price_key: fl_equip_rent_day, when: "equipment == 2 and (material >= 6 and coat_prep == 1)"}
+  - {id: equip_delivery, description: "Floor grinder and dust vacuum rental - delivery and pickup", kind: equipment, unit: ea, quantity: "1", price_key: fl_equip_delivery_ea, when: "equipment == 2 and (material >= 6 and coat_prep == 1)"}
+  - {id: equip_operated, description: "Floor grinder and dust vacuum with operator (hired)", kind: sub, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 800), 1)", price_key: fl_equip_operated_day, when: "equipment == 3 and (material >= 6 and coat_prep == 1)"}

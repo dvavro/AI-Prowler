@@ -9,7 +9,7 @@ def test_settings_roles_list_is_exactly_the_four(call):
     s = call("GET", f"{API}/settings").json()
     assert [r["role"] for r in s["roles"]] == ["owner", "manager", "staff", "field"]
     field = next(r for r in s["roles"] if r["role"] == "field")
-    assert field["screens"] == ["Dashboard", "Projects", "Plans", "Reviews", "Estimates", "Help"]
+    assert field["screens"] == ["Dashboard", "Projects", "Plans", "Plan symbol check", "Estimates", "Help"]
     assert field["see_margins"] is False
     for role in ("owner", "manager", "staff"):
         assert next(r for r in s["roles"] if r["role"] == role)["see_margins"] is True

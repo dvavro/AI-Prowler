@@ -24,8 +24,9 @@
 - name: 500 sq ft garage epoxy with full paint chips and clear top coat (the defaults)
   answers: {area_sqft: 500, material: coating_epoxy}
   # grind 500 x $0.75; epoxy 550 x $0.80 = $440; chips 550 x $0.50 = $275; top coat 550 x $0.75 = $412.50; apply 500 x $1.50
-  expected_lines: {coat_grind: 37500, coat_epoxy: 44000, coat_chips_full: 27500, coat_topcoat: 41250, coat_apply: 75000}
-  expected_total_cents: 225250
+  expected_lines: {coat_grind: 22500, coat_tooling: 5000, coat_epoxy: 44000, coat_chips_full: 27500, coat_topcoat: 41250, coat_apply: 75000, equip_own: 9500}
+  # 2026-12-16 (equipment): coat_tooling 5000, equip_own 9500 - grinding / paving labor is now the crew only; was 225250
+  expected_total_cents: 224750
 - name: 400 sq ft polyaspartic, acid etch, light chips, no top coat, 30 ft of cracks, 60 ft of stem wall
   answers: {area_sqft: 400, material: coating_poly, coat_prep: etch, coat_chips: light, coat_topcoat: false,
             coat_crack_lf: 30, coat_stem_lf: 60}
@@ -33,3 +34,13 @@
   expected_lines: {coat_etch: 12000, coat_cracks: 7500, coat_poly: 55000, coat_chips_light: 6600, coat_apply: 60000,
                    coat_stem: 24000}
   expected_total_cents: 165100
+- name: "500 sq ft garage epoxy with full paint chips and clear top coat (the defaults) - equipment: rent"
+  # 2026-12-16: the same job with the Equipment answer 'rent'
+  answers: {"area_sqft": 500, "material": "coating_epoxy", "equipment": "rent"}
+  expected_lines: {coat_grind: 22500, coat_tooling: 5000, coat_epoxy: 44000, coat_chips_full: 27500, coat_topcoat: 41250, coat_apply: 75000, equip_rent: 25000, equip_delivery: 7500}
+  expected_total_cents: 247750
+- name: "500 sq ft garage epoxy with full paint chips and clear top coat (the defaults) - equipment: operated"
+  # 2026-12-16: the same job with the Equipment answer 'operated'
+  answers: {"area_sqft": 500, "material": "coating_epoxy", "equipment": "operated"}
+  expected_lines: {coat_grind: 22500, coat_tooling: 5000, coat_epoxy: 44000, coat_chips_full: 27500, coat_topcoat: 41250, coat_apply: 75000, equip_operated: 65000}
+  expected_total_cents: 280250

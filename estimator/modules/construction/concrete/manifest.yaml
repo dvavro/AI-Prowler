@@ -83,6 +83,18 @@ questions:
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Many cities require a permit for driveways, structural slabs or work near the street. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
   - {id: survey, more: true, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: power trowel and concrete saw"
+    type: choice
+    default: own
+    help: "The power trowel for finishing and the saw for control joints. About 1,500 sq ft a day."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 lines:
   - {id: removal, description: "Break out and haul away existing concrete", kind: labor, unit: sqft,
@@ -130,3 +142,7 @@ lines:
   - {id: permit, description: "Concrete permit", kind: other, unit: ea, quantity: "1", price_key: cc_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: cc_inspect_ea, when: "inspections > 0"}
   - {id: survey, description: "Survey and stake-out (subcontract)", kind: sub, unit: ea, quantity: "1", price_key: cc_survey_ea, when: "survey"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Power trowel and concrete saw - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 1500), 1)", price_key: cc_equip_own_day, when: "equipment == 1 and (area_sqft > 0)"}
+  - {id: equip_rent, description: "Power trowel and concrete saw rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(area_sqft / 1500), 1)", price_key: cc_equip_rent_day, when: "equipment == 2 and (area_sqft > 0)"}
+  - {id: equip_delivery, description: "Power trowel and concrete saw rental - delivery and pickup", kind: equipment, unit: ea, quantity: "1", price_key: cc_equip_delivery_ea, when: "equipment == 2 and (area_sqft > 0)"}

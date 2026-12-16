@@ -55,6 +55,23 @@ def route(m: str, sub: str, req, ctx, conn):
     if sub == "/settings/backup" and m == "POST":
         b = _body(req)
         return _ask_first(lambda: backup_now(conn, ctx, b.get("confirm") is True))
+    if sub == "/settings/tax-guide" and m == "GET":         # the cached tax rules, by zip
+        from estimator.estimating import tax_guide
+        g = tax_guide.guide(conn, ctx.company_id)
+        g["problems"] = {z["zip"]: tax_guide.last_problem(ctx.company_id, z["zip"]) for z in g["zips"]}
+        return _ok(**g)
+    if sub == "/settings/tax-guide/lookup" and m == "POST":  # Look it up again (a zip, or the home zip) - the tax agent
+        from estimator.estimating import tax_guide
+        if ctx.agent:
+            raise _refuse("the tax guide is looked up by a person", 403, "permission_denied")
+        b = _body(req)
+        z = str(b.get("zip") or tax_guide.settings(conn, ctx.company_id)["home_zip"] or "")
+        try:
+            out = tax_guide.lookup(conn, ctx, z, force=True)
+        except tax_guide.TaxGuideError as exc:
+            raise _refuse(str(exc), 503, "not_available") from None
+        return _ok(zip=out["zip"], looked_up=out["looked_up"], cost=out["cost"],
+                   rules=list(out["rules"].values()))
     mm = _SECTION.match(sub)
     if mm and m == "POST":
         section = mm.group(1)
@@ -88,7 +105,7 @@ def read_all(conn, ctx) -> dict:
     from estimator.bids import service as bids
     from estimator.database import backup
     from estimator.director import settings as director
-    from estimator.estimating import setup
+    from estimator.estimating import service, setup
     from estimator.modules import get_registry
     from estimator.pricing import price_book
     prof = conn.execute("SELECT * FROM company_profile WHERE company_id = ?", (ctx.company_id,)).fetchone()
@@ -100,7 +117,11 @@ def read_all(conn, ctx) -> dict:
                "round_to_cents": mk["round_to_cents"] if mk else None}
     tax = {"tax_pct": _pct(mk["tax_pct"] if mk else 0),
            "taxable_kinds": [k for k in (mk["taxable_kinds"] if mk else "material").split(",") if k],
-           "tax_base": mk["tax_base"] if mk else "cost"}
+           "tax_base": mk["tax_base"] if mk else "cost",
+           "tax_mode": service._tax_mode(mk) if mk else "collect"}
+    from estimator.estimating import tax_guide
+    st = tax_guide.settings(conn, ctx.company_id)       # the tax guide (2026-12-16): the home zip turns it on
+    tax.update(home_zip=st["home_zip"] or "", delivery=st["delivery"], guide_in_use=st["in_use"])
     labor = [p for p in price_book.list_prices(conn, ctx.company_id)["prices"] if p["kind"] == "labor"]
     modules = [{"id": m.id, "name": m.name} for m in get_registry().list()]
     tpl = _template(conn, ctx.company_id)
@@ -244,10 +265,20 @@ def save(conn, ctx, section: str, data: dict, confirm: bool) -> dict:
         _apply_or_ask(changes, "company profile", confirm)
         setup.setup_step(conn, ctx, "company_profile", new)
     elif section == "tax":
-        bad = sorted(set(data) - {"tax_pct", "taxable_kinds", "tax_base"})
+        bad = sorted(set(data) - {"tax_pct", "taxable_kinds", "tax_base", "tax_mode", "home_zip", "delivery"})
         if bad:
             raise _refuse(f"unknown tax fields: {', '.join(bad)}")
         step, shown = {}, {}
+        guide_new = {}
+        if "home_zip" in data:
+            hz = str(data["home_zip"] or "").strip()
+            if hz and not re.fullmatch(r"\d{5}", hz):
+                raise _refuse("the home zip code is 5 digits")
+            guide_new["home_zip"] = shown["home_zip"] = hz
+        if "delivery" in data:
+            if data["delivery"] not in ("job_site", "shop"):
+                raise _refuse("materials are delivered to the job_site or the shop")
+            guide_new["delivery"] = shown["delivery"] = data["delivery"]
         if "tax_pct" in data:
             step["tax_pct"] = _frac(data["tax_pct"], "tax_pct")
             shown["tax_pct"] = _pct(step["tax_pct"])
@@ -261,8 +292,16 @@ def save(conn, ctx, section: str, data: dict, confirm: bool) -> dict:
             if data["tax_base"] not in ("cost", "price"):
                 raise _refuse("tax is figured on cost or price")
             step["tax_base"] = shown["tax_base"] = data["tax_base"]
+        if "tax_mode" in data:
+            if data["tax_mode"] not in ("collect", "contractor", "by_trade"):
+                raise _refuse("who pays the tax is collect, contractor or by_trade")
+            step["tax_mode"] = shown["tax_mode"] = data["tax_mode"]
         _apply_or_ask(_diff(current["tax"], shown), "tax", confirm)
-        setup.setup_step(conn, ctx, "tax", step)
+        if step or not guide_new:
+            setup.setup_step(conn, ctx, "tax", step)
+        if guide_new:
+            from estimator.estimating import tax_guide
+            tax_guide.save_settings(conn, ctx, guide_new.get("home_zip"), guide_new.get("delivery"))
     elif section == "markups":
         allowed = {"overhead_pct", "profit_pct", "labor_burden_pct", "minimum_charge", "round_to_cents"}
         bad = sorted(set(data) - allowed)

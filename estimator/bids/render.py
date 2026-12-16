@@ -97,6 +97,12 @@ def notice_lines(snap: dict) -> tuple[str, list[str]]:
     return "", []
 
 
+def _tax_notes_html(snap: dict) -> str:
+    """The customer's short line on the sales tax, per trade (the tax guide, 2026-12-16)."""
+    texts = [n["customer_text"] for n in snap.get("tax_notes") or [] if n.get("customer_text")]
+    return ('<div class="muted">' + "<br>".join(_e(t) for t in texts) + "</div>") if texts else ""
+
+
 def _notice_html(snap: dict) -> str:
     head, what = notice_lines(snap)
     if not head:
@@ -167,6 +173,7 @@ def bid_html(bid: dict, company: dict, customer: dict) -> str:
 <h2>Scope of work</h2>{_paras(bid.get('scope_text'))}
 <h2>Price</h2>
 <table>{''.join(rows)}{tax_row}<tr class="total"><td colspan="2">Total</td><td class="m">{format_cents(snap['totals']['total_cents'])}</td></tr></table>
+{_tax_notes_html(snap)}
 {_options_html(snap)}
 {('<h2>Included</h2>' + _paras(bid.get('inclusions'))) if bid.get('inclusions') else ''}
 {('<h2>Not included</h2>' + _paras(bid.get('exclusions'))) if bid.get('exclusions') else ''}
@@ -200,6 +207,7 @@ def bid_text(bid: dict, company: dict, customer: dict) -> str:
     if snap["totals"].get("tax_cents"):
         lines.append(f"Sales tax: {format_cents(snap['totals']['tax_cents'])}")
     lines.append(f"TOTAL: {format_cents(snap['totals']['total_cents'])}")
+    lines += [n["customer_text"] for n in snap.get("tax_notes") or [] if n.get("customer_text")]
     if snap.get("options"):
         lines += ["", "Options (total job price):"] + [
             f"- {o['label']}: {format_cents(o['total_cents'])}" + (" (quoted above)" if o.get("chosen") else "")

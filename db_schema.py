@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     receipt_sent_date       TEXT,
       payment_status          TEXT,
       no_sales_tax            INTEGER DEFAULT 0, -- 1 = tax-exempt job: invoices compute $0 tax (2026-10-08)
+      sales_tax_amount        REAL,              -- the exact tax on an Estimator quote; NULL = rate x price (2026-12-16)
     schedule_type           TEXT DEFAULT 'soft',  -- 'hard'|'soft' (spec §14.2, added 2026-09-16). 'hard': start_time/end_time are a committed appointment the router must honor. 'soft' (default): start_time/end_time are the allowable placement window, defaulting to the workday if blank — today's behavior, made explicit.
     original_start_time    TEXT,  -- mileage/routing follow-up (2026-09-20): the customer's actually-agreed schedule. Deliberately an ORDINARY, independently-editable field (same as any other column) — changed only by a genuine manual edit or an explicit Claude, Muse, or Grok instruction to update it, NEVER by approve_route_schedule/unapprove_route_schedule, which read/write start_time/end_time only. Lets a route be approved and un-approved through any number of trial-and-error passes without ever losing track of what the customer was actually told.
     original_end_time      TEXT,  -- see original_start_time above — same rule, paired field.
@@ -1064,6 +1065,11 @@ def apply_schema(conn):
     # take 0 from the column DEFAULT (taxable -- never invent an exemption).
     # Purely additive.
     _ensure_column(conn, "jobs", "no_sales_tax", "INTEGER DEFAULT 0")
+    # 2026-12-16 (David: "is the tax charged reflected in the jobs app"): jobs.sales_tax_amount -- the exact sales tax
+    # the customer accepted on an Estimator quote (the tax guide's rate for the job site and trade, on the taxed items
+    # only). When set, the invoice uses this amount (scaled down by any discount) instead of Settings' one rate times
+    # the whole price. NULL = figure it from the rate as before. Purely additive.
+    _ensure_column(conn, "jobs", "sales_tax_amount", "REAL")
 
     conn.execute(
         "INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) "

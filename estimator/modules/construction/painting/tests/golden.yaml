@@ -13,3 +13,13 @@
 - name: Two doors only comes to the $400 minimum
   answers: {doors: 2}
   expected_total_cents: 40000
+- name: "Interior, 1,200 sq ft walls and 400 sq ft ceilings, 2 coats standard - equipment: own"
+  # 2026-12-16: the same job with the Equipment answer 'own'
+  answers: {"wall_sqft": 1200, "ceiling_sqft": 400, "equipment": "own"}
+  expected_lines: {prep: 16000, interior_paint: 38000, supplies: 9600, walls: 132000, ceilings: 52000, equip_own: 9000}
+  expected_total_cents: 256600
+- name: "Interior, 1,200 sq ft walls and 400 sq ft ceilings, 2 coats standard - equipment: rent"
+  # 2026-12-16: the same job with the Equipment answer 'rent'
+  answers: {"wall_sqft": 1200, "ceiling_sqft": 400, "equipment": "rent"}
+  expected_lines: {prep: 16000, interior_paint: 38000, supplies: 9600, walls: 132000, ceilings: 52000, equip_rent: 40000, equip_delivery: 10000}
+  expected_total_cents: 297600

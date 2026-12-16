@@ -48,6 +48,18 @@ questions:
   - {id: remove_existing, label: "Tear out the old drywall?", type: boolean, default: false, help: "Tear out and haul away the old drywall before hanging new board."}
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Some cities require a permit for drywall, especially fire-rated walls. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Drywall lift"
+    type: choice
+    default: none
+    help: "A panel hoist for hanging ceilings. About 800 sq ft of ceiling a day."
+    choices:
+      - {value: none, label: "Not needed", factor: "0"}
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 scenarios:
   - {id: good, label: "Good: level 3 finish (for texture)", answers: {finish: "3"}}
@@ -84,3 +96,6 @@ lines:
      when: "finish == 5"}
   - {id: permit, description: "Permit", kind: other, unit: ea, quantity: "1", price_key: dw_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: dw_inspect_ea, when: "inspections > 0"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Drywall lift (panel hoist) - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(ceiling_sqft / 800), 1)", price_key: dw_equip_own_day, when: "equipment == 1 and (ceiling_sqft > 0)"}
+  - {id: equip_rent, description: "Drywall lift (panel hoist) rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(ceiling_sqft / 800), 1)", price_key: dw_equip_rent_day, when: "equipment == 2 and (ceiling_sqft > 0)"}

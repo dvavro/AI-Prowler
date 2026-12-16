@@ -241,9 +241,9 @@ def test_human_siding_more_options(page, db):
     assert page.get_attribute("#quick-more", "open") is None                  # collapsed
     inside = page.eval_on_selector_all("#quick-more [data-q]", "els => els.map(e => e.dataset.q)")
     assert sorted(inside) == sorted(["outside_corners", "inside_corners", "soffit_depth", "house_wrap", "permit",
-                                     "inspections"])
+                                     "inspections", "equip_days"])          # 2026-12-16: + Equipment days
     shown = page.eval_on_selector_all("#quick-form > .qgrid [data-q]", "els => els.length")
-    assert shown == 7                                                          # 13 questions, 7 in view
+    assert shown == 8                                     # 15 questions, 8 in view (2026-12-16: + Equipment)
 
 
 def _locks_wording(page, mod):

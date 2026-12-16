@@ -31,7 +31,13 @@ LEVELS = ("federal", "state", "county", "city", "school", "college", "district",
 # contractor's bid board / sub-bid invitations; private = any other private buyer (hospital, property manager...).
 READ_METHODS = ("api", "page", "email_alert", "manual")
 SOURCE_STATUSES = ("proposed", "approved", "paused", "retired")
-STATUSES = ("found", "reviewing", "pursuing", "estimating", "submitted", "won", "lost", "no_bid", "expired")
+STATUSES = ("found", "reviewing", "pursuing", "estimating", "submitted", "won", "lost", "no_bid", "expired", "removed")
+# 2026-12-15 (David: "add a delete button ... remove this and not list it again if found again"): "removed" keeps the
+# bid's record, so the Bid Scout finding it again (same site and number, or the same number from another site / email)
+# updates that record and it stays off every list. Any bid can be removed by hand - even one being worked on (David:
+# "don't delete bids that were submitted and actively worked on unless the user hits trash/delete button manually");
+# its status before is kept (crm_meta "bid_removed_from:<id>") so ↩ Put back restores it.
+WORKED_STATUSES = ("pursuing", "estimating", "submitted")
 OPEN_STATUSES = ("found", "reviewing")
 REQ_KINDS = ("license", "insurance", "bond", "registration", "certification", "experience", "other")
 
@@ -384,6 +390,89 @@ def area_check(db: str, bid: dict, settings: dict | None = None) -> dict:
             "site_lon": loc.get("lon"), "site_state": st or None, "site_county": loc.get("county_name") or None}
 
 
+# -- the agency's area when a bid lists no worksite (2026-12-14, David: "build that fallback, so bids with no worksite
+# use the agency's area") - VendorLink and many listing pages never give a worksite, so those bids were hidden ----------
+
+SITE_KEYS = ("site_address", "site_city", "site_county", "site_state", "site_zip")
+AGENCY_WORDS = "Worksite not listed - using the agency's area: "
+
+
+def _city_zip(db: str, city: str, state: str) -> str:
+    """A ZIP code for a city (its first post code on Zippopotam.us), cached in crm_meta; "" when not found."""
+    import urllib.parse
+    city, state = _s(city), _s(state).upper()[:2]
+    if not city or not re.fullmatch(r"[A-Z]{2}", state):
+        return ""
+    key = f"cityzip:{state}:{city.lower()}"
+    with reading(db) as conn:
+        r = conn.execute("SELECT value FROM crm_meta WHERE key = ?", (key,)).fetchone()
+    if r:
+        return r["value"] or ""
+    geo, _schema = _geo()
+    data = geo.FETCH(geo.ZIPPO + f"{state.lower()}/{urllib.parse.quote(city.lower())}")
+    places = ((data or {}).get("places") or []) if isinstance(data, dict) else []
+    z = _s((places[0] or {}).get("post code"))[:5] if places else ""
+    if not re.fullmatch(r"\d{5}", z):
+        return ""
+    with transaction(db) as conn:
+        conn.execute("INSERT INTO crm_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET"
+                     " value = excluded.value", (key, z))
+    return z
+
+
+def agency_site(db: str, area) -> dict:
+    """Where the agency is, from its bid site's area - "DeLand, Volusia County, FL 32720", "Cape Canaveral, FL" or
+    "Brevard County, FL" -> {site_city, site_county, site_state, site_zip} (only what is known). A city with no ZIP
+    gets the city's ZIP looked up; a county alone stays a county (the area check then says "check before pursuing")."""
+    text = _s(area)
+    if not text:
+        return {}
+    geo, _schema = _geo()
+    z = geo.parse_zip(text) or ""
+    parts = [p.strip() for p in re.sub(r"\b\d{5}(?:-\d{4})?\b", "", text).split(",") if p.strip()]
+    state = next((p.upper() for p in reversed(parts) if re.fullmatch(r"[A-Za-z]{2}", p)), "")
+    county = next((p for p in parts if re.search(r"\b(county|parish)\b", p, re.I)), "")
+    city = next((p for p in parts if p != county and p.upper() != state), "")
+    if not z and city and state:
+        z = _city_zip(db, city, state)
+    out = {"site_city": city, "site_county": county, "site_state": state, "site_zip": z}
+    return {k: v for k, v in out.items() if v}
+
+
+# 2026-12-15 (David: "why do we have 2 pressure washing from the same port, they look like copies"): the same
+# solicitation from a site's page and from an alert email (or two sites) is one bid. And a bid alert email from a shared
+# platform (VendorLink, DemandStar ...) can announce any agency's bid - so a bid takes a site's area only when it is that
+# site's own agency; otherwise the agency's own city and state (the AI gives them) say where it is.
+_AGENCY_STOP = {"city", "county", "of", "the", "and", "board", "commission", "commissioners", "department", "dept",
+                "purchasing", "procurement", "division", "office", "services", "via", "inc", "town", "village", "state",
+                "florida", "public", "authority", "district", "school", "schools", "contracts", "vendorlink",
+                "demandstar", "opengov", "bidnet", "direct", "bonfire", "active", "bids", "bid", "postings", "portal"}
+
+
+def _agency_words(name) -> set:
+    return {w for w in re.findall(r"[a-z0-9]{3,}", re.sub(r"\([^)]*\)", " ", _s(name)).lower()) if w not in _AGENCY_STOP}
+
+
+def same_agency(a, b) -> bool:
+    """Two agency names for the same buyer ("Canaveral Port Authority" / "Canaveral Port Authority (VendorLink)")."""
+    wa, wb = _agency_words(a), _agency_words(b)
+    return bool(wa and wb and (wa & wb))
+
+
+def _norm_ref(ref) -> str:
+    """A solicitation number to compare (RFP-27-2 = rfp272); "" for a link or a number too short to trust."""
+    r = _s(ref)
+    if re.match(r"^https?://", r, re.I):
+        return ""
+    n = re.sub(r"[^a-z0-9]", "", r.lower())
+    return n if len(n) >= 4 and re.search(r"\d", n) else ""
+
+
+def _has_site(f: dict, sites) -> bool:
+    return any(_s(f.get(k)) for k in SITE_KEYS) or any(
+        any(_s(v) for v in x.values()) for x in (sites or []) if isinstance(x, dict))
+
+
 # -- requirements and score -------------------------------------------------------------------------
 
 def _credentials(db: str) -> list:
@@ -575,6 +664,36 @@ def get_source(db: str, source_id: int, conn=None) -> dict:
     return _public_source(r)
 
 
+def set_source_area(db: str, source_id: int, area: str, actor: str = "owner") -> dict:
+    """Change a bid site's area (where the agency is, e.g. "Cape Canaveral, FL 32920") and move its open bids that list
+    no worksite to that area now (a worksite the owner set is kept). Returns the site + bids_updated."""
+    get_source(db, source_id)
+    area = _s(area)
+    with transaction(db) as conn:
+        conn.execute("UPDATE crm_bid_sources SET area = ?, last_edited_by = ?, last_edited_at = ? WHERE source_id = ?",
+                     (area or None, actor, utcnow_iso(), int(source_id)))
+    site = agency_site(db, area)
+    s = get_settings(db)
+    with reading(db) as conn:
+        rows = [_decode(r) for r in conn.execute(
+            "SELECT * FROM crm_bids WHERE source_id = ? AND status IN ('found', 'reviewing') AND"
+            " COALESCE(location_from, '') <> 'owner' AND (location_from = 'agency' OR area_status = 'no_site')",
+            (int(source_id),))]
+    for b in rows:
+        vals = {k: site.get(k) for k in SITE_KEYS}
+        a = area_check(db, {**b, **vals, "sites": None}, s)
+        if site and a.get("area_reason"):
+            a["area_reason"] = AGENCY_WORDS + a["area_reason"]
+        fit, why = (score({**b, **vals, **a}, s) if a["area_status"] in ("inside", "unknown") else (None, None))
+        with transaction(db) as conn:
+            conn.execute("UPDATE crm_bids SET site_address = ?, site_city = ?, site_county = ?, site_state = ?,"
+                         " site_zip = ?, location_from = ?, area_status = ?, area_reason = ?, distance_miles = ?,"
+                         " site_lat = ?, site_lon = ?, fit_score = ?, fit_reason = ? WHERE bid_id = ?",
+                         (*vals.values(), "agency" if site else "bid", a["area_status"], a["area_reason"],
+                          a.get("distance_miles"), a.get("site_lat"), a.get("site_lon"), fit, why, b["bid_id"]))
+    return {**get_source(db, source_id), "bids_updated": len(rows)}
+
+
 def set_source_status(db: str, source_id: int, status: str, actor: str = "owner", read_method: str = "") -> dict:
     if status not in SOURCE_STATUSES:
         raise CRMError(f"status must be one of: {', '.join(SOURCE_STATUSES)}.")
@@ -628,11 +747,35 @@ def save_bid(db: str, source_id: Optional[int], raw: dict, settings: dict | None
         if f.get(k):
             f[k] = _s(f[k])[:25]
     reqs = screen_requirements(db, raw.get("requirements") or [])
+    if not _has_site(f, raw.get("sites")):                   # no worksite listed: where the agency is
+        site = {}
+        ac, ast = _s(raw.get("agency_city")), _s(raw.get("agency_state")).upper()[:2]
+        if ac or re.fullmatch(r"[A-Z]{2}", ast):
+            site = agency_site(db, ", ".join(x for x in (ac, ast) if x))
+        elif source_id:                                         # the site's area - only for the site's own agency
+            try:
+                src = get_source(db, source_id)
+            except CRMError:
+                src = {}
+            if src and (not f.get("agency") or same_agency(f.get("agency"), src.get("name"))):
+                site = agency_site(db, src.get("area"))
+        if site:
+            f.update(site)
+            f["location_from"] = "agency"
     area = area_check(db, {**f, "sites": raw.get("sites")}, s)
+    if f.get("location_from") == "agency" and area.get("area_reason"):
+        area["area_reason"] = AGENCY_WORDS + area["area_reason"]
     now = utcnow_iso()
     with transaction(db) as conn:
         old = conn.execute("SELECT * FROM crm_bids WHERE COALESCE(source_id, -1) = COALESCE(?, -1) AND external_ref = ?",
                            (source_id, ext)).fetchone()
+        cross = False
+        nref = _norm_ref(ext)
+        if old is None and nref:                                  # the same solicitation from another site or an email
+            for r in conn.execute("SELECT * FROM crm_bids WHERE COALESCE(source_id, -1) <> COALESCE(?, -1)", (source_id,)):
+                if _norm_ref(r["external_ref"]) == nref and same_agency(r["agency"], f.get("agency") or title):
+                    old, cross = r, True
+                    break
         if old is None:
             bid_id = conn.execute(
                 f"INSERT INTO crm_bids (source_id, external_ref, {', '.join(f)}, requirements, found_at, last_edited_by,"
@@ -643,19 +786,30 @@ def save_bid(db: str, source_id: Optional[int], raw: dict, settings: dict | None
             bid_id, new = old["bid_id"], False
             changed = bool((f.get("due_at") and f["due_at"] != old["due_at"]) or
                            (raw.get("addendum") and _s(raw.get("addendum")) not in _s(old["scope"])))
-            sets = ", ".join(f"{k} = ?" for k in f)
-            conn.execute(f"UPDATE crm_bids SET {sets}, requirements = ?, changed_at = CASE WHEN ? THEN ? ELSE"
+            if old["location_from"] == "owner":            # the owner fixed the worksite: keep it on every re-read
+                for k in (*SITE_KEYS, "location_from"):
+                    f.pop(k, None)
+                area = {}
+            req_json = json.dumps(reqs)
+            if cross:                                         # the other copy only fills what this bid doesn't have
+                f = {k: val for k, val in f.items() if old[k] in (None, "") and k != "prebid_mandatory"}
+                if any(_s(old[k]) for k in SITE_KEYS):
+                    for k in (*SITE_KEYS, "location_from"):
+                        f.pop(k, None)
+                    area = {}
+                if old["requirements"] not in (None, "", "[]"):
+                    req_json = old["requirements"]
+            sets = "".join(f"{k} = ?, " for k in f)
+            conn.execute(f"UPDATE crm_bids SET {sets}requirements = ?, changed_at = CASE WHEN ? THEN ? ELSE"
                          f" changed_at END, last_edited_by = ?, last_edited_at = ?, version = version + 1 WHERE bid_id = ?",
-                         (*f.values(), json.dumps(reqs), 1 if changed else 0, now, actor, now, bid_id))
-            if source_id is None and old["location_from"] == "owner":
-                area = {}                                   # the owner fixed the worksite: keep it
+                         (*f.values(), req_json, 1 if changed else 0, now, actor, now, bid_id))
         if area:
             conn.execute("UPDATE crm_bids SET area_status = ?, area_reason = ?, distance_miles = ?, site_lat = ?,"
                          " site_lon = ?, site_state = COALESCE(site_state, ?), site_county = COALESCE(site_county, ?)"
                          " WHERE bid_id = ?", (area["area_status"], area["area_reason"], area.get("distance_miles"),
                                                area.get("site_lat"), area.get("site_lon"), area.get("site_state"),
                                                area.get("site_county"), bid_id))
-        if source_id:
+        if source_id and not cross:
             conn.execute("UPDATE crm_bid_sources SET found_count = found_count + ? WHERE source_id = ?",
                          (1 if new else 0, source_id))
     b = get_bid(db, bid_id)
@@ -666,6 +820,62 @@ def save_bid(db: str, source_id: Optional[int], raw: dict, settings: dict | None
     with transaction(db) as conn:
         conn.execute("UPDATE crm_bids SET fit_score = ?, fit_reason = ? WHERE bid_id = ?", (fit, why, bid_id))
     return {"bid_id": bid_id, "new": new, "changed": changed, "area_status": b["area_status"], "fit_score": fit}
+
+
+def _bare(b: dict, docs: dict) -> bool:
+    """A bid nobody has done anything with: new, no documents, no lead / deal / estimate."""
+    return (b["status"] == "found" and not docs.get(b["bid_id"]) and not b.get("doc_status")
+            and not any(b.get(k) for k in ("lead_id", "deal_id", "estimate_id", "estimator_bid_id")))
+
+
+def merge_duplicates(db: str) -> int:
+    """Copies of one solicitation saved before 2026-12-15 (same number, same agency, different site): the copy nobody has
+    touched is removed - the one with documents, a status or an estimate stays. Returns how many were removed."""
+    try:
+        import crm_bid_docs
+        docs = crm_bid_docs.doc_counts(db)
+    except Exception:  # noqa: BLE001
+        docs = {}
+    with reading(db) as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM crm_bids ORDER BY bid_id")]
+    groups, drop = {}, []
+    for b in rows:
+        n = _norm_ref(b["external_ref"])
+        if not n:
+            continue
+        twin = next((k for k in groups.setdefault(n, []) if same_agency(k["agency"], b["agency"])), None)
+        if twin is None:
+            groups[n].append(b)
+        elif _bare(b, docs):
+            drop.append(b["bid_id"])
+        elif _bare(twin, docs):
+            drop.append(twin["bid_id"])
+            groups[n][groups[n].index(twin)] = b
+    if drop:
+        with transaction(db) as conn:
+            conn.executemany("DELETE FROM crm_bids WHERE bid_id = ?", [(i,) for i in drop])
+    return len(drop)
+
+
+def set_agency_location(db: str, bid_id: int, city: str, state: str, settings: dict | None = None) -> dict:
+    """Where a bid with no worksite is: its agency's city and state (the Bid Scout looked them up). Area and fit again."""
+    s = settings or get_settings(db)
+    b = get_bid(db, bid_id)
+    site = agency_site(db, ", ".join(x for x in (_s(city), _s(state).upper()[:2]) if x))
+    if not site or b.get("location_from") == "owner":
+        return b
+    vals = {k: site.get(k) for k in SITE_KEYS}
+    a = area_check(db, {**b, **vals, "sites": None}, s)
+    if a.get("area_reason"):
+        a["area_reason"] = AGENCY_WORDS + a["area_reason"]
+    fit, why = (score({**b, **vals, **a}, s) if a["area_status"] in ("inside", "unknown") else (None, None))
+    with transaction(db) as conn:
+        conn.execute("UPDATE crm_bids SET site_address = ?, site_city = ?, site_county = ?, site_state = ?, site_zip = ?,"
+                     " location_from = 'agency', area_status = ?, area_reason = ?, distance_miles = ?, site_lat = ?,"
+                     " site_lon = ?, fit_score = ?, fit_reason = ? WHERE bid_id = ?",
+                     (*vals.values(), a["area_status"], a["area_reason"], a.get("distance_miles"), a.get("site_lat"),
+                      a.get("site_lon"), fit, why, int(bid_id)))
+    return get_bid(db, bid_id)
 
 
 def recheck_area(db: str) -> int:
@@ -728,6 +938,34 @@ def set_status(db: str, bid_id: int, status: str, reason: str = "", remind_days:
                      " last_edited_by = ?, last_edited_at = ?, version = version + 1 WHERE bid_id = ?",
                      ("reviewing" if status == "remind" else status, _s(reason) or None, remind, actor, utcnow_iso(),
                       int(bid_id)))
+    return get_bid(db, bid_id)
+
+
+def remove_bid(db: str, bid_id: int, actor: str = "owner") -> dict:
+    """🗑 by hand: off every list, the status before kept for ↩ Put back. Deleted for good once it closes
+    (crm_bid_cleanup)."""
+    b = get_bid(db, bid_id)
+    if b["status"] == "removed":
+        return b
+    with transaction(db) as conn:
+        conn.execute("INSERT INTO crm_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                     (f"bid_removed_from:{int(bid_id)}", b["status"]))
+    return set_status(db, bid_id, "removed", actor=actor)
+
+
+def restore_bid(db: str, bid_id: int, actor: str = "owner") -> dict:
+    """↩ Put back: the status it had before it was removed (New when unknown)."""
+    b = get_bid(db, bid_id)
+    if b["status"] != "removed":
+        raise CRMError("Only a removed bid can be put back.")
+    key = f"bid_removed_from:{int(bid_id)}"
+    with transaction(db) as conn:
+        r = conn.execute("SELECT value FROM crm_meta WHERE key = ?", (key,)).fetchone()
+        conn.execute("DELETE FROM crm_meta WHERE key = ?", (key,))
+    prev = r["value"] if r and r["value"] in STATUSES and r["value"] != "removed" else "found"
+    with transaction(db) as conn:
+        conn.execute("UPDATE crm_bids SET status = ?, last_edited_by = ?, last_edited_at = ?, version = version + 1"
+                     " WHERE bid_id = ?", (prev, actor, utcnow_iso(), int(bid_id)))
     return get_bid(db, bid_id)
 
 
@@ -952,7 +1190,8 @@ def today_items(db: str) -> list:
                     "title": f"Set up your bid email - {email_sites} bid site{'s' if email_sites != 1 else ''} "
                              f"send{'' if email_sites != 1 else 's'} bids by email",
                     "due": today.isoformat(), "overdue": False,
-                    "note": "Use an address just for bid alerts and sign up on each site with it"})
+                    "note": "Use an address just for bid alerts and sign up on each site with it - set it up in "
+                            "AI-Prowler on the PC (Small Business tab > CRM settings > Scout bid email setup)"})
     if proposed:
         out.append({"type": "bid_sources", "id": 0, "label": "Bid Scout",
                     "title": f"Bid Scout found {proposed} bid site{'s' if proposed != 1 else ''} - review",

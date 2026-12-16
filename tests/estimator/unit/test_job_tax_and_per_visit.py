@@ -1,7 +1,7 @@
 """David's decisions A and B (2026-11-22) for Make it a job.
 
-A: the quote total already includes the Estimator's tax, so the job is No Sales Tax and its invoice equals the
-   accepted quote (the invoice used to add tax again).
+A: the invoice equals the accepted quote (it used to add tax again). Since 2026-12-16 the job carries the price
+   before tax plus the quote's exact Sales Tax ($), so the invoice shows the tax; a quote with no tax is No Sales Tax.
 B: a monthly-priced repeating quote (pool, landscaping maintenance) becomes a job billed per visit (month / visits),
    and its one-time work becomes a job of its own, so a weekly job isn't billed the whole month every week.
 """
@@ -31,12 +31,23 @@ def _cents(text):
     return round(float(str(text).replace("$", "").replace(",", "")) * 100)
 
 
+def _billed(job):
+    """What the job's invoice comes to: the price before tax plus the quote's own sales tax (none when No Sales Tax)."""
+    return _cents(job["Quote Amount ($)"]) + (0 if job["No Sales Tax"] else _cents(job.get("Sales Tax ($)", 0)))
+
+
 def test_A_job_is_no_sales_tax_at_the_quote_total(db, fake_host):  # JTV-A01
+    # 2026-12-16 (David: "is the tax charged reflected in the jobs app"): the job carries the price before tax and the
+    # quote's exact sales tax, so the invoice shows the tax and still equals what the customer accepted.
     e, b = _won(db, "house_cleaning", {"bedrooms": 3, "bathrooms": 2, "sqft": 1800}, "Al")
     bids.convert_to_job(db, CTX, b["id"], confirm=True)
     job = fake_host.named("create_job")[0]["updates"]
-    assert job["No Sales Tax"] == 1
-    assert _cents(job["Quote Amount ($)"]) == b["total_cents"]
+    tax = bids._load(db, CTX, b["id"])["snapshot"]["totals"]["tax_cents"]
+    assert job["No Sales Tax"] == (0 if tax else 1)
+    assert _cents(job["Quote Amount ($)"]) == b["total_cents"] - tax
+    assert _billed(job) == b["total_cents"]
+    if tax:
+        assert _cents(job["Sales Tax ($)"]) == tax
 
 
 def test_B_weekly_pool_job_is_billed_per_visit(db, fake_host):  # JTV-B01
@@ -45,8 +56,8 @@ def test_B_weekly_pool_job_is_billed_per_visit(db, fake_host):  # JTV-B01
     jobs = fake_host.named("create_job")
     assert len(jobs) == 1                                             # no one-time work, no second job
     job = jobs[0]["updates"]
-    assert job["Recurrence"] == "Weekly" and job["No Sales Tax"] == 1
-    assert _cents(job["Quote Amount ($)"]) == round(b["total_cents"] / 4)
+    assert job["Recurrence"] == "Weekly"
+    assert abs(_billed(job) - round(b["total_cents"] / 4)) <= 1
     assert "a month / 4 visits" in job["Service Details / Notes"]
     assert out["per_visit"]["visits_a_month"] == 4 and out["per_visit"]["one_time_job_id"] is None
 
@@ -60,10 +71,9 @@ def test_B_one_time_work_gets_its_own_job(db, fake_host):  # JTV-B02
     repeat = next(j for j in jobs if j.get("Recurrence") == "Biweekly")
     assert once["Service Details / Notes"].startswith("One-time work from Estimator quote")
     assert "cleanup" in once["Service Details / Notes"].lower() and "acid wash" in once["Service Details / Notes"].lower()
-    assert once["No Sales Tax"] == 1
-    # the month's work plus the one-time work is the whole quote (per-visit rounding within a cent a visit)
-    month = _cents(repeat["Quote Amount ($)"]) * 2
-    assert abs(month + _cents(once["Quote Amount ($)"]) - b["total_cents"]) <= 2
+    # the month's work plus the one-time work is the whole quote, tax included (per-visit rounding within a cent a visit)
+    month = _billed(repeat) * 2
+    assert abs(month + _billed(once) - b["total_cents"]) <= 3
     assert out["created"]["once_job_id"] == out["per_visit"]["one_time_job_id"]
 
 
@@ -72,7 +82,7 @@ def test_B_per_visit_modules_keep_the_quote_price(db, fake_host):  # JTV-B03
     e, b = _won(db, "house_cleaning", {"bedrooms": 2, "bathrooms": 1, "sqft": 1000, "frequency": "weekly"}, "Kim")
     out = bids.convert_to_job(db, CTX, b["id"], confirm=True)
     job = fake_host.named("create_job")[0]["updates"]
-    assert job["Recurrence"] == "Weekly" and _cents(job["Quote Amount ($)"]) == b["total_cents"]
+    assert job["Recurrence"] == "Weekly" and _billed(job) == b["total_cents"]
     assert "per_visit" not in out
 
 

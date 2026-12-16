@@ -37,7 +37,9 @@ SCREENS = (
      "status": "ready", "sprint": 7,
      "tools": ["takeoff_propose", "takeoff_list", "takeoff_detail", "takeoff_confirm", "takeoff_edit",
                "takeoff_delete", "takeoff_manual", "takeoff_suggest_change", "plan_get_objects"]},
-    {"id": "reviews", "label": "Reviews", "icon": "✅", "roles": ALL,
+    # 2026-12-16 (Vicki: "the name review is misleading, and it means review the plans symbols"): renamed; the id
+    # stays "reviews" so links, roles and tours keep working.
+    {"id": "reviews", "label": "Plan symbol check", "icon": "✅", "roles": ALL,
      "status": "ready", "sprint": 11,
      "tools": ["review_highlight", "symbol_detections_list", "symbol_detection_review", "symbol_find_similar",
                "review_start", "review_save", "review_approve", "review_history"]},

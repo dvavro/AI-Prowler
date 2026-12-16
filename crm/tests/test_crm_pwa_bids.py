@@ -422,7 +422,7 @@ def test_busy_bar_shows_what_the_scout_is_doing(db, monkeypatch):
         crm_bids.add_source(db, n, f"https://{n.split()[0].lower()}.example/bids", status="approved")
     seen = []
 
-    def read_page(src):
+    def read_page(src, **_kw):
         seen.append(crm_bid_scout.progress(db))
         seen.append(call("bid_scout")["data"]["scout"])
         return [], 0.0
@@ -458,5 +458,64 @@ def test_screens_are_in_the_jobs_page_and_the_crm_page():
                        "function _crmTradesCard(", "_crmTradesCard(tr)", "crm-trades-change", "function crmTradesSheet(",
                        "crmApi('trades_save'", "crm-trades-own", "crg-area-trades", "crg-area-trades-change",
                        "if (['bid', 'bid_due', 'bid_manual', 'bid_mailbox', 'bid_signup'].indexOf(it.type) >= 0) return _crmItemBid(it);",
-                       "function crgSignupSheet(", "_crgDo('bid_site_signup'", "crg-site-signup"):
+                       "function crgSignupSheet(", "_crgDo('bid_site_signup'", "crg-site-signup",
+                       # 2026-12-15 (David): a busy sign for anything that takes time; the Bid documents step line
+                       "var _CRM_BUSY_WORDS = {", "function crmBusyShow(", "function crmBusyHide(", "crm-busy",
+                       "if (!_crmBusyN) crmBusyHide();", "function _crgDocBusy(", "crg-bid-doc-busy",
+                       "_crgDocBusy('Uploading ' + f.name", "The AI is reading",
+                       # 2026-12-15 (David): status marks on each bid row; Interested on the bid sheet
+                       "function _crgDocChip(", "function _crgBidChips(", "crg-bid-chip", "📄 Docs uploaded (",
+                       "✅ Analyzed", "crg-bid-interested", "reviewing: '⭐ Interested'", "no_bid: '🚫 Not interested'"):
             assert needle in text, (page, needle)
+
+
+def test_bid_rows_carry_document_marks(db):
+    """2026-12-15 (David): the list shows Docs uploaded / Analyzed next to New / Interested / Not interested."""
+    import crm_bid_docs
+    b1, b2 = _bid(db, "ITB-1"), _bid(db, "ITB-2")
+    crm_bid_docs.add_document(db, b1, "scope.txt", b"Exterior window cleaning of City Hall, twice a year.")
+    rows = {r["bid_id"]: r for r in call("bids", status="all")["data"]["bids"]}
+    assert rows[b1]["doc_count"] == 1 and rows[b2]["doc_count"] == 0
+    assert rows[b1]["doc_match"] == "" and rows[b1]["doc_status"] in (None, "")
+    with __import__("sqlite3").connect(db) as con:
+        con.execute("UPDATE crm_bids SET doc_status = 'read', doc_review = ? WHERE bid_id = ?",
+                    ('{"trade_match": "strong", "docs": ["scope.txt"]}', b1))
+    rows = {r["bid_id"]: r for r in call("bids", status="all")["data"]["bids"]}
+    assert rows[b1]["doc_status"] == "read" and rows[b1]["doc_match"] == "strong"
+    out = call("bid_status", bid_id=b2, status="reviewing")["data"]
+    assert out["message"] == "Marked interested." and out["bid"]["status"] == "reviewing"
+    assert call("bid_status", bid_id=b2, status="no_bid", reason="too far")["data"]["message"] == "Marked not interested."
+
+
+def test_unchanged_pages_are_not_read_again(db, monkeypatch):
+    """2026-12-15 (David: "skip unchanged page to cut daily search cost")."""
+    import datetime
+    import crm_bid_scout
+    from compliance import ai, web
+    monkeypatch.setattr(ai, "ready", lambda: (True, ""))
+    src = crm_bids.add_source(db, "City of DeLand", "https://deland.example/bids", status="approved")
+    page = {"text": "Bid ITB-1 City Hall window cleaning due 2027-01-20"}
+    monkeypatch.setattr(web, "FETCH_TEXT", lambda url: (page["text"], ""))
+    asked = []
+
+    def ask(agent, system, user, **kw):
+        asked.append(user)
+        return {"bids": [{"title": "City Hall window cleaning", "external_ref": "ITB-1", "due_at": "2027-01-20"}]}, {"cost": 0.02}
+    monkeypatch.setattr(ai, "ask_json", ask)
+    monkeypatch.setattr(crm_bid_scout, "locate_agencies", lambda db, s: {"located": 0, "cost": 0.0})
+    first = crm_bid_scout.search(db)
+    assert len(asked) == 1 and first["bids_found"] == 1 and "unchanged" not in first["note"]
+    again = crm_bid_scout.search(db)                                            # same page: no AI
+    assert len(asked) == 1 and again["ai_cost"] == 0 and "1 page(s) unchanged since last read - skipped" in again["note"]
+    assert crm_bid_scout.search(db, source_ids=[src["source_id"]])["ai_cost"] > 0   # run for that one site: read anyway
+    page["text"] = "Bid ITB-1 City Hall window cleaning due 2027-01-20. Addendum 1 posted."
+    crm_bid_scout.search(db)                                                    # the page changed: read
+    assert len(asked) == 3
+    old = (datetime.date.today() - datetime.timedelta(days=crm_bid_scout.PAGE_RECHECK_DAYS)).isoformat()
+    seen = crm_bid_scout._page_seen(db, src["source_id"])
+    crm_bid_scout._page_mark(db, src["source_id"], seen["fp"])
+    with __import__("sqlite3").connect(db) as con:                              # a week old: read again
+        con.execute("UPDATE crm_meta SET value = ? WHERE key = ?",
+                    ('{"fp": "%s", "at": "%s"}' % (seen["fp"], old), f"bid_scout:page:{src['source_id']}"))
+    crm_bid_scout.search(db)
+    assert len(asked) == 4

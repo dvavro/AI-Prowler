@@ -33,6 +33,19 @@ questions:
      help: "Erosion control fence around the disturbed area."}
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Grading, land-disturbance or site permit. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: excavator or skid steer"
+    type: choice
+    default: own
+    help: "The digging machine itself (moving it to the site is its own line). About 60 cu yd, 8,000 sq ft of grading or 400 ft of trench a day."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: operated, label: "Hired with an operator", factor: "3"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 lines:
   - {id: mobilize, description: "Move the machine to the site and back", kind: equipment, unit: ea, quantity: "1",
@@ -59,3 +72,7 @@ lines:
   - {id: permit, description: "Grading / site permit", kind: other, unit: ea, quantity: "1", price_key: ex_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ex_inspect_ea,
      when: "inspections > 0"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Excavator or skid steer - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((cut_cy + rock_cy * 3 + fill_cy) / 60 + grade_sqft / 8000 + clear_sqft / 10000 + trench_lf / 400), 1)", price_key: ex_equip_own_day, when: "equipment == 1 and (cut_cy > 0 or rock_cy > 0 or fill_cy > 0 or grade_sqft > 0 or clear_sqft > 0 or trench_lf > 0)"}
+  - {id: equip_rent, description: "Excavator or skid steer rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((cut_cy + rock_cy * 3 + fill_cy) / 60 + grade_sqft / 8000 + clear_sqft / 10000 + trench_lf / 400), 1)", price_key: ex_equip_rent_day, when: "equipment == 2 and (cut_cy > 0 or rock_cy > 0 or fill_cy > 0 or grade_sqft > 0 or clear_sqft > 0 or trench_lf > 0)"}
+  - {id: equip_operated, description: "Excavator or skid steer with operator (hired)", kind: sub, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil((cut_cy + rock_cy * 3 + fill_cy) / 60 + grade_sqft / 8000 + clear_sqft / 10000 + trench_lf / 400), 1)", price_key: ex_equip_operated_day, when: "equipment == 3 and (cut_cy > 0 or rock_cy > 0 or fill_cy > 0 or grade_sqft > 0 or clear_sqft > 0 or trench_lf > 0)"}

@@ -383,6 +383,9 @@ function linePrice(ln) { return ln.calc && ln.calc.price ? ln.calc.price : null;
 function markupNote(p) {
   const parts = ["cost " + money(p.cost_cents || 0)];
   if (p.burden_cents) parts.push("incl. labor burden " + money(p.burden_cents));
+  // 2026-12-16 (Vicki): the sales tax the contractor pays on its materials is inside the cost - say so, so the
+  // markups can be seen to cover it (pricing/stack.py: overhead and profit are figured on cost incl. this tax)
+  if (p.contractor_tax_cents) parts.push("incl. sales tax you pay " + money(p.contractor_tax_cents));
   if (p.overhead_cents) parts.push("+ overhead " + money(p.overhead_cents));
   if (p.profit_cents) parts.push("+ profit " + money(p.profit_cents));
   if (p.tax_cents) parts.push("+ tax " + money(p.tax_cents));
@@ -407,7 +410,10 @@ function totalsCard(d, links) {
   if (see) {
     rows.push(el("tr", { class: "muted" }, el("th", {}, "Of which: overhead"), el("td", {}, ""), el("td", { class: "money" }, money(t.overhead_cents || 0))));
     rows.push(el("tr", { class: "muted" }, el("th", {}, "Of which: profit"), el("td", {}, ""), el("td", { class: "money" }, money(t.profit_cents || 0))));
-    rows.push(el("tr", { class: "muted" }, el("th", {}, "Of which: tax"), el("td", {}, ""), el("td", { class: "money" }, money(t.tax_cents || 0))));
+    rows.push(el("tr", { class: "muted" }, el("th", {}, "Of which: sales tax charged to the customer"), el("td", {}, ""), el("td", { class: "money" }, money(t.tax_cents || 0))));
+    if (t.contractor_tax_cents) rows.push(el("tr", { class: "muted", id: "totals-contractor-tax" },
+      el("th", {}, "Sales tax you pay on materials (in the cost above, marked up)"),
+      el("td", { class: "money" }, money(t.contractor_tax_cents)), el("td", {}, "")));
   }
   if (t.minimum_charge_adjustment_cents) rows.push(row("Minimum charge adjustment", null, t.minimum_charge_adjustment_cents));
   if (t.rounding_adjustment_cents) rows.push(row("Rounding", null, t.rounding_adjustment_cents));
@@ -415,7 +421,22 @@ function totalsCard(d, links) {
   return el("div", { class: "card section", id: "estimate-totals" }, el("h3", {}, "Estimate total"),
     el("table", { class: "list totals" },
       el("thead", {}, el("tr", {}, el("th", {}, "Trade / section"), see ? el("th", {}, "Cost") : null, el("th", {}, "Price (with markups)"))),
-      el("tbody", {}, rows)));
+      el("tbody", {}, rows)), taxNotes(t, see));
+}
+
+// Why the sales tax is what it is, per trade (2026-12-16, David: "when charging tax note why in the estimate"). Written
+// by the tax guide when the estimate was priced (estimating/tax_guide.py). People who see margins get the full note
+// (the tax paid on materials, the rule); others get the customer's line. Recalculate looks up anything missing.
+function taxNotes(t, see) {
+  const notes = t.tax_notes || [];
+  if (!notes.length) return null;
+  return el("div", { class: "note" + (t.tax_pending ? " warn" : ""), id: "estimate-tax-notes" },
+    el("strong", {}, "🧾 Sales tax" + (t.tax_zip ? " (job site zip " + t.tax_zip + ")" : "")),
+    el("ul", {}, notes.map(n => el("li", { "data-tax-trade": n.trade, class: n.pending ? "warn" : "" },
+      see ? n.text : (n.customer_text || n.text),
+      see && n.sources && n.sources.length ? el("span", { class: "muted small" }, " Sources: ",
+        ...n.sources.slice(0, 3).flatMap((x, i) => [i ? ", " : "", el("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title)])) : null))),
+    t.tax_pending ? el("p", { class: "muted small" }, "Press Recalculate to have the tax agent look up what's missing.") : null);
 }
 
 // What changed since the estimate was last approved (it was reopened): only these need checking again.
@@ -791,6 +812,11 @@ function taxReviewCard(d, msg) {
     box.append(el("p", { class: "muted", id: "tax-jurisdiction" },
       place + (j.verified === false ? " (unverified — the zip lookup was unreachable)" : ""),
       " · reviewed " + when(review.created_at)));
+    // 2026-12-16: a review made before the estimate was last priced (e.g. before the tax guide) is out of date
+    if (review.outdated) box.append(el("p", { class: "note warn", id: "tax-review-outdated" },
+      "⚠️ This review is older than the estimate's current prices" +
+      (est.totals && est.totals.tax_notes ? " and the tax guide's rates" : "") +
+      " — its numbers may not match. Press Run the review again."));
     // The building type the review used, and why - estimates carry no such flag, so the review must say.
     box.append(el("p", { class: "muted", id: "tax-building-type" },
       "Building type: " + words(review.building_type || "") + " — " + (review.assumption || "")));

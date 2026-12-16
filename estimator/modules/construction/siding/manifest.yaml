@@ -65,6 +65,18 @@ questions:
   - {id: remove_old, label: "Remove the old siding?", type: boolean, default: true, help: "Tear off and haul away the old siding first."}
   - {id: permit, label: "Pull a permit?", type: boolean, default: false, more: true, help: "Siding replacement often needs a permit. Adds the permit fee."}
   - {id: inspections, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, more: true, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Scaffolding or lift"
+    type: choice
+    default: none
+    help: "For second stories and high walls. About 600 sq ft of wall a day."
+    choices:
+      - {value: none, label: "Not needed", factor: "0"}
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 scenarios:
   - {id: good, label: "Good: vinyl", answers: {material: vinyl}}
@@ -109,3 +121,7 @@ lines:
      when: "eave_lf > 0"}
   - {id: permit, description: "Permit", kind: other, unit: ea, quantity: "1", price_key: sd_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: sd_inspect_ea, when: "inspections > 0"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Scaffolding or lift - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(wall_sqft / 600), 1)", price_key: sd_equip_own_day, when: "equipment == 1 and (wall_sqft > 0)"}
+  - {id: equip_rent, description: "Scaffolding or lift rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(wall_sqft / 600), 1)", price_key: sd_equip_rent_day, when: "equipment == 2 and (wall_sqft > 0)"}
+  - {id: equip_delivery, description: "Scaffolding or lift rental - delivery and pickup", kind: equipment, unit: ea, quantity: "1", price_key: sd_equip_delivery_ea, when: "equipment == 2 and (wall_sqft > 0)"}

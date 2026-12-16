@@ -7,13 +7,15 @@ from estimator.modules import get_registry
 from estimator.modules.registry import ManifestError, load_module
 
 # questions in view (not folded, not show_if) of all plain (non-list) questions, per module, as approved
+# 2026-12-16: + the Equipment question (in view; flooring's and masonry's only for a coating / high walls)
+# and Equipment days (More options) on 13 trades
 IN_VIEW = {
-    "asphalt": (7, 9), "car_detailing": (5, 14), "carpet_cleaning": (10, 10), "concrete": (8, 19), "demolition": (11, 13),
-    "drywall": (7, 9), "electrical": (15, 72), "excavation": (8, 10), "fencing": (6, 9), "flooring": (5, 15),
+    "asphalt": (8, 11), "car_detailing": (5, 14), "carpet_cleaning": (10, 10), "concrete": (9, 21), "demolition": (12, 15),
+    "drywall": (8, 11), "electrical": (15, 72), "excavation": (9, 12), "fencing": (7, 11), "flooring": (5, 17),
     "framing": (7, 12), "garage_doors": (7, 15), "generic_service": (5, 5), "hvac": (6, 15), "house_cleaning": (7, 17),
-    "insulation": (9, 11), "junk_removal": (5, 14), "landscaping": (9, 16), "landscaping_maintenance": (7, 19),
-    "masonry": (7, 9), "painting": (8, 10), "pest_control": (11, 11), "plumbing": (7, 15), "pool_service": (6, 13),
-    "pressure_washing": (7, 15), "roofing": (8, 12), "siding": (7, 13), "steel": (9, 11), "window_cleaning": (6, 6),
+    "insulation": (9, 11), "junk_removal": (5, 14), "landscaping": (10, 18), "landscaping_maintenance": (7, 19),
+    "masonry": (7, 10), "painting": (9, 12), "pest_control": (11, 11), "plumbing": (7, 15), "pool_service": (6, 13),
+    "pressure_washing": (7, 15), "roofing": (9, 14), "siding": (8, 15), "steel": (10, 12), "window_cleaning": (6, 6),
     "windows_doors": (11, 13),
 }
 

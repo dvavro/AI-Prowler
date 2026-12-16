@@ -97,7 +97,7 @@ def test_more_options_flag(db):  # T5
     from estimator.modules.registry import ManifestError, _parse_question as _question
     sd = {q.id: q for q in get_registry().get("siding").questions}
     assert {k for k, q in sd.items() if q.more} == {"outside_corners", "inside_corners", "soffit_depth", "house_wrap",
-                                                    "permit", "inspections"}
+                                                    "permit", "inspections", "equip_days"}
     assert sd["permit"].as_dict()["more"] is True and "more" not in sd["wall_sqft"].as_dict()
     import pytest
     with pytest.raises(ManifestError, match="required question"):

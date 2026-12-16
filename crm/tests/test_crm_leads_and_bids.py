@@ -279,12 +279,15 @@ def test_bid_scout_build_and_search_with_fake_ai(db, monkeypatch, tmp_path):
                              "read_method": "page", "why": "county buildings"},
                             {"name": "SAM.gov", "level": "federal", "url": "https://sam.gov", "read_method": "api"},
                             {"name": "bad", "url": "not a url"}]},
+               {"buyers": []},                                   # 2026-12-14: the sign-up platforms' search
                {"bids": [{"title": "Ocean Center window cleaning", "external_ref": "26-B-1", "due_at": day(30),
                           "site_zip": "32720", "scope": "window cleaning"}]}]
     monkeypatch.setattr(ai, "ASK", lambda s, u, w: (json.dumps(answers.pop(0)), {"input": 10, "output": 5}, "m"))
     monkeypatch.setattr(ai, "RUN_DB", str(tmp_path / "agent.db"))
     monkeypatch.setattr(web, "FETCH_TEXT", lambda url: ("Bid 26-B-1 Ocean Center window cleaning due ...", ""))
-    assert "proposed 2 new bid site" in tool("crm_bid_scout_run")(step="build_sources")
+    assert "proposed 3 new bid site" in tool("crm_bid_scout_run")(step="build_sources")   # + MyFloridaMarketPlace
+    assert any(s["name"].startswith("MyFloridaMarketPlace") and s["read_method"] == "email_alert"
+               for s in crm_bids.list_sources(db, status="proposed"))
     assert "Checked 0 site" in tool("crm_bid_scout_run")(step="search")         # nothing approved yet
     srcs = crm_bids.list_sources(db, status="proposed")
     vol = next(s for s in srcs if "volusia" in s["url"])

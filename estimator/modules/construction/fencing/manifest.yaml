@@ -46,6 +46,18 @@ questions:
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Many cities require a permit for fences or walls, especially taller ones. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
   - {id: survey, more: true, label: "Survey needed?", type: boolean, default: false, help: "A licensed surveyor locates the lines and stakes the work."}
+  # 2026-12-16 (Vicki): equipment - own it, rent it or hire it with an operator; the rental's sales tax
+  # goes into the cost (pricing/stack.py, the tax guide).
+  - id: equipment
+    label: "Equipment: post-hole auger"
+    type: choice
+    default: own
+    help: "The auger for the post holes. About 250 ft of fence a day."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: equip_days, more: true, label: "Equipment days", type: number, unit: day, default: 0, min: 0, max: 365, help: "Leave 0 and the days are figured from the job size; type a number to use your own."}
 
 scenarios:
   - {id: good, label: "Good: wood privacy", answers: {material: wood}}
@@ -89,3 +101,6 @@ lines:
      when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: fn_inspect_ea, when: "inspections > 0"}
   - {id: survey, description: "Boundary survey and line stakes (subcontract)", kind: sub, unit: ea, quantity: "1", price_key: fn_survey_ea, when: "survey"}
+  # 2026-12-16: equipment (the Equipment question)
+  - {id: equip_own, description: "Post-hole auger - your own (wear, blades, fuel)", kind: other, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(length_lf / 250), 1)", price_key: fn_equip_own_day, when: "equipment == 1 and (material != 4 and length_lf > 0)"}
+  - {id: equip_rent, description: "Post-hole auger rental", kind: equipment, unit: day, quantity: "equip_days if equip_days > 0 else max(ceil(length_lf / 250), 1)", price_key: fn_equip_rent_day, when: "equipment == 2 and (material != 4 and length_lf > 0)"}

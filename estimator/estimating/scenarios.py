@@ -61,14 +61,15 @@ def _pick_section(est: dict, reg, module_id: str | None, custom: bool):
                        estimate_id=est["id"])
 
 
-def _other_items(est: dict, module_id: str) -> list:
+def _other_items(est: dict, module_id: str, registry=None) -> list:
     items = []
     for sec in est["sections"]:
         if sec["module_id"] == module_id:
             continue
+        cat = service.trade_category(sec["module_id"], registry)
         for ln in sec["lines"]:
             items.append(LineInput(ln["kind"], Decimal(ln["quantity"]), ln["unit"], int(ln["unit_cost_cents"]),
-                                   Decimal(ln["waste_pct"]), ln["description"], str(ln["id"])))
+                                   Decimal(ln["waste_pct"]), ln["description"], str(ln["id"]), cat))
     return items
 
 
@@ -88,7 +89,7 @@ def price_options(conn, ctx: RequestContext, estimate_id: int, module_id: str | 
         raise InvalidInput(f"answer the {mod.name} questions first", module_id=mod.id)
     markups, settings = service.company_markups(conn, ctx.company_id)
     minimum = service._estimate_minimum(conn, est["id"], settings["minimum_charge_cents"], reg)
-    others = _other_items(est, mod.id)
+    others = _other_items(est, mod.id, reg)
     current = int((est["totals"] or {}).get("total_cents", 0))
     priced = []
     for o in opts:

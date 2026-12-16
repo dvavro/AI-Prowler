@@ -150,6 +150,7 @@ JOBS_HEADER_MAP = {
     "Receipt Sent Date": "receipt_sent_date",
     "Payment Status": "payment_status",
     "No Sales Tax": "no_sales_tax",  # 1 = tax-exempt job: invoices compute $0 tax (2026-10-08)
+    "Sales Tax ($)": "sales_tax_amount",  # the exact tax on an Estimator quote; invoices use it (2026-12-16)
     "Schedule Type (Hard/Soft)": "schedule_type",
     "Schedule Type": "schedule_type",
     # Mileage/routing follow-up (2026-09-20): the customer's actually-
@@ -3908,7 +3909,17 @@ def db_create_invoice(db_path: str, job_identifier: str, actor: str,
         subtotal = round(quote_amount, 2)
         discount_amt = round(discount, 2)
         taxable = round(subtotal - discount_amt, 2)
-        tax_amt = 0.0 if _no_sales_tax else round(taxable * float(tax_rate), 2)
+        # 2026-12-16: a job from an Estimator quote carries the exact sales tax the customer accepted
+        # (jobs.sales_tax_amount - the tax guide's rate for the job site, on the taxed items only). It's used as is,
+        # scaled down in proportion to any discount, instead of Settings' one rate times the whole price.
+        _fixed_tax = job["sales_tax_amount"] if "sales_tax_amount" in job.keys() else None
+        if _no_sales_tax:
+            tax_amt = 0.0
+        elif _fixed_tax is not None and str(_fixed_tax).strip() != "":
+            _ft = max(0.0, float(_fixed_tax))
+            tax_amt = round(_ft * (taxable / subtotal), 2) if subtotal > 0 else 0.0
+        else:
+            tax_amt = round(taxable * float(tax_rate), 2)
         total_due = round(taxable + tax_amt, 2)
 
         today = _dt.date.today()
@@ -3953,7 +3964,7 @@ def db_create_invoice(db_path: str, job_identifier: str, actor: str,
         f"   Customer:    {job['customer_name'] or '(none on file)'}",
         f"   Subtotal:    ${subtotal:,.2f}",
         f"   Discount:    ${discount_amt:,.2f}",
-          f"   Tax ({'exempt' if _no_sales_tax else f'{tax_rate * 100:g}%'}):    ${tax_amt:,.2f}",
+          f"   Tax ({'exempt' if _no_sales_tax else 'from the quote' if _fixed_tax not in (None, '') else f'{tax_rate * 100:g}%'}):    ${tax_amt:,.2f}",
         f"   TOTAL DUE:   ${total_due:,.2f}",
         f"   Due:         {due_date.isoformat()} (Net {due_days})",
     ]
@@ -4171,6 +4182,7 @@ def db_schedule_next_recurring_job(db_path: str, job_identifier: str, actor: str
     }
     for header, column in (("Quote Amount ($)", "quote_amount"),
                            ("No Sales Tax", "no_sales_tax"),
+                           ("Sales Tax ($)", "sales_tax_amount"),
                            ("Est. Duration Unit", "est_duration_unit"),
                            ("Recurrence", "recurrence")):
         value = _col(column)

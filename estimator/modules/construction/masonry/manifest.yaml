@@ -47,6 +47,16 @@ questions:
      help: "Remove and haul away what's on the wall now before the new veneer goes on."}
   - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "New walls and veneer over a house usually need a permit. Adds the permit fee."}
   - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 20, help: "Inspection or re-inspection fees not already in the permit."}
+  # 2026-12-16 (Vicki): scaffolding - rented (the rental's sales tax goes into the cost) or your own
+  - id: equipment
+    label: "Scaffolding (walls over 6 ft)"
+    type: choice
+    default: rent
+    show_if: {height: [high]}
+    help: "Rent: the rental company's price per sq ft of wall (Florida taxes the rental - it goes into your cost). Own: a smaller charge for wear and moving it."
+    choices:
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: own, label: "I own it", factor: "1"}
 
 scenarios:
   - {id: good, label: "Good: brick veneer", answers: {material: brick}}
@@ -93,8 +103,10 @@ lines:
   # all
   - {id: lintels, description: "Steel lintels over openings", kind: material, unit: ea, quantity: "openings",
      price_key: ms_lintel_ea, when: "openings > 0 and material <= 2"}
-  - {id: scaffold, description: "Scaffolding", kind: equipment, unit: sqft, quantity: "wall_sqft",
-     price_key: ms_scaffold_sqft, when: "height == 1"}
+  - {id: scaffold, description: "Scaffolding rental", kind: equipment, unit: sqft, quantity: "wall_sqft",
+     price_key: ms_scaffold_sqft, when: "height == 1 and equipment == 2"}
+  - {id: scaffold_own, description: "Scaffolding - your own (wear, moving it)", kind: other, unit: sqft,
+     quantity: "wall_sqft", price_key: ms_scaffold_own_sqft, when: "height == 1 and equipment == 1"}
   - {id: permit, description: "Masonry permit", kind: other, unit: ea, quantity: "1", price_key: ms_permit_ea, when: "permit"}
   - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections", price_key: ms_inspect_ea,
      when: "inspections > 0"}

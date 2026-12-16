@@ -11,3 +11,6 @@ ex_trench_lf,Trench dug and backfilled per linear ft (sample),labor,lf,8.00
 ex_silt_lf,Silt fence installed per linear ft (sample),material,lf,5.00
 ex_permit_ea,Grading or site permit (sample),other,ea,250.00
 ex_inspect_ea,Site inspection fee (sample),other,ea,100.00
+ex_equip_own_day,"Excavator or skid steer you own per day - wear, blades, fuel (sample)",other,day,225.00
+ex_equip_rent_day,Excavator or skid steer rental per day (sample),equipment,day,450.00
+ex_equip_operated_day,Excavator or skid steer with operator per day (sample),sub,day,1200.00

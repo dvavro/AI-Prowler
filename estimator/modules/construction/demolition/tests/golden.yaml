@@ -15,3 +15,18 @@
   # debris 200 x 0.15 = 30 cu yd -> 2 dumpsters
   expected_lines: {hazard_test: 45000, structure: 120000, dumpsters: 110000, permit: 20000}
   expected_total_cents: 295000
+- name: "Break out a 600 sq ft concrete patio - equipment: own"
+  # 2026-12-16: the same job with the Equipment answer 'own'
+  answers: {"concrete_sqft": 600, "equipment": "own"}
+  expected_lines: {concrete: 180000, concrete_haul: 60000, equip_own: 20000}
+  expected_total_cents: 260000
+- name: "Break out a 600 sq ft concrete patio - equipment: rent"
+  # 2026-12-16: the same job with the Equipment answer 'rent'
+  answers: {"concrete_sqft": 600, "equipment": "rent"}
+  expected_lines: {concrete: 180000, concrete_haul: 60000, equip_rent: 42500, equip_delivery: 15000}
+  expected_total_cents: 297500
+- name: "Break out a 600 sq ft concrete patio - equipment: operated"
+  # 2026-12-16: the same job with the Equipment answer 'operated'
+  answers: {"concrete_sqft": 600, "equipment": "operated"}
+  expected_lines: {concrete: 180000, concrete_haul: 60000, equip_operated: 110000}
+  expected_total_cents: 350000

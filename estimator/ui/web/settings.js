@@ -72,14 +72,90 @@ function settingsCompany(s) {
     el("p", { class: "muted small" }, "Setup: " + s.setup.done + " of " + s.setup.total + " steps done.")];
 }
 
+// The tax guide (2026-12-16): every zip the tax agent has looked up, its rate and who pays per trade, why, the sources
+// it read, and "Look it up again" (rates change each January; a rule from last year is marked).
+function taxGuideCard(s) {
+  const modName = new Map((s.modules || []).map(m => [m.id, m.name]));
+  const box = el("div", { id: "set-tax-guide-body" }, el("p", { class: "muted" }, "Loading the tax guide…"));
+  const card = el("div", { class: "card section", id: "set-tax-guide" }, el("h3", {}, "🧾 Tax guide (looked up by the tax agent)"),
+    el("p", { class: "muted" }, "Cached per zip code and trade until next January 1st. A job in a new zip is looked up when you press Price it."), box);
+  const pct = r => (Number(r) * 100).toFixed(3).replace(/\.?0+$/, "") + "%";
+  const WHO = { contractor: "You pay it on materials (in your price)", customer: "Charged to the customer", none: "No sales tax" };
+  async function lookAgain(zip, btn) {
+    btn.disabled = true; btn.textContent = "Looking it up… (about a minute)";
+    try { await api("POST", "/settings/tax-guide/lookup", { zip }); toast("Tax rules for " + zip + " looked up."); draw(); }
+    catch (e) { btn.disabled = false; btn.textContent = "Look it up again"; box.prepend(errorBox(e)); }
+  }
+  async function draw() {
+    try {
+      const g = await api("GET", "/settings/tax-guide");
+      if (!g.zips.length) {
+        const b = el("button", { type: "button", id: "set-tax-guide-first" }, "Look up " + g.home_zip + " now");
+        b.addEventListener("click", () => lookAgain(g.home_zip, b));
+        box.replaceChildren(el("p", { class: "muted" }, g.looking_up.length ? "The tax agent is looking up " + g.looking_up.join(", ") + "…" :
+          "Nothing looked up yet."), b);
+        return;
+      }
+      box.replaceChildren(...g.zips.map(z => {
+        const r0 = z.rules[0];
+        const b = el("button", { type: "button", "data-zip": z.zip }, "Look it up again");
+        b.addEventListener("click", () => lookAgain(z.zip, b));
+        const srcs = r0.sources.map(x => el("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title));
+        return el("div", { class: "card", "data-tax-zip": z.zip },
+          el("h4", {}, z.zip + " - " + [r0.city, r0.county, r0.state].filter(Boolean).join(", ") + ": " + pct(r0.rate) +
+             " (" + r0.state + " " + pct(r0.state_rate) + (Number(r0.local_rate) ? " + local " + pct(r0.local_rate) : "") + ")"),
+          r0.stale ? el("p", { class: "note warn" }, "Last year's rates - look them up again.") : null,
+          g.problems && g.problems[z.zip] ? el("p", { class: "error" }, g.problems[z.zip]) : null,
+          el("table", { class: "grid" }, el("thead", {}, el("tr", {}, ["Trade", "Who pays", "On", "Why"].map(h => el("th", {}, h)))),
+            el("tbody", {}, z.rules.map(r => el("tr", {}, el("td", {}, modName.get(r.module_id) || r.module_id),
+              el("td", {}, WHO[r.who_pays] || r.who_pays), el("td", {}, r.taxed_kinds.join(", ") || "-"),
+              el("td", { class: "small" }, r.why + (r.rule_ref ? " (" + r.rule_ref + ")" : "")))))),
+          r0.note ? el("p", { class: "muted small" }, "Not sure: " + r0.note) : null,
+          el("p", { class: "muted small" }, "Looked up " + when(r0.looked_up_at) + ". Sources: ", ...srcs.flatMap((a, i) => i ? [", ", a] : [a])),
+          el("div", { class: "row" }, b));
+      }));
+    } catch (e) { if (e.status !== 401) box.replaceChildren(errorBox(e)); }
+  }
+  draw();
+  return card;
+}
+
 function settingsMoney(s) {
   const t = s.tax, m = s.markups;
-  const tax = { tax_pct: textInput("set-tax", t.tax_pct, { inputmode: "decimal" }),
+  // 2026-12-15 (David: "make sure the final price charged to the customer makes up for the sales tax the contractor is
+  // paying for materials"): who pays the sales tax. In Florida and most states a contractor who installs into a
+  // building pays the tax on its materials and charges the customer none - the tax is then built into the price.
+  const TAX_MODES = [["by_trade", "By trade - construction: I pay it on materials (built into my price); services: charge the customer"],
+                     ["contractor", "I pay it on materials - built into my price, never charged to the customer"],
+                     ["collect", "Charge the customer sales tax on the taxed items"]];
+  // 2026-12-16 (David: "we need an agent that can lookup the rates ... cache these rates per zipcode and per trade ...
+  // pull out the user setting tax rate as a default"): with a home zip saved, the tax agent looks up each job site's
+  // rates and rules per trade (Price it looks up anything missing) and every estimate notes why. The manual rate below
+  // is then not used; it stays only for a company that hasn't entered a home zip.
+  const tax = { home_zip: textInput("set-home-zip", t.home_zip, { inputmode: "numeric", maxlength: "5", placeholder: "32168" }),
+                delivery: el("select", { id: "set-tax-delivery" }, [["job_site", "to the job site"], ["shop", "to my shop"]].map(([v, l]) =>
+                  el("option", { value: v, selected: v === (t.delivery || "job_site") }, l))),
+                tax_pct: textInput("set-tax", t.tax_pct, { inputmode: "decimal" }),
+                tax_mode: el("select", { id: "set-tax-mode" }, TAX_MODES.map(([v, l]) => el("option", { value: v, selected: v === (t.tax_mode || "collect") }, l))),
                 tax_base: el("select", { id: "set-tax-base" }, ["cost", "price"].map(v => el("option", { value: v, selected: v === t.tax_base }, "on " + v))) };
   const kinds = s.kinds.map(k => el("input", { type: "checkbox", value: k, checked: t.taxable_kinds.includes(k), "data-kind": k }));
-  const taxForm = settingsForm("set-taxes", "tax", "Sales tax", [field("Tax rate (%)", tax.tax_pct), field("Figured", tax.tax_base),
+  const manual = el("details", { class: "field", id: "set-tax-manual", open: !t.guide_in_use },
+    el("summary", {}, t.guide_in_use ? "Manual tax setting - not used while the tax guide is on" : "Manual tax setting (used until you enter your home zip)"),
+    el("div", { class: "form-grid" }, [field("Tax rate (%)", tax.tax_pct,
+        "State rate plus your county's surtax - e.g. 6.5% in Volusia County, FL (6% + 0.5%)."),
+      field("Who pays the sales tax", tax.tax_mode,
+        "Installing into a building (flooring, roofing, concrete...): in Florida and most states you pay the tax when you buy the " +
+        "materials and charge the customer none - the Estimator adds that tax to your material cost, so your markups and price cover it. " +
+        "Cleaning and other services: the customer is charged when the state taxes the service. Check your state's rules."),
       el("div", { class: "field" }, "Taxed", el("div", { class: "row", id: "set-tax-kinds" },
-        kinds.map(c => el("label", { class: "check" }, c, " " + words(c.value)))))],
+        kinds.map(c => el("label", { class: "check" }, c, " " + words(c.value)))))]));
+  const taxForm = settingsForm("set-taxes", "tax", "Sales tax", [
+      field("Your home zip code", tax.home_zip,
+        "Turns on the tax guide: the tax agent looks up each job site's sales tax and who pays it, per trade, and caches it " +
+        "until January. Pricing a job in a zip not looked up yet asks the agent then (about a minute, a few cents)."),
+      field("Materials are delivered", tax.delivery,
+        "The local surtax follows where materials are delivered: the job site (most jobs) or your shop."),
+      field("Figured", tax.tax_base), manual],
     () => {
       const out = changed(tax, t);
       const picked = kinds.filter(c => c.checked).map(c => c.value);
@@ -139,7 +215,7 @@ function settingsMoney(s) {
     for (const p of s.labor_rates) if (rates[p.price_key].value.trim() !== dollars(p.cost_cents)) prices[p.price_key] = rates[p.price_key].value.trim();
     return Object.keys(prices).length ? { prices } : {};
   }, "Your cost per hour for each kind of labor; every other price is in the Price Book.");
-  return [taxForm, mkForm, laborForm, s.samples_in_use ? el("p", { class: "note warn" }, s.samples_in_use + " sample price(s) are still in use. ",
+  return [taxForm, t.guide_in_use ? taxGuideCard(s) : null, mkForm, laborForm, s.samples_in_use ? el("p", { class: "note warn" }, s.samples_in_use + " sample price(s) are still in use. ",
     el("a", { href: "#/price_book?samples=1" }, "Set your own in the Price Book")) : null];
 }
 

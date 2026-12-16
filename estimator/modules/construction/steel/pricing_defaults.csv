@@ -6,6 +6,8 @@ st_fireproof_ton,Fireproofing per ton of steel (sample),other,ton,300.00
 st_base_ea,Column base plate with anchor bolts (sample),material,ea,120.00
 st_deck_sqft,Metal deck per sq ft (sample),material,sqft,4.00
 st_deck_lab_sqft,Metal deck installation per sq ft (sample),labor,sqft,3.00
-st_crane_day,Crane and rigging per day (sample),equipment,day,2000.00
+st_crane_day,Crane with operator and rigging per day (sample),sub,day,2000.00
 st_permit_ea,Structural permit (sample),other,ea,150.00
 st_inspect_ea,Special inspection fee (sample),other,ea,100.00
+st_crane_rent_day,Crane rental per day - your crew runs it (sample),equipment,day,1400.00
+st_crane_own_day,"Your own crane per day - wear, fuel, moving (sample)",other,day,500.00

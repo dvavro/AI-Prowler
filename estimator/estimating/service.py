@@ -124,34 +124,42 @@ def company_markups(conn, company_id: str) -> tuple[Markups, dict]:
         return Markups(), {"round_to_cents": None, "rounding_mode": "half_up", "minimum_charge_cents": None}
     kinds = tuple(k for k in (row["taxable_kinds"] or "").split(",") if k)
     m = Markups(Decimal(row["overhead_pct"]), Decimal(row["profit_pct"]), Decimal(row["labor_burden_pct"]),
-                Decimal(row["tax_pct"]), kinds, row["tax_base"])
+                Decimal(row["tax_pct"]), kinds, row["tax_base"], _tax_mode(row))
     return m, {"round_to_cents": row["round_to_cents"], "rounding_mode": row["rounding_mode"],
                "minimum_charge_cents": row["minimum_charge_cents"]}
 
 
+def _tax_mode(row) -> str:
+    """The markups row's tax_mode ('collect' before migration 47)."""
+    try:
+        return row["tax_mode"] or "collect"
+    except (IndexError, KeyError):
+        return "collect"
+
+
 def save_markups(conn, ctx: RequestContext, *, overhead_pct="0", profit_pct="0", labor_burden_pct="0",
                  tax_pct="0", taxable_kinds=("material",), tax_base="cost", round_to_cents=None,
-                 rounding_mode="half_up", minimum_charge_cents=None) -> dict:
+                 rounding_mode="half_up", minimum_charge_cents=None, tax_mode="collect") -> dict:
     _require_edit_role(ctx)
     try:
         m = Markups(Decimal(str(overhead_pct)), Decimal(str(profit_pct)), Decimal(str(labor_burden_pct)),
-                    Decimal(str(tax_pct)), tuple(taxable_kinds), tax_base)
+                    Decimal(str(tax_pct)), tuple(taxable_kinds), tax_base, tax_mode)
     except (PricingError, InvalidOperation) as exc:
         raise InvalidInput(str(exc)) from None
     with transaction(conn):
         conn.execute(
             "INSERT INTO markups (company_id, overhead_pct, profit_pct, labor_burden_pct, tax_pct, taxable_kinds,"
-            " tax_base, round_to_cents, rounding_mode, minimum_charge_cents, updated_by, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (company_id) DO UPDATE SET"
+            " tax_base, round_to_cents, rounding_mode, minimum_charge_cents, updated_by, updated_at, tax_mode)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (company_id) DO UPDATE SET"
             " overhead_pct = excluded.overhead_pct, profit_pct = excluded.profit_pct,"
             " labor_burden_pct = excluded.labor_burden_pct, tax_pct = excluded.tax_pct,"
             " taxable_kinds = excluded.taxable_kinds, tax_base = excluded.tax_base,"
             " round_to_cents = excluded.round_to_cents, rounding_mode = excluded.rounding_mode,"
             " minimum_charge_cents = excluded.minimum_charge_cents, updated_by = excluded.updated_by,"
-            " updated_at = excluded.updated_at",
+            " updated_at = excluded.updated_at, tax_mode = excluded.tax_mode",
             (ctx.company_id, str(m.overhead_pct), str(m.profit_pct), str(m.labor_burden_pct), str(m.tax_pct),
              ",".join(m.taxable_kinds), m.tax_base, round_to_cents, rounding_mode, minimum_charge_cents,
-             ctx.actor, _now()),
+             ctx.actor, _now(), m.tax_mode),
         )
         _log(conn, ctx, None, "markups_saved", {"overhead_pct": str(m.overhead_pct), "profit_pct": str(m.profit_pct)})
     return {"ok": True}
@@ -328,6 +336,20 @@ def add_line_item(conn, ctx: RequestContext, estimate_id: int, rev: int, *, kind
     return result
 
 
+def trade_category(module_id: str | None, registry=None) -> str:
+    """The trade's category ("construction", "service", ...) - decides who pays the sales tax (pricing/stack.py).
+    A custom section or an unknown trade is "" (treated like a service: tax charged as the settings say)."""
+    if not module_id or module_id == CUSTOM_MODULE:
+        return ""
+    try:
+        from estimator.modules import get_registry
+        reg = registry or get_registry()
+        mod = reg.modules.get(module_id)
+        return (mod.category or "") if mod else ""
+    except Exception:  # noqa: BLE001 - no registry: priced as before
+        return ""
+
+
 def _estimate_minimum(conn, estimate_id: int, company_min: int | None, registry=None) -> int | None:
     mods = [r["module_id"] for r in conn.execute(
         "SELECT module_id FROM trade_sections WHERE estimate_id = ?", (estimate_id,))]
@@ -343,26 +365,72 @@ def _estimate_minimum(conn, estimate_id: int, company_min: int | None, registry=
 
 def _recalculate(conn, ctx: RequestContext, estimate_id: int, registry=None) -> dict:
     rows = conn.execute(
-        "SELECT li.* FROM line_items li JOIN trade_sections ts ON ts.id = li.trade_section_id"
+        "SELECT li.*, ts.module_id AS section_module_id FROM line_items li"
+        " JOIN trade_sections ts ON ts.id = li.trade_section_id"
         " WHERE ts.estimate_id = ? ORDER BY ts.sort_order, li.sort_order, li.id", (estimate_id,)).fetchall()
     markups, settings = company_markups(conn, ctx.company_id)
-    items = [LineInput(r["kind"], Decimal(r["quantity"]), r["unit"], int(r["unit_cost_cents"]),
-                       Decimal(r["waste_pct"]), r["description"], str(r["id"])) for r in rows]
+    # The tax guide (estimating/tax_guide.py): with a home zip saved, each trade's tax comes from its rule for the job
+    # site's zip, never from the manual rate. Custom sections follow the first trade's rule (or the home zip's).
+    from estimator.estimating import tax_guide
+    mods = [r["section_module_id"] for r in rows]
+    guide = tax_guide.rules_for_estimate(conn, ctx, estimate_id, [m for m in mods if m and m != CUSTOM_MODULE])
+
+    def _rule(mid):
+        if guide is None:
+            return None, "manual"
+        if mid in guide:
+            return guide[mid]
+        for k, v in guide.items():
+            if not k.startswith("_") and v[0] is not None:
+                return v
+        return None, "none"
+
+    def _line(r):
+        rule, _where = _rule(r["section_module_id"])
+        tax = {}
+        if guide is not None:
+            tax = ({"tax_rate": Decimal(rule["rate"]), "tax_payer": rule["who_pays"],
+                    "tax_kinds": tuple(rule["taxed_kinds"])} if rule else
+                   {"tax_rate": Decimal(0), "tax_payer": "none", "tax_kinds": ()})
+        return LineInput(r["kind"], Decimal(r["quantity"]), r["unit"], int(r["unit_cost_cents"]),
+                         Decimal(r["waste_pct"]), r["description"], str(r["id"]),
+                         trade_category(r["section_module_id"], registry), **tax)
+    items = [_line(r) for r in rows]
     totals = price_estimate(items, markups, settings["round_to_cents"], settings["rounding_mode"],
                             _estimate_minimum(conn, estimate_id, settings["minimum_charge_cents"], registry))
+    per_trade: dict = {}
     for r, lp in zip(rows, totals.lines):
         calc = json.loads(r["calc_json"]) if r["calc_json"] else {}
         calc["price"] = lp.as_dict()
         conn.execute("UPDATE line_items SET calc_json = ?, total_cents = ? WHERE id = ?",
                      (json.dumps(calc), lp.total_cents, r["id"]))
+        t = per_trade.setdefault(r["section_module_id"], [0, 0])
+        t[0] += lp.contractor_tax_cents
+        t[1] += lp.tax_cents
     summary = totals.as_dict()
     summary.pop("lines")
+    if guide is not None:                      # why the tax is what it is, per trade (the estimate and the quote)
+        from estimator.modules import get_registry
+        reg = registry or get_registry()
+        notes = []
+        for mid, (paid, charged) in per_trade.items():
+            name = reg.modules[mid].name if mid in reg.modules else "Other work"
+            rule, where = _rule(mid)
+            notes.append(tax_guide.note(name, rule, where, guide.get("_zip"), paid, charged,
+                                        problem=guide.get("_problem", ""), no_address=guide.get("_no_address", False),
+                                        shop=guide.get("_shop", False)))
+        summary["tax_notes"] = notes
+        summary["tax_zip"] = guide.get("_zip")
+        summary["tax_pending"] = any(n.get("pending") for n in notes)
     conn.execute("UPDATE estimates SET totals_json = ? WHERE id = ?", (json.dumps(summary), estimate_id))
     return summary
 
 
 def calculate(conn, ctx: RequestContext, estimate_id: int, rev: int) -> dict:
-    """Re-run the pricing stack (e.g. after markups or prices changed)."""
+    """Re-run the pricing stack (e.g. after markups or prices changed). Tax rules not cached yet for the job site are
+    looked up by the tax agent first (tax_guide.ensure_rules - outside the write transaction)."""
+    from estimator.estimating import tax_guide
+    tax_guide.ensure_rules(conn, ctx, estimate_id)
     with transaction(conn):
         _check_writable(conn, ctx, estimate_id, rev)
         summary = _recalculate(conn, ctx, estimate_id)
