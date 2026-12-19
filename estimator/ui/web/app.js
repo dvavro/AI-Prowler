@@ -1671,7 +1671,18 @@ function planReadDone(id, file, ps, sheets, estimateId) {
     el("div", { class: "row" }, el("a", { class: "button primary", href: "#/plan-sets/" + id, id: "plan-read-open",
       onclick: () => box.remove() }, ok ? "📐 Open the plans" : "Open the plan set"), close));
   close.addEventListener("click", () => box.remove());
-  document.body.append(box);
+  // 2026-12-18: the box is a way to the plans - not when the person is already on them (it sat over the sheet's own
+  // buttons, 📏 Calibrate… among them, until closed); it also goes by itself when they open that plan set or a sheet
+  // another way. The read is checked every 3 s, so by then the person may already be on one of its sheets.
+  if (!((state.page === "plan_set" && state.pageArg === id) || state.page === "sheet")) {
+    document.body.append(box);
+    const gone = () => {
+      if (!box.isConnected || location.hash === "#/plan-sets/" + id || location.hash.startsWith("#/sheets/")) {
+        box.remove(); window.removeEventListener("hashchange", gone);
+      }
+    };
+    window.addEventListener("hashchange", gone);
+  }
   toast(ok ? "✅ " + file + " is read — " + sheets + " sheet(s)." : "⚠ " + file + " couldn't be read.");
   // Redraw the page it shows on, unless the person is in the middle of something there (same rules as live updates).
   const here = (state.page === "plan_set" && state.pageArg === id) || (state.page === "project" && state.pageArg === estimateId)
@@ -4247,6 +4258,12 @@ function nextStepBox(box, j, ns, notes) {
   }
     if (ns.error) kids.push(el("p", { class: "error" }, "The last step didn't work (" + idWords(ns.error) + ")."));
   const msg = el("div", { id: "job-message", role: "status" });
+  if (j.can_act === false) {             // 2026-12-18 (David): field crew look at jobs, they don't change them
+    kids.push(el("p", { class: "muted", id: "job-view-only" },
+      "👀 View only — the owner, a manager or a staff member moves this job on."));
+    box.replaceChildren(...kids);
+    return;
+  }
   if (!done) kids.push(...nextControls(j, ns, msg));
   else {                                    // finished (lost, expired, or won and made a job): still changeable (2026-12-01)
     const ch = changeButton(j, msg);

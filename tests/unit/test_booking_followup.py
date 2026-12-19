@@ -263,6 +263,33 @@ def test_snippets():
     assert "<script>alert" not in desk_embed.snippets("x", label="<script>alert(1)</script>")["button"]
 
 
+def test_preselect_a_service_or_a_product(monkeypatch):
+    """2026-12-16 (David): Pre-select takes a product's code too (it opens the Shop), and the code is checked."""
+    import booking_db
+    import desk_gui_settings as g
+    rows = [{"code": "GUT", "mode": "instant"}, {"code": "Prod-0001", "mode": "request"}]
+    monkeypatch.setattr(booking_db, "list_services", lambda _db, online_only=False: rows)
+    both = ["book", "buy", "problem"]
+    assert g.preselect_check("j", "", both) == ("", "", "")
+    assert g.preselect_check("j", "gut", both) == ("service", "GUT", "")
+    assert g.preselect_check("j", "prod-0001", both) == ("product", "Prod-0001", "")
+    kind, code, problem = g.preselect_check("j", "NOPE", both)
+    assert kind == "" and "isn't shown online" in problem
+    assert "Shop products" in g.preselect_check("j", "Prod-0001", ["book"])[2]
+    assert "Book a service" in g.preselect_check("j", "GUT", ["buy"])[2]
+    # the dropdown (2026-12-16): None first, then each online item with its code and Service / Product
+    ch = g.preselect_choices("j")
+    assert ch[0] == (g.PRESELECT_NONE, "") and [c for _l, c in ch[1:]] == ["GUT", "Prod-0001"]
+    assert ch[2][0].endswith("· Product") and "(Prod-0001)" in ch[2][0] and ch[1][0].endswith("· Service")
+    src = Path(g.__file__).read_text(encoding="utf-8")
+    assert 'label="Shop now" if what == "product"' in src and "Buy now" not in src
+    html = (Path(__file__).resolve().parents[2] / "desk" / "support.html").read_text(encoding="utf-8")
+    assert "wantProd" in html and ".prod.want" in html      # the page opens the Shop for a product's code
+    # …and only highlights it: a shared link never puts anything in the cart by itself (2026-12-16, David)
+    shop = html[html.index("const wp = P.wantSvc"):html.index("if (path === 'new' && opts.other)")]
+    assert "addToCart" not in shop
+
+
 def test_allowed_websites_set_the_frame_policy_and_are_local_only(env):
     assert p.frame_policy(env["t"]) == b"frame-ancestors 'self'"
     desk_db.set_setting(env["t"], "booking_allowed_sites", ["https://www.BlueWave.com/book", "*.bw.com"], edition=S)

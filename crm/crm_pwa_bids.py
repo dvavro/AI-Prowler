@@ -14,6 +14,7 @@ import base64
 import binascii
 import datetime
 import json
+import threading
 
 import crm_bid_docs
 import crm_bid_mail
@@ -89,6 +90,17 @@ def timeline(b: dict, now=None) -> dict:
             "pct": pct, "color": color, "left": words}
 
 
+def bid_number(b: dict) -> str:
+    """2026-12-17 (David: the bid site opens on its search, which needs the bid number or name - "there is not bid
+    number in bid card"): the solicitation / bid number to search the bid site with. external_ref falls back to the
+    bid's link or its title when the alert gave no number (crm_bid_mail / crm_bid_scout), and those aren't numbers:
+    "" then, and the app offers the title to search with instead."""
+    ref = _s(b.get("external_ref"))
+    if not ref or "://" in ref or ref.lower().startswith("www.") or ref == _s(b.get("title")) or len(ref) > 60:
+        return ""
+    return ref
+
+
 def _card(b: dict, doc_count=None, origin=None) -> dict:
     out = {k: b.get(k) for k in ("bid_id", "title", "agency", "external_ref", "url", "due_at", "status",
                                  "area_status", "area_reason", "distance_miles", "fit_score", "fit_reason",
@@ -101,6 +113,8 @@ def _card(b: dict, doc_count=None, origin=None) -> dict:
         out["doc_count"] = int(doc_count)
     reqs = b.get("requirements") or []
     out["missing"] = sum(1 for r in reqs if r.get("met") == "no")
+    out["verdict"] = crm_bids.verdict(b)          # 2026-12-17: ✅ ready / ❌ missing / ❔ check / none, for "Can we bid?"
+    out["bid_number"] = bid_number(b)
     out["package_link"] = ESTIMATOR_LINK.format(id=b["estimator_bid_id"]) if b.get("estimator_bid_id") else ""
     # 2026-12-15 (David: "indicate where the bid came from email alert or web site")
     o = origin or {}
@@ -152,7 +166,23 @@ def bids(db: str, status="open", search="", **_) -> dict:
     counts = crm_bid_docs.doc_counts(db)
     orig = crm_bid_mail.origins(db)
     return {"bids": [_card(b, counts.get(b["bid_id"], 0), orig.get(b["bid_id"])) for b in rows], "status": st,
-            "hidden": hidden}
+            "hidden": hidden, "readiness": readiness(db, rows)}
+
+
+CREDENTIALS_WHERE = "AI-Prowler on the PC: Small Business tab → CRM → Licenses, insurance & bonds"
+
+
+def readiness(db: str, rows: list) -> dict:
+    """2026-12-17 (David: "if you want to add Can we bid section to the CRM app you can add it in the bids page"): the
+    bids this list shows that are still open (not closed, not removed) against the licenses, insurance and bonds on
+    file - how many are ready / missing something / to check, and the gaps most of them have, in plain words."""
+    live = [b for b in rows if b["status"] in _OPEN and not closed(b)]
+    try:
+        r = crm_bids.readiness_of(db, live)
+    except Exception:  # noqa: BLE001 - the list still shows without the summary
+        return {}
+    return {"totals": r["totals"], "count": len(live), "credentials": r["credentials"],
+            "gaps": [crm_bids.gap_line(g) for g in r["gaps"][:5]], "where": CREDENTIALS_WHERE}
 
 
 def _package(package_id: int) -> dict:
@@ -190,12 +220,86 @@ def bid(db: str, bid_id=0, **_) -> dict:
 
 # -- the bid's documents (2026-12-13, David: "if a match is high, the scout can read and download the bid") ----------
 
+# 2026-12-18 (David: getting and reading a bid's documents took ~5 minutes, and meanwhile the CRM app on his phone was a
+# white screen and couldn't sign in - "can this run in the background to support another active user"): the documents
+# are got and read on a background thread, one job per bid. The app's button comes back at once; the bid shows
+# "⏳ working" and the app looks again every few seconds until it's done. doc_status "working" left behind by a restart
+# (no job alive) is shown as stopped, so it never spins forever.
+WORKING = "working"
+WORKING_WORDS = {"fetch": "⏳ Getting the documents from the bid page and reading them - you can keep working.",
+                 "read": "⏳ The AI is reading the documents - you can keep working."}
+STOPPED_WORDS = "The last reading stopped before it finished (AI-Prowler was restarted). Try it again."
+BACKGROUND = True                  # tests: False runs the job right away (same code, no thread)
+_JOBS: dict = {}
+_JOBS_LOCK = threading.Lock()
+
+
+def docs_busy(db: str, bid_id: int) -> bool:
+    with _JOBS_LOCK:
+        t = _JOBS.get((db, int(bid_id)))
+        return bool(t and t.is_alive())
+
+
+def _docs_job(db: str, bid_id: int, kind: str, user: str) -> str:
+    """Get and/or read the documents; every outcome is saved on the bid (doc_status / doc_note). Returns its words."""
+    try:
+        if kind == "fetch":
+            got = crm_bid_docs.fetch_documents(db, bid_id)
+            if got["status"]:                        # the site wants a sign-in, no documents... - already saved
+                return got["note"]
+            msg = crm_bid_docs.read_documents(db, bid_id, actor=user or "owner")["message"]
+            return (f"Got {got['saved']} document(s). " if got["saved"] else "") + msg
+        return crm_bid_docs.read_documents(db, bid_id, actor=user or "owner")["message"]
+    except crm_bid_docs.DocError as e:               # the files are kept; they're read when the AI can
+        note = f"Not read yet: {e}"
+        crm_bid_docs._set_status(db, bid_id, "unreadable", note)
+        return note
+    except Exception as e:  # noqa: BLE001 - a background job must say what went wrong on the bid
+        note = f"Couldn't finish: {e}"
+        crm_bid_docs._set_status(db, bid_id, "error", note)
+        return note
+    finally:
+        with _JOBS_LOCK:
+            _JOBS.pop((db, int(bid_id)), None)
+
+
+def start_docs_job(db: str, bid_id: int, kind: str, user: str = "") -> tuple:
+    """Start getting (fetch) and/or reading (read) the bid's documents in the background. (started, words): started
+    False when a job for the bid is already running; words is the outcome only when BACKGROUND is off (tests)."""
+    bid_id = int(bid_id)
+    with _JOBS_LOCK:
+        t = _JOBS.get((db, bid_id))
+        if t and t.is_alive():
+            return False, None
+        crm_bid_docs._set_status(db, bid_id, WORKING, WORKING_WORDS[kind])
+        if not BACKGROUND:
+            t = None
+        else:
+            t = threading.Thread(target=_docs_job, args=(db, bid_id, kind, user), daemon=True,
+                                 name=f"crm-bid-docs-{bid_id}")
+            _JOBS[(db, bid_id)] = t
+    if t is None:
+        return True, _docs_job(db, bid_id, kind, user)
+    t.start()
+    return True, None
+
+
+def wait_for_docs(timeout: float = 30) -> None:
+    """Tests: wait for every background documents job to finish."""
+    with _JOBS_LOCK:
+        jobs = list(_JOBS.values())
+    for t in jobs:
+        t.join(timeout)
+
+
 def _docs(db: str, b: dict) -> dict:
     st = b.get("doc_status") or ""
+    if st == WORKING and not docs_busy(db, b["bid_id"]):
+        st, b = "error", {**b, "doc_note": STOPPED_WORDS}
     return {"documents": [{k: d[k] for k in ("doc_id", "name", "bytes", "added_by", "added_at")}
                           for d in crm_bid_docs.list_documents(db, b["bid_id"])],
             "doc_status": st, "doc_words": crm_bid_docs.STATUS_WORDS.get(st, ""), "doc_note": b.get("doc_note") or "",
-            "doc_review": crm_bid_docs.review_of(b)}
+            "doc_review": crm_bid_docs.review_of(b), "doc_working": st == WORKING}
 
 
 def bid_doc_add(db: str, bid_id=0, name="", data="", read=True, user="", **_) -> dict:
@@ -208,12 +312,19 @@ def bid_doc_add(db: str, bid_id=0, name="", data="", read=True, user="", **_) ->
         raise crm_bids.CRMError("That file didn't come through - try adding it again.") from None
     d = crm_bid_docs.add_document(db, bid_id, _s(name), raw, added_by=user or "owner")
     msg = f"Added {d['name']}."
-    if read in (True, 1, "1", "true", "yes"):
-        try:
-            msg = crm_bid_docs.read_documents(db, bid_id, actor=user or "owner")["message"]
-        except crm_bid_docs.DocError as e:            # the file is kept; it's read when the AI can
-            msg += f" Not read yet: {e}"
+    if read in (True, 1, "1", "true", "yes"):        # read in the background (2026-12-18)
+        ok, words = start_docs_job(db, bid_id, "read", user)
+        msg = (msg + " " + words) if words and words.startswith("Not read yet") else (words or msg + " " + _started(ok))
     return {"message": msg, "bid": bid(db, bid_id)["bid"]}
+
+
+def _started(ok: bool, words=None, fetch: bool = False) -> str:
+    if words:                                         # it ran right away (tests)
+        return words
+    if not ok:
+        return "The documents are already being read - the bid updates when it's done."
+    return (("Getting the documents and reading them" if fetch else "Reading them") +
+            " in the background - you can keep working; the bid updates when it's done.")
 
 
 def bid_doc_remove(db: str, bid_id=0, doc_id=0, **_) -> dict:
@@ -223,20 +334,18 @@ def bid_doc_remove(db: str, bid_id=0, doc_id=0, **_) -> dict:
 
 
 def bid_docs_read(db: str, bid_id=0, user="", **_) -> dict:
-    """Owner / manager: read the bid's documents again (after adding or removing some)."""
-    out = crm_bid_docs.read_documents(db, _int(bid_id), actor=user or "owner")
-    return {"message": out["message"], "bid": bid(db, _int(bid_id))["bid"]}
+    """Owner / manager: read the bid's documents again (after adding or removing some) - in the background."""
+    if not crm_bid_docs.list_documents(db, _int(bid_id)):     # nothing to read: say so now (it's instant)
+        crm_bid_docs.read_documents(db, _int(bid_id), actor=user or "owner")
+    ok, words = start_docs_job(db, _int(bid_id), "read", user)
+    return {"message": _started(ok, words), "started": ok, "bid": bid(db, _int(bid_id))["bid"]}
 
 
 def bid_docs_fetch(db: str, bid_id=0, user="", **_) -> dict:
     """Owner / manager: 🔎 Get the documents - from the bid's own public link only (never signs in or passes a human
-    check), then the AI reads them. A site that wants a sign-in says so: download them and add them."""
-    bid_id = _int(bid_id)
-    got = crm_bid_docs.fetch_documents(db, bid_id)
-    if got["status"]:
-        return {"message": got["note"], "bid": bid(db, bid_id)["bid"]}
-    msg = crm_bid_docs.read_documents(db, bid_id, actor=user or "owner")["message"]
-    return {"message": (f"Got {got['saved']} document(s). " if got["saved"] else "") + msg, "bid": bid(db, bid_id)["bid"]}
+    check), then the AI reads them - in the background. A site that wants a sign-in says so on the bid."""
+    ok, words = start_docs_job(db, _int(bid_id), "fetch", user)
+    return {"message": _started(ok, words, fetch=True), "started": ok, "bid": bid(db, _int(bid_id))["bid"]}
 
 
 def bid_status(db: str, bid_id=0, status="", reason="", remind_days=0, version=0, user="", **_) -> dict:

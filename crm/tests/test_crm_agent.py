@@ -333,7 +333,7 @@ def test_desktop_card_form_and_status(e, monkeypatch):
 
 def test_screens_present():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for page in (os.path.join(os.path.dirname(here), "jobs", "index.html"), os.path.join(here, "index.html")):
+    for page in (os.path.join(here, "crm_screens.html"), os.path.join(here, "index.html")):
         with open(page, encoding="utf-8") as fh:
             html = fh.read()
         for needle in ('data-testid="crm-agent"', "crcAgentLoad", "agent_review", "agent_settings", "crcAgFlow"):

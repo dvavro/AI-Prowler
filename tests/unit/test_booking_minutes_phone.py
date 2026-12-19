@@ -171,4 +171,8 @@ def test_the_assistant_is_told_todays_date():
     assert "TODAY is Wednesday 02 December 2026" in line and "through Wednesday 23 December 2026" in line
     assert "offer_times as date YYYY-MM-DD" in line
     src = (ROOT / "desk_voice.py").read_text(encoding="utf-8")
-    assert "offer_times {service, date, part}" in src and "vq.date_line(settings)" in src
+    assert "offer_times {service, date, part}" in src and "vq.booking_line(settings)" in src
+    # 2026-12-16: the date line while 'Book a service' is on; otherwise the assistant is told booking is off
+    assert vq.booking_line({"booking_paths": ["book"], "booking_horizon_days": 21}).startswith("TODAY is")
+    off = vq.booking_line({"booking_paths": ["buy", "problem"]})
+    assert off.startswith("BOOKING IS OFF") and "never use offer_times or pick_time" in off

@@ -17,7 +17,7 @@ import desk_agent_settings as das
 INT_KEYS = ("agent_monthly_budget_usd", "agent_wait_hours", "agent_bk_confirm_per_day", "agent_bk_check_hour",
             "agent_ask_per_hour")
 STR_KEYS = ("agent_name", "agent_reply_signoff", "agent_ask_context_file")
-CHOICE_KEYS = (("agent_provider", "agent_label", "agent_ask_who") + tuple(f"agent_stage_{k}" for k, _ in das.STAGES)
+CHOICE_KEYS = (("agent_provider", "agent_label", "agent_ask_who", "agent_ask_style") + tuple(f"agent_stage_{k}" for k, _ in das.STAGES)
                + tuple(f"agent_bk_stage_{k}" for k, _ in das.BK_STAGES))
 BOOL_KEYS = ("agent_enabled", "agent_shadow", "agent_include_service_link", "agent_ask_services", "agent_ask_products",
              "agent_bk_enabled", "agent_bk_shadow", "agent_bk_can_confirm", "agent_bk_weather")
@@ -896,6 +896,7 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
     v["agent_provider"] = tk.StringVar(value=_label_for(providers, _cur) if any(p == _cur for p, _ in providers) else "")
     v["agent_label"] = tk.StringVar(value=s["agent_label"])
     v["agent_ask_who"] = tk.StringVar(value=_label_for(das.ASK_WHO, s["agent_ask_who"]))
+    v["agent_ask_style"] = tk.StringVar(value=_label_for(das.ASK_STYLES, s.get("agent_ask_style") or "answer"))
     modes = [(m, das.STAGE_MODE_LABELS[m]) for m in das.STAGE_MODES]
     for k, _ in das.STAGES:
         v[f"agent_stage_{k}"] = tk.StringVar(value=_label_for(modes, s[f"agent_stage_{k}"]))
@@ -947,9 +948,15 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
     pic = ttk.Label(ident, text="🤖", font=("Arial", 22), width=4, anchor="center")
     pic.grid(row=0, column=0, rowspan=3, padx=(0, 8))
     holder = {}
+    photo_file = tk.StringVar()     # 2026-12-16 (David): the loaded photo's file name, next to Remove photo
 
     def show_photo():
         data = das.photo_bytes(db)
+        name = das.photo_name(db)
+        if not data:
+            photo_file.set("no photo")
+        else:
+            photo_file.set("✔ " + (name if len(name) <= 40 else name[:39] + "…") if name else "✔ photo set")
         if not data:
             pic.configure(image="", text="🤖"); holder.pop("img", None); return
         try:
@@ -988,7 +995,7 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
             return
         try:
             with open(path, "rb") as f:
-                das.set_photo(db, f.read(), actor=None, edition=edition)
+                das.set_photo(db, f.read(), actor=None, edition=edition, name=__import__("pathlib").Path(path).name)
         except Exception as e:  # noqa: BLE001
             messagebox.showerror("Agent photo", str(e)); return
         show_photo(); app.status_var.set("🤖  Agent photo saved")
@@ -1001,7 +1008,8 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
         show_photo(); app.status_var.set("🤖  Agent photo removed")
 
     ttk.Button(r, text="📷 Choose photo…", command=choose_photo).pack(side="left")
-    ttk.Button(r, text="Remove photo", command=remove_photo).pack(side="left", padx=(4, 0))
+    ttk.Button(r, text="Remove photo", command=remove_photo).pack(side="left", padx=(4, 8))
+    ttk.Label(r, textvariable=photo_file, font=small, foreground="gray").pack(side="left")
     ttk.Label(ident, textvariable=preview, font=("Arial", 9, "bold")).grid(
         row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
     ttk.Label(ident, font=small, foreground="gray", wraplength=520, justify="left",
@@ -1047,6 +1055,14 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
                             values=[lab for _, lab in das.ASK_WHO]))
     cb.pack(side="left")
     _tooltip(cb, das.ASK_WHO_HELP)
+    # 2026-12-16 (David): the chat can also sell — fuller answers, benefits and a next step, plus the
+    # context file's "Sales" sections
+    row = ttk.Frame(chat); row.pack(fill="x", pady=(2, 0))
+    w = ttk.Label(row, text="Chat style", width=16, font=small); w.pack(side="left")
+    cb = calm(ttk.Combobox(row, textvariable=v["agent_ask_style"], state="readonly", width=40,
+                           values=[lab for _, lab in das.ASK_STYLES]))
+    cb.pack(side="left")
+    _tooltip(w, das.ASK_STYLE_HELP, wrap=480); _tooltip(cb, das.ASK_STYLE_HELP, wrap=480)
     ttk.Checkbutton(chat, text="The chat may answer about services",
                     variable=v["agent_ask_services"]).pack(anchor="w", pady=(2, 0))
     ttk.Checkbutton(chat, text="The chat may answer about products",
@@ -1069,7 +1085,8 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
     ttk.Button(row, text="Clear",
                command=lambda: v["agent_ask_context_file"].set("")).pack(side="left")
     ttk.Label(chat, text="A .txt or .md file on this PC the Ask chat reads for extra business "
-              "information (FAQs, policies, service details). Blank = none.",
+              "information (FAQs, policies, service details). Blank = none. Headings that start with "
+              "\"Sales\" (like \"## Sales pitch\") are read only in the Helpful sales assistant style.",
               font=small, foreground="gray", wraplength=520, justify="left").pack(anchor="w")
 
     def current_form(src: dict | None = None) -> dict:
@@ -1078,6 +1095,7 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
         form["agent_provider"] = _value_for(providers, get("agent_provider"))
         form["agent_label"] = get("agent_label")
         form["agent_ask_who"] = _value_for(das.ASK_WHO, get("agent_ask_who"))
+        form["agent_ask_style"] = _value_for(das.ASK_STYLES, get("agent_ask_style"))
         for k, _ in das.STAGES:
             form[f"agent_stage_{k}"] = _value_for(modes, get(f"agent_stage_{k}"))
         for k, _ in das.BK_STAGES:
@@ -1094,6 +1112,7 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
         out["agent_provider"] = _label_for(providers, cur) if any(p == cur for p, _ in providers) else ""
         out["agent_label"] = x["agent_label"]
         out["agent_ask_who"] = _label_for(das.ASK_WHO, x["agent_ask_who"])
+        out["agent_ask_style"] = _label_for(das.ASK_STYLES, x.get("agent_ask_style") or "answer")
         for k, _ in das.STAGES:
             out[f"agent_stage_{k}"] = _label_for(modes, x[f"agent_stage_{k}"])
         for k, _ in das.BK_STAGES:

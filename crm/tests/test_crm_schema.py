@@ -42,10 +42,25 @@ def test_first_migration_makes_backup(tmp_path):
     assert "crm_contacts" in _tables(path)
 
 
-def test_refuses_database_without_customers(tmp_path):
+def test_works_without_the_jobs_app(tmp_path):
+    """2026-12-18 (David: the CRM is its own app and must work when the Jobs app isn't used): with no customer list
+    yet, the CRM makes AI Prowler's standard database itself - an empty customer list - and its own tables."""
+    path = str(tmp_path / "jobs_database" / "ai_prowler_jobs.db")
+    os.makedirs(os.path.dirname(path))
+    sqlite3.connect(path).close()                                  # an empty file: the Jobs app never ran
+    result = crm_schema.apply_crm_schema(path, make_backup=False)
+    assert result["version"] == crm_schema.CRM_SCHEMA_VERSION
+    assert {"customers", "jobs", "crm_leads", "crm_bids"} <= _tables(path)
+    fresh = str(tmp_path / "nothing_yet" / "ai_prowler_jobs.db")  # no file at all
+    crm_schema.apply_crm_schema(fresh, make_backup=False)
+    assert "customers" in _tables(fresh)
+
+
+def test_says_so_when_it_cannot_make_the_customer_list(tmp_path, monkeypatch):
+    monkeypatch.setattr(crm_schema, "_create_base_database", lambda p: None)
     path = str(tmp_path / "empty.db")
     sqlite3.connect(path).close()
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="couldn't create"):
         crm_schema.apply_crm_schema(path, make_backup=False)
 
 

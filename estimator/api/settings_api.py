@@ -133,7 +133,7 @@ def read_all(conn, ctx) -> dict:
     approvals = {k: d[k] for k in ("review_required_over_cents", "quick_send_limit_cents", "follow_up_days",
                                    "review_reminder_days", "auto_expire_bids")}
     files = backup.list_backups()
-    roles = [{"role": r, **p, "screens": [s["label"] for s in nav.SCREENS if r in s["roles"]]}
+    roles = [{"role": r, **p, "screens": [s["label"] for s in nav.screens_for(r)]}
              for r, p in nav.PERMISSIONS.items()]
     status = setup.setup_status(conn, ctx)
     return {"company_profile": profile, "tax": tax, "markups": markups, "labor_rates": labor, "modules": modules,

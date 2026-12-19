@@ -11,13 +11,12 @@
 <link rel="manifest" href="/crm/manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="/crm/icon-192.png">
 <link rel="apple-touch-icon" href="/crm/icon-192.png">
-<!-- AI-Prowler CRM app (2026-12-06). BUILT FILE - do not edit index.html by hand.
-     crm\build_crm_app.py makes it from this shell (crm\crm_app_shell.html) plus, from
-     jobs\index.html: the Jobs app's styles (same look), the logo, the version badge
-     and the CRM screens block (the same code the Jobs app's CRM screen runs).
-     Sign-in is the Jobs app's: /pwa-token, /pwa-login (server), /pwa-verify
-     (personal), saved in localStorage 'ap_auth', so one sign-in works in both apps.
-     Every CRM call goes to /pwa-api with tool crm_app. -->
+<!-- AI-Prowler CRM app (2026-12-06; its own app since 2026-12-18). BUILT FILE - do not edit index.html by hand.
+     crm\build_crm_app.py makes it from this shell plus crm_base.css, crm_version_badge.html and
+     crm_screens.html - all in this folder; nothing comes from the Jobs app.
+     Sign-in: /pwa-token (mode), /crm-login (server: name + AI-Prowler token), /pwa-verify (personal),
+     saved in localStorage 'crm_auth' (the CRM's own - signing out here leaves the Jobs app signed in).
+     Every CRM call goes to /crm-api with tool crm_app; it works with the Jobs app turned off. -->
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 :root {
@@ -607,10 +606,10 @@ textarea::placeholder{color:#c0c6d8}
 <div class="toast" id="toast"></div>
 
 <script>
-// ── STATE / SIGN-IN (same rules as the Jobs app) ─────────────────────────────
-const MCP_URL = window.location.origin + '/pwa-api';
+// ── STATE / SIGN-IN (the CRM's own) ─────────────────────────────
+const MCP_URL = window.location.origin + '/crm-api';
 let BEARER_TOKEN = '';   // personal mode: the owner's token
-let ACCESS_TOKEN = '';   // server mode: per-person token from /pwa-login
+let ACCESS_TOKEN = '';   // server mode: per-person token from /crm-login
 let state = { token: null, userName: '', userRole: 'field_crew', ownerName: '', serverMode: false };
 
 async function loadBearerToken() {
@@ -631,7 +630,7 @@ function _withAuth(headers) {
 
 window.addEventListener('DOMContentLoaded', async () => {
   _initUpdateBanner();
-  const saved = localStorage.getItem('ap_auth');
+  const saved = localStorage.getItem('crm_auth');
   if (saved) {
     try {
       const s = JSON.parse(saved);
@@ -647,7 +646,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
       bootApp();
       return;
-    } catch (e) { localStorage.removeItem('ap_auth'); }
+    } catch (e) { localStorage.removeItem('crm_auth'); }
   }
   await loadBearerToken();
   showAuth();
@@ -662,7 +661,7 @@ function showAuth() {
   if (state.serverMode) {
     nameEl.style.display = '';
     subEl.textContent = 'Enter your name and personal token to log in.';
-    helpEl.textContent = '\u{1F4A1} Use the same name and token as the Jobs app. Ask your admin if you don\'t have them.';
+    helpEl.textContent = '\u{1F4A1} Use your AI-Prowler name and token. Ask your admin if you don\'t have them.';
   } else {
     nameEl.style.display = 'none';
     subEl.textContent = 'Enter your Bearer Token from AI-Prowler Settings → Remote Access.';
@@ -694,7 +693,7 @@ async function doAuth() {
     const enteredName = document.getElementById('authName').value.trim();
     if (!enteredName) { showAuthError('Please enter your name.'); return; }
     try {
-      const res = await fetch(window.location.origin + '/pwa-login', {
+      const res = await fetch(window.location.origin + '/crm-login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: enteredName, token: entered }),
       });
@@ -708,7 +707,7 @@ async function doAuth() {
       state.userName = data.name || '';
       state.userRole = data.role || 'field_crew';
     } catch (e) { showAuthError('Could not reach the server. Check your connection and try again.'); return; }
-    localStorage.setItem('ap_auth', JSON.stringify({ mode: 'server', access_token: ACCESS_TOKEN,
+    localStorage.setItem('crm_auth', JSON.stringify({ mode: 'server', access_token: ACCESS_TOKEN,
       userName: state.userName, userRole: state.userRole }));
     state.token = 'local';
     bootApp();
@@ -728,18 +727,18 @@ async function doAuth() {
     return;
   }
   BEARER_TOKEN = entered;
-  localStorage.setItem('ap_auth', JSON.stringify({ mode: 'personal', token: BEARER_TOKEN }));
+  localStorage.setItem('crm_auth', JSON.stringify({ mode: 'personal', token: BEARER_TOKEN }));
   state.token = 'local';
   bootApp();
 }
 function signOut() {
   if (state.serverMode && ACCESS_TOKEN) {
     try {
-      fetch(window.location.origin + '/pwa-logout', { method: 'POST', keepalive: true,
+      fetch(window.location.origin + '/crm-logout', { method: 'POST', keepalive: true,
         headers: { 'Authorization': 'Bearer ' + ACCESS_TOKEN } }).catch(function () {});
     } catch (e) {}
   }
-  localStorage.removeItem('ap_auth');
+  localStorage.removeItem('crm_auth');
   BEARER_TOKEN = ''; ACCESS_TOKEN = '';
   location.reload();
 }
@@ -758,7 +757,7 @@ function bootApp() {
   setConn(true);
   if (typeof crmAllowed === 'function' && !crmAllowed()) {
     document.getElementById('crmBody').innerHTML = '<div class="crm-app-msg" data-testid="crm-app-no-access"><b>The CRM is for the office team</b>' +
-      'Owners, managers and office staff can use the CRM. Field crew use the Jobs app. Ask your admin if you need access.</div>';
+      'Owners, managers and office staff can use the CRM. Ask your admin if you need access.</div>';
     return;
   }
   if (typeof _crmFabSync === 'function') _crmFabSync('crm');
@@ -771,7 +770,7 @@ function setConn(ok) {
 
 // ── SERVER CALLS ─────────────────────────────────────────────────────────────
 function handleAuthExpired() {
-  localStorage.removeItem('ap_auth');
+  localStorage.removeItem('crm_auth');
   ACCESS_TOKEN = ''; BEARER_TOKEN = '';
   showAuth();
 }
@@ -797,7 +796,7 @@ function showToast(msg, type = '') {
   showToast._t = setTimeout(() => t.className = 'toast', 2800);
 }
 
-// ── UPDATE-AVAILABLE BANNER (same as the Jobs app) ───────────────────────────
+// ── UPDATE-AVAILABLE BANNER ───────────────────────────
 let _updatePending = false, _swRegistration = null, _swBaseline = null, _lastBuildCheck = 0;
 function _initUpdateBanner() {
   if (!('serviceWorker' in navigator)) return;
@@ -840,7 +839,7 @@ function _refreshForUpdate() { window.location.reload(); }
 <!-- ── CRM (2026-12-05) ─────────────────────────────────────────────────────────
      The CRM phone screens: Home, Today, Customers, Requests, Settings, plus a
      customer page and a + menu. Everything goes through one call, crm_app
-     (CRM\crm_pwa_api.py), allowed on /pwa-api by the CRM add-on block in
+     (CRM\crm_pwa_api.py), sent to /crm-api - the CRM app's own doorway in
      ai_prowler_mcp.py. Owner, manager and staff only (the server checks too).
      Messages are only drafted: the phone shows the text with Copy, and an
      "Open in Messages / Email" link the user sends from themselves. -->
@@ -1334,7 +1333,7 @@ function _crmGetStarted(g) {
   var c = st.customers || {};
   h += '<div style="padding:8px 0;border-top:1px solid var(--border)"><b>' + tick(c) + '2. Your customers</b>';
   if (c.done) h += '<div class="crm-sub">' + (c.customers || 0) + ' customer(s) and ' + (c.leads || 0) + ' lead(s) are here.</div>';
-  else h += '<div class="crm-sub">Customers you add in the Jobs app show up here by themselves. People who are interested but haven\'t bought yet are "leads".</div>' +
+  else h += '<div class="crm-sub">If you also use the Jobs app, its customers show up here by themselves. People who are interested but haven\'t bought yet are "leads".</div>' +
     '<div class="crm-row"><button type="button" onclick="crmGrowthForm(\'lead\')">Add a lead</button>' +
     '<button type="button" onclick="crmShow(\'sales\')">Bring in a list</button></div>';
   h += '</div>';
@@ -1547,7 +1546,7 @@ function _crmCustomers(rows) {
     '<div class="crm-seg">' + sts.map(function (s) {
       return '<button type="button" aria-pressed="' + (CRM.status === s) + '" onclick="CRM.status=\'' + s + '\';crmLoad()">' + (s || 'All') + '</button>';
     }).join('') + '</div><div id="crmCustList">' + _crmCustRows(rows) + '</div>' +
-    '<p class="crm-note">Customers you add here go into the Jobs app\'s customer list too. It\'s one list.</p>';
+    '<p class="crm-note">Your customers are kept in AI-Prowler\'s one customer list - the Jobs app uses the same list if you use it.</p>';
 }
 
 // ── Customer ──
@@ -1709,7 +1708,7 @@ function _crmNcRead(prefix) {
 }
 function crmNewCustomer(v) {
   v = v || CRM._nc || {};
-  _crmSheet('<h3>New customer</h3><p class="crm-sub">They go into the Jobs app\'s customer list too, with the next customer number.</p>' +
+  _crmSheet('<h3>New customer</h3><p class="crm-sub">They get the next customer number in AI-Prowler\'s customer list (the Jobs app\'s too, if you use it).</p>' +
     '<label>Are they booking a job, or just asking?</label><div class="crm-quick" id="ncKind">' +
     '<button type="button" aria-pressed="' + (v.kind !== 'lead') + '" data-w="customer" data-testid="nc-kind-customer" onclick="crmQuick(this)">Booking: a customer</button>' +
     '<button type="button" aria-pressed="' + (v.kind === 'lead') + '" data-w="lead" data-testid="nc-kind-lead" onclick="crmQuick(this)">Just asking: a lead</button></div>' +
@@ -1767,7 +1766,7 @@ function crmEditContact(v) {
   var p = CRM.data.customer && CRM.data.customer.profile;
   if (!p) { showToast('Open the customer first.', 'error'); return; }
   v = v || p;
-  _crmSheet('<h3>Name, phone, address</h3><p class="crm-sub">For ' + _crmEsc(p.display_name) + '. This changes the Jobs app\'s customer record too.</p>' +
+  _crmSheet('<h3>Name, phone, address</h3><p class="crm-sub">For ' + _crmEsc(p.display_name) + '. This changes the customer record everywhere in AI-Prowler.</p>' +
     _crmNcInputs(v, 'ec_') +
     '<div class="crm-row"><button type="button" onclick="CRM._ec=null;crmCloseSheet()">Cancel</button>' +
     '<button type="button" class="crm-go" data-testid="ec-save" onclick="crmSaveContactInfo(false)">Save</button></div>');
@@ -1793,9 +1792,9 @@ async function crmSaveContactInfo(force) {
 
 // ── "How the CRM works" (2026-12-08): opens only from the 🧙 button, like the Jobs app's wizard ──
 var CRM_WIZ = [
-  { t: 'How the CRM works', x: 'The CRM keeps every customer\'s story in one place and tells you who needs you today. It works on the same customers, jobs, quotes and invoices as the Jobs app, so there is nothing to copy over.',
+  { t: 'How the CRM works', x: 'The CRM keeps every customer\'s story in one place and tells you who needs you today. If you use the Jobs app too, the CRM works on its same customers, jobs, quotes and invoices, so there is nothing to copy over.',
     l: ['Customers come in', 'Their messages land on them', 'Today tells you what to do', 'Answer, fix, follow up', 'Ask for reviews, win them back'] },
-  { t: 'Customers come in', x: 'Tap Customers, then + New customer. Pick "Booking" for a customer or "Just asking" for a lead (Sales keeps leads until they book). Customers you add in the Jobs app show up here by themselves.',
+  { t: 'Customers come in', x: 'Tap Customers, then + New customer. Pick "Booking" for a customer or "Just asking" for a lead (Sales keeps leads until they book). If you use the Jobs app, customers added there show up here by themselves.',
     n: 'Same phone, email or name as someone already here? The CRM shows them first, so nobody is added twice.', v: 'Add a new customer: Blue Wave Cafe, 386-555-0101', go: 'customers' },
   { t: 'Their messages land on them', x: 'Texts, emails, web-portal requests, calls and voicemails are matched to the customer by phone or email and put on their timeline. Messages from someone new wait under Messages, where you can make them a lead or link them to a customer.',
     n: 'Settings, Connections shows which ways in are working.', go: 'messages' },
@@ -2696,7 +2695,7 @@ function crmOpenAdd() {
   var opts = [['note', 'note', 'Note'], ['call', 'phone', 'Log a call'], ['followup', 'clock', 'Follow-up'],
               ['request', 'tool', 'Service request'], ['draft', 'msg', 'Draft a message']];
   // 2026-12-08: a new customer from anywhere in the CRM (goes into the Jobs app's list too)
-  opts.unshift(['customer', 'user', 'New customer (into the Jobs app too)']);
+  opts.unshift(['customer', 'user', 'New customer']);
   if (typeof crmGrowthForm === 'function') opts.push(['lead', 'user', 'New lead (someone who might buy)'], ['deal', 'money', 'New deal (a sale you are working on)']);
   _crmSheet('<h3>Add</h3><p class="crm-sub">' + (who ? 'For ' + _crmEsc(who) : 'You will pick the customer next.') + '</p>' +
     opts.map(function (o) {
@@ -3017,7 +3016,7 @@ async function crmGrowthLoad(v) {
       if (CRM.view === v) _crmRender(_crgBidSites(bs));
     } else {
       var bl = await crmApi('bids', { status: CRG.bidFilter || 'open' });
-      if (CRM.view === v) _crmRender(_crgBids(bl.bids || []));
+      if (CRM.view === v) _crmRender(_crgBids(bl.bids || [], bl.readiness));
     }
     if (CRG.scout && CRG.scout.running) _crgScoutWatch();   // a run already going (scheduled, or started elsewhere)
   } else if (v === 'sources') {
@@ -3125,10 +3124,22 @@ function _crlsSheet(s, paths, mg) {
   }
   return h + '<button type="button" onclick="crmCloseSheet()">Close</button></div>';
 }
-function crlsEstimate(json) {
+// The Estimator is a separate app (2026-12-18): open it only when it's installed and switched on (same check as the
+// Jobs app's Estimates tab), otherwise say so instead of opening an "Estimator is turned off" page.
+async function crlsEstimate(json) {
   var d = {}; try { d = JSON.parse(json); } catch (e) { d = {}; }
   var q = ['request', 'name', 'email', 'phone', 'address'].filter(function (k) { return d[k]; }).map(function (k) { return k + '=' + encodeURIComponent(d[k]); }).join('&');
-  window.open('/estimator/#/start' + (q ? '?' + q : ''), '_blank', 'noopener');
+  var win = window.open('', '_blank');                // opened now so a phone doesn't block it as a pop-up
+  var on = false;
+  try { var r = await fetch('/estimator-api/health', { cache: 'no-store' }); var h = r.ok ? await r.json() : null; on = !!(h && h.ok); }
+  catch (e) { on = false; }
+  if (!on) {
+    if (win) win.close();
+    showToast('The Estimator is turned off on this AI-Prowler - turn it on in Setup AI-Prowler to start estimates.', 'error');
+    return;
+  }
+  if (win) { win.opener = null; win.location = '/estimator/#/start' + (q ? '?' + q : ''); }
+  else window.open('/estimator/#/start' + (q ? '?' + q : ''), '_blank', 'noopener');
 }
 async function crlsTrial(key, step, days, budget, goal) {
   var p = { key: key, step: step };
@@ -3799,19 +3810,41 @@ async function crgSiteAdd() {
                                  read_method: v('crgSiteRead'), area: v('crgSiteArea'), login_user: v('crgSiteUser'),
                                  api_key: v('crgSiteKey') });
 }
-function _crgBids(rows) {
+// "Can we bid?" (2026-12-17, David: "add it in the bids page"): the bids listed against the licenses, insurance and
+// bonds on file (set up in AI-Prowler on the PC). Tapping a count shows only those bids; tapping it again shows all.
+var _CRG_VERDICT = { ready: ['✅', 'Ready'], missing: ['❌', 'Missing something'], check: ['❔', 'To check'], none: ['–', 'Not read yet'] };
+function _crgReadyCard(rd) {
+  if (!rd || !rd.totals || !rd.count) return '';
+  var t = rd.totals, pick = CRG.bidVerdict || '';
+  var btns = ['ready', 'missing', 'check', 'none'].filter(function (k) { return t[k] || k === 'ready' || k === 'missing'; }).map(function (k) {
+    return '<button type="button" data-testid="crg-ready-' + k + '" aria-pressed="' + (pick === k) + '" onclick="CRG.bidVerdict=(CRG.bidVerdict===\'' + k +
+      '\'?\'\':\'' + k + '\');crmLoad()">' + _CRG_VERDICT[k][0] + ' ' + Number(t[k] || 0) + ' ' + _crmEsc(_CRG_VERDICT[k][1]) + '</button>';
+  }).join('');
+  var gaps = (rd.gaps || []).map(function (g) { return '<li>' + _crmEsc(g) + '</li>'; }).join('');
+  return '<div class="crm-card" data-testid="crg-ready"><div class="crm-hd"><b>Can we bid?</b><small style="color:var(--sub)">' +
+    Number(rd.count) + ' open bid' + (rd.count === 1 ? '' : 's') + ' · ' + Number(rd.credentials || 0) + ' credential(s) on file</small></div>' +
+    '<div class="crm-seg" style="flex-wrap:wrap">' + btns + '</div>' +
+    (gaps ? '<p class="crm-note" style="text-align:left;margin:8px 0 2px"><b>What bids ask for that you don\'t have on file:</b></p>' +
+      '<ul data-testid="crg-ready-gaps" style="margin:0 0 4px 18px;font-size:13px;color:#ffb4b4">' + gaps + '</ul>' : '') +
+    '<p class="crm-note" style="text-align:left;margin:6px 0 0">Have it? Add it in ' + _crmEsc(rd.where || 'AI-Prowler on the PC') +
+    ' — bids are re-checked and re-ranked at once. Don\'t have it? Decide if it\'s worth getting (a bigger policy, a bond) or pass on the bid.</p></div>';
+}
+function _crgBids(rows, rd) {
+  if (CRG.bidVerdict) rows = rows.filter(function (b) { return b.verdict === CRG.bidVerdict; });
   var fs = [['open', 'Open'], ['found', 'New'], ['estimating', 'Estimating'], ['all', 'All'], ['removed', '🗑 Removed']];
   var h = _crgBidsSubTabs() + '<div class="crm-card" data-testid="crg-bids-intro"><div class="crm-hd"><b>Public bids</b>' +
     '<button type="button" data-testid="crg-bids-wizard" onclick="crmWizOpen(\'bids\')">🧙 How it works</button></div>' +
     '<p class="crm-note" style="text-align:left;margin:0">Bids from agencies, schools and contractors that the Bid Scout found for your trades in ' +
     'your work area. Go after one to start its estimate and bid package in the Estimator; you download the documents and submit the bid yourself.</p></div>' +
-    _crgScoutCard(CRG.scout) +
+    _crgScoutCard(CRG.scout) + _crgReadyCard(rd) +
     '<div class="crm-seg">' + fs.map(function (f) {
-      return '<button type="button" aria-pressed="' + (CRG.bidFilter === f[0]) + '" onclick="CRG.bidFilter=\'' + f[0] + '\';crmLoad()">' + f[1] + '</button>';
+      return '<button type="button" aria-pressed="' + (CRG.bidFilter === f[0]) + '" onclick="CRG.bidFilter=\'' + f[0] + '\';CRG.bidVerdict=\'\';crmLoad()">' + f[1] + '</button>';
     }).join('') + '</div>';
-  if (!rows.length) return h + '<div class="crm-empty" data-testid="crg-bids-none">No bids here. The Bid Scout looks for new ones each day.</div>';
+  if (!rows.length) return h + '<div class="crm-empty" data-testid="crg-bids-none">' + (CRG.bidVerdict ? 'No bids with that mark. Tap it again to show all.' :
+    'No bids here. The Bid Scout looks for new ones each day.') + '</div>';
   return h + '<div class="crm-list" data-testid="crg-bids">' + rows.map(function (b) {
-    var sub = [b.agency, _crgBidWhen(b), b.fit_score != null ? 'fit ' + b.fit_score : '', b.missing ? b.missing + ' requirement(s) not met' : '']
+    var vd = b.verdict && b.verdict !== 'none' ? _CRG_VERDICT[b.verdict][0] + ' ' + (b.verdict === 'missing' ? b.missing + ' requirement(s) not met' : _CRG_VERDICT[b.verdict][1]) : '';
+    var sub = [b.agency, b.bid_number ? '#' + b.bid_number : '', _crgBidWhen(b), b.fit_score != null ? 'fit ' + b.fit_score : '', vd]
       .filter(Boolean).join(' · ');
       // 2026-12-15 (David: "add a delete button to the right next to new ... not list it again if found again")
       var id = Number(b.bid_id), side = '';
@@ -3998,6 +4031,12 @@ var _CRG_MATCH = { strong: '✅ Strong match for your work', partial: '🟡 Part
 function _crgBidDocs(b) {
   var docs = b.documents || [], rv = b.doc_review, can = crgCanManage(), id = Number(b.bid_id);
   var h = '<label>Bid documents</label><div data-testid="crg-bid-docs">';
+  if (b.doc_working) {                        // 2026-12-18: got / read in the background; the sheet looks again
+    _crmBusyEl();
+    h += '<p class="crm-note" data-testid="crg-bid-doc-working" role="status" aria-live="polite" style="display:flex;align-items:center;gap:10px;text-align:left;font-weight:600;color:var(--cyan,#22d3ee)">' +
+      '<span class="crm-busy-spin"></span><span>' + _crmEsc(b.doc_note || 'Working in the background…') + '</span></p>';
+    _crgDocWatch(id);
+  }
   if (rv) {
     h += '<p class="crm-note" style="text-align:left" data-testid="crg-bid-doc-review"><b>' + _crmEsc(_CRG_MATCH[rv.trade_match] || '') + '</b>' +
       (rv.trade_why ? ' - ' + _crmEsc(rv.trade_why) : '') + '</p>';
@@ -4005,7 +4044,7 @@ function _crgBidDocs(b) {
     if ((rv.work_items || []).length) h += '<ul style="margin:0 0 8px;padding-left:18px">' + rv.work_items.slice(0, 12).map(function (x) { return '<li>' + _crmEsc(x) + '</li>'; }).join('') + '</ul>';
     (rv.red_flags || []).forEach(function (x) { h += '<p class="crm-note" style="text-align:left;margin:2px 0;color:var(--amber,#b45309)">⚠️ ' + _crmEsc(x) + '</p>'; });
     (rv.questions || []).forEach(function (x) { h += '<p class="crm-note" style="text-align:left;margin:2px 0">❓ Ask the buyer: ' + _crmEsc(x) + '</p>'; });
-  } else if (b.doc_status) {
+  } else if (b.doc_status && !b.doc_working) {
     h += '<p class="crm-note" style="text-align:left" data-testid="crg-bid-doc-status">' + _crmEsc(b.doc_note || b.doc_words) + '</p>';
   } else {
     h += '<p class="crm-note" style="text-align:left">Not read yet. The AI can read the solicitation, specs and scope of work for a better fit.</p>';
@@ -4015,7 +4054,7 @@ function _crgBidDocs(b) {
       (d.added_by === 'bid_scout' ? ' · found by the Bid Scout' : '') + '</small></span>' +
       (can ? '<button type="button" data-testid="crg-bid-doc-remove" aria-label="Remove ' + _crmEsc(d.name) + '" onclick="crgBidDocRemove(' + id + ',' + Number(d.doc_id) + ')">✕</button>' : '') + '</div>';
   });
-  if (can) {
+  if (can && !b.doc_working) {
     h += '<div class="crm-btns" style="flex-wrap:wrap"><label class="crm-go" data-testid="crg-bid-doc-add" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:10px 14px;border-radius:12px">📎 Add the documents' +
       '<input type="file" multiple accept=".pdf,.docx,.txt,.htm,.html,application/pdf" style="display:none" onchange="crgBidDocAdd(' + id + ',this)"></label>';
     if (!docs.length && /^https?:\/\//i.test(b.url || '')) h += '<button type="button" data-testid="crg-bid-doc-fetch" onclick="crgBidDocsFetch(' + id + ',this)">🔎 Get the documents from the bid page</button>';
@@ -4051,8 +4090,8 @@ function _crgBidFrom(b) {
       _crgMailHtml(m.body || '') + '</pre></details></div>';
   });
   if (b.found_in_email && !em.length) h += '<p class="crm-note" style="text-align:left">📧 Found in a bid alert email. The next Bid Scout run keeps a copy of the email here.</p>';
-  var ref = String(b.external_ref || '');
-  if ((b.found_in_email || em.length) && ref && !/^https?:/i.test(ref)) {
+  var ref = String(b.bid_number || '');
+  if ((b.found_in_email || em.length) && ref) {
     h += '<p class="crm-note" style="text-align:left" data-testid="crg-bid-mail-search">To find it in your email, search for <b>' + _crmEsc(ref) + '</b>.</p>';
   }
   return h ? '<label>Where it came from</label><div data-testid="crg-bid-from">' + h + '</div>' : '';
@@ -4098,21 +4137,56 @@ async function crgBidDocAdd(id, input) {
     catch (e) { showToast(e.message, 'error'); }
   }
   if (!added) { _crgDocBusy(''); crgBidSheet(id); return; }
-  _crgDocBusy('The AI is reading ' + (added > 1 ? 'the ' + added + ' documents' : 'the document') + '… this can take a minute.');
   try { var r = await crmApi('bid_docs_read', { bid_id: id }); showToast(r.message, 'success'); }
   catch (e) { showToast(e.message, 'error'); }
   crgBidSheet(id);
 }
+// While a bid's documents are got / read in the background (2026-12-18), look again every 5 s - only while that bid's
+// sheet is open; when it's done the sheet shows the result and the Bids list (if showing) picks up the new fit.
+var _crgDocPoll = null;
+function _crgDocWatch(id) {
+  clearTimeout(_crgDocPoll);
+  _crgDocPoll = setTimeout(async function () {
+    var box = document.querySelector('[data-testid="crg-bid-doc-working"]');
+    if (!box) return;                                           // sheet closed or another bid opened
+    var d = await crmApi('bid', { bid_id: id }).catch(function () { return null; });
+    if (!document.querySelector('[data-testid="crg-bid-doc-working"]')) return;
+    if (d && d.bid && d.bid.doc_working) { _crgDocWatch(id); return; }
+    crgBidSheet(id);
+    showToast('The bid\'s documents are done.', 'success');
+    if (CRM.view === 'bids') crmLoad();
+  }, 5000);
+}
+// The bid number to search the bid site with (2026-12-17, David: the bid site opens on its search page and the bid card
+// had no bid number to search with). A 📋 Copy beside it; with no number in the alert, the bid's name instead.
+function _crgBidNumber(b) {
+  var num = b.bid_number || '';
+  if (num) {
+    return '<div data-testid="crg-bid-number" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0">' +
+      '<span style="font-size:15px">Bid number <b data-testid="crg-bid-number-value" style="font-size:17px;letter-spacing:.03em;user-select:all">' + _crmEsc(num) + '</b></span>' +
+      '<button type="button" data-testid="crg-bid-number-copy" onclick="crgCopy(' + _crmJs(num) + ',\'Bid number copied - paste it into the bid site\\\'s search.\')">📋 Copy</button></div>';
+  }
+  return '<div data-testid="crg-bid-number" class="crm-note" style="text-align:left;margin:6px 0">No bid number in what the Bid Scout read. On the bid site, search by its name ' +
+    '<button type="button" data-testid="crg-bid-name-copy" onclick="crgCopy(' + _crmJs(b.title || '') + ',\'Bid name copied - paste it into the bid site\\\'s search.\')">📋 Copy the name</button></div>';
+}
+function crgCopy(text, said) {
+  var ok = function () { showToast(said || 'Copied.', 'success'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () { _crmCopyOld(text); ok(); });
+  else { _crmCopyOld(text); ok(); }
+}
+// 🔗 The bid page: copies the bid number (or name) first, since many bid sites open on their search page.
+function crgBidPageOpen(url, text, isNumber) {
+  if (text) crgCopy(text, (isNumber ? 'Bid number ' + text : 'The bid\'s name') + ' copied - paste it into the site\'s search.');
+  crgOpenPackage(url);
+}
 async function crgBidDocsFetch(id, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Getting the documents…'; }
-  _crgDocBusy('Getting the documents from the bid page and reading them… this can take a minute.');
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
   try { var r = await crmApi('bid_docs_fetch', { bid_id: id }); showToast(r.message, 'success'); }
   catch (e) { showToast(e.message, 'error'); }
   crgBidSheet(id);
 }
 async function crgBidDocsRead(id, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Reading…'; }
-  _crgDocBusy('The AI is reading the documents again… this can take a minute.');
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
   try { var r = await crmApi('bid_docs_read', { bid_id: id }); showToast(r.message, 'success'); }
   catch (e) { showToast(e.message, 'error'); }
   crgBidSheet(id);
@@ -4126,7 +4200,8 @@ async function crgBidSheet(id) {
   var d = await crmApi('bid', { bid_id: id }).catch(function (e) { showToast(e.message, 'error'); return null; });
   if (!d) return;
   var b = d.bid, h = '<h3>' + _crmEsc(b.title) + '</h3>';
-  h += '<p class="crm-sub">' + _crmEsc([b.agency, b.external_ref, _crgBidWhen(b), _CRG_BID_WORDS[b.status] || b.status].filter(Boolean).join(' · ')) + '</p>';
+  h += '<p class="crm-sub">' + _crmEsc([b.agency, _crgBidWhen(b), _CRG_BID_WORDS[b.status] || b.status].filter(Boolean).join(' · ')) + '</p>';
+  h += _crgBidNumber(b);
   h += _crgBidLine(b);
   if (b.area_reason) h += '<p class="crm-note" style="text-align:left">' + _crmEsc(b.area_reason) + (b.distance_miles != null ? ' (' + Math.round(b.distance_miles) + ' mi)' : '') + '</p>';
   if (b.fit_reason) h += '<p class="crm-note" style="text-align:left">Fit ' + _crmEsc(b.fit_score) + ': ' + _crmEsc(b.fit_reason) + '</p>';
@@ -4147,7 +4222,8 @@ async function crgBidSheet(id) {
     }).join('');
   }
   h += '<div class="crm-row" style="flex-wrap:wrap">';
-  if (/^https?:\/\//i.test(b.url || '')) h += '<button type="button" data-testid="crg-bid-page" onclick="crgOpenPackage(' + _crmJs(b.url) + ')">🔗 The bid page</button>';
+  if (/^https?:\/\//i.test(b.url || '')) h += '<button type="button" data-testid="crg-bid-page" title="Copies the bid number (or name) so you can paste it into the site\'s search" onclick="crgBidPageOpen(' +
+    _crmJs(b.url) + ',' + _crmJs(b.bid_number || b.title || '') + ',' + (b.bid_number ? 1 : 0) + ')">🔗 The bid page</button>';
   if (b.package_link) {
     h += '<button type="button" class="crm-go" data-testid="crg-bid-open-package" onclick="crgOpenPackage(' + _crmJs(b.package_link) + ')">🏛 Open the bid package</button>';
   } else if (['found', 'reviewing'].indexOf(b.status) >= 0 && crgCanManage()) {

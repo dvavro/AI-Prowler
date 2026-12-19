@@ -194,15 +194,19 @@ def test_W2_services_and_products_online(solo, people):
 def test_W3_page_look_colours(solo, people):
     dgs = _gui()
     try:
-        assert dgs.save_look(solo.db, ED, bg_mode="picture") == (False, "Choose a background picture first.")
+        # 2026-12-12 (A banner on top): the message now names the Picture… button that adds one
+        assert dgs.save_look(solo.db, ED, bg_mode="picture") == (False, "Choose a picture first (Picture…).")
         assert dgs.save_look(solo.db, ED, accent="#c0392b", bg_color="#123456", bg_mode="color")[0]
         cust = people(solo, "customer")
         cust.page.goto(f"{solo.base}/support/new")
         cust.page.locator("#h1").wait_for()
         cust.page.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--acc')"
                                     ".trim().toLowerCase() === '#c0392b'")
-        bg = cust.page.evaluate("getComputedStyle(document.body).backgroundColor")
-        assert bg in ("rgb(18, 52, 86)",), bg
+        # 2026-12-12 (Jamie): a dark page colour like #123456 fades into black down the page - the colour is then in
+        # the background image (a gradient that starts with it), not the plain background colour
+        bg = cust.page.evaluate("[getComputedStyle(document.body).backgroundColor,"
+                                " getComputedStyle(document.body).backgroundImage]")
+        assert bg[0] == "rgb(18, 52, 86)" or "rgb(18, 52, 86)" in bg[1], bg
     finally:
         dgs.save_look(solo.db, ED, accent="#0b7fab", bg_mode="plain")
 
@@ -306,9 +310,16 @@ def test_W6_buy_a_product_with_shipping_and_pay_now(solo, people):
         cust.click("#fSend")
         msg = solo.wait_message(lambda m: m["kind"] == "sms" and "code" in m["body"] and "5550193" in str(m))
         cust.type("#fCode", re.search(r"\b(\d{6})\b", msg["body"]).group(1))
-        assert cust.page.locator("#fVerify").inner_text() == "Place order"
-        cust.click("#fVerify")
-        cust.page.wait_for_url(re.compile(r"/support/t/"))
+        # 2026-11-24 "Paying straight away": with payment keys set (the sandbox's fake checkout), the last button
+        # places the order and opens the checkout at once. The fake checkout page is caught here - never a real one.
+        cust.page.route("https://pay.example.test/**", lambda route: route.fulfill(
+            status=200, content_type="text/html", body="<h1 id='paid'>ZTEST checkout</h1>"))
+        assert cust.page.locator("#fVerify").inner_text() == "💳 Place order & pay"
+        with cust.page.expect_request(re.compile(r"/t/[^/?]+/order/pay")) as rq:
+            cust.click("#fVerify")
+        token = re.search(r"/t/([^/?]+)/order/pay", rq.value.url).group(1)
+        cust.page.wait_for_url(re.compile(r"pay\.example\.test/.+\?amount=1102\.10"))
+        cust.page.goto(f"{solo.base}/support/t/{token}")          # back on the order's own page
         card = cust.page.locator("#order")
         card.wait_for()
         assert "$1,102.10" in card.inner_text() and "Ship to: 12 Ocean Ave" in card.inner_text()
@@ -324,9 +335,7 @@ def test_W6_buy_a_product_with_shipping_and_pay_now(solo, people):
         assert job["job_status"] == "Requested" and not job["service_date"]
         assert inv["total_due"] == 1102.10 and inv["payment_status"] == "Unpaid"
 
-        # Pay now opens a fresh checkout for what's owed (caught here — never a real payment page)
-        cust.page.route("https://pay.example.test/**", lambda route: route.fulfill(
-            status=200, content_type="text/html", body="<h1 id='paid'>ZTEST checkout</h1>"))
+        # Pay now opens a fresh checkout for what's owed (caught above — never a real payment page)
         pay = cust.page.locator("#payNow")
         assert "$1,102.10" in pay.inner_text()
         cust.click("#payNow")
@@ -442,7 +451,9 @@ def test_G5_auto_close_days_range(solo):
 
 
 def test_G6_reply_shows_delivered_in_the_app(solo, people):
-    tid, _path = _customer_ticket(solo, "ZTEST G6 delivery tag", phone="386-555-0166")
+    # 2026-12-18: its own number. 386-555-0166 is also D6's Ms Park, who has an email - matched to her, the reply
+    # went by email (replies prefer email) and the text this test waits for never came.
+    tid, _path = _customer_ticket(solo, "ZTEST G6 delivery tag", phone="386-555-0168")
     owner = people(solo, "owner")
     owner.sign_in()
     owner.tab("mine")
@@ -450,7 +461,7 @@ def test_G6_reply_shows_delivered_in_the_app(solo, people):
     owner.type("#msg", "ZTEST G6 we'll be there Friday")
     owner.page.select_option("#msgVis", "public")
     owner.click("#msgGo")
-    solo.wait_message(lambda m: m["to"].endswith("5550166") and "Friday" in m["body"])
+    solo.wait_message(lambda m: m["to"].endswith("5550168") and "Friday" in m["body"])
     owner.click("#refreshBtn")
     owner.page.locator(".msg", has_text="ZTEST G6 we'll be there Friday").locator(".dlv.ok",
                                                                                    has_text="✓ sent").wait_for()

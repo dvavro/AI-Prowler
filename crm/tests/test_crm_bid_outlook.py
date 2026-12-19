@@ -228,7 +228,7 @@ def test_gmail_wants_an_app_password(db, monkeypatch):
 def test_the_app_shows_the_bid_email_and_points_to_the_pc():
     import os
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for page in (os.path.join(here, "index.html"), os.path.join(os.path.dirname(here), "jobs", "index.html")):
+    for page in (os.path.join(here, "index.html"), os.path.join(here, "crm_screens.html")):
         t = open(page, encoding="utf-8").read()
         for needle in ("Scout bid email setup", "Small Business tab > CRM settings > Scout bid email setup",
                        "bid_mailbox_test", "🔌 Test the bid email", "a sub-folder just for bid alerts is recommended"):

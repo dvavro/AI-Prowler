@@ -119,6 +119,27 @@ def test_ai_prowler_page_look_section(db, tmp_path):
     assert "_build_look(app, f, db, edition)" in Path(g.__file__).read_text(encoding="utf-8")
 
 
+def test_page_look_remembers_the_file_names(db, tmp_path):
+    """2026-12-16 (David): the Page look section shows a thumbnail and the file name that was loaded."""
+    import desk_gui_settings as g
+    lf, bf = tmp_path / "Vavro logo.png", tmp_path / "van photo.png"
+    lf.write_bytes(png(64, 64))
+    bf.write_bytes(png(300, 200))
+    assert g.look_status(db)["logo_name"] == "" and g.look_status(db)["background_name"] == ""
+    assert g.save_look(db, "solo", logo_file=str(lf))[0]
+    assert g.save_look(db, "solo", background_file=str(bf))[0]
+    st = g.look_status(db)
+    assert st["logo_name"] == "Vavro logo.png" and st["background_name"] == "van photo.png"
+    assert g.save_look(db, "solo", clear_logo=True)[0]
+    assert g.save_look(db, "solo", clear_background=True)[0]
+    st = g.look_status(db)
+    assert st["logo_name"] == "" and st["background_name"] == ""
+    pl.set_logo(db, png(64, 64), edition=r.SOLO)            # set with no name (e.g. older callers): no stale name
+    assert pl.file_name(db, "logo") == ""
+    src = Path(g.__file__).read_text(encoding="utf-8")
+    assert "ImageTk.PhotoImage" in src and 'thumb["background"]' in src
+
+
 def test_the_page_applies_the_look():
     html = (ROOT / "desk" / "support.html").read_text(encoding="utf-8")
     assert "function applyLook(L)" in html and "applyLook(i.look)" in html

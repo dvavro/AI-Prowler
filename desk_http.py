@@ -292,7 +292,7 @@ def _route(method, sub, q, body, ctype, actor, edition, db, services):
             fields, files = parse_multipart(body, ctype)
             if not files:
                 raise desk_db.DeskError("no picture in the upload")
-            das.set_photo(db, files[0][1], actor=actor, edition=edition)
+            das.set_photo(db, files[0][1], actor=actor, edition=edition, name=files[0][0] or "")
             return _ok(persona=das.persona(desk_db.get_settings(db)))
         if sub == "/agent/photo/delete" and method == "POST":
             das.clear_photo(db, actor=actor, edition=edition)

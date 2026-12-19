@@ -1118,7 +1118,9 @@ def _jobs(m: str, sub: str, req: Request, ctx, conn, see: bool) -> Response:
         est = service.get_estimate(conn, ctx, eid) if eid else None
         bid = bids.latest_for_estimate(conn, ctx, eid) if eid else None
         return _json(200, _no_paths(redact({**out, "estimate_detail": est, "bid": bids._public(bid) if bid else None,
-                                            "can_open_bids": nav.can_open(ctx.role, "bids")}, see)))
+                                            "can_open_bids": nav.can_open(ctx.role, "bids"),
+                                            # 2026-12-18: field crew look only - the page shows no controls
+                                            "can_act": ctx.role in service.QUICK_ROLES}, see)))
 
     mm = _JOB_NEXT.match(sub)
     if mm and m == "POST":

@@ -150,7 +150,33 @@ def _save(db_path: str, rel: str, data: bytes) -> None:
     tmp.replace(p)
 
 
-def set_logo(db_path: str, data: bytes, *, actor=None, edition: str = "business") -> dict:
+def _name_path(db_path: str, rel: str) -> Path:
+    """Sidecar holding the original file name of a page picture (2026-12-16, David: shown in AI-Prowler)."""
+    return _root(db_path) / (rel.rsplit(".", 1)[0] + ".name.txt")
+
+
+def _save_name(db_path: str, rel: str, name: str) -> None:
+    p = _name_path(db_path, rel)
+    name = Path(str(name or "")).name.strip()[:200]
+    if name:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(name, encoding="utf-8")
+    else:
+        p.unlink(missing_ok=True)
+
+
+def file_name(db_path: str, which: str) -> str:
+    """The original file name of the 'logo' / 'background' picture, or "" when unknown or not set."""
+    rel = {"logo": LOGO_REL, "background": BG_REL}[which]
+    if file_bytes(db_path, which) is None:
+        return ""
+    try:
+        return _name_path(db_path, rel).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def set_logo(db_path: str, data: bytes, *, actor=None, edition: str = "business", name: str = "") -> dict:
     import desk_db
     _owner_only(actor, edition)
     try:
@@ -158,6 +184,7 @@ def set_logo(db_path: str, data: bytes, *, actor=None, edition: str = "business"
     except ValueError as e:
         raise desk_db.DeskError(str(e)) from e
     _save(db_path, LOGO_REL, png)
+    _save_name(db_path, LOGO_REL, name)
     return desk_db.set_setting(db_path, "page_logo", LOGO_REL, actor=actor, edition=edition)
 
 
@@ -165,10 +192,11 @@ def clear_logo(db_path: str, *, actor=None, edition: str = "business") -> dict:
     import desk_db
     _owner_only(actor, edition)
     (_root(db_path) / LOGO_REL).unlink(missing_ok=True)
+    _save_name(db_path, LOGO_REL, "")
     return desk_db.set_setting(db_path, "page_logo", "", actor=actor, edition=edition)
 
 
-def set_background(db_path: str, data: bytes, *, actor=None, edition: str = "business") -> dict:
+def set_background(db_path: str, data: bytes, *, actor=None, edition: str = "business", name: str = "") -> dict:
     import desk_db
     _owner_only(actor, edition)
     try:
@@ -176,6 +204,7 @@ def set_background(db_path: str, data: bytes, *, actor=None, edition: str = "bus
     except ValueError as e:
         raise desk_db.DeskError(str(e)) from e
     _save(db_path, BG_REL, jpg)
+    _save_name(db_path, BG_REL, name)
     desk_db.set_setting(db_path, "page_background", BG_REL, actor=actor, edition=edition)
     return desk_db.set_setting(db_path, "page_bg_mode", "picture", actor=actor, edition=edition)
 
@@ -184,6 +213,7 @@ def clear_background(db_path: str, *, actor=None, edition: str = "business") -> 
     import desk_db
     _owner_only(actor, edition)
     (_root(db_path) / BG_REL).unlink(missing_ok=True)
+    _save_name(db_path, BG_REL, "")
     s = desk_db.set_setting(db_path, "page_background", "", actor=actor, edition=edition)
     if s.get("page_bg_mode") == "picture":
         s = desk_db.set_setting(db_path, "page_bg_mode", "plain", actor=actor, edition=edition)

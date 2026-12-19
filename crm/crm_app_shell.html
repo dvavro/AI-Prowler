@@ -11,15 +11,14 @@
 <link rel="manifest" href="/crm/manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="/crm/icon-192.png">
 <link rel="apple-touch-icon" href="/crm/icon-192.png">
-<!-- AI-Prowler CRM app (2026-12-06). BUILT FILE - do not edit index.html by hand.
-     crm\build_crm_app.py makes it from this shell (crm\crm_app_shell.html) plus, from
-     jobs\index.html: the Jobs app's styles (same look), the logo, the version badge
-     and the CRM screens block (the same code the Jobs app's CRM screen runs).
-     Sign-in is the Jobs app's: /pwa-token, /pwa-login (server), /pwa-verify
-     (personal), saved in localStorage 'ap_auth', so one sign-in works in both apps.
-     Every CRM call goes to /pwa-api with tool crm_app. -->
+<!-- AI-Prowler CRM app (2026-12-06; its own app since 2026-12-18). BUILT FILE - do not edit index.html by hand.
+     crm\build_crm_app.py makes it from this shell plus crm_base.css, crm_version_badge.html and
+     crm_screens.html - all in this folder; nothing comes from the Jobs app.
+     Sign-in: /pwa-token (mode), /crm-login (server: name + AI-Prowler token), /pwa-verify (personal),
+     saved in localStorage 'crm_auth' (the CRM's own - signing out here leaves the Jobs app signed in).
+     Every CRM call goes to /crm-api with tool crm_app; it works with the Jobs app turned off. -->
 <style>
-/*@@JOBS_CSS@@*/
+/*@@CRM_BASE_CSS@@*/
 </style>
 <style>
 /* CRM app extras */
@@ -75,10 +74,10 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// ── STATE / SIGN-IN (same rules as the Jobs app) ─────────────────────────────
-const MCP_URL = window.location.origin + '/pwa-api';
+// ── STATE / SIGN-IN (the CRM's own) ─────────────────────────────
+const MCP_URL = window.location.origin + '/crm-api';
 let BEARER_TOKEN = '';   // personal mode: the owner's token
-let ACCESS_TOKEN = '';   // server mode: per-person token from /pwa-login
+let ACCESS_TOKEN = '';   // server mode: per-person token from /crm-login
 let state = { token: null, userName: '', userRole: 'field_crew', ownerName: '', serverMode: false };
 
 async function loadBearerToken() {
@@ -99,7 +98,7 @@ function _withAuth(headers) {
 
 window.addEventListener('DOMContentLoaded', async () => {
   _initUpdateBanner();
-  const saved = localStorage.getItem('ap_auth');
+  const saved = localStorage.getItem('crm_auth');
   if (saved) {
     try {
       const s = JSON.parse(saved);
@@ -115,7 +114,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
       bootApp();
       return;
-    } catch (e) { localStorage.removeItem('ap_auth'); }
+    } catch (e) { localStorage.removeItem('crm_auth'); }
   }
   await loadBearerToken();
   showAuth();
@@ -130,7 +129,7 @@ function showAuth() {
   if (state.serverMode) {
     nameEl.style.display = '';
     subEl.textContent = 'Enter your name and personal token to log in.';
-    helpEl.textContent = '\u{1F4A1} Use the same name and token as the Jobs app. Ask your admin if you don\'t have them.';
+    helpEl.textContent = '\u{1F4A1} Use your AI-Prowler name and token. Ask your admin if you don\'t have them.';
   } else {
     nameEl.style.display = 'none';
     subEl.textContent = 'Enter your Bearer Token from AI-Prowler Settings → Remote Access.';
@@ -162,7 +161,7 @@ async function doAuth() {
     const enteredName = document.getElementById('authName').value.trim();
     if (!enteredName) { showAuthError('Please enter your name.'); return; }
     try {
-      const res = await fetch(window.location.origin + '/pwa-login', {
+      const res = await fetch(window.location.origin + '/crm-login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: enteredName, token: entered }),
       });
@@ -176,7 +175,7 @@ async function doAuth() {
       state.userName = data.name || '';
       state.userRole = data.role || 'field_crew';
     } catch (e) { showAuthError('Could not reach the server. Check your connection and try again.'); return; }
-    localStorage.setItem('ap_auth', JSON.stringify({ mode: 'server', access_token: ACCESS_TOKEN,
+    localStorage.setItem('crm_auth', JSON.stringify({ mode: 'server', access_token: ACCESS_TOKEN,
       userName: state.userName, userRole: state.userRole }));
     state.token = 'local';
     bootApp();
@@ -196,18 +195,18 @@ async function doAuth() {
     return;
   }
   BEARER_TOKEN = entered;
-  localStorage.setItem('ap_auth', JSON.stringify({ mode: 'personal', token: BEARER_TOKEN }));
+  localStorage.setItem('crm_auth', JSON.stringify({ mode: 'personal', token: BEARER_TOKEN }));
   state.token = 'local';
   bootApp();
 }
 function signOut() {
   if (state.serverMode && ACCESS_TOKEN) {
     try {
-      fetch(window.location.origin + '/pwa-logout', { method: 'POST', keepalive: true,
+      fetch(window.location.origin + '/crm-logout', { method: 'POST', keepalive: true,
         headers: { 'Authorization': 'Bearer ' + ACCESS_TOKEN } }).catch(function () {});
     } catch (e) {}
   }
-  localStorage.removeItem('ap_auth');
+  localStorage.removeItem('crm_auth');
   BEARER_TOKEN = ''; ACCESS_TOKEN = '';
   location.reload();
 }
@@ -226,7 +225,7 @@ function bootApp() {
   setConn(true);
   if (typeof crmAllowed === 'function' && !crmAllowed()) {
     document.getElementById('crmBody').innerHTML = '<div class="crm-app-msg" data-testid="crm-app-no-access"><b>The CRM is for the office team</b>' +
-      'Owners, managers and office staff can use the CRM. Field crew use the Jobs app. Ask your admin if you need access.</div>';
+      'Owners, managers and office staff can use the CRM. Ask your admin if you need access.</div>';
     return;
   }
   if (typeof _crmFabSync === 'function') _crmFabSync('crm');
@@ -239,7 +238,7 @@ function setConn(ok) {
 
 // ── SERVER CALLS ─────────────────────────────────────────────────────────────
 function handleAuthExpired() {
-  localStorage.removeItem('ap_auth');
+  localStorage.removeItem('crm_auth');
   ACCESS_TOKEN = ''; BEARER_TOKEN = '';
   showAuth();
 }
@@ -265,7 +264,7 @@ function showToast(msg, type = '') {
   showToast._t = setTimeout(() => t.className = 'toast', 2800);
 }
 
-// ── UPDATE-AVAILABLE BANNER (same as the Jobs app) ───────────────────────────
+// ── UPDATE-AVAILABLE BANNER ───────────────────────────
 let _updatePending = false, _swRegistration = null, _swBaseline = null, _lastBuildCheck = 0;
 function _initUpdateBanner() {
   if (!('serviceWorker' in navigator)) return;

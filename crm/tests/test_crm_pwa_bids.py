@@ -76,6 +76,23 @@ def test_list_and_one_bid(db):
     assert call("bids", status="won")["data"]["bids"] == []
 
 
+def test_bid_number_to_search_the_bid_site(db):
+    """2026-12-17 (David): bid sites open on their search, so each bid shows its number with 📋 Copy - but not when the
+    alert gave none and the saved 'number' is really the bid's link or title."""
+    import crm_pwa_bids
+    num = _bid(db, "20271066")
+    one = call("bid", bid_id=num)["data"]["bid"]
+    assert one["bid_number"] == "20271066"
+    assert next(b for b in call("bids")["data"]["bids"] if b["bid_id"] == num)["bid_number"] == "20271066"
+    for ref in ("https://deland.example/bids/9", "www.deland.example/bids/9", "City Hall window cleaning", ""):
+        assert crm_pwa_bids.bid_number({"external_ref": ref, "title": "City Hall window cleaning"}) == ""
+    page = open(os.path.join(CRM_DIR, "index.html"), encoding="utf-8").read()
+    for needle in ("function _crgBidNumber(b)", "h += _crgBidNumber(b);", "crg-bid-number-copy", "crg-bid-name-copy",
+                   "function crgBidPageOpen(url, text, isNumber)", "onclick=\"crgBidPageOpen(",
+                   "b.bid_number ? '#' + b.bid_number : ''"):
+        assert needle in page, needle
+
+
 def test_go_after_it_asks_first_then_starts_the_package(db, estimator):
     bid_id = _bid(db)
     ask = call("bid_pursue", bid_id=bid_id)["data"]
@@ -439,8 +456,8 @@ def tool_settings():
     return {fn.__name__: fn for fn in lbt.TOOLS}["crm_bid_settings"]()
 
 
-def test_screens_are_in_the_jobs_page_and_the_crm_page():
-    for page in (os.path.join(APP, "jobs", "index.html"), os.path.join(CRM_DIR, "index.html")):
+def test_screens_are_in_the_crm_source_and_the_crm_page():
+    for page in (os.path.join(CRM_DIR, "crm_screens.html"), os.path.join(CRM_DIR, "index.html")):
         with open(page, encoding="utf-8") as f:
             text = f.read()
         for needle in ("'bids'", "function _crgBids(", "function crgBidSheet(", "crg-bid-pursue", "crg-bid-open-package",

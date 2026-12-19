@@ -121,6 +121,17 @@ def test_E4_role_gates_match_in_app_and_api(business, people):
     assert mgr.page.locator(f"[data-open='{private}']").count() == 0
 
 
+def _drag(page, card, target):
+    """Drag a board card like a person does: press, move in small steps, release. The board drags with pointer
+    events since 2026-12-12 (so phones work); Playwright's one-jump drag_to doesn't drive that reliably."""
+    a, b = card.bounding_box(), target.bounding_box()
+    page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(a["x"] + a["width"] / 2 + 12, a["y"] + a["height"] / 2 + 4, steps=3)
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + min(60, b["height"] / 2), steps=15)
+    page.mouse.up()
+
+
 def test_E10_board_drag(business, people):
     staff_id = _me(business, "Sam Staff")
     st, d = business.api("POST", "/desk-api/tickets", {"kind": "internal", "title": "Drag me",
@@ -130,26 +141,56 @@ def test_E10_board_drag(business, people):
     mgr.sign_in("Mia Manager")
     mgr.tab("board")
     card = mgr.page.locator(f".col[data-col='Assigned'] [data-open='{tid}']")
-    card.drag_to(mgr.page.locator(".col[data-col='In Progress']"))
+    _drag(mgr.page, card, mgr.page.locator(".col[data-col='In Progress']"))
     mgr.toast("In Progress")
     st, d = business.api("GET", f"/desk-api/tickets/{tid}", name="Olive Owner")
     assert d["ticket"]["state"] == "In Progress"
 
 
-def test_E12_backup_then_restore_one_ticket(business, people):
-    st, d = business.api("POST", "/desk-api/tickets", {"kind": "internal", "title": "Original title"},
-                         name="Olive Owner")
+def test_E10b_board_fits_and_drag_to_close(business, people):
+    """2026-12-16 (David: "I thought the Service desk I can slide the tickets to close? I don't see it"): on a desktop
+    the whole board fits the window, with a Closed column to drop on; closing asks first, like the Closed button."""
+    st, d = business.api("POST", "/desk-api/tickets", {"kind": "internal", "title": "ZTEST close me by dragging",
+                                                       "assignee": _me(business, "Sam Staff")}, name="Olive Owner")
     tid = d["ticket"]["ticket_id"]
-    owner = people(business, "owner")
-    owner.sign_in("Olive Owner")
+    o = people(business, "owner")
+    o.sign_in("Olive Owner")
+    o.tab("board")
+    board = o.page.locator(".board")
+    board.wait_for()
+    o.page.locator(".col[data-col='Closed'] .dropzone", has_text="Drop a card here to close it").wait_for()
+    assert o.page.evaluate("(b => b.scrollWidth <= b.clientWidth + 1)(document.querySelector('.board'))"), \
+        "on a desktop every column, Closed included, should fit without scrolling sideways"
+    closed = o.page.locator(".col[data-col='Closed']").bounding_box()
+    assert closed["x"] + closed["width"] <= 1100, "the Closed column should be on the screen"
+
+    card = o.page.locator(f".col[data-col='Assigned'] [data-open='{tid}']")
+    o.answer(False)                                                # "Close T-…?" → Cancel: nothing changes
+    _drag(o.page, card, o.page.locator(".col[data-col='Closed']"))
+    o.page.wait_for_timeout(600)
+    assert business.api("GET", f"/desk-api/tickets/{tid}", name="Olive Owner")[1]["ticket"]["state"] == "Assigned"
+
+    o.answer("ZTEST done", True)                                   # a reason if this move asks for one, then OK
+    _drag(o.page, card, o.page.locator(".col[data-col='Closed']"))
+    o.toast("Closed")
+    assert business.api("GET", f"/desk-api/tickets/{tid}", name="Olive Owner")[1]["ticket"]["state"] == "Closed"
+    o.page.locator(f".board [data-open='{tid}']").wait_for(state="detached")   # gone from the board
+
+
+def test_E12_backup_then_restore_one_ticket(solo, people):
+    """2026-12-18: on the personal (Solo) install. Since 2026-10-30 a server has no ⚙︎ Settings tab in the app (the
+    owner sets Service Desk up in AI-Prowler → 🏢 Small Business), so the app's backup / restore is a Solo thing."""
+    st, d = solo.api("POST", "/desk-api/tickets", {"kind": "internal", "title": "Original title"})
+    tid = d["ticket"]["ticket_id"]
+    owner = people(solo, "owner")
+    owner.sign_in()
     owner.tab("settings")
     owner.click("#bkNow")
     owner.toast("Backed up")
-    business.api("POST", f"/desk-api/tickets/{tid}/update", {"fields": {"title": "CHANGED"}},
-                 name="Olive Owner")
+    solo.api("POST", f"/desk-api/tickets/{tid}/update", {"fields": {"title": "CHANGED"}})
     owner.tab("settings")
     owner.answer(tid, True)                  # which ticket, then "Replace … ?"
     owner.page.locator("[data-rs]").first.click()
     owner.toast("Restored")
-    st, d = business.api("GET", f"/desk-api/tickets/{tid}", name="Olive Owner")
+    st, d = solo.api("GET", f"/desk-api/tickets/{tid}")
     assert d["ticket"]["title"] == "Original title"

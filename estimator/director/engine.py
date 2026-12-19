@@ -146,6 +146,11 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
     (an email to the customer; a customer, quote and job in AI-Prowler), so they ask first: without confirm=true
     nothing changes and ConfirmationRequired carries the question to put to the user."""
     reg = _registry(registry)
+    # 2026-12-18 (David): field crew only look at jobs - "if the field crew can make changes then that would be an
+    # issue". The Jobs board and job pages are view-only for them; any step forward is the owner, a manager or staff.
+    if ctx.role not in service.QUICK_ROLES:
+        raise PermissionDenied(f"role '{ctx.role}' can look at jobs but not change them; the owner, a manager or a "
+                               "staff member moves a job on", role=ctx.role)
     if outcome is not None and outcome not in ("won", "lost"):
         raise InvalidInput("outcome must be won or lost", field="outcome")
     job = jobstore.load_job(conn, ctx, int(job_id))

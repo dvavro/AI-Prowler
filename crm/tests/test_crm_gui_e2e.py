@@ -3,7 +3,7 @@
 with "No reply needed".
 
 Self-contained: a small local server in this test serves the BUILT page
-(crm\\index.html) and answers /pwa-api with the real crm_pwa_api.crm_app on the
+(crm\\index.html) and answers /crm-api with the real crm_pwa_api.crm_app on the
 throwaway test database (conftest db_path). The live AI-Prowler and its data
 are never touched, and nothing is sent.
 
@@ -57,7 +57,7 @@ class _Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path.startswith("/pwa-verify"):
             return self._send(200, "{}")
-        if self.path.startswith("/pwa-api") and body.get("tool") == "crm_app":
+        if self.path.startswith("/crm-api") and body.get("tool") == "crm_app":   # the CRM's own doorway (2026-12-18)
             a = body.get("args") or {}
             out = crm_pwa_api.crm_app(a.get("action", ""), a.get("params") or {}, user=a.get("user") or "tester")
             return self._send(200, json.dumps({"ok": True, "result": out}))
@@ -112,7 +112,7 @@ def crm(db_path, monkeypatch):
         srv.shutdown()
         pytest.skip(f"Chromium not installed for Playwright: {e}")
     ctx = browser.new_context(viewport={"width": 430, "height": 900})
-    ctx.add_init_script("localStorage.setItem('ap_auth', JSON.stringify({mode:'personal', token:'test'}))")
+    ctx.add_init_script("localStorage.setItem('crm_auth', JSON.stringify({mode:'personal', token:'test'}))")
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))

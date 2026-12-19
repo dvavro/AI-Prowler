@@ -59,7 +59,7 @@ def test_field_crew_reads_plans_and_comments_but_never_costs(call, plan, session
     auth.configure(mode="server")
     pat = session_for("field", "pat")
     me = call("GET", f"{API}/me", headers=pat).json()["me"]
-    assert [s["id"] for s in me["menu"]] == ["dashboard", "projects", "plans", "reviews", "estimates", "help"]
+    assert [s["id"] for s in me["menu"]] == ["dashboard", "jobs", "projects", "plans", "reviews", "estimates", "help"]
     assert not any(me["permissions"].values())
     assert call("GET", f"{API}/collab/plans", headers=pat).json()["plans"][0]["title"] == "Collab job"
     assert call("GET", f"{API}/estimates/{plan['est']}/plans", headers=pat).status == 200
@@ -83,7 +83,7 @@ def test_field_crew_reads_plans_and_comments_but_never_costs(call, plan, session
 
 
 def test_nav_and_screens_know_field_crew():                                           # WCO-03
-    assert [s["id"] for s in nav.menu_for("field")] == ["dashboard", "projects", "plans", "reviews", "estimates", "help"]
+    assert [s["id"] for s in nav.menu_for("field")] == ["dashboard", "jobs", "projects", "plans", "reviews", "estimates", "help"]
     assert nav.permissions("field")["see_margins"] is False
     assert not any(nav.permissions("field").values())
     app = (router.WEB_DIR / "app.js").read_text(encoding="utf-8")

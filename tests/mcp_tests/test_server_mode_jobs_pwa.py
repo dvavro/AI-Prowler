@@ -132,7 +132,7 @@ class TestPhase2PwaModeSignal:
         readable in the order the login flow actually happens."""
         start, end = _server_mode_bounds(lines)
         token_ln = _find(lines, 'path == "/pwa-token"', start)
-        login_ln = _find(lines, 'path == "/pwa-login"', start)
+        login_ln = _find(lines, 'path in ("/pwa-login", "/crm-login")', start)
         assert token_ln is not None and login_ln is not None
         assert token_ln < login_ln
 
@@ -140,12 +140,12 @@ class TestPhase2PwaModeSignal:
 class TestPhase2PwaLoginAndApiBridge:
     def test_pwa_login_route_present(self, lines):
         start, end = _server_mode_bounds(lines)
-        ln = _find(lines, 'path == "/pwa-login"', start)
+        ln = _find(lines, 'path in ("/pwa-login", "/crm-login")', start)
         assert ln is not None and ln < end
 
     def test_pwa_login_validates_via_resolve_user(self, lines):
         start, end = _server_mode_bounds(lines)
-        ln = _find(lines, 'path == "/pwa-login"', start)
+        ln = _find(lines, 'path in ("/pwa-login", "/crm-login")', start)
         assert ln is not None
         # 20 -> 35 lines (2026-09-28): R-049 put the "Jobs app is turned off"
         # check at the top of /pwa-login, before the credential check.
@@ -154,7 +154,7 @@ class TestPhase2PwaLoginAndApiBridge:
 
     def test_pwa_api_route_present(self, lines):
         start, end = _server_mode_bounds(lines)
-        ln = _find(lines, 'path == "/pwa-api"', start)
+        ln = _find(lines, 'path in ("/pwa-api", "/crm-api")', start)
         assert ln is not None and ln < end
 
     def test_pwa_api_requires_bearer_token(self, lines):
@@ -162,7 +162,7 @@ class TestPhase2PwaLoginAndApiBridge:
         server mode MUST resolve a real user, or crew scoping never
         activates for PWA-originated calls."""
         start, end = _server_mode_bounds(lines)
-        ln = _find(lines, 'path == "/pwa-api"', start)
+        ln = _find(lines, 'path in ("/pwa-api", "/crm-api")', start)
         assert ln is not None
         nearby = "\n".join(lines[ln:ln + 15])
         assert "_bearer_from_scope" in nearby
@@ -174,7 +174,7 @@ class TestPhase2PwaLoginAndApiBridge:
         return None, silently disabling all crew scoping for every PWA
         call in server mode."""
         start, end = _server_mode_bounds(lines)
-        ln = _find(lines, 'path == "/pwa-api"', start)
+        ln = _find(lines, 'path in ("/pwa-api", "/crm-api")', start)
         assert ln is not None
         # Window widened from 90 -> 220 lines (2026-09-23): the allowed-tools
         # list between the route match and the actual ctx construction has
@@ -198,7 +198,7 @@ class TestPhase2PwaLoginAndApiBridge:
 
     def test_pwa_api_allowed_tools_include_job_tools(self, lines):
         start, end = _server_mode_bounds(lines)
-        ln = _find(lines, 'path == "/pwa-api"', start)
+        ln = _find(lines, 'path in ("/pwa-api", "/crm-api")', start)
         assert ln is not None
         nearby = "\n".join(lines[ln:ln + 40])
         for tool in ("read_job_spreadsheet", "log_time_entry",

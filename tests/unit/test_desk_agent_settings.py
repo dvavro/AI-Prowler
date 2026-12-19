@@ -158,6 +158,18 @@ def test_set_and_clear_photo(db):
         das.set_photo(db, picture(), actor=MANAGER, edition="business")
 
 
+def test_photo_remembers_its_file_name(db):
+    """2026-12-16 (David): How customers see it shows the loaded photo's file name."""
+    assert das.photo_name(db) == ""
+    das.set_photo(db, picture(), edition="solo", name=r"C:\pics\Sam smiling.png")
+    assert das.photo_name(db) == "Sam smiling.png"
+    das.set_photo(db, picture(), edition="solo")             # no name given: no stale name left
+    assert das.photo_name(db) == ""
+    das.set_photo(db, picture(), edition="solo", name="sam.jpg")
+    das.clear_photo(db, edition="solo")
+    assert das.photo_name(db) == ""
+
+
 # ── the app's API ────────────────────────────────────────────────────────────
 
 def test_agent_settings_route_for_the_team(db):

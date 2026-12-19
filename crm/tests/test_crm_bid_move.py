@@ -174,7 +174,7 @@ def test_bid_sites_say_what_to_do_when_a_site_refuses_plus(vendorlink):
     assert not crm_bid_mail.mailbox_info(db)["move"]
     import os
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for page in (os.path.join(here, "index.html"), os.path.join(os.path.dirname(here), "jobs", "index.html")):
+    for page in (os.path.join(here, "index.html"), os.path.join(here, "crm_screens.html")):
         t = open(page, encoding="utf-8").read()
         for needle in ("_crgNoPlusSay", "won\\'t take the + address", "moves its alerts", "alerts from your bid sites are moved there"):
             assert needle in t, (page, needle)

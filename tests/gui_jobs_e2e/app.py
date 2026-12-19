@@ -127,15 +127,27 @@ class Stop:
         v = self.row.get_attribute("data-index")
         return int(v) if v is not None else None
 
+    def _move(self, testid: str):
+        """Tap ▲/▼ and wait for the server to answer the reorder, as the app does (_routeMoveStop awaits it, then
+        reloads). Found 2026-12-18: since /pwa-api runs tools off the event loop (so one slow request no longer
+        freezes every user), a re-read straight after the tap can be answered BEFORE the reorder is written - the
+        test must wait for the reorder's own answer, not for whatever request comes back first."""
+        def is_reorder(r):
+            try:
+                return r.request.method == "POST" and "reorder_route_stop" in (r.request.post_data or "")
+            except Exception:  # noqa: BLE001
+                return False
+        with self.page.expect_response(is_reorder, timeout=30_000):
+            self.row.get_by_test_id(testid).click()
+        return self
+
     def move_up(self):
         self.log(f"STEP stop {self.job_id() or self.stop_id()} move up")
-        self.row.get_by_test_id("stop-up").click()
-        return self
+        return self._move("stop-up")
 
     def move_down(self):
         self.log(f"STEP stop {self.job_id() or self.stop_id()} move down")
-        self.row.get_by_test_id("stop-down").click()
-        return self
+        return self._move("stop-down")
 
     def up_disabled(self) -> bool:
         return self.row.get_by_test_id("stop-up").is_disabled()

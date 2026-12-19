@@ -106,6 +106,16 @@ ASK_WHO_HELP = ("Who may ask the assistant on the public pages. Anyone: no check
                 "Verified visitors: they get a 6-digit code by text or email first, "
                 "then can ask for a day. Ticket holders only: the chat shows only on "
                 "a ticket's own status page, never on the main or form pages.")
+# How the public Ask chat talks (2026-12-16, David: "let Lexy answer questions about AI-Prowler ... sales pitching").
+ASK_STYLES = (("answer", "Just answer - short and factual"),
+              ("sales", "Helpful sales assistant"))
+ASK_STYLE_HELP = ("How the chat answers on the public pages.\n\n"
+                  "Just answer: a few sentences, only what was asked, and it sticks to the page it's on.\n\n"
+                  "Helpful sales assistant: fuller, friendly answers that point out the benefits that fit the "
+                  "question and end with one next step (book, shop, get a quote, call or text). It also reads the "
+                  "'Sales' sections of your AI context file. It still uses only your facts: it never invents "
+                  "features, prices or discounts, never pressures, and always says it's an AI if asked.\n\n"
+                  "Request status pages and the phone assistant always just answer.")
 DEFAULT_LABEL = LABELS[0]
 
 PHOTO_REL = "agent/avatar.jpg"
@@ -135,12 +145,14 @@ DEFAULTS = {
     "agent_ask_products": True,           # the chat may answer about products
     "agent_ask_per_hour": 10,             # questions per visitor per hour (0 = no limit)
     "agent_ask_context_file": "",         # path to a .txt/.md file the Ask chat reads for extra business info
+    "agent_ask_style": "answer",          # answer | sales — how the public Ask chat talks (ASK_STYLES)
 }
 
 CHOICES = {
     "agent_provider": tuple(p for p, _ in PROVIDERS),
     "agent_label": LABELS,
     "agent_ask_who": tuple(w for w, _ in ASK_WHO),
+    "agent_ask_style": tuple(w for w, _ in ASK_STYLES),
     "agent_photo": ("", PHOTO_REL),
     **{f"agent_stage_{k}": STAGE_MODES for k, _ in STAGES},
 }
@@ -262,7 +274,32 @@ def _owner_only(actor, edition):
     desk_db._check(rules.can(actor, "manage_settings", edition=edition))
 
 
-def set_photo(db_path: str, data: bytes, *, actor=None, edition: str = "business") -> dict:
+def _photo_name_path(db_path: str) -> Path:
+    """Sidecar with the photo's original file name (2026-12-16, David: shown in AI-Prowler)."""
+    return photo_path(_root(db_path)).with_name("avatar.name.txt")
+
+
+def _save_photo_name(db_path: str, name: str) -> None:
+    p = _photo_name_path(db_path)
+    name = Path(str(name or "")).name.strip()[:200]
+    if name:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(name, encoding="utf-8")
+    else:
+        p.unlink(missing_ok=True)
+
+
+def photo_name(db_path: str) -> str:
+    """The agent photo's original file name, or "" when unknown or no photo."""
+    if photo_bytes(db_path) is None:
+        return ""
+    try:
+        return _photo_name_path(db_path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def set_photo(db_path: str, data: bytes, *, actor=None, edition: str = "business", name: str = "") -> dict:
     import desk_db
     _owner_only(actor, edition)
     try:
@@ -274,6 +311,7 @@ def set_photo(db_path: str, data: bytes, *, actor=None, edition: str = "business
     tmp = p.with_suffix(".tmp")
     tmp.write_bytes(jpeg)
     tmp.replace(p)
+    _save_photo_name(db_path, name)
     return desk_db.set_setting(db_path, "agent_photo", PHOTO_REL, actor=actor, edition=edition)
 
 
@@ -284,6 +322,7 @@ def clear_photo(db_path: str, *, actor=None, edition: str = "business") -> dict:
         photo_path(_root(db_path)).unlink()
     except FileNotFoundError:
         pass
+    _save_photo_name(db_path, "")
     return desk_db.set_setting(db_path, "agent_photo", "", actor=actor, edition=edition)
 
 
@@ -314,14 +353,39 @@ def public_profile(db_path: str, business: str = "") -> dict:
 
 ASK_CONTEXT_MAX_CHARS = 20000
 ASK_CONTEXT_EXTS = (".txt", ".md")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 
 
-def ask_context_text(db_path: str, max_chars: int = ASK_CONTEXT_MAX_CHARS) -> str:
+def strip_sales_sections(text: str) -> str:
+    """The context file without its Sales sections (2026-12-16, David).
+
+    A Sales section starts at a heading line whose title begins with "Sales" (any case:
+    "# Sales", "## Sales pitch", "### SALES – Estimator") and runs until the next heading of
+    the same or a higher level (fewer or equal #). Only the "Helpful sales assistant" chat
+    style reads those; everything else (the plain chat, request pages, the phone) gets the
+    file without them, so a pitch never leaks into a plain answer.
+    """
+    out, skip_level = [], 0
+    for line in (text or "").splitlines(keepends=True):
+        m = _HEADING.match(line.rstrip("\r\n"))
+        if m:
+            level = len(m.group(1))
+            if skip_level and level <= skip_level:
+                skip_level = 0
+            if not skip_level and m.group(2).strip().lower().startswith("sales"):
+                skip_level = level
+        if not skip_level:
+            out.append(line)
+    return "".join(out)
+
+
+def ask_context_text(db_path: str, max_chars: int = ASK_CONTEXT_MAX_CHARS, *, sales: bool = False) -> str:
     """The AI context file's text, or "" when there is nothing usable.
 
     "" when the setting is blank, the file is missing or unreadable, the file is
     not a .txt/.md text file, or it is binary — the ask never fails because of
     this file. Capped at max_chars so a huge file can't blow up the prompt.
+    sales=False (the default) leaves out the file's Sales sections (strip_sales_sections).
     """
     import desk_db
     path = (desk_db.get_settings(db_path).get("agent_ask_context_file") or "").strip()
@@ -332,7 +396,7 @@ def ask_context_text(db_path: str, max_chars: int = ASK_CONTEXT_MAX_CHARS) -> st
         return ""
     try:
         with p.open("rb") as f:
-            raw = f.read(max_chars * 4 + 16)
+            raw = f.read(ASK_CONTEXT_MAX_CHARS * 8 + 16)   # whole file: Sales sections are removed before the cap
     except Exception:  # noqa: BLE001 - missing, unreadable, a folder: skip silently
         return ""
     if b"\x00" in raw:
@@ -341,6 +405,8 @@ def ask_context_text(db_path: str, max_chars: int = ASK_CONTEXT_MAX_CHARS) -> st
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         text = raw.decode("latin-1")
+    if not sales:
+        text = strip_sales_sections(text)
     return text[:max_chars]
 
 
@@ -373,7 +439,8 @@ def ui_options(edition: str | None = None) -> dict:
             "stage_modes": [[m, STAGE_MODE_LABELS[m]] for m in STAGE_MODES],
             "stage_help": STAGE_HELP, "mode_help": MODE_HELP, "practice_help": PRACTICE_HELP,
             "signoff_help": SIGNOFF_HELP, "labels": list(LABELS), "name_max": NAME_MAX,
-            "ask_who": [list(w) for w in ASK_WHO], "ask_who_help": ASK_WHO_HELP}
+            "ask_who": [list(w) for w in ASK_WHO], "ask_who_help": ASK_WHO_HELP,
+            "ask_styles": [list(w) for w in ASK_STYLES], "ask_style_help": ASK_STYLE_HELP}
 
 
 # ── The ticket-flow diagram (David 2026-10-30) ───────────────────────────────

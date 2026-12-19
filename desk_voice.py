@@ -447,7 +447,8 @@ def _context_text(db: str, settings: dict, edition: str, caller: dict, business:
         cat = vq.catalog_text(db, settings)
         if cat:
             parts.append("SERVICES YOU CAN QUOTE (use the quote action; never say a price yourself):\n" + cat)
-            parts.append(vq.date_line(settings))        # 2026-12-02: today's date, so "next Monday" can be booked
+            # 2026-12-02: today's date, so "next Monday" can be booked; 2026-12-16: or that booking is off
+            parts.append(vq.booking_line(settings))
     except Exception as e:  # noqa: BLE001
         log.debug("phone: no quote catalog: %s", e)
     return "\n\n".join(parts)

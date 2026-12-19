@@ -331,7 +331,7 @@ def test_settings_reads_everything(call):                                       
     assert set(s["approvals"]) == {"review_required_over_cents", "quick_send_limit_cents",
                                    "follow_up_days", "review_reminder_days", "auto_expire_bids"}
     assert "ai_privacy" not in s and isinstance(s["roles"], list) and len(s["roles"]) == 4   # four roles (David, 2026-12-07)
-    assert next(r for r in s["roles"] if r["role"] == "field")["screens"] == ["Dashboard", "Projects", "Plans", "Plan symbol check", "Estimates", "Help"]
+    assert next(r for r in s["roles"] if r["role"] == "field")["screens"] == ["Dashboard", "Jobs board", "Projects", "Plans", "Plan symbol check", "Estimates", "Help"]
     assert "Settings" in next(r["screens"] for r in s["roles"] if r["role"] == "owner")
     assert isinstance(s["roles_note"], str) and s["mode"] == "personal"
     assert s["backups"] == [] and s["backup_count"] == 0

@@ -315,8 +315,10 @@ def test_D6_customer_pages_every_box(solo, people, tmp_path):
     c.page.locator("#fErr", has_text="Tell us").wait_for()            # no title
     c.type("#fTitle", "ZTEST D6 patio pavers stained")
     c.click("#fSend")
-    c.page.locator("#fErr", has_text="phone number").wait_for()       # phone always required (2026-10-30)
+    c.page.locator("#fErr", has_text="Enter your name").wait_for()    # the name is checked first now
     c.type("#fName", "ZTEST Ms Park")
+    c.click("#fSend")
+    c.page.locator("#fErr", has_text="phone number").wait_for()       # phone always required (2026-10-30)
     c.type("#fPhone", "386-555-0166")
     c.page.locator("input[name=by][value=email]").check()             # the email-code path
     c.type("#fEmail", "park@example.test")

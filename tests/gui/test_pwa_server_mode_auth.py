@@ -180,7 +180,7 @@ class TestBackendVerifiesNameMatchesToken:
         assert MCP_FILE.exists(), f"Expected ai_prowler_mcp.py at {MCP_FILE}"
 
     def test_pwa_login_compares_resolved_user_name_to_entered_name(self, mcp_source):
-        idx = mcp_source.index('path == "/pwa-login"')
+        idx = mcp_source.index('path in ("/pwa-login", "/crm-login")')
         nearby = mcp_source[idx:idx + 2000]
         assert '_srv_pl_user.get("name"' in nearby
         assert "_srv_pl_name.lower()" in nearby
@@ -188,7 +188,7 @@ class TestBackendVerifiesNameMatchesToken:
     def test_pwa_login_uses_one_generic_error_for_both_failure_modes(self, mcp_source):
         """Must not reveal via the error message whether the name or the
         token was the actual problem — that's an enumeration/probing risk."""
-        idx = mcp_source.index('path == "/pwa-login"')
+        idx = mcp_source.index('path in ("/pwa-login", "/crm-login")')
         nearby = mcp_source[idx:idx + 2000]
         assert nearby.count("_srv_pl_generic_error") >= 3
 

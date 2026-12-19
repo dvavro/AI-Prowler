@@ -164,8 +164,10 @@ def test_W2_three_people_watchers_and_customer_updates_in_the_app(book, people):
     _go(o, tid)
     assert o.page.locator(f"#dlTeam option[value='{cris}']").count() == 1, "Cris not in the team list"
     o.type("#asg", cris)
+    # 2026-12-12: the ticket shows the person's name (the list's label), no longer their user id
+    picked = o.page.locator("#asg option:checked").inner_text().split(" · ")[0].replace(" (me)", "").strip()
     o.click("#asgGo")
-    o.page.locator(".chip", has_text=f"→ {cris}").wait_for()
+    o.page.locator(".chip", has_text=f"→ {picked}").wait_for()
     # ── add Mia by NAME (the list turns it into her address) ──
     o.type("#wEmail", "Mia Manager")
     o.click("#wAdd")

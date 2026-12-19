@@ -59,7 +59,7 @@ def test_pwa_verify_checks_on_the_server_and_refuses_with_401():
 
 
 def test_pwa_api_requires_a_token_before_doing_anything():
-    blk = _block(PERSONAL, 'if path == "/pwa-api":', 300)
+    blk = _block(PERSONAL, 'if path in ("/pwa-api", "/crm-api"):', 300)
     assert "if not await _pwa_personal_auth(scope, send):" in blk
 
 
@@ -81,7 +81,7 @@ def test_no_personal_endpoint_is_documented_as_no_auth_any_more():
 
 def test_server_mode_endpoints_still_require_their_own_login():
     # unchanged by this fix, asserted so it stays that way
-    api = _block(SERVER, 'if path == "/pwa-api" and method == "POST":', 600)
+    api = _block(SERVER, 'if path in ("/pwa-api", "/crm-api") and method == "POST":', 600)
     assert "_bearer_from_scope(scope)" in api and "401" in api
     tok = _block(SERVER, 'if path == "/pwa-token":', 200)
     assert '"token": ""' in tok

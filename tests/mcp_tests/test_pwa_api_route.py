@@ -103,14 +103,14 @@ class TestPwaApiStructure:
         return None
 
     def test_pwa_api_route_present(self, lines):
-        ln = self._find(lines, 'path == "/pwa-api"')
+        ln = self._find(lines, 'path in ("/pwa-api", "/crm-api")')
         assert ln is not None, (
             '/pwa-api route missing from ai_prowler_mcp.py. '
             'PWA cannot call MCP tools — raw JSON-RPC returns 403.'
         )
 
     def test_pwa_api_before_bearer_check(self, lines):
-        api_ln    = self._find(lines, 'path == "/pwa-api"')
+        api_ln    = self._find(lines, 'path in ("/pwa-api", "/crm-api")')
         bearer_ln = self._find(lines, 'Everything else (including /mcp) — check Bearer token first')
         assert api_ln    is not None, '/pwa-api route not found.'
         assert bearer_ln is not None, 'Bearer check comment not found.'

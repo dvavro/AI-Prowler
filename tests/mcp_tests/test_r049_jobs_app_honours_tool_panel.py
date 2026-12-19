@@ -103,7 +103,7 @@ def test_personal_pwa_api_checks_the_panel():
 
 
 def test_server_sign_in_refused_when_jobs_app_is_off():
-    login = _MCP_SRC[_MCP_SRC.index('if path == "/pwa-login" and method == "POST":'):]
+    login = _MCP_SRC[_MCP_SRC.index('if path in ("/pwa-login", "/crm-login") and method == "POST":'):]
     off = login.index("if _jobs_app_turned_off():")
     creds = login.index("_resolve_user(_hot_reload_users(users_data), _srv_pl_entered)")
     assert off < creds, "Jobs-app-off must be answered before any credential check"

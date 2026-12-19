@@ -263,15 +263,24 @@ class TestExistingTunnel:
 # Tests — full provisioning E2E (slow, requires admin token, mints real license)
 # ---------------------------------------------------------------------------
 
+# 2026-12-18 (David: tests that affect real Cloudflare accounts, billing or subscriptions must never be part of a
+# regression run). The e2e marker alone wasn't enough: "-m e2e" is also how the safe sandbox e2e suites are run
+# (tests\e2e\desk ...), and that would mint a real license and create a real Cloudflare tunnel here. This class
+# now also needs AIPROWLER_ALLOW_REAL_PROVISIONING=1 in the environment, set only by the person running it.
+REAL_PROVISIONING = os.environ.get("AIPROWLER_ALLOW_REAL_PROVISIONING") == "1"
+
+
 @pytest.mark.e2e
+@pytest.mark.skipif(not REAL_PROVISIONING, reason="mints a REAL license and creates a REAL Cloudflare tunnel - "
+                    "run only on purpose: set AIPROWLER_ALLOW_REAL_PROVISIONING=1 and use -m e2e")
 class TestProvisioningE2E:
     """
     Full end-to-end: mint license → get activation code → activate →
     verify /health through new tunnel domain.
 
     These are SLOW (30-60s) and require real Cloudflare API access.
-    Run with:  pytest -m e2e -v
-    Skip with: pytest -m "not e2e"  (default CI behavior)
+    Run with:  set AIPROWLER_ALLOW_REAL_PROVISIONING=1  then  pytest tests\\test_tunnel_ingress_e2e.py -m e2e -v
+    Skipped otherwise, even with -m e2e (default runs deselect it with -m "not e2e" as well).
     """
 
     @requires_sc

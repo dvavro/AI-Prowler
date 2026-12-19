@@ -175,6 +175,22 @@ def test_field_sees_the_job_without_costs(call, session_for):
     assert j.status == 200 and "unit_cost_cents" not in j.body.decode()
 
 
+def test_field_crew_look_at_jobs_but_cant_change_them(call, session_for):
+    """2026-12-18 (David): the Jobs board is for viewing only for the field crew - no answers, approvals, sends."""
+    q = _quick(call)
+    jid = q["job"]["id"]
+    rev = call("GET", f"{API}/jobs/{jid}").json()["job"]["rev"]
+    field = session_for("field")
+    assert call("GET", f"{API}/jobs/{jid}", headers=field).json()["can_act"] is False
+    assert call("GET", f"{API}/jobs/{jid}").json()["can_act"] is True                     # the owner
+    for body in ({"answers": {"driveway_sqft": 900}}, {"approve": True}, {"outcome": "won"}):
+        r = _next(call, jid, body, headers=field)
+        assert r.status == 403 and "can look at jobs but not change them" in r.body.decode(), (body, r.body)
+    assert call("GET", f"{API}/jobs/{jid}").json()["job"]["rev"] == rev                   # nothing changed
+    from estimator.api import nav
+    assert nav.can_open("field", "jobs")                                                   # in their menu
+
+
 def test_next_step_needs_the_app_header(call):
     q = _quick(call)
     r = _next(call, q["job"]["id"], {"approve": True}, write_header=False)

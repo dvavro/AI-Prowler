@@ -26,7 +26,7 @@ def test_role_list_is_exactly_the_four():
 
 
 def test_field_crew_menu_is_view_only():
-    assert [s["id"] for s in nav.menu_for("field")] == ["dashboard", "projects", "plans", "reviews", "estimates", "help"]
+    assert [s["id"] for s in nav.menu_for("field")] == ["dashboard", "jobs", "projects", "plans", "reviews", "estimates", "help"]
     assert not any(nav.permissions("field").values())
     for role in ("owner", "manager", "staff"):
         assert all(nav.permissions(role).values())
@@ -64,7 +64,7 @@ def test_margins_are_redacted_without_see_margins():
 def test_field_crew_cannot_approve(db):
     r = engine.start(db, CTX, "pressure wash my driveway", answers={"driveway_sqft": 400}, registry=REG)
     assert r["job"]["stage"] == "approve"
-    with pytest.raises(PermissionDenied, match="must approve"):
+    with pytest.raises(PermissionDenied, match="can look at jobs but not change them"):    # 2026-12-18: view only
         engine.next_step(db, FIELD, r["job"]["id"], approve=True, registry=REG)
 
 

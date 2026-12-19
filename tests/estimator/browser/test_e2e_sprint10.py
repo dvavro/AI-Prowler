@@ -132,3 +132,7 @@ def test_E2E_S10_M6_jobs_board_links(page, power, db):
         frow = page.locator(f"table[data-lane=full_takeoff] tr[data-id='{jid}']")
         assert frow.locator(f".job-progress a[href='#/projects/{eid}']").count() == 1
         assert frow.locator(".job-progress a[href^='#/takeoffs/']").count() == 0
+        # 2026-12-18 (David): the field crew look at a job, they don't move it on - no controls on its page.
+        page.goto(page.base + f"#/jobs/{jid}")
+        page.wait_for_selector("#job-view-only")
+        assert page.locator("#job-next button, #job-next input, #job-next select").count() == 0

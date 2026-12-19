@@ -19,7 +19,8 @@ SCREENS = (
     {"id": "quick", "label": "Quick estimate", "icon": "⚡", "roles": ("owner", "manager", "staff"), "status": "ready", "sprint": 2,
      "tools": ["est_list_modules", "est_quick_questions", "est_quick_answer", "est_create_estimate",
                "est_director_start"]},  # == QUICK_ESTIMATE below; keep in step
-    {"id": "jobs", "label": "Jobs board", "icon": "📋", "roles": ("owner", "manager", "staff"), "status": "ready", "sprint": 4,
+    # 2026-12-18 (David): field crew see the Jobs board too, view only (director.next_step refuses them a change)
+    {"id": "jobs", "label": "Jobs board", "icon": "📋", "roles": ALL, "status": "ready", "sprint": 4,
      "tools": ["est_jobs_board"]},
     {"id": "dashboard", "label": "Dashboard", "icon": "🏠", "roles": ALL, "status": "ready", "sprint": 1,
      "tools": ["est_project_status", "est_list_estimates", "runner_status", "est_setup_status"]},
@@ -160,9 +161,18 @@ for _role, _perms in PERMISSIONS.items():
     _perms["quick_estimate"] = _role in QUICK_ESTIMATE
 
 
+def screens_for(role: str) -> list[dict]:
+    """The screens a role sees, in menu order. A role that can't start quotes opens on the Dashboard: the Jobs board
+    (view only for the field crew, 2026-12-18) comes right after it, not first."""
+    mine = [s for s in SCREENS if role in s["roles"]]
+    if role not in QUICK_ESTIMATE:
+        dash = [s for s in mine if s["id"] == "dashboard"]
+        mine = dash + [s for s in mine if s["id"] != "dashboard"]
+    return mine
+
+
 def menu_for(role: str) -> list[dict]:
-    return [{k: s[k] for k in ("id", "label", "icon", "status", "sprint", "tools")}
-            for s in SCREENS if role in s["roles"]]
+    return [{k: s[k] for k in ("id", "label", "icon", "status", "sprint", "tools")} for s in screens_for(role)]
 
 
 def permissions(role: str) -> dict:

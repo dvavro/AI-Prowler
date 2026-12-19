@@ -47,6 +47,11 @@ def shared(tmp_path, monkeypatch):
     synced = []
     monkeypatch.setattr(desk_agent_store, "sync_shared", lambda db: synced.append(db) or {})
     monkeypatch.setattr(desk_agent_hr_store, "path", lambda: str(tmp_path / "no_hr" / "hr_agent.db"))
+    # 2026-12-18: the budget adds up every agent's spend - the Jobs and CRM agents' databases too. Left in the test
+    # run's shared folder, an earlier test's agent runs showed here ("Spent this month: $0.17").
+    import desk_agent_crm_store
+    monkeypatch.setattr(desk_agent_store, "PATH_OVERRIDE", tmp_path / "no_jobs" / "agent.db")
+    monkeypatch.setattr(desk_agent_crm_store, "PATH_OVERRIDE", tmp_path / "no_crm" / "crm_agent.db")
     return {"db": path, "synced": synced}
 
 

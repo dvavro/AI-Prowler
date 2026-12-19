@@ -812,3 +812,110 @@ def test_ask_context_text_cap_and_extension(db, tmp_path):
     # unset: nothing
     desk_db.set_setting(db, "agent_ask_context_file", "", edition=r.SOLO)
     assert das.ask_context_text(db) == ""
+
+
+# ── Chat style: Just answer / Helpful sales assistant (2026-12-16, David) ───────
+# The sales style changes the chat's instructions and reads the context file's "Sales"
+# sections; the plain style, request pages and the phone never see those sections.
+
+CTX_WITH_SALES = ("# About us\nWe fix gutters.\n\n"
+                  "## Sales pitch\nPITCH: Most customers say it pays for itself in a year.\n"
+                  "### Sales - gutters\nPITCH2: Clean gutters stop rot.\n\n"
+                  "## Contact\nCall 555-0100.\n\n"
+                  "# SALES notes\nPITCH3: Ask about the spring special.\n")
+
+
+def test_strip_sales_sections_keeps_everything_else():
+    import desk_agent_settings as das
+    out = das.strip_sales_sections(CTX_WITH_SALES)
+    assert "We fix gutters." in out and "Call 555-0100." in out and "## Contact" in out
+    assert "PITCH" not in out and "Sales" not in out and "SALES" not in out
+    plain = "# FAQ\nWholesale prices? No.\n## Salesforce\nNot a sales heading? It starts with Sales, so it's out.\n"
+    assert "Wholesale prices? No." in das.strip_sales_sections(plain)       # 'Sales' only counts at a heading's start
+    assert das.strip_sales_sections("no headings at all") == "no headings at all"
+
+
+def test_chat_style_setting_is_checked(db):
+    db, _sent = db
+    assert desk_db.get_settings(db)["agent_ask_style"] == "answer"           # default: just answer
+    desk_db.set_setting(db, "agent_ask_style", "sales", edition=r.SOLO)
+    assert desk_db.get_settings(db)["agent_ask_style"] == "sales"
+    with pytest.raises(desk_db.DeskError):
+        desk_db.set_setting(db, "agent_ask_style", "pushy", edition=r.SOLO)
+
+
+def test_plain_style_leaves_out_the_sales_sections(db, monkeypatch, tmp_path):
+    db, sent = db
+    _enable_agent(db)
+    ctx = tmp_path / "ctx.md"
+    ctx.write_text(CTX_WITH_SALES, encoding="utf-8")
+    desk_db.set_setting(db, "agent_ask_context_file", str(ctx), edition=r.SOLO)
+    import desk_agent_providers as prov
+    calls = []
+    monkeypatch.setattr(prov, "ready", lambda p: (True, ""))
+    monkeypatch.setattr(prov, "ask", _fake_ask(calls))
+    st, d = _ask_general(db, "What do you do?")
+    assert st == 200 and d["ok"]
+    system, user = calls[0][1], calls[0][2]
+    assert "We fix gutters." in user and "PITCH" not in user
+    assert "Keep it short, a few sentences" in system and "sales assistant" not in system
+
+
+def test_sales_style_sells_from_the_facts_and_reads_the_sales_sections(db, monkeypatch, tmp_path):
+    db, sent = db
+    _enable_agent(db)
+    ctx = tmp_path / "ctx.md"
+    ctx.write_text(CTX_WITH_SALES, encoding="utf-8")
+    desk_db.set_setting(db, "agent_ask_context_file", str(ctx), edition=r.SOLO)
+    desk_db.set_setting(db, "agent_ask_style", "sales", edition=r.SOLO)
+    import desk_agent_providers as prov
+    calls = []
+    monkeypatch.setattr(prov, "ready", lambda p: (True, ""))
+    monkeypatch.setattr(prov, "ask", _fake_ask(calls))
+    st, d = _ask_general(db, "Why should I use you?")
+    assert st == 200 and d["ok"]
+    system, user = calls[0][1], calls[0][2]
+    assert "PITCH:" in user and "PITCH2:" in user and "PITCH3:" in user and "We fix gutters." in user
+    assert "sales assistant" in system and "next step" in system
+    # the guardrails stay: AI not a person, only the facts, nothing invented, no pressure
+    for must in ("never pretend to be a person", "Use only the facts below", "Never invent",
+                 "never pushy", "Never change, book, cancel or promise anything"):
+        assert must in system, must
+
+
+def test_ask_is_told_only_the_choices_that_are_on(db, monkeypatch):
+    """2026-12-16 (David): Lexy offered "Get a quote" for AI-Prowler. The chat now gets the site's real
+    choices and is told to suggest only those; the instructions no longer name every choice."""
+    db, sent = db
+    _enable_agent(db)
+    desk_db.set_setting(db, "booking_paths", ["buy", "problem"], edition=r.SOLO)
+    import desk_agent_providers as prov
+    calls = []
+    monkeypatch.setattr(prov, "ready", lambda p: (True, ""))
+    monkeypatch.setattr(prov, "ask", _fake_ask(calls))
+    for style in ("answer", "sales"):
+        desk_db.set_setting(db, "agent_ask_style", style, edition=r.SOLO)
+        st, d = _ask_general(db, "How do I get one?")
+        assert st == 200 and d["ok"]
+        system, user = calls[-1][1], calls[-1][2]
+        line = next(l for l in user.splitlines() if l.startswith("Choices on this site"))
+        assert line.endswith("Shop products, Report a problem"), line
+        assert "quote" not in system.lower() and "Choices on this site" in system, style
+
+
+def test_request_page_ask_never_gets_the_sales_sections(db, monkeypatch, tmp_path):
+    db, sent = db
+    a = file_request(db, sent)
+    _enable_agent(db)
+    ctx = tmp_path / "ctx.md"
+    ctx.write_text(CTX_WITH_SALES, encoding="utf-8")
+    desk_db.set_setting(db, "agent_ask_context_file", str(ctx), edition=r.SOLO)
+    desk_db.set_setting(db, "agent_ask_style", "sales", edition=r.SOLO)
+    import desk_agent_providers as prov
+    calls = []
+    monkeypatch.setattr(prov, "ready", lambda p: (True, ""))
+    monkeypatch.setattr(prov, "ask", _fake_ask(calls))
+    st, d = _ask(db, a["token"], "When are you coming?")
+    assert st == 200 and d["ok"]
+    assert "We fix gutters." in calls[0][2] and "PITCH" not in calls[0][2]
+    assert "sales assistant" not in calls[0][1]

@@ -640,6 +640,12 @@ MANIFEST_FILES = [
     "crm/crm_webhooks.py",
     "crm/crm_bids.py",
     "crm/crm_bid_scout.py",
+    # 2026-12-18: were missing here (in the installer since 2026-12-13/15, or not at all) - crm_pwa_bids
+    # imports crm_bid_docs, so an in-app update without it broke the CRM's bids.
+    "crm/crm_bid_mail.py",
+    "crm/crm_bid_docs.py",
+    "crm/crm_bid_cleanup.py",
+    "crm/crm_gui_credentials.py",
     "crm/crm_leads_bids_tools.py",
     "crm/crm_pwa_bids.py",
     "crm/crm_secrets.py",

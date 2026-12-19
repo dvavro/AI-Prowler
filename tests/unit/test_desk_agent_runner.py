@@ -34,6 +34,14 @@ def db(tmp_path, monkeypatch):
         desk_db.set_setting(tickets, k, v, edition=S)
     monkeypatch.setattr(prov, "_key", lambda p: "test-key")
     monkeypatch.setattr(prov, "_cfg", lambda: {})
+    # 2026-12-18: the agents share one budget, summed over the Jobs, HR and CRM agents' databases too. In a full
+    # run those sat in the test run's shared folder with earlier tests' spend in them (spent $0.18, not $0.01).
+    import desk_agent_crm_store
+    import desk_agent_hr_store
+    import desk_agent_store
+    monkeypatch.setattr(desk_agent_store, "PATH_OVERRIDE", tmp_path / "jobs_agent" / "agent.db")
+    monkeypatch.setattr(desk_agent_hr_store, "PATH_OVERRIDE", tmp_path / "hr_agent" / "hr_agent.db")
+    monkeypatch.setattr(desk_agent_crm_store, "PATH_OVERRIDE", tmp_path / "crm_agent" / "crm_agent.db")
     ag.enable(lambda: tickets)
     yield tickets
     ag.disable()

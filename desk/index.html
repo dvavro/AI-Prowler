@@ -113,7 +113,18 @@ background:#0a0c14;color:var(--mute);font-size:11px;text-align:center;text-decor
 .board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,82vw);gap:10px;overflow-x:auto;
 -webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;padding-bottom:6px}
 @media (min-width:700px){.board{grid-auto-columns:minmax(220px,1fr)}}
+/* 2026-12-16 (David: "I thought I can slide the tickets to close? I don't see it"): the board had 5 columns in the
+   760px page, so the last ones were scrolled off to the right with the scrollbar far below. On a wide screen the
+   board now uses the whole window and the columns narrow to fit, Closed included. */
+main:has(> .board){max-width:none}
+@media (min-width:1000px){.board{grid-auto-columns:minmax(150px,1fr)}}
+/* ...and on a desktop the board ends at the bottom of the window: each column scrolls up and down by itself, so the
+   board's sideways scrollbar (when the columns don't all fit) is always on screen, not below the longest column */
+@media (min-width:700px){.board{height:calc(100vh - 215px);min-height:320px;grid-template-rows:minmax(0,1fr)}
+.board>.col{overflow-y:auto;padding-right:4px}}
 .board>.col{scroll-snap-align:start}
+.board .dropzone{border:2px dashed var(--line);border-radius:var(--r);padding:22px 10px;text-align:center;
+color:var(--mute);font-size:13px}
 .col h3{font-size:13px;color:var(--mute);margin:0 0 8px}
 #toast{position:fixed;left:50%;bottom:calc(92px + var(--safe-bot));transform:translateX(-50%);background:#1c2033;border:1px solid var(--line);
 padding:10px 14px;border-radius:10px;display:none;max-width:90%;z-index:20}
@@ -591,7 +602,11 @@ function renderBoard() {
   const cols = S.me.states.filter(s => s !== 'Closed');
   app.innerHTML = `<p class="muted" style="margin-top:0">Drag a card to another column to move it (on a phone: press and hold the card, then slide).</p>
     <div class="board">${cols.map(s => `<div class="col" data-col="${esc(s)}"><h3>${esc(s)} (${S.tickets.filter(t => t.state === s).length})</h3>
-    ${S.tickets.filter(t => t.state === s).map(card).join('') || '<p class="muted">—</p>'}</div>`).join('')}</div>`;
+    ${S.tickets.filter(t => t.state === s).map(card).join('') || '<p class="muted">—</p>'}</div>`).join('')}${
+    // 2026-12-16 (David): a Closed column to drop on. It lists nothing (closed tickets are in the Closed tab).
+    Object.values(S.me.transitions || {}).some(a => (a || []).includes('Closed'))
+      ? `<div class="col" data-col="Closed"><h3>Closed</h3><div class="dropzone">Drop a card here to close it</div></div>` : ''
+    }</div>`;
   app.querySelectorAll('.board .tk').forEach(boardDrag);
 }
 // 2026-12-12 (David: "no tickets would slide at all"): the browser's drag-and-drop doesn't fire for touch on phones
@@ -609,6 +624,7 @@ async function boardMove(t, to) {
   if (!(S.me.transitions[t.state] || []).includes(to)) { toast(`Can't move from ${t.state} to ${to}.`); return; }
   let reason = '';
   if (needsReason(t.state, to)) { reason = prompt(`Reason for moving to ${to}?`) || ''; if (!reason.trim()) return; }
+  else if (to === 'Closed' && !confirm(`Close ${t.ticket_id}?`)) return;     // same check as the ticket's Closed button
   try {
     await api('POST', `/desk-api/tickets/${t.ticket_id}/state`, { to_state: to, reason, expected_version: t.version });
     toast(`${t.ticket_id} → ${to}`);

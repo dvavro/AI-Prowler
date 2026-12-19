@@ -327,8 +327,8 @@ def test_auto_reply_texts_only_with_consent(db, monkeypatch):
     assert sent[-1][0] == "email" and sent[-1][1] == "a2@example.com"            # no consent: email, not a text
 
 
-def test_screens_are_in_the_jobs_page_and_the_crm_page():
-    for page in (os.path.join(APP, "jobs", "index.html"), os.path.join(CRM_DIR, "index.html")):
+def test_screens_are_in_the_crm_source_and_the_crm_page():
+    for page in (os.path.join(CRM_DIR, "crm_screens.html"), os.path.join(CRM_DIR, "index.html")):
         with open(page, encoding="utf-8") as f:
             text = f.read()
         for needle in ("['sources', 'Lead sources']", "function _crlsTab(", "function crlsOpen(", "crmApi('lead_sources'",

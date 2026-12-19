@@ -54,6 +54,18 @@ def _open():
     return service.open_db(_db())
 
 
+def recheck_bids(db: str | None = None) -> str:
+    """After a license, insurance or bond is added, changed or retired (2026-12-16, David: "make sure the CRM app uses
+    this info when it's ranking fitness"): every open or worked bid's requirements are checked again and open bids are
+    scored again, so the CRM app's ✅ / ❌ and fit scores match what's on file now. Never stops the change itself."""
+    try:
+        import crm_bids
+        n = crm_bids.rescreen_bids(db or _db())
+    except Exception as e:  # noqa: BLE001 - the credential is saved; the bids catch up on the next Bid Scout run
+        return f" (bids not re-checked yet: {e})"
+    return f" Re-checked {n} bid(s) against it." if n else ""
+
+
 def _cred_line(c: dict) -> str:
     bits = [f"#{c['credential_id']} [{c['kind']}] {c['name']}"]
     if c.get("number"):
@@ -146,17 +158,17 @@ def crm_credentials(action: str = "list", credential_id: int = 0, kind: str = ""
             fields["print_on_bids"] = bool(print_on_bids)
         if act == "add":
             cid = credentials.add_credential(conn, actor="crm", **fields)
-            return f"Added credential #{cid}: {name}"
+            return f"Added credential #{cid}: {name}." + recheck_bids()
         if act in ("update", "retire") and not credential_id:
             return "Give credential_id (see action=list)."
         if act == "update":
             if not fields:
                 return "Nothing to change - give the fields to update."
             credentials.update_credential(conn, credential_id, version=version or None, actor="crm", **fields)
-            return f"Updated credential #{credential_id}."
+            return f"Updated credential #{credential_id}." + recheck_bids()
         if act == "retire":
             credentials.retire_credential(conn, credential_id, actor="crm")
-            return f"Credential #{credential_id} retired (kept for history)."
+            return f"Credential #{credential_id} retired (kept for history)." + recheck_bids()
         return "action must be list, add, update, retire, business_address or setting"
     finally:
         conn.close()

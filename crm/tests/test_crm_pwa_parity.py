@@ -136,7 +136,7 @@ def test_followup_request_assignment_and_draft_channel(db_path):
 
 
 def test_pwa_has_parity_controls(db_path):
-    jobs = read(APP, "jobs", "index.html")
+    jobs = read(CRM, "crm_screens.html")      # the CRM's own source (2026-12-18)
     generated = read(CRM, "index.html")
     for needle in (
         "['reports', 'Reports']",

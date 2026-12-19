@@ -14,6 +14,7 @@ import crm_bid_docs
 import crm_bid_scout
 import crm_bids
 import crm_pwa_api as api
+import crm_pwa_bids
 from compliance import ai, geo
 
 from test_crm_pwa_bids import fake_fetch
@@ -40,6 +41,7 @@ def db(db_path, monkeypatch, tmp_path):
     monkeypatch.setattr(geo, "hud_key", lambda: "")
     monkeypatch.setattr(ai, "RUN_DB", str(tmp_path / "agent.db"))
     monkeypatch.setattr(crm_bid_docs, "FETCH", lambda url: pytest.fail(f"no web read expected: {url}"))
+    monkeypatch.setattr(crm_pwa_bids, "BACKGROUND", False)       # these tests read the outcome; see test_*_background
     crm_bids.save_settings(db_path, home_zip="32168", radius_miles="50", trades="window cleaning")
     return db_path
 
@@ -64,6 +66,64 @@ def _bid(db, ref="ITB-1", url="https://deland.example/bids/ITB-1", **extra):
     raw = {"title": "City Hall window cleaning", "external_ref": ref, "agency": "City of DeLand", "url": url,
            "due_at": day(20), "site_zip": "32720", "scope": "Exterior window cleaning, twice a year", **extra}
     return crm_bids.save_bid(db, None, raw)["bid_id"]
+
+
+# -- in the background (2026-12-18, David: a 5-minute read left the CRM app a white screen for everyone else) ---------
+
+def test_reading_runs_in_the_background_and_others_keep_working(db, the_ai, monkeypatch):
+    import threading
+    import time
+    monkeypatch.setattr(crm_pwa_bids, "BACKGROUND", True)
+    go, started = threading.Event(), threading.Event()
+    real = ai.ASK
+
+    def slow_ask(system, user, web):                              # the AI takes "minutes"
+        started.set()
+        assert go.wait(20)
+        return real(system, user, web)
+    monkeypatch.setattr(ai, "ASK", slow_ask)
+    bid_id = _bid(db)
+    crm_bid_docs.add_document(db, bid_id, "ITB-1 Specifications.txt", SPECS.encode())
+    t0 = time.time()
+    out = call("bid_docs_read", bid_id=bid_id)["data"]
+    assert time.time() - t0 < 5 and out["started"] and "in the background" in out["message"]
+    assert started.wait(10)
+    b = call("bid", bid_id=bid_id)["data"]["bid"]                   # another user, while it reads
+    assert b["doc_working"] and b["doc_status"] == "working" and "keep working" in b["doc_note"]
+    assert call("bids")["ok"]
+    again = call("bid_docs_read", bid_id=bid_id)["data"]
+    assert not again["started"] and "already being read" in again["message"]       # one job per bid
+    go.set()
+    crm_pwa_bids.wait_for_docs()
+    b = call("bid", bid_id=bid_id)["data"]["bid"]
+    assert not b["doc_working"] and b["doc_status"] == "read" and b["doc_review"]["summary"].startswith("Clean City Hall")
+
+
+def test_a_job_stopped_by_a_restart_never_spins_forever(db):
+    bid_id = _bid(db)
+    crm_bid_docs._set_status(db, bid_id, crm_pwa_bids.WORKING, crm_pwa_bids.WORKING_WORDS["read"])   # no job alive
+    b = call("bid", bid_id=bid_id)["data"]["bid"]
+    assert not b["doc_working"] and b["doc_status"] == "error" and "restarted" in b["doc_note"]
+
+
+def test_the_pwa_api_runs_tools_off_the_event_loop():
+    """Both modes' /pwa-api run a plain tool on a worker thread (asyncio.to_thread), never on the event loop."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                            "ai_prowler_mcp.py"), encoding="utf-8").read()
+    assert "_srv_pa_result = await _srv_pa_aio.to_thread(_srv_pa_fn, **_srv_pa_kw)" in src
+    assert "_result = await _asyncio3.to_thread(_fn, **_args)" in src
+    assert "_srv_pa_result = _srv_pa_fn(**_srv_pa_kw)" not in src and "                                _result = _fn(**_args)\n" not in src
+    # 2026-12-18 (David: "check all the other apps for this same blocking"): the HR API, the public sign-up / request
+    # forms and the photo uploads (both modes) also work off the event loop.
+    assert "await _hrsrv_aio.to_thread(\n                        _hr_api_route," in src
+    assert "await _hrsrv_aio.to_thread(\n                        _hr_handle_document_upload," in src
+    assert "await _cs_aio.to_thread(_cs_page.handle_json, _body, _visitor)" in src
+    assert "await _srv_p_aio.to_thread(_out_path4.write_bytes, _img_bytes4)" in src
+    assert "await _p4_aio.to_thread(_out_path4.write_bytes, _img_bytes4)" in src
+    assert "_out_path4.write_bytes(_img_bytes4)\n" not in src.replace("to_thread(_out_path4.write_bytes, _img_bytes4)", "")
+    hooks = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "crm_webhooks.py"),
+                 encoding="utf-8").read()
+    assert "await asyncio.to_thread(process, db, provider, body)" in hooks
 
 
 # -- 📎 Add the documents --------------------------------------------------------------------------------------------

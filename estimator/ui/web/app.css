@@ -44,7 +44,9 @@ label input { margin-top: 4px; font-weight: 400; }
 .nav a:hover { background: var(--bg); }
 .nav a.active { background: rgba(0, 212, 255, .12); color: var(--brand); font-weight: 600; border-right: 3px solid var(--brand); }
 .nav a.coming { color: var(--muted); }
-.main { overflow-y: auto; padding: 20px 24px; outline: none; }
+/* min-width 0 (2026-12-18): a grid item is otherwise as wide as its widest content, which stretched the whole page
+   past a phone's edge in Blueprint Review (the toolbar's ⛶ Full screen ended up off screen) */
+.main { overflow-y: auto; padding: 20px 24px; outline: none; min-width: 0; }
 .main h2 { margin: 0 0 16px; font-size: 21px; }
 
 /* dashboard and lists */
@@ -636,7 +638,7 @@ table.kv td { padding: 4px 0; }
 button.danger { color: var(--bad); border-color: rgba(255, 68, 85, .5); }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
 @media (max-width: 1100px) {
-  .bp-split { grid-template-columns: 1fr; }
+  .bp-split { grid-template-columns: minmax(0, 1fr); }
   .bp-side { max-height: none; }
 }
 
@@ -649,7 +651,7 @@ body:has(#bp-audit) .toast { right: calc(min(460px, 92vw) + 32px); }
 
 /* phone and tablet */
 @media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); }
   .icon-btn { display: inline-block; }
   .search, .live { display: none; }
   .nav { position: fixed; top: var(--top-h); left: 0; bottom: 0; width: 240px; z-index: 5;

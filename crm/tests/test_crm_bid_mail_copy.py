@@ -130,7 +130,7 @@ def test_removed_bid_stays_off_the_list(db):
 def test_pages_show_where_it_came_from_and_closed():
     import os
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for page in (os.path.join(here, "index.html"), os.path.join(os.path.dirname(here), "jobs", "index.html")):
+    for page in (os.path.join(here, "index.html"), os.path.join(here, "crm_screens.html")):
         t = open(page, encoding="utf-8").read()
         for needle in ("function _crgBidFrom(b)", "crg-bid-mail-copy", "📧 Email alert", "🌐 Bid site", "⛔ Closed",
                        "(b.closed ? 'Closed ' : 'Due ')", "h += _crgBidFrom(b);", "function _crgBidLine(b)",

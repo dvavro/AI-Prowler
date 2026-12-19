@@ -62,23 +62,12 @@ def crm_url(cfg: dict | None = None) -> str:
     return f"{b}{CRM_PATH}" if b else ""
 
 
-def jobs_app_on(cfg: dict | None = None) -> bool:
-    """The CRM app needs the Jobs app's sign-in and /pwa-api."""
-    try:
-        import tool_config_store as tcs
-        return bool(tcs.group_enabled(_links().mode_of(cfg), "job_tracker"))
-    except Exception:
-        return True                       # can't tell - don't show a false warning
-
-
 def notes(cfg: dict | None = None) -> list:
-    """Plain-words lines shown above the link when something is missing."""
+    """Plain-words lines shown above the link when something is missing. The CRM app is its own app (2026-12-18):
+    it has its own sign-in and /crm-api, so it no longer needs the Jobs app turned on."""
     out = []
     if not crm_url(cfg):
         out.append("Turn on Remote Access in the Settings tab first - then the CRM app link appears here.")
-    if not jobs_app_on(cfg):
-        out.append("The Jobs app is turned off. The CRM app signs in through it, so turn on "
-                   "\"Job Tracker\" in Settings -> MCP Tool Configuration, then restart AI-Prowler.")
     return out
 
 

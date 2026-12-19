@@ -861,7 +861,9 @@ async def _crm_signup_serve(path: str, scope, receive, send, _root: str) -> None
     _visitor = (_hdrs.get("cf-connecting-ip") or _hdrs.get("x-forwarded-for", "").split(",")[0].strip()
                 or ((scope or {}).get("client") or ["?"])[0])
     try:
-        _status, _ans = _cs_page.handle_json(_body, _visitor)
+        # 2026-12-18: on a worker thread - a public form's save must never freeze the other apps and users.
+        import asyncio as _cs_aio
+        _status, _ans = await _cs_aio.to_thread(_cs_page.handle_json, _body, _visitor)
     except Exception as _cs_e:
         _log.error("CRM public page send %s: %s", path, _cs_e)
         _status, _ans = 200, {"ok": False, "message": "Something went wrong. Please try again later."}
@@ -35225,11 +35227,16 @@ def _run_server_mode(port: int, token: str,
                         if _hrsrv_hk2.lower() == b"content-type":
                             _hrsrv_ctype_hdr = _hrsrv_hv2.decode(errors="replace")
                             break
-                    _hrsrv_status, _hrsrv_ctype2, _hrsrv_resp_body = _hr_handle_document_upload(
-                        _hrsrv_body_bytes, _hrsrv_ctype_hdr, _hrsrv_auth)
+                    # 2026-12-18 (David: "check all the other apps for this same blocking"): on a worker
+                    # thread, never the event loop - an upload, a backup or the HR AI chat must not
+                    # freeze every other app and user while it runs.
+                    import asyncio as _hrsrv_aio
+                    _hrsrv_status, _hrsrv_ctype2, _hrsrv_resp_body = await _hrsrv_aio.to_thread(
+                        _hr_handle_document_upload, _hrsrv_body_bytes, _hrsrv_ctype_hdr, _hrsrv_auth)
                 else:
-                    _hrsrv_status, _hrsrv_ctype2, _hrsrv_resp_body = _hr_api_route(
-                        method, _hrsrv_subpath, _hrsrv_qs, _hrsrv_body_json, _hrsrv_auth)
+                    import asyncio as _hrsrv_aio
+                    _hrsrv_status, _hrsrv_ctype2, _hrsrv_resp_body = await _hrsrv_aio.to_thread(
+                        _hr_api_route, method, _hrsrv_subpath, _hrsrv_qs, _hrsrv_body_json, _hrsrv_auth)
                 await send({"type": "http.response.start", "status": _hrsrv_status,
                             "headers": [[b"content-type", _hrsrv_ctype2],
                                         [b"content-length", str(len(_hrsrv_resp_body)).encode()],
@@ -35269,7 +35276,9 @@ def _run_server_mode(port: int, token: str,
             # still returning one generic error message either way so the
             # response itself never reveals whether the name or the token
             # was the actual problem.
-            if path == "/pwa-login" and method == "POST":
+            # /crm-login (2026-12-18, David: "I want the CRM app to be a separate app"): the CRM app's own
+            # sign-in - the same AI-Prowler name + token check, but it follows the CRM's switch, not the Jobs app's.
+            if path in ("/pwa-login", "/crm-login") and method == "POST":
                 import json as _srv_pl_json
                 _srv_pl_body = await _read_body(receive)
                 try:
@@ -35283,7 +35292,11 @@ def _run_server_mode(port: int, token: str,
                 # Routing unticked in Settings) — say so plainly at sign-in
                 # rather than letting every screen fail afterwards. Checked
                 # before the credentials, and reveals nothing about them.
-                if _jobs_app_turned_off():
+                if path == "/crm-login":
+                    if _crm_turned_off():
+                        await _send_json(send, 403, {"ok": False, "error": _CRM_OFF_MESSAGE})
+                        return
+                elif _jobs_app_turned_off():
                     await _send_json(send, 403, {"ok": False, "error": _JOBS_APP_OFF_MESSAGE})
                     return
 
@@ -35325,7 +35338,7 @@ def _run_server_mode(port: int, token: str,
             # legacy clients) is never removed here; revoking a user's real token
             # stays an Admin-tab action. Always 200, so the reply reveals nothing
             # about whether the token was valid.
-            if path == "/pwa-logout" and method == "POST":
+            if path in ("/pwa-logout", "/crm-logout") and method == "POST":
                 _srv_lo_tok = _bearer_from_scope(scope)
                 if _srv_lo_tok and _srv_access_tokens.get(_srv_lo_tok, _srv_lo_tok) != _srv_lo_tok:
                     _srv_access_tokens.pop(_srv_lo_tok, None)
@@ -35346,7 +35359,11 @@ def _run_server_mode(port: int, token: str,
             # see ctx=None and silently fall back to unrestricted personal-
             # mode behavior — defeating the entire point of Phase 3/4's
             # per-crew scoping.
-            if path == "/pwa-api" and method == "POST":
+            # /crm-api (2026-12-18): the CRM app's own doorway - crm_app only, and it follows the CRM's switch,
+            # so the CRM works with the Jobs app off. /pwa-api still accepts crm_app for CRM pages opened before
+            # this update (their update banner moves them to /crm-api).
+            if path in ("/pwa-api", "/crm-api") and method == "POST":
+                _srv_pa_is_crm = path == "/crm-api"
                 import json as _srv_pa_json
 
                 _srv_pa_tok = _bearer_from_scope(scope)
@@ -35582,16 +35599,23 @@ def _run_server_mode(port: int, token: str,
 
                     _srv_pa_g = globals()
                     # CRM add-on (2026-12-05): crm_app (CRM phone screens) is allowed too.
-                    if ((_srv_pa_tool not in _srv_pa_allowed and _srv_pa_tool not in _CRM_PWA_TOOLS)
-                            or _srv_pa_tool not in _srv_pa_g):
+                    if _srv_pa_is_crm:
+                        _srv_pa_ok_tool = _srv_pa_tool in _CRM_PWA_TOOLS
+                    else:
+                        _srv_pa_ok_tool = _srv_pa_tool in _srv_pa_allowed or _srv_pa_tool in _CRM_PWA_TOOLS
+                    if not _srv_pa_ok_tool or _srv_pa_tool not in _srv_pa_g:
                         await _send_json(send, 400,
                                           {"ok": False, "error": f"Unknown tool: {_srv_pa_tool}"})
                         return
                     # R-049: a tool the owner turned off in the Settings panel is
                     # off for the Jobs app too (and the whole app when Job Tracker
                     # is off) — not just hidden from Claude/Muse/Grok's tool list.
-                    _srv_pa_off = (_JOBS_APP_OFF_MESSAGE if _jobs_app_turned_off()
-                                   else _pwa_tool_disabled_message(_srv_pa_tool))
+                    # The CRM app (/crm-api) follows only the CRM's own switch.
+                    if _srv_pa_is_crm:
+                        _srv_pa_off = _CRM_OFF_MESSAGE if _crm_turned_off() else None
+                    else:
+                        _srv_pa_off = (_JOBS_APP_OFF_MESSAGE if _jobs_app_turned_off()
+                                       else _pwa_tool_disabled_message(_srv_pa_tool))
                     if _srv_pa_off:
                         await _send_json(send, 403, {"ok": False, "error": _srv_pa_off})
                         return
@@ -35632,7 +35656,12 @@ def _run_server_mode(port: int, token: str,
                     if _srv_pa_inspect.iscoroutinefunction(_srv_pa_fn):
                         _srv_pa_result = await _srv_pa_fn(**_srv_pa_kw)
                     else:
-                        _srv_pa_result = _srv_pa_fn(**_srv_pa_kw)
+                        # 2026-12-18 (David: while the CRM app read a bid's documents, ~5 min, the app on
+                        # his phone was a white screen and couldn't sign in): a plain tool runs on a worker
+                        # thread, never on the event loop, so one long request can't stop every other user
+                        # (same as /desk-api). to_thread keeps the request's context variables.
+                        import asyncio as _srv_pa_aio
+                        _srv_pa_result = await _srv_pa_aio.to_thread(_srv_pa_fn, **_srv_pa_kw)
                     await _send_json(send, 200, {"ok": True, "result": str(_srv_pa_result)})
                     return
                 except Exception as _srv_pa_exc:
@@ -35865,7 +35894,10 @@ def _run_server_mode(port: int, token: str,
                         _safe_stem4 = _srv_p_re.sub(r'[^A-Za-z0-9 _.-]', '_', _orig_stem4).strip()[:80] or "file"
                         _out_name4 = f"{_ts4}_{_idx4}_{_safe_stem4}{_ext4}"
                         _out_path4 = _photo_dir4 / _out_name4
-                        _out_path4.write_bytes(_img_bytes4)
+                        # 2026-12-18: written on a worker thread - a slow disk (or a synced Documents
+                        # folder) must never freeze the other apps and users.
+                        import asyncio as _srv_p_aio
+                        await _srv_p_aio.to_thread(_out_path4.write_bytes, _img_bytes4)
                         _saved4.append(str(_out_path4))
 
                         # Photo uploads do not record learnings (product policy)
@@ -37299,10 +37331,13 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
             #   POST /pwa-api  {"tool": "tool_name", "args": {...}}
             #   Response:      {"ok": true, "result": "..."} 
             #                  {"ok": false, "error": "..."}
-            if path == "/pwa-api":
+            # /crm-api (2026-12-18): the CRM app's own doorway - crm_app only, following the CRM's switch, not the
+            # Jobs app's (see the server router). /pwa-api still takes crm_app from CRM pages opened before the update.
+            if path in ("/pwa-api", "/crm-api"):
+                _pa_is_crm = path == "/crm-api"
                 if not await _pwa_personal_auth(scope, send):
                     return
-                _note_app_seen("jobs_app", scope)     # Setup Center: Jobs app used (phone yes/no)
+                _note_app_seen("crm_app" if _pa_is_crm else "jobs_app", scope)   # Setup Center: app used
                 import json as _json3
                 # Read request body
                 _body_chunks = []
@@ -37462,10 +37497,15 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
 
                     _g = globals()
                     # R-049: same Settings-panel rule as server mode's /pwa-api.
-                    _pa_off = (_JOBS_APP_OFF_MESSAGE if _jobs_app_turned_off()
-                               else _pwa_tool_disabled_message(_tool))
-                    # CRM add-on (2026-12-05): crm_app (CRM phone screens) is allowed too.
-                    if (_tool not in _allowed_tools and _tool not in _CRM_PWA_TOOLS) or _tool not in _g:
+                    if _pa_is_crm:
+                        _pa_off = _CRM_OFF_MESSAGE if _crm_turned_off() else None
+                        _pa_ok_tool = _tool in _CRM_PWA_TOOLS
+                    else:
+                        _pa_off = (_JOBS_APP_OFF_MESSAGE if _jobs_app_turned_off()
+                                   else _pwa_tool_disabled_message(_tool))
+                        # CRM add-on (2026-12-05): crm_app (CRM phone screens) is allowed too.
+                        _pa_ok_tool = _tool in _allowed_tools or _tool in _CRM_PWA_TOOLS
+                    if not _pa_ok_tool or _tool not in _g:
                         _resp = _json3.dumps({"ok": False, "error": f"Unknown tool: {_tool}"}).encode()
                         _status = 400
                     elif _pa_off:
@@ -37479,7 +37519,9 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                             if _inspect3.iscoroutinefunction(_fn):
                                 _result = await _fn(**_args)
                             else:
-                                _result = _fn(**_args)
+                                # 2026-12-18: on a worker thread, never the event loop - a long request
+                                # (a bid's documents read by the AI) must not freeze the app for others.
+                                _result = await _asyncio3.to_thread(_fn, **_args)
                         except Exception as _call_exc:
                             raise _call_exc
                         _resp = _json3.dumps({"ok": True, "result": str(_result)}).encode()
@@ -37621,7 +37663,9 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                         _safe_stem4 = _re4.sub(r'[^A-Za-z0-9 _.-]', '_', _orig_stem4).strip()[:80] or "file"
                         _out_name4 = f"{_ts4}_{_idx4}_{_safe_stem4}{_ext4}"
                         _out_path4 = _photo_dir4 / _out_name4
-                        _out_path4.write_bytes(_img_bytes4)
+                        # 2026-12-18: on a worker thread (see the server-mode handler above).
+                        import asyncio as _p4_aio
+                        await _p4_aio.to_thread(_out_path4.write_bytes, _img_bytes4)
                         _saved4.append(str(_out_path4))
 
                     # ── Log a learning entry for searchability ──────────────

@@ -582,6 +582,8 @@ def quoting(env, monkeypatch):
     # 2026-12-03: times come after the address is checked - no map lookups in these tests (no area set: all in)
     monkeypatch.setattr(vq, "known_address", lambda contact: None)
     monkeypatch.setattr(vq, "screen_address", lambda s, a: (True, "no service area set", None))
+    # 2026-12-16: the phone books only while 'Book a service' is on in Choices on the page
+    desk_db.set_setting(env["db"], "booking_paths", ["book", "problem"], edition=r.SOLO)
     return env
 
 
@@ -640,6 +642,41 @@ def test_site_visit_service_gets_no_phone_price(quoting, monkeypatch):
     call(quoting)
     out = say(quoting, "price?")
     assert "estimate visit" in out and "$" not in out
+
+
+def test_no_phone_booking_while_book_a_service_is_off(quoting, monkeypatch):
+    """2026-12-16 (David): a business that doesn't book can't get a booking by phone either. Prices are still
+    quoted; no time is offered or held, and an agreed quote becomes a request to schedule, not a booking."""
+    import booking_flow
+    monkeypatch.setattr(booking_flow, "windows", lambda *a, **k: pytest.fail("no times may be looked up"))
+    monkeypatch.setattr(booking_flow, "hold_for_checkout", lambda *a, **k: pytest.fail("no time may be held"))
+    desk_db.set_setting(quoting["db"], "booking_paths", ["buy", "problem"], edition=r.SOLO)
+    settings(quoting)
+    quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN",
+                                                                      "answers": {"windows": 10, "screens": False}}},
+                             {"say": "", "action": "offer_times", "args": {"service": "WIN", **ADDR}},
+                             {"say": "", "action": "pick_time", "args": {"choice": "first"}}]
+    call(quoting)
+    assert "$100 a visit" in say(quoting, "price for windows")            # prices still quoted
+    for words in ("when can you come", "the first one"):
+        out = say(quoting, words)
+        assert "don't book visits over the phone" in out and "call you back" in out
+    assert "hold" not in store.get(quoting["db"], "CA1")["state"].get("quote", {})
+    s = desk_db.get_settings(quoting["db"])
+    assert "BOOKING IS OFF" in dv.system_prompt(quoting["db"], s, r.SOLO, {"known": False})
+    said, would = vq.preview(quoting["db"], s, {"action": "offer_times", "args": {}}, {})
+    assert "don't book visits" in said and "Book a service" in would
+
+
+def test_site_visit_offers_a_call_back_while_booking_is_off(quoting, monkeypatch):
+    svc = dict(SVC, rule=dict(SVC["rule"], site_visit=True))
+    monkeypatch.setattr(vq, "catalog", lambda db, s: [svc])
+    desk_db.set_setting(quoting["db"], "booking_paths", ["problem"], edition=r.SOLO)
+    settings(quoting)
+    quoting["ai"].replies = [{"say": "", "action": "quote", "args": {"service": "WIN"}}]
+    call(quoting)
+    out = say(quoting, "price?")
+    assert "call you back to arrange that" in out and "estimate visit" not in out and "$" not in out
 
 
 def test_only_open_windows_offered_and_held(quoting, monkeypatch):

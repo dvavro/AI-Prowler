@@ -264,6 +264,12 @@ class Person:
 
     def type(self, selector, text):
         loc = self.page.locator(selector)
+        # 2026-12-12 "Assign to" (#asg) became a list of the team - a <select> whose values are user ids (a typed box
+        # only when the team list is empty). Picking from a list is what a person does there, so do that.
+        if loc.evaluate("e => e.tagName") == "SELECT":
+            loc.click()
+            loc.select_option(text)
+            return
         loc.click()
         loc.fill("")
         if TYPE_DELAY:

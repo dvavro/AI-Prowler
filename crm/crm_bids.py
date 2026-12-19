@@ -534,6 +534,7 @@ def score(bid: dict, settings: dict, now: datetime.date | None = None) -> tuple[
         yes = sum(1 for r in reqs if r["met"] == "yes")
         no = [r for r in reqs if r["met"] == "no"]
         pts += round(20 * yes / len(reqs))
+        parts.append(f"requirements {yes}/{len(reqs)} met")       # 2026-12-16: against Licenses, insurance & bonds
         if no:
             pts -= 10
             parts.append("missing: " + "; ".join(r["item"][:40] for r in no[:2]))
@@ -895,6 +896,111 @@ def recheck_area(db: str) -> int:
     return n
 
 
+READY_STATUSES = OPEN_STATUSES + WORKED_STATUSES     # bids still worth a decision
+
+
+def rescreen_bids(db: str) -> int:
+    """After the licenses, insurance or bonds change (2026-12-16, David): each open or worked bid's requirements are
+    checked again against what's on file; bids still found / reviewing are scored again too (a pursued bid's score
+    never changes, like recheck_area). Returns how many bids were re-checked."""
+    s = get_settings(db)
+    q = ",".join("?" * len(READY_STATUSES))
+    with reading(db) as conn:
+        rows = [_decode(r) for r in conn.execute(f"SELECT * FROM crm_bids WHERE status IN ({q})", READY_STATUSES)]
+    n = 0
+    for b in rows:
+        reqs = [{k: r.get(k) for k in ("item", "kind", "amount")} for r in (b.get("requirements") or [])
+                if isinstance(r, dict)]
+        new = screen_requirements(db, reqs) if reqs else []
+        fit, why = b.get("fit_score"), b.get("fit_reason")
+        if b["status"] in OPEN_STATUSES and b.get("area_status") in ("inside", "unknown"):
+            fit, why = score({**b, "requirements": new}, s)
+        with transaction(db) as conn:
+            conn.execute("UPDATE crm_bids SET requirements = ?, fit_score = ?, fit_reason = ? WHERE bid_id = ?",
+                         (json.dumps(new), fit, why, b["bid_id"]))
+        n += 1
+    return n
+
+
+def _have_for(creds: list, kind: str) -> Optional[float]:
+    """The biggest limit on file for insurance or a bond (None when there's none)."""
+    lim = [float(c.get("limit_each") or 0) for c in creds if c.get("kind") == kind]
+    return max(lim) if lim else None
+
+
+def bid_readiness(db: str) -> dict:
+    """Can we bid? (2026-12-16, David: "add what's needed so the user can see/assess if he should bid or not").
+    Every open or worked bid inside the work area (or of unknown place) with its requirements checklist summed up -
+    ready (all met), missing (something not met), check (nothing missing, something to check), none (no requirements
+    read yet) - and the gaps across all of them: what is missing most often, the most any bid asks for, and what's
+    on file. {"bids": [...], "gaps": [...], "totals": {...}, "credentials": n}."""
+    q = ",".join("?" * len(READY_STATUSES))
+    with reading(db) as conn:
+        rows = [_decode(r) for r in conn.execute(
+            f"SELECT * FROM crm_bids WHERE status IN ({q}) AND COALESCE(area_status, 'unknown') != 'outside'"
+            " ORDER BY COALESCE(due_at, '9999'), bid_id", READY_STATUSES)]
+    return readiness_of(db, rows)
+
+
+def verdict(b: dict) -> str:
+    """ready (every requirement met) / missing (one not met) / check (none missing, one to check) / none (no
+    requirements read yet)."""
+    reqs = [r for r in (b.get("requirements") or []) if isinstance(r, dict)]
+    if not reqs:
+        return "none"
+    if any(r.get("met") == "no" for r in reqs):
+        return "missing"
+    return "check" if any(r.get("met") != "yes" for r in reqs) else "ready"
+
+
+def readiness_of(db: str, rows: list) -> dict:
+    """bid_readiness for the bids given - the CRM app passes the ones its Bids list shows (2026-12-17, David: "Can we
+    bid" belongs on the CRM app's bids page)."""
+    creds = _credentials(db)
+    today = datetime.date.today().isoformat()
+    live = [c for c in creds if not (c.get("expires_on") and str(c["expires_on"])[:10] < today)]
+    bids, gaps = [], {}
+    totals = {"ready": 0, "missing": 0, "check": 0, "none": 0}
+    for b in rows:
+        reqs = [r for r in (b.get("requirements") or []) if isinstance(r, dict)]
+        miss = [r for r in reqs if r.get("met") == "no"]
+        check = [r for r in reqs if r.get("met") not in ("yes", "no")]
+        v = verdict(b)
+        totals[v] += 1
+        bids.append({"bid_id": b["bid_id"], "title": b.get("title") or "", "agency": b.get("agency") or "",
+                     "due_at": _s(b.get("due_at"))[:10], "status": b["status"], "fit_score": b.get("fit_score"),
+                     "verdict": v, "met": sum(1 for r in reqs if r.get("met") == "yes"), "missing": miss,
+                     "check": check, "requirements": reqs})
+        for r in miss:
+            kind = r.get("kind") or "other"
+            key = (kind, kind if kind in ("insurance", "bond") else _s(r.get("item")).lower()[:80])
+            g = gaps.setdefault(key, {"kind": kind, "item": r.get("item") or kind, "bids": 0, "need_max": None,
+                                      "have": _have_for(live, kind) if kind in ("insurance", "bond") else None,
+                                      "bid_ids": []})
+            g["bids"] += 1
+            g["bid_ids"].append(b["bid_id"])
+            need = r.get("amount")
+            if isinstance(need, (int, float)) and (g["need_max"] is None or need > g["need_max"]):
+                g["need_max"] = float(need)
+            if kind in ("insurance", "bond"):
+                g["item"] = {"insurance": "Insurance", "bond": "Bonds"}[kind]
+    order = sorted(gaps.values(), key=lambda g: (-g["bids"], g["kind"], g["item"]))
+    return {"bids": bids, "gaps": order, "totals": totals, "credentials": len(live)}
+
+
+def gap_line(g: dict) -> str:
+    """One gap in plain words: 'Insurance - 3 bids need more: up to $2,000,000; you have $1,000,000'."""
+    n = g["bids"]
+    who = f"{n} bid{'s' if n != 1 else ''}"
+    if g["kind"] in ("insurance", "bond"):
+        line = f"{g['item']} - {who} need{'' if n != 1 else 's'} more than you have on file"
+        if g.get("need_max"):
+            line += f": up to ${g['need_max']:,.0f}"
+        line += f"; you have ${g['have']:,.0f}" if g.get("have") else "; none on file"
+        return line
+    return f"{g['item']} ({g['kind']}) - {who} ask{'' if n != 1 else 's'} for it; nothing matching on file"
+
+
 def list_bids(db: str, status: str = "", area: str = "", min_fit: Optional[int] = None, search: str = "",
               limit: int = 100, screen: str = "") -> list:
     """Bids, soonest due first. area: inside / outside / unknown / no_site. screen: all_met (every requirement met),
@@ -995,9 +1101,26 @@ ESTIMATOR_START = None      # tests: fn(request, address, due_date, customer) ->
 ESTIMATOR_PACKAGE = None    # tests: fn(**kwargs of bid_package_start) -> dict  (2026-12-09)
 
 
+ESTIMATOR_OFF = ("The Estimator is turned off on this AI-Prowler - turn it on in Setup AI-Prowler (Change my choices) "
+                 "to start estimates and bid packages from the CRM.")
+
+
+def estimator_on() -> bool:
+    """The Estimator's own switch (estimator/ui/model.is_on - Setup AI-Prowler). The CRM and the Estimator are separate
+    apps (2026-12-18, David): the CRM only hands a bid over when the Estimator is on, and never starts work inside a
+    switched-off Estimator. No switch to read (outside AI-Prowler, tests) counts as on, like the Estimator itself."""
+    try:
+        import tool_config_store as tcs
+        return bool(tcs.feature_on("estimator"))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _est_tools():
     import os
     import sys
+    if not estimator_on():
+        raise CRMError(ESTIMATOR_OFF)
     app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if app not in sys.path:
         sys.path.append(app)

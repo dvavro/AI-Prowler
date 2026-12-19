@@ -108,7 +108,7 @@ def test_human_manager_staff_and_field_crew(page, second, people, db, smith):
     pat.reload()
     pat.wait_for_selector("#plan-sets")
     menu = pat.evaluate("() => [...document.querySelectorAll('#nav a[data-screen]')].map(a => a.dataset.screen)")
-    assert menu == ["dashboard", "projects", "plans", "reviews", "estimates", "help"], menu
+    assert menu == ["dashboard", "jobs", "projects", "plans", "reviews", "estimates", "help"], menu
     pat.click("#plan-sets tr[data-id]")
     pat.wait_for_selector("#sheets")
     pat.click("#sheets a >> text=A-101")

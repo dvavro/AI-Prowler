@@ -20,6 +20,7 @@ Creates the CRM tables inside AI Prowler's existing job database
 import datetime
 import os
 import sqlite3
+import sys
 
 CRM_SCHEMA_VERSION = 12  # 12: bid documents - crm_bid_docs + crm_bids doc_status / doc_note / doc_review / doc_read_at (2026-12-13)
                          # 11: site passwords erased (bid / lead sources keep user name, note, API key); 10: 10: Lead sources tab - crm_lead_sources status / trial / connection / sign-in; 9 new sources
@@ -763,19 +764,43 @@ def backup_database(db_path: str, label: str = "crm_pre_migration") -> str:
     return dest
 
 
+def _create_base_database(db_path: str) -> None:
+    """AI Prowler's standard job database (db_access.init_db - the same one the Jobs app makes), so the CRM has its
+    customer list with the Jobs app never used. Never raises: the caller says what's wrong."""
+    try:
+        app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if app not in sys.path:
+            sys.path.append(app)
+        import db_access
+        os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+        db_access.init_db(db_path)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def apply_crm_schema(db_path: str, make_backup: bool = True) -> dict:
     """Create the CRM tables if needed. Safe to call on every startup.
 
     Returns a dict: {"changed": bool, "version": int, "backup": path or None}.
-    Raises RuntimeError if the database has no AI Prowler customers table,
-    because the CRM is built on top of it.
+    The CRM keeps its customers in AI Prowler's customer list (the customers table the Jobs app also uses). When the
+    Jobs app has never been used that table isn't there yet: the CRM creates AI Prowler's standard database itself
+    (2026-12-18, David: the CRM is its own app and must work when the Jobs app isn't used). Raises RuntimeError only
+    when it can't.
     """
+    os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)     # nothing made yet: the CRM's first start
+    conn = get_connection(db_path)
+    try:
+        has_customers = _table_exists(conn, "customers")
+    finally:
+        conn.close()
+    if not has_customers:
+        _create_base_database(db_path)
     conn = get_connection(db_path)
     try:
         if not _table_exists(conn, "customers"):
             raise RuntimeError(
-                "This database has no 'customers' table. Open AI Prowler's job "
-                "tracker once so it creates its database, then try again."
+                "This database has no 'customers' table and the CRM couldn't create AI Prowler's database. "
+                "Restart AI Prowler and try again."
             )
         current = installed_version(conn)
     finally:

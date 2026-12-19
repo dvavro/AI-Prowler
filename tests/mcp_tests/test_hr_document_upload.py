@@ -361,7 +361,8 @@ class TestUploadRouteWiring:
 
     def test_wired_into_server_mode_router(self, ai_prowler_source):
         assert '_hrsrv_subpath == "/documents/upload"' in ai_prowler_source
-        assert "_hr_handle_document_upload(\n                        _hrsrv_body_bytes" in ai_prowler_source
+        # 2026-12-18: run on a worker thread (asyncio.to_thread), never on the event loop.
+        assert "_hr_handle_document_upload, _hrsrv_body_bytes, _hrsrv_ctype_hdr, _hrsrv_auth)" in ai_prowler_source
 
     def test_not_wired_into_personal_mode_router(self, ai_prowler_source):
         # 2026-10-11 (David): the HR apps are AI-Prowler SERVER only — the

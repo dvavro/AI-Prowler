@@ -175,7 +175,7 @@ def test_an_agent_cant_comment(db, job):
 
 def test_field_crew_menu_and_permissions_are_view_only():
     from estimator.api import nav
-    assert [s["id"] for s in nav.menu_for("field")] == ["dashboard", "projects", "plans", "reviews", "estimates", "help"]
+    assert [s["id"] for s in nav.menu_for("field")] == ["dashboard", "jobs", "projects", "plans", "reviews", "estimates", "help"]
     assert not any(nav.permissions("field").values())
 
 

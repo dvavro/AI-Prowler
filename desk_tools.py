@@ -1359,7 +1359,12 @@ SETTING_HELP = {
     "agent_ask_products": "the Ask chat may answer questions about the products you sell (yes / no)",
     "agent_ask_per_hour": "questions one visitor may ask the chat per hour (0 = no limit)",
     "agent_ask_context_file": "path of a .txt or .md file on this PC with extra business information "
-                              "(FAQs, policies) the Ask chat reads; blank = none",
+                              "(FAQs, policies) the Ask chat reads; blank = none. Sections under a heading that "
+                              "starts with 'Sales' are read only when agent_ask_style is sales",
+    "agent_ask_style": "how the public Ask chat talks: answer (short and factual, the default) or sales (a helpful "
+                       "sales assistant: fuller answers, the benefits that fit, one next step, and the context "
+                       "file's Sales sections; still only the business's own facts). Request pages and the phone "
+                       "always just answer",
     # Phase 5 — the one business Google Calendar (personal installs only)
     "calendar_sync": "personal installs: off, or ai = Claude, Muse or Grok syncs one business Google Calendar (busy times in, bookings out)",
     "calendar_name": "the business Google Calendar's name, e.g. Blue Wave Jobs (one calendar only)",

@@ -1349,6 +1349,7 @@ def look_status(db: str) -> dict:
     import desk_page_look as pl
     s = desk_db.get_settings(db)
     return {"logo": pl.file_bytes(db, "logo") is not None, "background": pl.file_bytes(db, "background") is not None,
+            "logo_name": pl.file_name(db, "logo"), "background_name": pl.file_name(db, "background"),
             "bg_mode": s.get("page_bg_mode") or "plain", "bg_color": s.get("page_bg_color") or pl.DEFAULT_BG,
             "accent": s.get("page_accent") or pl.DEFAULT_ACCENT}
 
@@ -1361,13 +1362,14 @@ def save_look(db: str, edition: str, *, bg_mode: str | None = None, bg_color: st
     from pathlib import Path
     try:
         if logo_file:
-            pl.set_logo(db, Path(logo_file).read_bytes(), actor=None, edition=edition)
+            pl.set_logo(db, Path(logo_file).read_bytes(), actor=None, edition=edition, name=Path(logo_file).name)
             return True, "Icon saved — it shows on the booking, request and ticket pages."
         if clear_logo:
             pl.clear_logo(db, actor=None, edition=edition)
             return True, "Icon removed."
         if background_file:
-            pl.set_background(db, Path(background_file).read_bytes(), actor=None, edition=edition)
+            pl.set_background(db, Path(background_file).read_bytes(), actor=None, edition=edition,
+                              name=Path(background_file).name)
             return True, "Background picture saved."
         if clear_background:
             pl.clear_background(db, actor=None, edition=edition)
@@ -1400,11 +1402,45 @@ def _build_look(app, f, db, edition):
     info = {"logo": tk.StringVar(), "bg": tk.StringVar()}
     mode = tk.StringVar(value=BG_LABELS.get(st["bg_mode"], BG_LABELS["plain"]))
     swatch = {}
+    thumb = {}          # 2026-12-16 (David): small preview of the icon / background picture + its file name
+    thumb_img = {}      # keeps the PhotoImages alive (Tk drops an image nobody references)
+    THUMB_SIZE = {"logo": (28, 28), "background": (56, 28)}
+
+    def _short(name, n=40):
+        return name if len(name) <= n else name[:n - 1] + "…"
+
+    def _show_thumb(which):
+        lbl = thumb.get(which)
+        if lbl is None:
+            return
+        got = pl.file_bytes(db, which)
+        img = None
+        if got:
+            try:
+                import io
+                from PIL import Image, ImageTk
+                im = Image.open(io.BytesIO(got[0]))
+                im.thumbnail(THUMB_SIZE[which], Image.Resampling.LANCZOS)
+                img = ImageTk.PhotoImage(im, master=lbl)
+            except Exception:  # noqa: BLE001 — a preview is a bonus; the name still shows
+                img = None
+        thumb_img[which] = img
+        if img is None:
+            lbl.configure(image="")
+            lbl.pack_forget()
+        else:
+            lbl.configure(image=img)
+            if not lbl.winfo_manager():     # not packed yet (ismapped is False before the window shows)
+                lbl.pack(side="left", padx=(0, 4), before=lbl._name_label)
 
     def refresh():
         s2 = look_status(db)
-        info["logo"].set("✔ icon set" if s2["logo"] else "no icon (the standard one is used)")
-        info["bg"].set("✔ picture set" if s2["background"] else "no picture")
+        info["logo"].set(("✔ " + _short(s2["logo_name"]) if s2["logo_name"] else "✔ icon set") if s2["logo"]
+                         else "no icon (the standard one is used)")
+        info["bg"].set(("✔ " + _short(s2["background_name"]) if s2["background_name"] else "✔ picture set")
+                       if s2["background"] else "no picture")
+        _show_thumb("logo")
+        _show_thumb("background")
         mode.set(BG_LABELS.get(s2["bg_mode"], BG_LABELS["plain"]))
         for k in ("bg_color", "accent"):
             swatch[k].configure(background=s2[k])
@@ -1433,7 +1469,9 @@ def _build_look(app, f, db, edition):
     w = ttk.Label(r, text="Icon", font=small, width=11); w.pack(side="left"); _tooltip(w, pl.HELP["logo"])
     ttk.Button(r, text="Choose…", command=lambda: pick_file("logo")).pack(side="left")
     ttk.Button(r, text="Remove", command=lambda: run(clear_logo=True)).pack(side="left", padx=(4, 8))
-    ttk.Label(r, textvariable=info["logo"], font=small, foreground="gray").pack(side="left")
+    thumb["logo"] = tk.Label(r, relief="groove", borderwidth=1)
+    thumb["logo"]._name_label = ttk.Label(r, textvariable=info["logo"], font=small, foreground="gray")
+    thumb["logo"]._name_label.pack(side="left")
     r = ttk.Frame(box); r.pack(fill="x", pady=(4, 0))
     w = ttk.Label(r, text="Background", font=small, width=11); w.pack(side="left"); _tooltip(w, pl.HELP["background"])
     cb = _calm(ttk.Combobox(r, textvariable=mode, state="readonly", width=20, values=list(BG_LABELS.values())))
@@ -1445,7 +1483,9 @@ def _build_look(app, f, db, edition):
     ttk.Button(r, text="Colour…", command=lambda: pick_color("bg_color")).pack(side="left")
     ttk.Button(r, text="Picture…", command=lambda: pick_file("background")).pack(side="left", padx=(8, 0))
     ttk.Button(r, text="Remove picture", command=lambda: run(clear_background=True)).pack(side="left", padx=(4, 8))
-    ttk.Label(r, textvariable=info["bg"], font=small, foreground="gray").pack(side="left")
+    thumb["background"] = tk.Label(r, relief="groove", borderwidth=1)
+    thumb["background"]._name_label = ttk.Label(r, textvariable=info["bg"], font=small, foreground="gray")
+    thumb["background"]._name_label.pack(side="left")
     r = ttk.Frame(box); r.pack(fill="x", pady=(4, 0))
     w = ttk.Label(r, text="Accent", font=small, width=11); w.pack(side="left"); _tooltip(w, pl.HELP["accent"])
     swatch["accent"] = tk.Label(r, width=3, relief="groove", background=st["accent"])
@@ -1527,6 +1567,24 @@ def save_approval(db: str, form: dict, edition: str) -> tuple[bool, str]:
     return True, "Approval settings saved."
 
 
+def booking_use(s: dict) -> str:
+    """Who can make bookings right now, for the Approving bookings section (2026-12-16, David: "I don't see a way
+    to turn off booking, what if a company does not book services?"):
+    'web' = Book a service is on the customer page; 'staff' = only staff, from the app's + ; 'off' = neither."""
+    if "book" in (s.get("booking_paths") or ["problem"]):
+        return "web"
+    return "staff" if s.get("staff_booking") else "off"
+
+
+BOOKING_USE_NOTE = {
+    "web": "",
+    "staff": ("Online booking is off ('Book a service' is unticked in Choices on the page). These settings still "
+              "apply to visits your staff book for customers in the app."),
+    "off": ("Booking is off: 'Book a service' is unticked in Choices on the page, and staff booking in the app is "
+            "off below. Nothing here is used until one of them is turned on."),
+}
+
+
 def _build_approval(app, f, db, edition):
     import tkinter as tk
     from tkinter import ttk
@@ -1537,6 +1595,10 @@ def _build_approval(app, f, db, edition):
     s = desk_db.get_settings(db)
     ap = ttk.LabelFrame(f, text="Approving bookings  (hover for details)", padding=(6, 4))
     ap.pack(fill="x", pady=(6, 0))
+    # 2026-12-16 (David): say when booking is off, and grey the section out when nothing can book
+    use_note = tk.StringVar(value="")
+    note_lbl = ttk.Label(ap, textvariable=use_note, font=small, foreground="#b45309", wraplength=820,
+                         justify="left")
     labels = dict(APPROVAL_CHOICES) | dict(CREW_CHOICES)
     v = {"booking_approval": tk.StringVar(value=labels.get(s["booking_approval"], s["booking_approval"])),
          "booking_approve_managers": tk.BooleanVar(value=bool(s["booking_approve_managers"])),
@@ -1594,6 +1656,45 @@ def _build_approval(app, f, db, edition):
     _tooltip(w, APPROVAL_HELP["booking_pre_services"])
     ttk.Button(ap, text="Save approval settings", command=lambda: _say(
         app, *save_approval(db, {k: x.get() for k, x in v.items()}, edition))).pack(anchor="w", pady=(4, 0))
+
+    def _controls(w):
+        for c in w.winfo_children():
+            if c is not note_lbl:
+                yield c
+                yield from _controls(c)
+
+    shown = {"use": None}
+
+    def show_use():
+        """Refresh the note (and the grey-out) from what's saved; Choices on the page and the staff tick save as
+        you go, so this follows them within a couple of seconds. Also callable directly (tests)."""
+        try:
+            use = booking_use(desk_db.get_settings(db))
+        except Exception:  # noqa: BLE001 — never break the screen over a note
+            return
+        if use == shown["use"]:
+            return
+        shown["use"] = use
+        use_note.set(BOOKING_USE_NOTE[use])
+        if use == "web":
+            note_lbl.pack_forget()
+        elif not note_lbl.winfo_manager():
+            first = next((c for c in ap.winfo_children() if c is not note_lbl and c.winfo_manager()), None)
+            note_lbl.pack(anchor="w", pady=(0, 4), **({"before": first} if first else {}))   # at the top
+        for c in _controls(ap):
+            try:
+                c.state(["disabled"] if use == "off" else ["!disabled"])
+            except (AttributeError, tk.TclError):
+                pass                                 # frames and plain labels have no state
+
+    def tick():
+        if not ap.winfo_exists():
+            return
+        show_use()
+        ap.after(1500, tick)
+
+    ap.show_use = show_use                           # tests call it directly
+    tick()
     _build_staff(app, f, db, edition)
     _build_calendar(app, f, db, edition)
     _build_embed(app, f, db, edition)
@@ -1900,9 +2001,27 @@ EMBED_HELP = {
                 "(icon, background, colours) and the service picked on the left, if any. Use it to check your "
                 "changes before you put the page on your website. After a change, press Ctrl+F5 in the browser "
                 "to see it."),
-    "service": ("Optional. Type a service code from 'Services offered online' (like SRV-001) and the link, button "
-                "and embed you copy open with that service already picked, so the customer skips that step. "
-                "Leave it blank to let customers choose."),
+    "service": ("A shortcut straight to one service or product.\n\n"
+                "Why: a customer who already knows what they want shouldn't have to click through every choice. "
+                "A link that lands on exactly that item means fewer steps, so more of them finish booking or "
+                "buying.\n\n"
+                "How: pick an item here (only the ones ticked Online in 'Services offered online' are listed), "
+                "then click Copy link, Copy button HTML or Copy embed HTML. Pick another item and copy again to "
+                "make a separate shortcut for each one. 'None' gives the general page where customers choose.\n"
+                "• A service opens 'Book a service' with it already chosen, so the customer goes straight to the "
+                "open times.\n"
+                "• A product opens the Shop scrolled to it and highlighted. Nothing goes in the cart until the "
+                "customer clicks its 'Add to cart'. The copied button says 'Shop now'.\n\n"
+                "Examples:\n"
+                "• Your website has a 'Pressure washing' page: put a 'Book online' button for that service on that "
+                "page, and a window-cleaning button on the window-cleaning page.\n"
+                "• A Facebook or Instagram post about one product: paste its link so readers land right on it, "
+                "with its photos, price and Add to cart.\n"
+                "• A spring email or text to past customers: 'Book your gutter cleaning' links right to that "
+                "service.\n"
+                "• Flyers, door hangers or a truck sign: make a QR code from the link for the service you "
+                "advertise.\n"
+                "• Google Business Profile: add a booking link for your most popular service."),
     "link": ("Copies the web address of your booking page, like https://…/book. Paste it anywhere a customer can "
              "click it: a text message, an email, Facebook or Instagram, Google Business, a QR code. Nothing else "
              "to set up."),
@@ -1953,6 +2072,55 @@ def save_followup(db: str, form: dict, edition: str) -> tuple[bool, str]:
     return True, "Saved."
 
 
+def preselect_kind(jobs_db: str, code: str) -> tuple[str, str]:
+    """('service' | 'product', the code as stored) for a code shown online (any case typed), else ('', '').
+    2026-12-16 (David): products can be pre-selected too."""
+    code = (code or "").strip()
+    if not code:
+        return "", ""
+    try:
+        import booking_db
+        for x in booking_db.list_services(jobs_db, online_only=True):
+            if x["code"].lower() == code.lower():
+                return ("product" if x["mode"] == "request" else "service"), x["code"]
+    except Exception:  # noqa: BLE001
+        pass
+    return "", ""
+
+
+PRESELECT_NONE = "None — customers choose"
+
+
+def preselect_choices(jobs_db: str) -> list[tuple[str, str]]:
+    """[(label, code)] for the Pre-select dropdown: 'None' first, then every item shown online, as
+    'Name (CODE) · Service' / '· Product' (2026-12-16, David: pick from Services offered online)."""
+    out = [(PRESELECT_NONE, "")]
+    try:
+        import booking_db
+        for x in booking_db.list_services(jobs_db, online_only=True):
+            kind = "Product" if x["mode"] == "request" else "Service"
+            out.append((f"{x.get('name') or x['code']}  ({x['code']})  · {kind}", x["code"]))
+    except Exception:  # noqa: BLE001 — no Jobs database yet: just "None"
+        pass
+    return out
+
+
+def preselect_check(jobs_db: str, code: str, paths: list) -> tuple[str, str, str]:
+    """(kind, code as stored, problem) for the Pre-select box; problem is "" when the copied link works as meant."""
+    code = (code or "").strip()
+    if not code:
+        return "", "", ""
+    kind, real = preselect_kind(jobs_db, code)
+    if not kind:
+        return "", code, (f"'{code}' isn't shown online — check the code in Services offered online "
+                          "(and that its Online box is ticked).")
+    need = "buy" if kind == "product" else "book"
+    if need not in (paths or []):
+        return kind, real, (f"'{real}' is a {kind}, but '{'Shop products' if need == 'buy' else 'Book a service'}' "
+                            "is off in Choices on the page, so it can't be pre-selected.")
+    return kind, real, ""
+
+
 def _build_embed(app, f, db, edition):
     import tkinter as tk
     from tkinter import ttk
@@ -1974,17 +2142,51 @@ def _build_embed(app, f, db, edition):
               text="Check your page with 'Preview in browser', then pick one of the three ways to share it, click its "
                    "button and paste (Ctrl+V) where it says. Hover over anything for more.").pack(anchor="w")
     r = ttk.Frame(em); r.pack(fill="x")
-    w = ttk.Label(r, text="Pre-select a service (code, optional)", font=small); w.pack(side="left")
-    _tooltip(w, EMBED_HELP["service"])
-    svc = tk.StringVar(); e = ttk.Entry(r, textvariable=svc, width=14); e.pack(side="left", padx=(4, 10))
-    _tooltip(e, EMBED_HELP["service"])
+    w = ttk.Label(r, text="Pre-select (optional)", font=small); w.pack(side="left")
+    _tooltip(w, EMBED_HELP["service"], wrap=560)        # long help with examples: wider, so it isn't too tall
+    # 2026-12-16 (David): a dropdown of what's in Services offered online, instead of typing a code.
+    # It refills each time it opens, so ticking Online (or changing Type) below shows up straight away.
+    pick = tk.StringVar(value=PRESELECT_NONE)
+    pick_codes = {PRESELECT_NONE: ""}
+
+    def chosen_code():
+        return pick_codes.get(pick.get(), "")
+
+    def refill():
+        was = chosen_code()
+        pick_codes.clear()
+        pick_codes.update(dict(preselect_choices(jobs_db_path())))
+        pick_box.configure(values=list(pick_codes))
+        # keep the same item even if its name or Type changed; gone from online → back to None
+        pick.set(next((lab for lab, c in pick_codes.items() if c == was), PRESELECT_NONE))
+
+    # its own name: `e` is reused below for Allowed websites, and refill() runs later (Preview / Copy)
+    pick_box = _calm(ttk.Combobox(r, textvariable=pick, state="readonly", width=46, postcommand=refill))
+    pick_box.pack(side="left", padx=(4, 10))
+    _tooltip(pick_box, EMBED_HELP["service"], wrap=560)
+    refill()
     done = {"link": "Link copied: paste it into a text, an email or a social post.",
             "button": "Button code copied: paste it into your website editor's HTML / Embed code block.",
             "embed": "Page code copied: paste it into your website editor's HTML / Embed code block "
                      "(and add your website to 'Allowed websites')."}
 
+    def _checked():
+        """(code, kind) when the Pre-select choice is fine, else None (the problem is shown)."""
+        refill()                                # it may have been taken offline since it was picked
+        kind, code, problem = preselect_check(jobs_db_path(), chosen_code(),
+                                              desk_db.get_settings(db).get("booking_paths") or [])
+        if problem:
+            _say(app, False, problem)
+            return None
+        return code, kind
+
     def copy(kind):
-        text = desk_embed.snippets(url, service_code=svc.get().strip(), accent=s.get("page_accent") or "")[kind]
+        got = _checked()
+        if got is None:
+            return
+        code, what = got
+        text = desk_embed.snippets(url, service_code=code, accent=s.get("page_accent") or "",
+                                   label="Shop now" if what == "product" else "Book online")[kind]
         f.clipboard_clear(); f.clipboard_append(text)
         _say(app, True, done[kind])
 
@@ -1992,9 +2194,12 @@ def _build_embed(app, f, db, edition):
         if not url:
             _say(app, False, "There's no public link yet. Set up remote access first: Settings → Remote Access.")
             return
+        got = _checked()
+        if got is None:
+            return
         import webbrowser
-        webbrowser.open(desk_embed.page_url(url, svc.get().strip()))
-        _say(app, True, "Opening your booking page in the browser…")
+        webbrowser.open(desk_embed.page_url(url, got[0]))
+        _say(app, True, "Opening your customer page in the browser…")
 
     b = ttk.Button(r, text="🌐 Preview in browser", command=preview); b.pack(side="left", padx=(0, 10))
     _tooltip(b, EMBED_HELP["preview"])

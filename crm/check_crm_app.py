@@ -1,6 +1,6 @@
 """Check the CRM app at /crm/: python check_crm_app.py
 
-- crm\\index.html is built and up to date with the Jobs page (build_crm_app.py --check)
+- crm\\index.html is built and up to date with its sources in this folder (build_crm_app.py --check)
 - the app files are there (manifest, service worker, icons)
 - AI Prowler's /crm/ handler serves only the app's own files: the page (with
   its version badge filled in), sw.js (cache name filled in), manifest, icons;

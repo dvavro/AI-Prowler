@@ -1,9 +1,8 @@
-"""Check the CRM phone screens inside the Jobs app: python check_crm_phone.py
+"""Check the CRM app's screens: python check_crm_phone.py
 
-Confirms jobs\index.html has the CRM screen, hooks and the CRM block
-(between the "── CRM (2026-12-05)" and "── end CRM ──" markers), prints a
-fingerprint of the block, and syntax-checks its script with node if node is
-installed. Changes nothing.
+The CRM is its own app (2026-12-18): its screens live in crm\\crm_screens.html (between the "── CRM (2026-12-05)"
+and "── end CRM ──" markers) and the Jobs app has no CRM tab or code. Confirms both, prints a fingerprint of the
+block, and syntax-checks its script with node if node is installed. Changes nothing.
 """
 import hashlib
 import os
@@ -14,17 +13,19 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = os.path.join(os.path.dirname(HERE), "jobs", "index.html")
+PAGE = os.path.join(HERE, "crm_screens.html")
+JOBS = os.path.join(os.path.dirname(HERE), "jobs", "index.html")
 
 with open(PAGE, encoding="utf-8") as f:
     html = f.read().replace("\r\n", "\n")
+with open(JOBS, encoding="utf-8") as f:
+    jobs = f.read()
 
 ok = True
-for needle in ('id="navCRM"', 'id="screen-crm"', "if (typeof crmInit === 'function') crmInit();",
-               "if (typeof _crmFabSync === 'function') _crmFabSync(name);", "if (name === 'crm') crmLoad();"):
-    found = html.count(needle)
-    print(f"{'ok ' if found == 1 else 'BAD'} {needle} x{found}")
-    ok &= found == 1
+for needle in ('id="navCRM"', 'id="screen-crm"', "crmInit", "crmLoad", "<!-- ── CRM (2026-12-05)"):
+    found = jobs.count(needle)
+    print(f"{'ok ' if found == 0 else 'BAD'} not in the Jobs app: {needle} x{found}")
+    ok &= found == 0
 
 start = html.find("<!-- ── CRM (2026-12-05)")
 end = html.find("<!-- ── end CRM ── -->")
@@ -35,7 +36,7 @@ block = html[start:end + len("<!-- ── end CRM ── -->")].rstrip("\n")
 print("block", hashlib.sha256(block.encode()).hexdigest(), len(block))
 # Sales & Marketing screens (2026-12-05) inside the CRM block
 for needle in ("<!-- ── CRM Sales & Marketing (2026-12-05)", "<!-- ── end CRM Sales & Marketing ── -->",
-               "await crmGrowthLoad(v); return;", "['sales', 'Sales'], ['marketing', 'Marketing']",
+               "await crmGrowthLoad(v); return;", "['sales', 'Sales'], ['bids', 'Public bids']",
                "if (kind === 'lead' || kind === 'deal') { crmGrowthForm(kind); return; }", "CRM.opts = opts;",
                # Software sales extras + seasonal reminders (2026-12-05)
                "<!-- ── CRM Software sales & Seasonal (2026-12-05) ── -->", "<!-- ── end CRM Software sales & Seasonal ── -->",

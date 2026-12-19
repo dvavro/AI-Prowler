@@ -1,0 +1,464 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+:root {
+  --bg:#07080f; --surface:#0e1018; --card:#12141f; --border:#2a2f45;
+  --cyan:#00d4ff; --green:#00e87a; --amber:#ffb700; --red:#ff4455; --purple:#7c3aed;
+  --text:#ffffff; --muted:#c0c6d8; --sub:#d0d4e0;
+  --safe-top:env(safe-area-inset-top,0px); --safe-bot:env(safe-area-inset-bottom,0px);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:#ffffff;font-family:'Inter',-apple-system,sans-serif;overscroll-behavior:none;-webkit-font-smoothing:antialiased}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:calc(var(--safe-top) + 24px) 18px 12px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;z-index:20}
+.topbar-brand{display:flex;align-items:center;gap:10px}
+.brand-icon{width:34px;height:34px;border-radius:8px;overflow:hidden;border:1px solid rgba(0,212,255,0.4);display:flex;align-items:center;justify-content:center}
+.brand-icon img{width:100%;height:100%;object-fit:cover}
+.brand-name{font-size:15px;font-weight:700;letter-spacing:.04em;color:var(--cyan)}
+.brand-role{font-size:12px;color:#d0d4e0;letter-spacing:.06em;font-weight:500}
+.conn-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 2s infinite}
+.conn-dot.offline{background:var(--red);box-shadow:0 0 6px var(--red);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.spinning{animation:spin 1s linear infinite}
+.main{flex:1;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;min-height:0}
+.screen{display:none;padding:16px 16px calc(90px + var(--safe-bot))}
+.screen.active{display:block}
+#screenSheet.active{display:flex;flex:1;min-height:0}
+/* Route screen flex contract (2026-10-06, rev 2): #screen-route is a flex
+   column that exactly fills .main — no page-level scroll for route content.
+   Top chrome (title, pickers, buttons, map, prescreen, warnings, help, start
+   row) is flex:none and never scrolls; #routeStopsList is the ONLY scroller
+   (flex:1, min-height:0, overflow-y:auto); the Approve/Un-approve row is
+   flex:none and always visible above the bottom nav. NEVER give
+   #routeStopsList a fixed pixel max-height — that stranded content when
+   cards grew taller. Card growth just lengthens the inner scroll range. */
+#screen-route{padding:16px 16px 16px}
+#screen-route.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto}
+#screen-route.active>:not(#routeStopsList){flex:none}
+/* (2026-10-21, David: "the pull-down bar works on the phone, not on the PC")
+   The map's pull-down bar was capped so the list kept 120px; on a laptop the
+   default map was already past that cap, so grabbing the bar SHRANK the map
+   and it could never grow. Now the map follows the bar; the list keeps 120px
+   (min-height) and, only when map + list no longer fit, the Route screen
+   scrolls — the same thing phones already do. When it fits, nothing changes. */
+#routeStopsList{flex:1 1 auto;min-height:120px;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+/* Route action buttons — Route / AI Route / Email side by side (2026-10-18). */
+.route-actions .btn{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;padding:10px 6px;font-size:12px;font-weight:600;white-space:normal;line-height:1.2;text-align:center}
+.route-actions .lbl-short{display:none}
+/* Map full-screen view (2026-10-18, David): ⛶ on the map, ✕ / phone Back returns. */
+.route-map-fs-btn{width:34px;height:34px;display:flex;align-items:center;justify-content:center;background:#fff;color:#111;border-radius:4px;border:2px solid rgba(0,0,0,.25);font-size:18px;line-height:1;cursor:pointer;padding:0}
+#routeMap.route-map-full{position:fixed!important;left:0;right:0;top:0;bottom:0;height:auto!important;z-index:4000;border-radius:0!important;margin:0}
+#routeMapFullStrip{display:none;position:fixed;left:0;right:0;bottom:0;z-index:4001;background:rgba(10,12,20,.94);border-top:1px solid #2a2f45;padding:8px 8px calc(8px + var(--safe-bot));gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:nowrap}
+#routeMapFullStrip.on{display:flex}
+/* Full screen on a real phone (2026-10-19 fix): the page uses viewport-fit=cover, so
+   the map's top edge sits UNDER the status bar / notch and the corner ✕ was hidden.
+   Push Leaflet's top/right controls inside the safe area and make ✕ a big target;
+   the strip also starts with an always-visible "✕ Exit" button by the thumb. */
+#routeMap.route-map-full .leaflet-top{top:calc(var(--safe-top) + 6px)}
+#routeMap.route-map-full .leaflet-right{right:env(safe-area-inset-right,0px)}
+#routeMap.route-map-full .route-map-fs-btn{width:44px;height:44px;font-size:22px;background:#ff4455;color:#fff;border-color:#fff}
+#routeMapFullStrip .fs-chip.fs-exit{position:sticky;left:0;z-index:1;background:#ff4455;border-color:#fff;color:#fff;font-weight:700;min-width:72px;justify-content:center;box-shadow:6px 0 8px rgba(10,12,20,.9)}
+#routeMapFullStrip .fs-chip{flex:none;display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 10px;border-radius:20px;border:1px solid #2a2f45;background:#141624;color:#e5e7eb;font-size:12px;cursor:pointer}
+#routeMapFullStrip .fs-chip b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#7c3aed;color:#fff;font-size:11px}
+#routeMapFullStrip .fs-chip.hard b{background:#ff4455}
+#routeMapFullStrip .fs-chip.sel{border-color:#fff700}
+#routeMapFullStrip .fs-nav{background:#0b3b5c;border-color:#00d4ff;color:#00d4ff;font-weight:700;text-decoration:none}
+/* Phone layout for the Route screen (2026-10-18, David): the screen fit the
+   phone exactly (stop list the only scroller, Approve row pinned), which left
+   the map squeezed. On phones the PAGE scrolls again: bigger map, compact
+   button row, smaller Approve / Un-approve at the end of the page. PC layout
+   (wider than 700px) is unchanged. */
+@media (max-width:700px){
+  #screen-route.active{display:block}
+  #screen-route{padding-bottom:calc(90px + var(--safe-bot))}
+  #routeStopsList{overflow:visible}
+  #screen-route .section-sub{display:none}
+  .route-actions{gap:6px!important}
+  .route-actions .btn{padding:6px 4px;min-height:44px;font-size:12px}
+  .route-actions .lbl-long{display:none}
+  .route-actions .lbl-short{display:inline}
+  #routeMapResize{height:28px!important;font-size:12px!important;letter-spacing:1px!important}
+  #routeApproveRow .btn{padding:8px 10px;font-size:13px;min-height:42px}
+}
+/* Calendar screen flex contract (2026-10-06): same pattern as the Route
+   screen. Previously .main was BOTH a column flex container AND the page
+   scroll container, and its flex item #screen-calendar (plain display:block,
+   default flex:0 1 auto) went through flex sizing instead of normal block
+   layout -- its flexed size capped .main's scrollable overflow, stranding
+   the last agenda rows and the entire 12-month overview below max-scroll
+   even though they were in the DOM. Now #screen-calendar.active is an
+   explicit flex column that exactly fills .main; the title/subtitle/refresh
+   chrome is flex:none and never scrolls; #calendarContent is the ONLY
+   scroller (flex:1, min-height:0, overflow-y:auto) with a definite
+   viewport-derived height, so its scrollHeight always covers every row
+   and month cell. NEVER give #calendarContent a fixed pixel max-height. */
+#screen-calendar{padding:16px 16px 16px}
+#screen-calendar.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#screen-calendar.active>:not(#calendarContent){flex:none}
+#calendarContent{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.bottomnav{display:flex;background:var(--surface);border-top:1px solid var(--border);padding-bottom:var(--safe-bot);flex-shrink:0;z-index:20;position:relative;
+  /* (2026-10-15) Phones: 10 tabs don't fit, so the bar scrolls sideways
+     instead of cutting off the right side. Each .nav-btn has a min-width; on
+     wide screens they still share the width evenly and nothing scrolls. */
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none}
+.bottomnav::-webkit-scrollbar{display:none}
+/* Mileage tracker (2026-10-24) */
+.mi-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.mi-total{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px;text-align:center}
+.mi-total b{display:block;font-size:20px;color:#fff}
+.mi-total span{font-size:11px;color:var(--muted)}
+.mi-day{font-size:12px;font-weight:700;color:var(--cyan);letter-spacing:.05em;margin:14px 2px 6px;text-transform:uppercase}
+.mi-trip{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:6px;cursor:pointer}
+.mi-trip.void{opacity:.45}
+.mi-trip.void .mi-route{text-decoration:line-through}
+.mi-trip.fix{border-color:#f87171}
+.mi-trip-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.mi-route{font-size:14px;color:#fff;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mi-miles{font-size:15px;font-weight:700;color:#fff;white-space:nowrap}
+.mi-sub{font-size:12px;color:var(--sub);margin-top:3px}
+.mi-badge{display:inline-block;font-size:10px;font-weight:700;border-radius:6px;padding:1px 6px;margin:4px 4px 0 0;background:#23283a;color:#aab}
+.mi-badge.biz{background:#12351f;color:#4ade80}
+.mi-badge.com{background:#2a2a2a;color:#bbb}
+.mi-badge.rmb{background:#3a2c0f;color:#fbbf24}
+.mi-badge.bad{background:#3b1414;color:#f87171}
+.mi-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mi-form label{display:block;font-size:12px;color:#aaa;margin:8px 0 3px}
+.mi-form input,.mi-form select,.mi-form textarea{width:100%;box-sizing:border-box;background:#0d0d20;border:1px solid #333;color:#fff;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
+.mi-form .mi-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mi-gap{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;color:#ddd}
+.mi-gap:last-child{border-bottom:none}
+/* Mileage Phases 4–5: reminders, reimbursement status, AI review findings */
+.mi-note{background:#1d2238;border:1px solid #2e3657;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13px;color:#dbe3ff}
+.mi-note.warn{background:#3a2c0f;border-color:#6b5112;color:#fde68a}
+.mi-find{border-bottom:1px solid var(--border);padding:9px 0;font-size:13px;color:#ddd;line-height:1.4}
+.mi-find:last-child{border-bottom:none}
+.mi-find .sev{font-weight:700;font-size:10px;margin-right:6px;letter-spacing:.05em}
+.mi-status{display:inline-block;font-size:10px;font-weight:700;border-radius:6px;padding:1px 6px;background:#23283a;color:#aab;text-transform:uppercase}
+.mi-status.submitted{background:#1e3a5f;color:#93c5fd}
+.mi-status.approved{background:#3a2c0f;color:#fbbf24}
+.mi-status.paid{background:#12351f;color:#4ade80}
+.mi-status.returned{background:#3b1414;color:#f87171}
+/* Update-available banner — see the serviceWorker 'updatefound' handler
+   near DOMContentLoaded. Fixed-position overlay (not part of page flow),
+   so it never needs to know about the bottom nav's height or any given
+   screen's layout — it just sits on top, safe-area-aware, until dismissed
+   or acted on. */
+#updateBanner{position:fixed;top:calc(var(--safe-top) + 28px);left:12px;right:12px;z-index:9999;background:var(--surface);border:1px solid var(--cyan);border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5);display:none;align-items:center;justify-content:space-between;gap:10px}
+#updateBanner.show{display:flex}
+/* 2026-11-13 (David): a phone turned sideways has little height, so the Estimates tab drops its Quick estimate /
+   Reviews buttons and gives the plans the room (turn it back upright to switch between them). */
+@media (orientation: landscape) and (max-height: 540px){
+  #screen-estimates .est-modes{display:none !important}
+  #screen-estimates #estimatesFrame{height:calc(100vh - 150px) !important}
+}
+#updateBanner .msg{font-size:13px;font-weight:600;color:#fff;display:flex;align-items:center;gap:8px}
+#updateBanner .actions{display:flex;gap:8px;flex-shrink:0}
+#updateBanner button{border:none;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#updateBanner .btn-later{background:transparent;border:1px solid var(--border);color:var(--muted)}
+#updateBanner .btn-refresh{background:var(--cyan);color:#04121a}
+.nav-btn{flex:1;min-width:72px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;background:none;border:none;color:#c0c6d8;cursor:pointer;transition:color .15s;-webkit-tap-highlight-color:transparent}
+.nav-btn.active{color:var(--cyan)}
+.nav-btn svg{width:22px;height:22px}
+.nav-label{font-size:11px;font-weight:600;letter-spacing:.04em;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:12px}
+.card-header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}
+.card-title{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#ffffff}
+.card-body{padding:14px 16px}
+.section-head{font-size:22px;font-weight:700;margin-bottom:4px;color:#ffffff}
+.section-sub{font-size:13px;color:#d0d4e0;margin-bottom:16px;font-weight:500}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 20px;border-radius:10px;border:none;font-size:14px;font-weight:600;cursor:pointer;transition:opacity .15s,transform .1s;-webkit-tap-highlight-color:transparent;width:100%}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--cyan);color:#000}
+.btn-success{background:var(--green);color:#000}
+.btn-danger{background:var(--red);color:#fff}
+.btn-ghost{background:transparent;color:#d0d4e0;border:1px solid var(--border);font-weight:600}
+.btn-purple{background:var(--purple);color:#fff}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;letter-spacing:.04em}
+.badge-scheduled{background:rgba(59,130,246,.25);color:#90c4ff}
+.badge-complete{background:rgba(0,232,122,.2);color:#00e87a}
+.badge-inprogress{background:rgba(255,183,0,.2);color:#ffcc44}
+.badge-cancelled{background:rgba(255,68,85,.2);color:#ff6b7a}
+.badge-unscheduled{background:rgba(148,163,184,.22);color:#b6c2d2}
+.job-card{background:var(--card);border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden}
+.job-card.late{border-color:#ff4455;background:rgba(255,68,85,.08)}
+.jobs-section-label{font-size:12px;font-weight:700;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;margin:16px 0 8px;padding-left:2px}
+.jobs-section-label:first-child{margin-top:0}
+.job-card:active{border-color:var(--cyan)}
+.job-card-top{padding:14px 16px 10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.job-id{font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.08em;margin-bottom:2px}
+.job-customer{font-size:16px;font-weight:700;margin-bottom:2px;color:#ffffff}
+.job-type{font-size:13px;color:#d0d4e0;font-weight:500}
+.job-card-bottom{border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap}
+.job-meta{display:flex;align-items:center;gap:5px;font-size:13px;color:#d0d4e0;font-weight:500}
+.job-meta svg{width:13px;height:13px}
+/* ── Job Board (kanban) ──────────────────────────────────────────────────
+   Deliberately unstyled-by-role: the SAME markup/CSS renders for owner,
+   admin, and field_crew in both personal and server mode — what differs
+   is only which rows get_board_updates returns (server-side crew-scoping,
+   already enforced — see _job_crew_scope in ai_prowler_mcp.py), never
+   client-side role branching. */
+.board-wrap{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;-webkit-overflow-scrolling:touch}
+.board-col{flex:0 0 240px;background:var(--surface);border:1px solid var(--border);border-radius:14px;display:flex;flex-direction:column;max-height:calc(100vh - 260px)}
+.board-col.drag-over{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,212,255,.3) inset}
+.board-col-head{padding:10px 12px;border-bottom:1px solid var(--border);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
+.board-col-count{background:var(--card);border-radius:10px;padding:1px 8px;font-size:11px;color:var(--muted)}
+.board-col-body{flex:1;overflow-y:auto;padding:8px;min-height:60px}
+.board-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;cursor:grab;touch-action:none}
+.board-card:active{cursor:grabbing;border-color:var(--cyan)}
+.board-card.dragging{opacity:.4}
+.board-card-id{font-size:10px;font-weight:700;color:var(--cyan);letter-spacing:.06em}
+.board-card-cust{font-size:14px;font-weight:700;color:#fff;margin:2px 0}
+.board-card-meta{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+/* Spec §14.8/§14.11 Phase 13 — standing hard-time-violation badge on a
+   Job Board card. Same amber warning color already used for the Route
+   tab's ⚠️ lines (var(--amber)) — one visual language for "advisory,
+   never silently resolved" across this whole system. */
+.board-card-violation{font-size:11px;font-weight:700;color:var(--amber);background:#2a1f10;border:1px solid var(--amber);border-radius:6px;padding:3px 8px;margin:4px 0;display:inline-block}
+/* Paid/unpaid note (2026-09-23) — same pill styling as the violation
+   badge above, green for paid (var(--green), matching .btn-success) and
+   amber for anything still owed (matching the violation badge's warning
+   color — unpaid is exactly the kind of thing that needs attention). */
+.board-card-pay{font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;display:inline-block;align-self:flex-start;margin-top:2px}
+.board-card-pay-paid{color:var(--green);background:#0d2a1a;border:1px solid var(--green)}
+.board-card-pay-unpaid{color:var(--amber);background:#2a1f10;border:1px solid var(--amber)}
+.board-empty{font-size:12px;color:var(--muted);text-align:center;padding:16px 4px}
+/* Route tab (spec §14.5/§14.6, Phase 11) — stop list styling. touch-
+   action:none lives on .route-stop-handle ONLY (see below), not here —
+   a real iPhone/Safari bug caught in manual QA: it used to sit on the
+   whole row (needed for the drag gesture below to reach JS instead of
+   iOS treating it as a page scroll), but that meant ANY touch-drag
+   starting anywhere on a row — including one meant to scroll the list —
+   got captured as a reorder-drag instead of scrolling. */
+.route-stop{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.route-stop.dragging{opacity:.4}
+.route-stop.drag-over{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,212,255,.3) inset}
+/* Hard-schedule violation (spec §14.8) — a stop whose committed Start
+   Time the current route order/drive time can no longer honor within
+   tolerance. Red border + faint red tint on the whole row, distinct from
+   the cyan drag-over/dragging states above, so a manual reorder or a
+   "Get AI Suggestion" result that breaks a commitment is impossible to
+   miss at a glance rather than only visible in the small ⚠️ meta text. */
+.route-stop.hard-violation{border-color:var(--red);background:#2a1015;box-shadow:0 0 0 1px var(--red) inset}
+/* Soft-schedule violation — a soft job's computed arrival lands outside
+   its own recorded Start–End window (the "Window …" line on the stop).
+   Amber, not red: this is advisory ("worth a look"), not a broken
+   commitment the way a hard-violation is — same amber already used for
+   the Job Board's standing violation badge and the ⚠️ warning banners. */
+.route-stop.soft-violation{border-color:var(--amber);background:#2a2010;box-shadow:0 0 0 1px var(--amber) inset}
+  /* Route warning text on the card's right side (2026-10-05): the job info
+     stays on the left, the warning wording sits on the right in amber —
+     same color as the warning banners above. Used on unrouted job cards;
+     routed stops already carry their own inline badges. */
+  .route-stop-warn{flex:0 1 44%;margin-left:auto;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:2px 0 2px 12px;border-left:1px solid var(--amber);font-size:11px;line-height:1.4;color:#ffd18a;text-align:right;overflow:hidden}
+.route-stop-num{flex:0 0 26px;height:26px;border-radius:50%;background:#7c3aed;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+/* Approved stop-number badge on Jobs/Board cards (2026-10-06): same purple circle as the Route page's .route-stop-num, inline version */
+.appr-stop-badge{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#7c3aed;color:#fff;font-size:12px;font-weight:700;margin-right:6px;vertical-align:middle}
+.route-stop-body{flex:1;min-width:0}
+.route-stop-addr{font-size:14px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route-stop-meta{font-size:12px;color:var(--muted)}
+/* The ONLY draggable touch target now — touch-action:none here alone
+   is what makes iOS hand this element's own drag gesture to JS, without
+   affecting scroll gestures that start anywhere else on the row. */
+.route-stop-handle{flex:0 0 auto;color:var(--muted);font-size:16px;letter-spacing:-2px;cursor:grab;touch-action:none;padding:4px}
+.route-stop-handle:active{cursor:grabbing}
+/* Start/End bookend rows (spec §6.3/§14 follow-up) — deliberately its OWN
+   class, not .route-stop: that class carries touch-action:none for the
+   drag gesture above, which also disables the browser's OWN default
+   touch-scroll handling the instant a touch starts on the element — on
+   a phone, that silently blocked scrolling past the bookend rows to
+   reach anything below them, including the End row itself. These rows
+   are never draggable, so they never need that. Same boxed-card look as
+   .route-stop (background/border/radius/padding) so both bookends read
+   as consistent list items rather than looking unboxed next to real
+   stops — the only visual difference is muted italic text and no
+   number/controls, which already communicate "not a real stop."*/
+.route-stop-bookend{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;color:var(--muted);font-size:13px;font-style:italic;cursor:pointer}
+.modal-overlay{position:fixed;inset:0;height:100vh;height:100dvh;overflow:hidden;background:rgba(0,0,0,.75);z-index:100;display:none;align-items:flex-end}
+.modal-overlay.open{display:flex}
+/* Leaflet paints its layers at z-index 400-1000 in the page's root stacking context, which put the
+   Route map ON TOP of every sheet/modal (z-index 100) — e.g. the "Where does the day start and end?"
+   sheet opened from the Route page had its top hidden under the map and the map ate taps meant for it.
+   Isolating the map confines all of those layers inside it, so modals always sit above the map. */
+.leaflet-container{isolation:isolate}
+#routeMap{position:relative;z-index:0}
+.modal-sheet{width:100%;max-height:92vh;background:var(--surface);border-radius:20px 20px 0 0;border-top:1px solid var(--border);overflow-y:auto;padding:0 0 calc(20px + var(--safe-bot));animation:slideUp .25s ease}
+@keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.modal-handle{width:36px;height:4px;border-radius:2px;background:var(--border);margin:12px auto 0}
+.modal-header{padding:16px 18px 14px;border-bottom:1px solid var(--border);color:#ffffff}
+.modal-body{padding:16px 18px}
+.detail-row{display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);gap:12px}
+.detail-row:last-child{border-bottom:none}
+.detail-label{font-size:13px;color:#d0d4e0;flex-shrink:0;font-weight:500}
+.detail-value{font-size:13px;color:#ffffff;text-align:right;font-weight:600}
+.clock-display{text-align:center;padding:28px 16px}
+.clock-time{font-size:52px;font-weight:300;letter-spacing:-2px;font-variant-numeric:tabular-nums;color:#ffffff}
+.clock-date{font-size:14px;color:#d0d4e0;margin-top:4px;font-weight:500}
+.clock-status{margin-top:12px;font-size:14px;font-weight:600;color:var(--green)}
+.clock-status.clocked-out{color:#d0d4e0}
+.clock-elapsed{font-size:32px;font-weight:600;color:var(--amber);font-variant-numeric:tabular-nums;margin-top:8px}
+.photo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.photo-thumb{aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--card);border:1px solid var(--border);position:relative}
+.photo-thumb img{width:100%;height:100%;object-fit:cover}
+.photo-thumb-file{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px;text-align:center}
+.photo-thumb-file span{font-size:28px}
+.photo-thumb-file small{font-size:10px;color:#d0d4e0;word-break:break-all;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.photo-thumb .remove-btn{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.7);border:none;color:white;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.upload-zone{border:2px dashed #2a2f45;border-radius:12px;padding:28px;text-align:center;cursor:pointer;transition:border-color .2s}
+.upload-zone:active{border-color:var(--cyan)}
+.upload-zone-icon{font-size:32px;margin-bottom:8px}
+.upload-zone p{font-size:14px;color:#ffffff;font-weight:500}
+.upload-zone small{font-size:12px;color:#d0d4e0;margin-top:4px;display:block}
+.upload-zone-row{display:flex;gap:8px}
+.upload-zone-half{flex:1;border:2px dashed #2a2f45;border-radius:12px;padding:20px 12px;text-align:center;cursor:pointer;transition:border-color .2s}
+.upload-zone-half:active{border-color:var(--cyan)}
+.upload-zone-half p{font-size:14px;color:#ffffff;font-weight:500;margin-top:4px}
+.upload-zone-half small{font-size:11px;color:#d0d4e0;margin-top:2px;display:block}
+.upload-zone-limit{display:block;text-align:center;font-size:11px;color:#d0d4e0;margin-top:8px}
+.field-label{font-size:12px;font-weight:700;color:#ffffff;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+select,textarea{width:100%;background:#0a0c14;color:#ffffff;border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:14px;font-family:inherit;outline:none;-webkit-appearance:none;font-weight:500}
+select:focus,textarea:focus{border-color:var(--cyan)}
+textarea{resize:none;min-height:80px}
+textarea::placeholder{color:#c0c6d8}
+.toast{position:fixed;bottom:calc(80px + var(--safe-bot) + 12px);left:50%;transform:translateX(-50%) translateY(20px);background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 20px;font-size:13px;font-weight:600;z-index:200;white-space:nowrap;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.success{border-color:var(--green);color:var(--green)}
+.toast.error{border-color:var(--red);color:var(--red)}
+.loader{display:flex;align-items:center;justify-content:center;gap:6px;padding:32px;color:#ffffff;font-size:14px;font-weight:500}
+.spinner{width:18px;height:18px;border:2px solid var(--border);border-top-color:var(--cyan);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.empty{text-align:center;padding:48px 24px;color:#d0d4e0}
+.empty-icon{font-size:40px;margin-bottom:12px}
+.empty h3{font-size:16px;color:#ffffff;margin-bottom:6px;font-weight:700}
+.empty p{font-size:14px;line-height:1.5;font-weight:500}
+.divider{height:1px;background:var(--border);margin:14px 0}
+.active-clock-banner{background:rgba(255,183,0,.1);border:1px solid rgba(255,183,0,.35);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.active-clock-banner .dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 6px var(--amber);animation:pulse 1s infinite;flex-shrink:0}
+.active-clock-banner p{font-size:14px;color:#ffcc44;font-weight:600}
+.auth-screen{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:100vh;padding:40px 24px;text-align:center;gap:16px;background:radial-gradient(ellipse at top,#0a1628 0%,#07080f 60%)}
+.auth-logo{width:96px;height:96px;border-radius:20px;margin-bottom:8px;box-shadow:0 0 40px rgba(0,212,255,0.3)}
+.auth-title{font-size:28px;font-weight:700;color:#ffffff}
+.auth-sub{font-size:14px;color:#d0d4e0;line-height:1.5;max-width:300px;font-weight:500}
+.auth-input{width:100%;max-width:320px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;font-size:18px;color:#ffffff;text-align:center;letter-spacing:.3em;font-family:monospace;outline:none}
+.auth-input:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,212,255,0.15)}
+.auth-input::placeholder{letter-spacing:.1em;font-size:14px;color:#c0c6d8}
+.auth-input.auth-input-invalid{border-color:var(--red);box-shadow:0 0 0 2px rgba(255,68,85,0.18)}
+.auth-input-wrap{position:relative;width:100%;max-width:320px}
+.auth-input-wrap .auth-input{padding-right:46px}
+.auth-eye-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;background:none;border:none;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--muted);opacity:.85}
+.auth-eye-btn:active{opacity:.6}
+.auth-btn{width:100%;max-width:320px;padding:16px;background:linear-gradient(135deg,#00aaff,#0066cc);color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;box-shadow:0 4px 20px rgba(0,140,255,0.35)}
+.auth-btn:active{transform:scale(.98)}
+.row{display:flex;gap:10px}
+.row .btn{flex:1}
+.mt-8{margin-top:8px}.mt-12{margin-top:12px}.mt-16{margin-top:16px}
+
+/* ── Calendar screen ─────────────────────────────────────────────────── */
+.cal-section-label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}
+.cal-section-label:first-child{margin-top:14px}
+.cal-week-row{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:6px}
+.cal-week-row.today{border-color:var(--cyan)}
+.cal-week-date{flex-shrink:0;width:46px;text-align:center}
+.cal-week-date .dow{font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.04em}
+.cal-week-date .dom{font-size:19px;font-weight:700;color:#fff;line-height:1.2}
+.cal-week-jobs{flex:1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.cal-week-empty{font-size:12px;color:#5a607a}
+.cal-job-chip{background:rgba(0,212,255,0.12);border:1px solid rgba(0,212,255,0.3);color:var(--cyan);border-radius:8px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cal-chip-num{display:inline-block;min-width:14px;height:14px;line-height:14px;text-align:center;border-radius:50%;background:rgba(0,212,255,0.35);color:#04121c;font-size:9px;font-weight:800;margin-right:5px}
+.cal-job-chip.status-complete{background:rgba(0,232,122,0.1);border-color:rgba(0,232,122,0.3);color:var(--green)}
+.cal-occ-bar{position:relative;height:18px;border-radius:4px;background:#161927;margin-top:8px;overflow:hidden}
+.cal-occ-bar .seg{position:absolute;top:0;bottom:0;display:flex;align-items:center;overflow:hidden}
+.cal-occ-bar .seg-label{font-size:9px;font-weight:700;color:#04121c;white-space:nowrap;padding-left:3px;pointer-events:none}
+.cal-occ-bar .tick{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,0.22)}
+.cal-occ-labels{display:flex;justify-content:space-between;font-size:9px;color:#8891ab;margin-top:2px}
+.cal-occ-bar-mini{position:relative;height:5px;border-radius:2px;background:#161927;margin-top:auto;overflow:hidden;flex-shrink:0}
+.cal-occ-bar-mini .seg{position:absolute;top:0;bottom:0}
+.seg.occ-scheduled{background:var(--cyan)}
+.seg.occ-complete{background:var(--green)}
+.seg.occ-cancelled{background:#3a3f52}
+.seg.occ-lunch{background:repeating-linear-gradient(45deg,rgba(255,184,0,0.55),rgba(255,184,0,0.55) 4px,rgba(255,184,0,0.25) 4px,rgba(255,184,0,0.25) 8px);pointer-events:none}
+.seg.occ-lunch .seg-label{color:#3a2400}
+/* Drive leg between approved stops (2026-10-06): distinct from work time */
+.seg.occ-drive{background:rgba(148,163,184,0.40);border-top:2px dashed rgba(226,232,240,0.5);border-bottom:2px dashed rgba(226,232,240,0.5)}
+.seg.occ-drive .seg-label{color:#e2e8f0}
+/* Hard-scheduled (committed-time) jobs: white inset outline on the bar segment + 🔒 on chips/labels */
+.seg.occ-hard{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,0.9)}
+.cal-chip-lock{margin-right:4px;font-size:11px}
+.devent .devent-lock{font-size:8px;margin-right:2px}
+.cal-month-wrap{overflow-x:auto;margin-bottom:20px;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.cal-month{min-width:600px}
+.cal-month-title{font-size:15px;font-weight:700;color:#fff;margin-bottom:8px;padding-left:2px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal-dow{font-size:10px;color:var(--muted);text-align:center;font-weight:700;padding:4px 0}
+.cal-day{min-height:78px;display:flex;flex-direction:column;padding:4px 5px 5px;border-radius:8px;background:var(--card);border:1px solid var(--border);position:relative;cursor:pointer;font-size:10px;color:#c0c6d8;overflow:hidden}
+.cal-day.blank{background:none;border:none;min-height:0;cursor:default}
+.cal-day.has-jobs{border-color:rgba(0,212,255,0.4)}
+.cal-day.today{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan)}
+.cal-day .dnum{font-weight:700;font-size:12px;color:#fff;flex-shrink:0}
+.cal-day .devents{flex:1;display:flex;flex-direction:column;gap:1px;margin-top:2px;overflow:hidden;min-height:0}
+.cal-day .devent{font-size:9px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--cyan)}
+.cal-day .devent.status-complete{color:var(--green)}
+.cal-day .devent.status-cancelled{color:#5a607a;text-decoration:line-through}
+.cal-day .dmore{font-size:9px;color:var(--muted);flex-shrink:0}
+.cal-day.status-all-complete{border-color:rgba(0,232,122,0.35)}
+.cal-day-list-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:6px;cursor:pointer}
+.cal-day-list-row .l{min-width:0;overflow:hidden}
+.cal-day-list-row .id{font-size:11px;color:var(--cyan);font-weight:700}
+.cal-day-list-row .cust{font-size:14px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-day-list-row .time{flex-shrink:0;font-size:12px;color:var(--muted)}
+/* Getting-started wizard (added 2026-09-23) — the 🧙 link that sits next to
+   the Jobs screen's "+ Add" button. Reuses .modal-overlay/.modal-sheet/
+   .modal-header/.modal-body and the .btn system already used by every other
+   modal in this file, so it behaves like a native part of the app rather
+   than a bolted-on widget. */
+.wizard-trigger{width:auto;padding:8px 10px;flex-shrink:0;background:transparent;border:1.5px solid var(--cyan);color:var(--cyan);border-radius:10px;font-size:16px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.wizard-trigger:active{transform:scale(.94)}
+.wiz-step-tag{font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--cyan);white-space:nowrap}
+.wiz-rail{flex:1;display:flex;gap:4px}
+.wiz-rail i{flex:1;height:4px;border-radius:3px;background:var(--border)}
+.wiz-rail i.wiz-done{background:var(--purple)}
+.wiz-rail i.wiz-current{background:var(--cyan)}
+.wiz-icon{width:44px;height:44px;color:var(--cyan);margin-bottom:10px}
+.wiz-icon svg{width:100%;height:100%;display:block}
+.wiz-title{font-size:20px;font-weight:700;color:#fff;margin-bottom:8px}
+.wiz-text{font-size:14.5px;line-height:1.5;color:#d0d4e0;margin-bottom:10px}
+.wiz-list{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:#c0c6d8}
+.wiz-list li{margin-bottom:4px}
+.wiz-note{font-size:12.5px;background:var(--bg);border-left:3px solid var(--cyan);padding:8px 10px;border-radius:0 6px 6px 0;color:#dfe3f0;margin-top:12px}
+.wiz-voice{font-size:12.5px;background:#0d0d20;border:1px solid #2a2a3a;border-left:3px solid var(--purple);border-radius:0 6px 6px 0;padding:8px 10px;margin-top:10px;color:#a8d8a8;font-style:italic}
+.wiz-voice b{color:#fff;font-style:normal;font-weight:700;margin-right:4px}
+.wiz-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid var(--border)}
+.wiz-skip{background:none;border:none;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;padding:6px 2px}
+.wiz-nav{display:flex;gap:8px}
+.wiz-nav .btn{width:auto;padding:10px 18px}
+/* Route prescreen (2026-09-25). Both the prescreen list and the route
+   warnings box scroll inside themselves (same as #routeStopsList) instead of
+   pushing the stop list off the screen. */
+.prescreen-box:empty,.route-warn-scroll:empty{display:none}
+.prescreen-box{margin-bottom:10px;border:1px solid #2a2f45;border-radius:8px;background:#11131d}
+.prescreen-head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #2a2f45;font-size:13px;font-weight:700}
+.prescreen-head .ps-sum{flex:1}
+.prescreen-head button{background:none;border:1px solid #2a2f45;color:var(--cyan);border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer}
+.prescreen-list{max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px 4px 8px 8px}
+.route-warn-scroll{max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-bottom:10px;padding-right:4px}
+.ps-item{border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12px;cursor:pointer;border:1px solid}
+.ps-item.ps-error{background:#2a1015;border-color:var(--red);color:#ffc2c9}
+.ps-item.ps-warning{background:#2a1f10;border-color:var(--amber);color:#ffd18a}
+.ps-item.ps-selected{box-shadow:0 0 0 2px #fff700}
+.ps-item .ps-title{font-weight:700;margin-bottom:2px}
+.ps-item .ps-detail{opacity:.9;line-height:1.35}
+.ps-item .ps-jobs{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px}
+.ps-item .ps-fix{background:#1b1e2e;border:1px solid #3a3f58;color:var(--cyan);border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer}
+@keyframes psPulse{0%{box-shadow:0 0 0 3px #fff700}50%{box-shadow:0 0 0 6px rgba(255,247,0,.35)}100%{box-shadow:0 0 0 3px #fff700}}
+.ps-highlight{outline:2px solid #fff700 !important;animation:psPulse 1.2s ease-in-out 3}
+/* Route controls help panel (2026-09-25) */
+.route-help{margin-bottom:10px;border:1px solid #2a2f45;border-radius:8px;background:#11131d;font-size:13px}
+.route-help summary{cursor:pointer;padding:8px 12px;color:var(--cyan);font-weight:600;list-style:none;user-select:none}
+.route-help summary::-webkit-details-marker{display:none}
+.route-help[open] summary{border-bottom:1px solid #2a2f45}
+.route-help-body{padding:10px 12px;line-height:1.45;color:#d6d9e6}
+.route-help-body > div{margin-bottom:6px}
+.route-help-note{margin-top:8px;padding:8px 10px;background:#1a1d2e;border-left:3px solid var(--cyan);border-radius:0 6px 6px 0}
+/* R-037 (2026-09-26, E2E MOB-02): the ↻ refresh buttons were ~35px tall — under
+   the ~40px a fingertip needs on a phone. Same look, bigger tap area. */
+#refreshJobsBtn,#refreshBoardBtn,#refreshRouteBtn,#refreshCalBtn,#refreshReportsBtn,#refreshSheetBtn{
+  min-height:40px;min-width:40px;display:inline-flex;align-items:center;justify-content:center}

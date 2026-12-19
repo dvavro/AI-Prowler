@@ -72,6 +72,25 @@ def _jobs_db() -> str:
         return ""
 
 
+def booking_open(s: dict) -> bool:
+    """Can the phone offer and hold times? Only while 'Book a service' is on in Web forms → Choices on the page
+    (2026-12-16, David: a business that doesn't book must not get bookings by phone either). Prices can still be
+    quoted; an agreed quote then becomes a request to be scheduled, not a booking."""
+    return "book" in (s.get("booking_paths") or ["problem"])
+
+
+NO_BOOKING_SAY = ("We don't book visits over the phone. I can have someone call you back to set a time. "
+                  "Would you like that?")
+
+
+def booking_line(s: dict) -> str:
+    """The phone assistant's instructions about times: today's date and the booking horizon, or that it can't book."""
+    if booking_open(s):
+        return date_line(s)
+    return ("BOOKING IS OFF: never use offer_times or pick_time and never offer or promise a time or a visit. You may "
+            "still quote prices; to set a time, offer a callback.")
+
+
 def money(v: float) -> str:
     return f"${v:,.0f}" if float(v).is_integer() else f"${v:,.2f}"
 
@@ -415,6 +434,9 @@ def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now
         if svc["rule"].get("site_visit"):
             st["quote"] = {"service": svc["code"], "site_visit": True}
             store.update(db, sid, state=st)
+            if not booking_open(s):
+                return _say_listen(db, call, f"{svc['name']} needs a quick look before we can price it. I can have "
+                                             "someone call you back to arrange that. Would you like that?", base)
             return _say_listen(db, call, f"{svc['name']} needs a quick look before we can price it. Would you like "
                                          "to book a free estimate visit?", base)
         answers = dict(q.get("answers") or {}) if q.get("service") == svc["code"] else {}
@@ -435,6 +457,8 @@ def apply(db: str, s: dict, call: dict, r: dict, caller: dict, *, base: str, now
             store.update(db, sid, state=st)
             return _say_listen(db, call, nxt["ask"], base)
         return _speak_price(db, s, call, st, svc, base)
+    if action in ("offer_times", "pick_time") and not booking_open(s):
+        return _say_listen(db, call, NO_BOOKING_SAY, base)
     if action == "offer_times":
         code = str(args.get("service") or q.get("service") or "")
         svc = find_service(db, s, code)
@@ -706,6 +730,9 @@ def _book(db, s, call, st, base, now, edition) -> str:
     Requested job when no time was held), and a text with the terms and the link."""
     v = _v()
     q = st.get("quote") or {}
+    if q.get("hold") and not booking_open(s):          # booking turned off during the call: a request, not a booking
+        q.pop("hold", None)
+        q.pop("time_label", None)
     svc = find_service(db, s, q.get("service", ""))
     c = v._caller_contact(db, call, create=True)
     if not svc or not c:
@@ -786,12 +813,15 @@ def _book(db, s, call, st, base, now, edition) -> str:
 def preview(db: str, s: dict, r: dict, caller: dict) -> tuple:
     """(what the assistant would say, what it would do) for Try it — writes nothing."""
     args = r["args"]
+    if r["action"] in ("offer_times", "pick_time") and not booking_open(s):
+        return NO_BOOKING_SAY, "no times: 'Book a service' is off in Choices on the page, so offer a call back"
     if r["action"] == "quote":
         svc = find_service(db, s, str(args.get("service") or ""))
         if not svc:
             return "I can't price that one over the phone.", "offer a call back with a quote"
         if svc["rule"].get("site_visit"):
-            return f"{svc['name']} needs a quick look first.", "offer an estimate visit"
+            return (f"{svc['name']} needs a quick look first.",
+                    "offer an estimate visit" if booking_open(s) else "offer a call back to arrange a visit")
         answers = {}
         for qq in svc["rule"].get("questions", []) or []:
             if qq["id"] in (args.get("answers") or {}):

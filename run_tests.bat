@@ -24,13 +24,16 @@ REM    run_tests.bat tests\unit\messaging\                  — SMS/WhatsApp tes
 REM    run_tests.bat tests\ -k encoding                     — keyword filter
 REM    run_tests.bat tests\ -m "not slow"                   — skip slow tests
 REM
-REM  *** EXCLUDED FROM DEFAULT RUN (pytest.ini: -m "not e2e and not live_worker") ***
+REM  *** EXCLUDED FROM DEFAULT RUN (tests\pytest.ini's -m list: e2e, live_worker, live_api_cost,
+REM      job_sheet_e2e, mcp_tool_e2e, live_remote, live_pwa, live_db, manual and the live browser suites;
+REM      tests\unit\test_regression_excludes_live_tests.py keeps that list complete) ***
 REM
-REM    e2e — MINTS REAL LICENSES + CREATES REAL CLOUDFLARE TUNNELS.
-REM    Only run when explicitly testing the provisioning flow.
+REM    e2e — the one that MINTS A REAL LICENSE + CREATES A REAL CLOUDFLARE TUNNEL
+REM    (tests\test_tunnel_ingress_e2e.py TestProvisioningE2E) also needs
+REM    AIPROWLER_ALLOW_REAL_PROVISIONING=1 (2026-12-18), so "-m e2e" alone never runs it.
 REM    NEVER run by accident — pollutes Cloudflare tunnel list and KV store.
 REM
-REM      run_tests.bat tests\test_tunnel_ingress_e2e.py -m e2e -v
+REM      set AIPROWLER_ALLOW_REAL_PROVISIONING=1 ^& run_tests.bat tests\test_tunnel_ingress_e2e.py -m e2e -v
 REM      run_tests.bat tests\e2e\ -m e2e -v
 REM
 REM    live_worker — hits the LIVE production Worker at api.ai-prowler.com.

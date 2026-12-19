@@ -126,7 +126,7 @@ def test_owner_sees_the_whole_menu_in_spec_order(call):
 def test_field_menu_hides_money_and_admin_screens(call, session_for):
     me = call("GET", "/estimator-api/me", headers=session_for("field")).json()["me"]
     ids = [s["id"] for s in me["menu"]]
-    assert ids == ["dashboard", "projects", "plans", "reviews", "estimates", "help"]
+    assert ids == ["dashboard", "jobs", "projects", "plans", "reviews", "estimates", "help"]
     assert me["permissions"]["see_margins"] is False and me["permissions"]["approve"] is False
 
 

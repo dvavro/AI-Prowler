@@ -251,6 +251,9 @@ async def asgi(scope, receive, send) -> None:
         return
     await _send(send, 200, "OK")                 # answer fast; bring the lead in after
     try:
-        process(db, provider, body)
+        # 2026-12-18: on a worker thread - bringing a lead in (matching, auto-reply, follow-ups) must never freeze
+        # AI-Prowler's other apps and users while it runs.
+        import asyncio
+        await asyncio.to_thread(process, db, provider, body)
     except Exception:  # noqa: BLE001 - logged; the raw event is kept by ingest when it got that far
         log.exception("crm webhook: %s event could not be brought in", provider)

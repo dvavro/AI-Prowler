@@ -15812,6 +15812,21 @@ or from the Help menu."""
             ttk.Label(banner, text=f"CRM agent settings unavailable: {_e_cag}",
                       font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
 
+        # ── 🤝 CRM — Licenses, insurance & bonds — 2026-12-16, David: the credentials the Bid Scout checks every bid's
+        # requirements against (they rank bids in the CRM app). Settings only; "Can we bid?" is on the CRM app's
+        # Public bids page (2026-12-17). Built in crm\crm_gui_credentials.py; follows the CRM switch like the above.
+        try:
+            import crm_gui_credentials as _crmc
+            self._crm_credentials = _crmc.build_section(self, banner)
+            try:
+                import setup_wizard as _sw_g
+                _sw_g.gate_section(self.root, self._crm_credentials["frame"], _sw_g.crm_switched_on)
+            except Exception:
+                pass
+        except Exception as _e_crmc:
+            ttk.Label(banner, text=f"Licenses, insurance & bonds unavailable: {_e_crmc}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
         ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
 
         # ── HR Admin Application ──────────────────────────────────────────────

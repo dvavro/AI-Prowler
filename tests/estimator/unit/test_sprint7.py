@@ -92,11 +92,11 @@ def test_roof_job_start_to_reviewed_and_approved(db):  # S7-D01
 def test_review_roles(db):  # S7-D02
     r = _start(db, "replace the roof", MANAGER, answers=ROOF)
     assert r["job"]["stage"] == "review"
-    with pytest.raises(PermissionDenied, match="sign off"):
+    with pytest.raises(PermissionDenied, match="can look at jobs but not change them"):    # 2026-12-18: field, view only
         _next(db, r, FIELD, reviewed=True)
     r = _next(db, r, STAFF, reviewed=True)
     assert r["job"]["stage"] == "approve" and "checked and ready" in r["next_step"]["say"]
-    with pytest.raises(PermissionDenied, match="must approve"):
+    with pytest.raises(PermissionDenied, match="can look at jobs but not change them"):
         _next(db, r, FIELD, approve=True, confirm_sample_prices=True)
     r = _next(db, r, STAFF, approve=True, confirm_sample_prices=True)
     assert r["estimate"]["status"] == "approved"

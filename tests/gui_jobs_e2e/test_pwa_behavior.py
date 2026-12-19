@@ -27,6 +27,20 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.no_login
 
 
+def _estimator_web_bytes() -> bytes:
+    """The Estimator's web files as the server adds them to the Jobs app's hash (ai_prowler_mcp.
+    _embedded_estimator_bytes, 2026-11-13: the Estimates tab shows the Estimator, so an Estimator change is a Jobs
+    app change too). Updated 2026-12-18 - this test still hashed only sw.js/index.html/manifest.json, so it failed
+    on every install with the Estimator. Same folder the server reads (the sandbox serves a copy of these files)."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[2] / "estimator" / "ui" / "web"
+    if not web.is_dir():
+        return b""
+    parts = [p.name.encode("utf-8") + b"\0" + p.read_bytes() for p in sorted(web.iterdir(), key=lambda p: p.name)
+             if p.is_file() and p.name.lower().endswith((".html", ".js", ".css"))]
+    return b"\0".join(parts)
+
+
 @pytest.fixture
 def browser_context_args(browser_context_args):
     return {**browser_context_args, "service_workers": "allow"}
@@ -68,7 +82,7 @@ def test_PWA_02_cache_name_tracks_the_served_build(page, app_url):
     index = _get(page, app_url + "index.html")
     manifest = _get(page, app_url + "manifest.json")
     raw_sw = sw.replace(f"const CACHE = '{name}';".encode(), b"const CACHE = 'auto';", 1)
-    expected = hashlib.sha256(raw_sw + index + manifest).hexdigest()[:12]
+    expected = hashlib.sha256(raw_sw + index + manifest + _estimator_web_bytes()).hexdigest()[:12]
     assert name == expected, (f"sw.js cache name {name} isn't the hash of the files being served ({expected}) — "
                               "a deploy might not be detected")
     assert _served_cache_name(page, app_url)[1] == name, "cache name changes between two requests"

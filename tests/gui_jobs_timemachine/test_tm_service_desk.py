@@ -614,7 +614,13 @@ def test_SD_B01_manager_files_customer_ticket_and_assigns_crew(tm, page):
     S["gutter"] = tid = mgr.filed_id()
     page.locator("#asg").wait_for()
     n = len(tm.outbox())
-    mgr.type("#asg", S["ids"]["alex"])
+    # 2026-12-12 the Assign to box became a list of the team (a <select> whose values are user ids); it is still a
+    # typed box only when the team list is empty. Pick Alex either way.
+    if page.locator("#asg").evaluate("e => e.tagName") == "SELECT":
+        mgr.think()
+        page.select_option("#asg", S["ids"]["alex"])
+    else:
+        mgr.type("#asg", S["ids"]["alex"])
     mgr.click("#asgGo")
     mgr.toast("Saved")
     t = _ticket(tm, tid)

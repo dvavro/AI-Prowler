@@ -248,6 +248,47 @@ def test_save_bid_requirements_score_today_and_repeat(db):
     assert crm_bids.get_bid(db, r["bid_id"])["area_status"] == "outside"
 
 
+def test_adding_credentials_rechecks_and_reranks_bids(db):
+    """2026-12-16 (David): the CRM app's fit ranking uses the licenses, insurance and bonds on file - adding one later
+    flips the bid's requirement to met, raises its fit score, and the readiness summary shows the gap closing."""
+    import crm_compliance_tools
+    _setup_area(db)
+    raw = {"title": "Ocean Center window cleaning", "external_ref": "26-B-500", "agency": "Volusia County",
+           "due_at": day(20), "site_zip": "32720", "scope": "Exterior window cleaning, quarterly",
+           "requirements": [{"item": "General liability insurance $2,000,000", "kind": "insurance",
+                             "amount": "$2,000,000"},
+                            {"item": "Performance bond $50,000", "kind": "bond", "amount": "$50,000"}]}
+    bid = crm_bids.save_bid(db, None, raw)["bid_id"]
+    before = crm_bids.get_bid(db, bid)
+    assert [q["met"] for q in before["requirements"]] == ["no", "no"]
+    assert "requirements 0/2 met" in before["fit_reason"] and "missing:" in before["fit_reason"]
+    ready = crm_bids.bid_readiness(db)
+    assert ready["totals"]["missing"] == 1 and ready["credentials"] == 0
+    assert [g["kind"] for g in ready["gaps"]] == ["bond", "insurance"]
+    assert "none on file" in crm_bids.gap_line(ready["gaps"][1]) and "$2,000,000" in crm_bids.gap_line(ready["gaps"][1])
+
+    sch = schema.connect(db)                                             # too small a policy: still not met
+    cid = credentials.add_credential(sch, kind="insurance", name="General liability", limit_each=1_000_000)
+    sch.close()
+    assert "Re-checked 1 bid" in crm_compliance_tools.recheck_bids(db)
+    mid = crm_bids.get_bid(db, bid)
+    assert [q["met"] for q in mid["requirements"]] == ["no", "no"]
+    assert "you have $1,000,000" in crm_bids.gap_line(crm_bids.bid_readiness(db)["gaps"][1])
+
+    sch = schema.connect(db)
+    credentials.update_credential(sch, cid, limit_each=2_000_000)
+    credentials.add_credential(sch, kind="bond", name="Bonding capacity", limit_each=100_000)
+    sch.close()
+    crm_compliance_tools.recheck_bids(db)
+    after = crm_bids.get_bid(db, bid)
+    assert [q["met"] for q in after["requirements"]] == ["yes", "yes"]
+    assert after["fit_score"] >= before["fit_score"] + 30                # +20 for all met, the -10 penalty gone
+    assert "requirements 2/2 met" in after["fit_reason"] and "missing:" not in after["fit_reason"]
+    ready = crm_bids.bid_readiness(db)
+    assert ready["totals"]["ready"] == 1 and ready["gaps"] == []
+    assert [x["bid_id"] for x in crm_bids.list_bids(db, screen="all_met")] == [bid]
+
+
 def test_pursue_needs_confirm_and_hands_off(db, monkeypatch):
     _setup_area(db)
     calls = []

@@ -355,7 +355,10 @@ class TestFeature1_AppShell:
         # the markup is always present = 13.
         # 2026-12-12: widened from 4-13 to 4-14 -- the CRM's "CRM" tab (navCRM: the CRM screens inside
         # the Jobs app). Hidden until the CRM is turned on; the markup is always present = 14.
-        assert 4 <= count <= 14, f"Expected 4-14 nav tabs, got {count}"
+        # 2026-12-18: back to 4-13 -- the CRM is its own app at /crm/ (David: "You can remove the CRM tab in
+        # the jobs app"), so the Jobs app has no CRM tab any more.
+        assert 4 <= count <= 13, f"Expected 4-13 nav tabs, got {count}"
+        assert 'id="navCRM"' not in nav_section, "the CRM tab is gone - the CRM is its own app (2026-12-18)"
         for label in ["Jobs", "Calendar", "Clock", "Photos", "Profile"]:
             assert label in nav_section, f"Nav tab '{label}' missing"
 

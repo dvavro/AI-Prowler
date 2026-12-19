@@ -352,6 +352,10 @@ Source: "crm\crm_bids.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_bid_scout.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_bid_mail.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_bid_docs.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+; 2026-12-18: were missing - the daily bid clean-up (2026-12-15) and the Small Business tab's
+; Licenses, insurance & bonds section (2026-12-16)
+Source: "crm\crm_bid_cleanup.py"; DestDir: "{app}\crm"; Flags: ignoreversion
+Source: "crm\crm_gui_credentials.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_leads_bids_tools.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_pwa_bids.py"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\crm_secrets.py"; DestDir: "{app}\crm"; Flags: ignoreversion

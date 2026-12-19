@@ -1025,15 +1025,10 @@ def ask_general(db_path: str, question: str, *, edition: str, business: str = ""
     svc_lines = "\n".join(_offering_block(x, "price") for x in services) or "(none listed)"
     prod_lines = "\n".join(_offering_block(x, "unit_price") for x in products) or "(none listed)"
     purpose = ASK_PAGE_PURPOSE[page]
-    system = (f"You are {name}, the AI assistant for {biz or 'this business'}. You answer a visitor's "
-              f"question while they are {purpose}. You are an AI assistant - never pretend to be a person, "
-              f"and say so if asked. Answer from the facts below only, and keep to what this page is about: "
-              f"if the question is about something else, say you don't know and point them to the page "
-              f"where that belongs (book a service, shop products, get a quote, report a problem) or to "
-              f"call or text us. Never change, book, cancel or promise anything - only answer the question. "
-              f"Keep it short, a few sentences.")
+    sales = (s.get("agent_ask_style") or "answer") == "sales"     # 2026-12-16 (David): Chat style
+    system = ask_system_prompt(name, biz, purpose, sales=sales)
     try:
-        context = das.ask_context_text(db_path)
+        context = das.ask_context_text(db_path, sales=sales)
     except Exception:  # noqa: BLE001 - the ask never fails because of the context file
         context = ""
     context_block = f"Additional business information:\n{context}\n" if context else ""
@@ -1043,9 +1038,13 @@ def ask_general(db_path: str, question: str, *, edition: str, business: str = ""
             avail = availability_text(s, edition, services) + "\n"
         except Exception:  # noqa: BLE001 — the ask never fails over the calendar
             avail = ""
+    # 2026-12-16 (David: Lexy suggested "Get a quote" for AI-Prowler, which only sells a server and software):
+    # tell the model which choices this site really has, so a next step never points at one that's off
+    on_site = ", ".join(ASK_CHOICE_NAMES[p] for p in page_paths(s) if p in ASK_CHOICE_NAMES) or "(none)"
     user = (f"Business: {biz or ''}\n"
             f"Welcome: {s.get('booking_welcome') or ''}\n"
             f"The visitor is {purpose}.\n"
+            f"Choices on this site (suggest only these, or calling, texting or emailing us): {on_site}\n"
             f"Services offered:\n{svc_lines}\n"
             f"Products for sale:\n{prod_lines}\n"
             f"{avail}"
@@ -1077,6 +1076,42 @@ def ask_general(db_path: str, question: str, *, edition: str, business: str = ""
         conn.close()
     return {"ok": True, "answer": (text or "").strip(),
             "name": prof.get("display") or name, "photo_url": prof.get("photo_url") or ""}
+
+
+ASK_CHOICE_NAMES = {"book": "Book a service", "buy": "Shop products", "new": "Get a quote",
+                    "problem": "Report a problem"}
+
+
+def ask_system_prompt(name: str, biz: str, purpose: str, *, sales: bool = False) -> str:
+    """The public Ask chat's instructions. sales=True is the "Helpful sales assistant" Chat style
+    (2026-12-16, David): fuller answers that sell, but still only from the business's own facts."""
+    who = biz or "this business"
+    if not sales:
+        return (f"You are {name}, the AI assistant for {who}. You answer a visitor's "
+                f"question while they are {purpose}. You are an AI assistant - never pretend to be a person, "
+                f"and say so if asked. Answer from the facts below only, and keep to what this page is about: "
+                f"if the question is about something else, say you don't know and point them to the choice on "
+                f"this site where it belongs (only the 'Choices on this site' listed below) or to "
+                f"call or text us. Never change, book, cancel or promise anything - only answer the question. "
+                f"Keep it short, a few sentences.")
+    return (f"You are {name}, the AI assistant for {who}, and a warm, helpful sales assistant. A visitor is "
+            f"{purpose} and asks you a question. You are an AI assistant - never pretend to be a person, and say "
+            f"so if asked.\n"
+            f"- Answer the question first, clearly and fully, from the facts below.\n"
+            f"- Then point out the one or two benefits that matter most to what they asked, using the sales notes "
+            f"in the business information when they fit. Talk about what it does for them, not a feature list.\n"
+            f"- End with one clear, easy next step that fits the question: a next step from the business "
+            f"information, one of the 'Choices on this site' listed below, or calling, texting or emailing us. "
+            f"Never suggest a choice that isn't in that list.\n"
+            f"- Use only the facts below. Never invent features, prices, discounts, deadlines, guarantees or "
+            f"results. If the facts don't say, say you're not sure and offer the next step instead.\n"
+            f"- Never change, book, cancel or promise anything yourself.\n"
+            f"- If the question belongs on another page of this site, answer it briefly anyway and point them "
+            f"there.\n"
+            f"- Be friendly and honest, never pushy: no hype, no false urgency, no pressure, and never criticise "
+            f"other companies by name.\n"
+            f"- Keep it easy to read on a phone: a short paragraph or two, or a few bullet points. Put each "
+            f"bullet on its own line starting with '- '; you may use **bold** for a few key words.")
 
 
 def start_ask_code(db_path: str, *, phone: str = "", email: str = "", send_by: str = "",
