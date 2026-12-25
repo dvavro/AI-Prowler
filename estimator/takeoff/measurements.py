@@ -343,9 +343,9 @@ def manual(conn, ctx: RequestContext, estimate_id: int, module_id: str, *, feeds
         if vp is None:
             raise NotFound(f"viewport {viewport_id} not found", viewport_id=viewport_id)
         g = geo.check_geometry(geometry)
-        factor = geo.feet_per_unit(vp["units"], Decimal(vp["scale_ratio"]) if vp["scale_ratio"] else None,
-                                   bool(vp["is_nts"]))
-        real = geo.measure(g, factor)
+        across, up = geo.real_scales(vp)
+        factor = geo.feet_per_unit(vp["units"], across, bool(vp["is_nts"]))
+        real = geo.measure(g, factor, None if up is None else geo.feet_per_unit(vp["units"], up, bool(vp["is_nts"])))
         if real is None:
             raise InvalidInput("that viewport has no scale (or is NTS), so the shape can't be measured; set the scale "
                                "first", viewport_id=vp["id"])
@@ -360,7 +360,10 @@ def manual(conn, ctx: RequestContext, estimate_id: int, module_id: str, *, feeds
             raise InvalidInput(f"a {g['type']} can't give a {kind}", field="kind")
         unit, sheet_id, method = KIND_UNITS[kind], vp["sid"], "manual"
         geom_json = json.dumps(geo.to_json_geometry(g))
-        calc = {"how": f"{kind} of a shape drawn on sheet {vp['sheet_no'] or vp['sid']}", "qty": _q(value),
+        calc = {"how": f"{kind} of a shape drawn on sheet {vp['sheet_no'] or vp['sid']}"
+                + ("" if up is None else f" (1 inch = {geo.feet_text(across)} across, {geo.feet_text(up)} up and down)"), "qty": _q(value),
+                **({"scale_ratio_v": vp["scale_ratio_v"]} if up is not None else {}),
+                **{k: real[k] for k in ("run_ft", "rise_ft", "slope_pct") if k in real},
                 "scale_ratio": vp["scale_ratio"], "sheets": [{"plan_set_id": vp["plan_set_id"], "sheet_id": vp["sid"],
                                                              "sheet_no": vp["sheet_no"]}]}
     else:
@@ -734,7 +737,7 @@ def detail(conn, ctx: RequestContext, measurement_id: int) -> dict:
                          (m["sheet_id"],)).fetchone()
         sheet = dict(s) if s else None
     if m["viewport_id"]:
-        v = conn.execute("SELECT id, label, scale_note, scale_ratio, scale_method, is_nts FROM viewports WHERE id = ?",
+        v = conn.execute("SELECT id, label, scale_note, scale_ratio, scale_ratio_v, scale_method, is_nts FROM viewports WHERE id = ?",
                          (m["viewport_id"],)).fetchone()
         vp = dict(v) if v else None
     ids = json.loads(m["source_object_ids"] or "[]")

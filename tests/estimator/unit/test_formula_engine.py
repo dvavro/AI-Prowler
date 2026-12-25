@@ -94,9 +94,10 @@ def test_runtime_errors_are_clean(bad, why):
 
 def test_size_limits():
     with pytest.raises(FormulaError, match="longer"):
-        evaluate("1+" * 300 + "1")
+        evaluate("1+" * 1200 + "1")                          # 2026-12-24: 2,000 characters and 600 parts (civil adds up 30 kinds of pipe)
     with pytest.raises(FormulaError, match="parts"):
-        evaluate("+".join(["a"] * 120), {"a": 1})
+        evaluate("+".join(["a"] * 400), {"a": 1})
+    assert evaluate("+".join(["a"] * 120), {"a": 1}) == 120
 
 
 def test_rejects_float_variables():

@@ -240,7 +240,13 @@ Found a bug? Open an **[Issue](https://github.com/dvavro/AI-Prowler/issues)** an
 
 ## 📝 Changelog
 
-### v9.3.0 (current — October 21–22, 2026 updates)
+### v9.7.1 (current — December 2026 updates)
+- 🏗 **Estimator** — Civil Construction trade (storm, sewer, water) that reads and counts from the plans, a check list on the takeoff report, 📏 Distance, scales and sheet names read from the plans, spec check, and a tax review for any state
+- 💬 **Lexi** — her own voice, optional Live Lexi, "Hey Siri, Ask Lexi", and 1X to 4X size in the apps
+- 🤝 **CRM app** — customers, leads, marketing and public bids in its own app
+- 🧑‍💻 **Coding Tools** for Personal installs
+
+### v9.3.0 (October 21–22, 2026 updates)
 - 📋 **Copy AI Route for Any AI** — the Jobs app makes a ready-to-paste prompt that plans the day's route in any AI chat connected to AI-Prowler; a one-time code makes sure it uses the right AI-Prowler
 - 🗓️ **Plan Week with Any AI** — suggests moving soft jobs so nearby jobs share a day (new setting **Week Plan Distance (miles)**, default 5); nothing moves until you approve
 - 🧹 **Claude CLI AI Route removed** (personal and server) — no Claude Code or per-person Claude tokens needed for routing; admins no longer manage AI passwords; old leftovers are cleaned up automatically

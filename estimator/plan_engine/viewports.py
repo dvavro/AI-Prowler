@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from estimator.drawing_model import geometry as geo
 from estimator.errors import InvalidInput
-from estimator.plan_engine.pdf_pages import Line, Page
+from estimator.plan_engine.pdf_pages import Line, Page, Word
 from estimator.plan_engine.titleblock import _inside, _is_plan_title
 
 # Text after "SCALE" (with or without a colon), or a scale written on its own: 1/4" = 1'-0", 1" = 20', 1:100, NTS.
@@ -50,8 +50,46 @@ def _clean(note: str) -> str:
     return note
 
 
+def _two_scales(text: str) -> tuple[str, object, bool, bool] | None:
+    """A profile's note with both its scales, as one note (2026-12-23)."""
+    if not re.search(r"\bH(?:OR(?:IZ(?:ONTAL)?)?)?\b", text, re.I) or not re.search(r"\bV(?:ERT(?:ICAL)?)?\b", text, re.I):
+        return None
+    try:
+        ratio, up, nts = geo.parse_scales(_clean(text))
+    except InvalidInput:
+        return None
+    if ratio is None or (up is None and not re.search(r"\d", text)):
+        return None
+    m = re.search(r"\bH(?:OR(?:IZ(?:ONTAL)?)?)?\b.*", _clean(text), re.I)
+    note = m.group(0) if m and geo._BOTH.search(geo._plain(m.group(0))) else f"H: 1\" = {_ft(ratio)}' V: 1\" = {_ft(up or ratio)}'"
+    return note, ratio, nts, True
+
+
+def _ft(ratio) -> str:
+    return f"{(ratio / 12).normalize():f}"
+
+
+def _pair_up(lines: list[Line]) -> list[Line]:
+    """"HORIZ. SCALE: 1"=40'" with "VERT. SCALE: 1"=4'" under it (or beside it) is one note."""
+    across = [ln for ln in lines if geo.one_way(ln.text, False) and not geo.one_way(ln.text, True)]
+    ups = [ln for ln in lines if geo.one_way(ln.text, True) and not geo.one_way(ln.text, False)]
+    gone, out = set(), []
+    for a in across:
+        near = [u for u in ups if id(u) not in gone and abs(u.top - a.top) <= 0.6 and min(abs(u.x0 - a.x0), abs(u.cx - a.cx), abs(u.x0 - a.x1)) <= 1.5]
+        if not near:
+            continue
+        u = min(near, key=lambda z: abs(z.top - a.top) + abs(z.x0 - a.x0))
+        gone |= {id(a), id(u)}
+        out.append(Line([Word(f"H: {geo.one_way(a.text, False)} V: {geo.one_way(u.text, True)}", min(a.x0, u.x0), min(a.top, u.top),
+                              max(a.x1, u.x1), max(a.bottom, u.bottom), a.size)]))
+    return [ln for ln in lines if id(ln) not in gone] + out
+
+
 def scale_from_text(text: str) -> tuple[str, object, bool, bool] | None:
     """(note, ratio, is_nts, said_scale) for the first readable scale in a line of text, or None."""
+    two = _two_scales(text)
+    if two:
+        return two
     m = SCALE_AFTER.search(text)
     candidates = []
     if m:
@@ -81,7 +119,7 @@ def scale_from_text(text: str) -> tuple[str, object, bool, bool] | None:
 
 def find_notes(lines: list[Line]) -> list[ScaleNote]:
     out = []
-    for ln in lines:
+    for ln in _pair_up(lines):
         got = scale_from_text(ln.text)
         if got:
             note, ratio, nts, said = got
@@ -92,7 +130,7 @@ def find_notes(lines: list[Line]) -> list[ScaleNote]:
 def _label_for(note: ScaleNote, lines: list[Line]) -> str | None:
     """The view's title: text before "SCALE" on the same line, or the title line just above."""
     text = note.line.text
-    before = re.split(r"\bSCALE\b", text, maxsplit=1, flags=re.I)[0].strip(" :-")
+    before = re.split(r"\bSCALE\b|\bHOR(?:IZ(?:ONTAL)?)?\b", text, maxsplit=1, flags=re.I)[0].strip(" :-/")
     if before and not SCALE_ALONE.fullmatch(before.strip()) and re.search(r"[A-Za-z]{3}", before):
         return re.sub(r"\s+", " ", before)[:120]
     best = None
@@ -106,6 +144,11 @@ def _label_for(note: ScaleNote, lines: list[Line]) -> str | None:
             score = (_is_plan_title(ln.text) * 10) + ln.size - gap
             if best is None or score > best[0]:
                 best = (score, ln)
+    if best is None or not _is_plan_title(best[1].text):        # 2026-12-23: some firms write the title under the scale
+        for ln in sorted(lines, key=lambda z: z.top):
+            if (0 <= ln.top - note.line.bottom <= LABEL_LOOKUP_IN + 0.3 and _is_plan_title(ln.text) and not scale_from_text(ln.text)
+                    and (min(ln.x1, note.line.x1) > max(ln.x0, note.line.x0) or abs(ln.cx - note.line.cx) < 2.0)):
+                return re.sub(r"\s+", " ", ln.text)[:120]
     return re.sub(r"\s+", " ", best[1].text)[:120] if best else None
 
 

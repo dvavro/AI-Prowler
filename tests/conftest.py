@@ -285,6 +285,15 @@ def pytest_sessionfinish(session, exitstatus):
     installed_files_guard.set_current_test("(end of run)")
     for msg in installed_files_guard.check_and_restore():
         print(f"\n[installed-files guard] {msg}", flush=True)
+    # 2026-12-20: test data must never stay in the REAL index (see module doc).
+    try:
+        _spec_rig = _ilu_guard.spec_from_file_location(
+            "real_index_guard", os.path.join(os.path.dirname(__file__), "real_index_guard.py"))
+        real_index_guard = _ilu_guard.module_from_spec(_spec_rig)
+        _spec_rig.loader.exec_module(real_index_guard)
+        real_index_guard.check(session)
+    except Exception as exc:  # noqa: BLE001 - the guard must never break a run
+        print(f"\n[real-index guard] skipped: {exc}", flush=True)
 
 
 # ──────────────────────────────────────────────────────────────────────────────

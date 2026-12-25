@@ -928,6 +928,98 @@ async def _crm_app_serve(path: str, send, scope=None, receive=None) -> None:
     await send({"type": "http.response.body", "body": _body, "more_body": False})
 
 
+# -- Lexi app (PWA) at /lexi/ + /lexi-api/* -- both modes (Sprint 1, 2026-12-19) --
+# Shared panel for the desktop Home card and the phone. The page shell needs
+# no sign-in (like /crm/); every /lexi-api call requires an identity resolved
+# by the router from existing AI-Prowler sign-in (personal: Bearer token via
+# /pwa-verify; server: name+token via /lexi-login). Logic lives in lexi\panel.py;
+# a broken/missing Lexi package must never take the server down.
+def _lexi_dispatch_path(path: str) -> bool:
+    return path in ("/lexi", "/lexi-login", "/lexi-logout") or \
+        path.startswith("/lexi/") or path.startswith("/lexi-api/")
+
+
+# -- "Ask Lexi" phone voice-assistant keys (2026-12-21) --
+# A Siri Shortcut / Android HTTP Shortcuts call to /lexi-api/ask may sign in with a
+# revocable Lexi assistant key (Bearer lxa_...) instead of the app token. Such a key
+# opens /lexi-api/ask ONLY; every other /lexi-api path still needs the normal sign-in.
+_LEXI_ASK_PATH = "/lexi-api/ask"
+_LEXI_KEY_REJECTED = {"ok": False, "error": "unauthorized",
+                      "say": "This Ask Lexi key is not valid any more. Make a new one "
+                             "in Lexi settings and put it in your shortcut.",
+                      "message": "Please sign in."}
+
+
+def _lexi_assistant_bearer(scope) -> str:
+    """The Bearer value when it is a Lexi assistant key (lxa_...), else ''."""
+    for hk, hv in scope.get("headers", []):
+        if hk.lower() == b"authorization":
+            v = hv.decode("utf-8", "replace").strip()
+            if v.lower().startswith("bearer ") and v[7:].strip().startswith("lxa_"):
+                return v[7:].strip()
+    return ""
+
+
+def _lexi_assistant_record(secret: str):
+    import os as _lk_os
+    import sys as _lk_sys
+    _root = _lk_os.path.dirname(_lk_os.path.abspath(__file__))
+    if _root not in _lk_sys.path:
+        _lk_sys.path.insert(0, _root)
+    try:
+        from lexi import assistant_keys as _lk
+        return _lk.verify(secret)
+    except Exception as _lk_e:  # a broken key store never opens anything
+        _log.warning("Lexi: assistant key check failed -- %s", _lk_e)
+        return None
+
+
+def _lexi_server_identity_for_key(rec, users_snapshot) -> "dict | None":
+    """Server mode: the key's owner as they are in users.json RIGHT NOW (current role;
+    a suspended or removed user resolves to None)."""
+    if not rec or not users_snapshot:
+        return None
+    for entry in (users_snapshot.get("users") or {}).values():
+        if not isinstance(entry, dict) or entry.get("status", "active") != "active":
+            continue
+        if _make_user_id(entry.get("name", "")) == rec.get("user_id"):
+            role = entry.get("role") if entry.get("role") in _USER_ROLES else "field_crew"
+            return {"id": rec["user_id"], "name": entry.get("name", ""), "role": role,
+                    "mode": "server", "assistant_key_id": rec.get("id"),
+                    "company_id": users_snapshot.get("company_id") or "",
+                    "account": dict(entry, id=rec["user_id"], role=role)}
+    return None
+
+
+async def _lexi_send_json(send, status, payload):
+    import json as _lj
+    body = _lj.dumps(payload).encode()
+    await send({"type": "http.response.start", "status": status,
+                "headers": [(b"content-type", b"application/json"),
+                            (b"content-length", str(len(body)).encode()),
+                            (b"cache-control", b"no-store")]})
+    await send({"type": "http.response.body", "body": body})
+
+
+async def _lexi_dispatch(path, scope, receive, send, identity) -> None:
+    import os as _lx_os
+    import sys as _lx_sys
+    _root = _lx_os.path.dirname(_lx_os.path.abspath(__file__))
+    if _root not in _lx_sys.path:
+        _lx_sys.path.insert(0, _root)
+    try:
+        from lexi import panel as _lexi_panel
+        await _lexi_panel.asgi(scope, receive, send, identity)
+    except Exception as _lx_e:
+        _log.error("Lexi: dispatch failed for %s -- %s", path, _lx_e)
+        _b = b'{"ok":false,"error":"lexi_unavailable"}'
+        await send({"type": "http.response.start", "status": 500,
+                    "headers": [[b"content-type", b"application/json"],
+                                [b"content-length", str(len(_b)).encode()],
+                                [b"cache-control", b"no-store"]]})
+        await send({"type": "http.response.body", "body": _b, "more_body": False})
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # HR MODULE — BACKEND ENGINE  (AI-Prowler HR — /hr/ PWA + /hr-api/*)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -6815,6 +6907,8 @@ _TIER_A_SUPPRESSED: frozenset = frozenset({
     "git_status", "git_diff", "git_log", "git_blame",
     "checkpoint_files", "list_checkpoints", "rollback_checkpoint",
     "tail_log", "http_probe", "pwa_check", "project_overview",
+    # What changed between two revisions of a long document (doc_compare.py, 2026-12-23, David).
+    "compare_documents", "est_spec_check",
     # Host filesystem writes NOT scoped by _check_personal_write_scope() —
     # backup/restore/approval-management tools, still operator/dev-only.
     # create_file, write_file, str_replace_in_file,
@@ -7348,6 +7442,8 @@ def _counting_mcp_tool(*tool_args, **tool_kwargs):
                     raise
                 _telemetry_increment_tool_count(_tool_name)
                 _append_audit_log(_tool_name, kwargs, ok=True)
+                if _STDIO_MODE:
+                    _note_ai_connected("desktop")        # Claude Desktop starts AI-Prowler itself
                 return result
             return real_decorator(_inner_async)
 
@@ -7360,6 +7456,8 @@ def _counting_mcp_tool(*tool_args, **tool_kwargs):
                 raise
             _telemetry_increment_tool_count(_tool_name)
             _append_audit_log(_tool_name, kwargs, ok=True)
+            if _STDIO_MODE:
+                _note_ai_connected("desktop")
             return result
         return real_decorator(_inner)
 
@@ -7411,6 +7509,31 @@ try:
     _log.info("Coding tools registered: %s", _coding_tools.register(mcp, _coding_tools_hooks()))
 except Exception as _exc:  # coding tools must never stop AI-Prowler starting
     _log.warning("Coding tools not loaded: %s", _exc)
+
+
+# compare_documents (doc_compare.py, 2026-12-23, David): PDF / Word / text revisions, personal
+# installs only (Tier A). The comparing runs in its own process, so a 1,000-page spec never
+# holds up the server.
+def _doc_compare_hooks():
+    from types import SimpleNamespace as _NS
+    return _NS(
+        resolve_read=lambda p: _resolve_allowlisted_path(p),
+        server_mode=lambda: bool(_IS_SERVER_MODE),
+        state_dir=str(Path.home() / ".ai-prowler"),
+        report_dir=str(Path.home() / "Documents" / "AI-Prowler" / "Comparisons"),
+        # only after the user said yes to "remember these changes?" (looked up when called: it's defined further down)
+        record_learning=lambda title, content, tags: record_learning(
+            title=title, content=content, category="project_insight", tags=",".join(tags),
+            context="The user asked AI-Prowler to remember what changed between two revisions of a document."),
+        python_exe=_coding_tools_hooks().python_exe,
+    )
+
+
+try:
+    import doc_compare as _doc_compare
+    _log.info("Document compare registered: %s", _doc_compare.register(mcp, _doc_compare_hooks()))
+except Exception as _exc:  # must never stop AI-Prowler starting
+    _log.warning("compare_documents not loaded: %s", _exc)
 
 # Estimator web app (Coder 2, Sprint 1): http://localhost:8770/estimator/ in its
 # own thread. Only in AI-Prowler's own HTTP server process (_IS_HTTP_SERVER),
@@ -10048,6 +10171,7 @@ _ESTIMATOR_GUIDE = (
      "      est_get_change_order, est_assign, est_my_work,\n"
     "      est_bom (the materials to order per construction trade, waste included, with supplier and what's\n"
     "      already ordered), est_inspection_review (the Inspector agent's code-checklist review for the job's zip),\n"
+    "      est_spec_check (a new spec revision or addendum: what changed, and what it does to the estimate's price),\n"
     "      est_tax_review (the Tax collection review of the tax collected per trade for the job's zip),\n"
     "      est_compliance_review (licenses needed and held, and permits needed or exempt, per trade for the job's\n"
     "      address in any state; no AI; a missing license then blocks approval in est_validate),\n"
@@ -10406,11 +10530,22 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
         "      checkpoint_files, list_checkpoints, rollback_checkpoint,\n"
         "      tail_log, http_probe, pwa_check\n\n"
 
+        "  • Comparing documents (personal installs):\n"
+        "      compare_documents — what changed between two revisions of the SAME PDF,\n"
+        "      Word or text file (specs, contracts): wording, tables, pictures, and\n"
+        "      whether addenda are right and were carried out. est_spec_check does the\n"
+        "      same for an estimate and shows the cost. Use them, not search, for\n"
+        "      'what changed?': search can't see small edits or missing text. Then use\n"
+        "      search_documents / multi_query_search on the SUBJECT of a change to find\n"
+        "      which other documents it affects. diff_files is for code and text files.\n\n"
+
         "  • Indexing & admin:\n"
         "      index_path, update_tracked_directories, list_tracked_directories,\n"
         "      untrack_directory, get_database_stats, check_ai_prowler_status,\n"
         "      reindex_file, reindex_directory, reindex_all,\n"
-        "      list_writable_directories, grant_write_access, revoke_write_access\n\n"
+        "      list_writable_directories, grant_write_access, revoke_write_access,\n"
+        "      cleanup_untracked_index (finds index pieces no tracked entry covers;\n"
+        "      shows them first, removes them only with confirm=True)\n\n"
 
         # The guide stays IDENTICAL on both connectors (see the docstring:
         # with a personal AND a server connector attached, a guide that varies
@@ -11263,9 +11398,10 @@ def index_path(
                       "C:/Program Files/AI-Prowler/COMPLETE_USER_GUIDE.md"
         recursive:  Include sub-folders when indexing a directory (default True).
                     Ignored for single-file targets.
-        track:      Add the path to the auto-update list so future
-                    `update_tracked_directories` calls will pick up changes
-                    (default True).
+        track:      Kept for compatibility; always treated as True (2026-12-20).
+                    Everything indexed is listed in Update Index so it can be
+                    refreshed and removed -- untracked content could never be
+                    seen or removed.
 
     Server mode: indexing is open to every role (v8.1.4) — there is no
         longer a role gate here. Content always lands in the single
@@ -11281,6 +11417,14 @@ def index_path(
     target = Path(directory)
     if not target.exists():
         return f"❌ Path not found: {directory}"
+
+    # 2026-12-20: always track. Indexing without tracking put content in the
+    # knowledge base that no list showed and no button could remove.
+    _track_note = ("" if track else
+                   "ℹ️  track=False is no longer supported: indexed content is "
+                   "always listed in Update Index so it can be refreshed and "
+                   "removed.\n")
+    track = True
 
     load_config()
 
@@ -11406,6 +11550,7 @@ def index_path(
         except Exception as exc:
             output += f"\n⚠️  Could not add to tracking list: {exc}"
 
+    output = _track_note + (output or "")
     return output if output else "✅ Indexing complete (no output produced)."
 
 
@@ -11814,6 +11959,92 @@ def untrack_directory(directory: str, ctx: Context = None) -> str:
         files  = result.get('files_removed', 'unknown')
         output += f"\n✅ Removed {chunks} chunk(s) from {files} file(s)."
     return output or f"✅ Path removed: {directory}"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TOOL 6b — cleanup_untracked_index (2026-12-20)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _untracked_summary(files: dict, limit: int = 15) -> list:
+    """Lines grouping untracked pieces by folder, biggest first."""
+    by_dir: dict = {}
+    for fp, n in files.items():
+        d = str(Path(fp).parent)
+        by_dir[d] = by_dir.get(d, 0) + n
+    lines = [f"   {n:>6} piece(s)  {d}" for d, n in
+             sorted(by_dir.items(), key=lambda x: -x[1])[:limit]]
+    if len(by_dir) > limit:
+        lines.append(f"   … and {len(by_dir) - limit} more folder(s)")
+    return lines
+
+
+@mcp.tool()
+def cleanup_untracked_index(confirm: bool = False, ctx: Context = None) -> str:
+    """
+    Find, and with confirm=True remove, knowledge-base pieces whose file is NOT
+    under any tracked entry in Update Index. Nothing in the app shows such
+    pieces and nothing else removes them, yet search still returns them (for
+    example an old copy of a document from a folder you stopped tracking).
+
+    Without confirm it only reports what it would remove (by folder). With
+    confirm=True it deletes those pieces and their tracking records. Tracked
+    entries, their files, and the files on disk are never touched. Pieces with
+    no real file path are always kept.
+
+    Server mode: the owner, or someone with delegated admin rights
+    ("Can manage users"), only.
+
+    Args:
+        confirm: False = preview only (default). True = remove them.
+
+    Voice examples:
+        "Clean up untracked pieces in my knowledge base"
+    """
+    _user = _current_user(ctx)
+    if _IS_SERVER_MODE:
+        _is_owner = bool(_user) and (_user.get("role") or "").strip().lower() == "owner"
+        _is_admin = bool(_user) and bool(_user.get("can_manage_users"))
+        if not (_is_owner or _is_admin):
+            return ("⛔ cleanup_untracked_index: only the owner, or someone with "
+                    "\"Can manage users\", can clean up the knowledge base.")
+    if not _prewarm_event.wait(timeout=60):
+        return "⏳ AI-Prowler is still initializing. Please wait and try again."
+    try:
+        from rag_preprocessor import find_untracked_chunks, remove_untracked_chunks
+    except Exception as exc:
+        return f"❌ cleanup_untracked_index failed to import: {exc}"
+
+    if not confirm:
+        try:
+            found = _db_write(find_untracked_chunks, timeout=600.0)
+        except Exception as exc:
+            return f"❌ Could not check the knowledge base: {exc}"
+        if not found["chunks"]:
+            return ("✅ Nothing to clean up: every piece in the knowledge base "
+                    "belongs to a tracked entry."
+                    + (f"\n   ({found['kept_unknown']} piece(s) without a file "
+                       "path are kept.)" if found["kept_unknown"] else ""))
+        return "\n".join(
+            [f"🧹 {found['chunks']} piece(s) from {len(found['files'])} file(s) are "
+             "not under any tracked entry and would be removed:"]
+            + _untracked_summary(found["files"])
+            + ["", "Tracked entries and the files on disk are not touched.",
+               "Call cleanup_untracked_index(confirm=True) to remove them."])
+
+    _index_progress_begin("cleanup")
+    try:
+        result = _db_write(remove_untracked_chunks, timeout=900.0)
+    except Exception as exc:
+        return f"❌ Cleanup failed: {exc}"
+    finally:
+        _index_progress_end()
+    if not result["chunks_removed"]:
+        return "✅ Nothing to clean up — nothing was removed."
+    return "\n".join(
+        [f"✅ Removed {result['chunks_removed']} piece(s) from "
+         f"{result['files_removed']} untracked file(s):"]
+        + _untracked_summary(result["files"])
+        + ["", "Tracked entries and the files on disk were not touched."])
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -12235,6 +12466,27 @@ def get_knowledge_base_overview(ctx: Context = None) -> str:
     return "\n".join(lines)
 
 
+def _ghost_hit(res, i) -> bool:
+    """True for a query hit with no stored text/metadata (2026-12-20).
+
+    Chunks deleted by ANOTHER process (the desktop GUI's Remove Selected)
+    can still be returned by this server's in-memory vector index until it
+    reloads; their metadata/document come back as None and every search
+    that hit one crashed with "'NoneType' object has no attribute 'get'"
+    (Lexi: 'I couldn't search AI-Prowler's knowledge base'). Skip them --
+    the content is gone on purpose -- and log once per query."""
+    try:
+        meta = (res.get('metadatas') or [[]])[0][i]
+        doc = (res.get('documents') or [[]])[0][i]
+    except (IndexError, TypeError):
+        return True
+    if meta is None or doc is None:
+        _log.warning("search: skipped a removed chunk still in the vector "
+                     "index (restart AI-Prowler to clear it)")
+        return True
+    return False
+
+
 @mcp.tool()
 def search_documents(
     query: str,
@@ -12306,6 +12558,8 @@ def search_documents(
                 continue
             if _cid:
                 _seen_ids.add(_cid)
+            if _ghost_hit(_res, _i):
+                continue
             _dist = _res['distances'][0][_i]
             _all_chunks.append({
                 'content':  _res['documents'][0][_i],
@@ -12712,6 +12966,8 @@ def multi_query_search(
         if not _res or not _res.get('documents'):
             continue
         for _i in range(len(_res['documents'][0])):
+            if _ghost_hit(_res, _i):
+                continue
             _dist = _res['distances'][0][_i]
             chunk = {
                 'content':  _res['documents'][0][_i],
@@ -12865,6 +13121,8 @@ def search_within_directory(
         )
         if results and results.get('documents'):
             for i in range(len(results['documents'][0])):
+                if _ghost_hit(results, i):
+                    continue
                 chunks_raw.append({
                     'content':    results['documents'][0][i],
                     'metadata':   results['metadatas'][0][i],
@@ -12885,6 +13143,8 @@ def search_within_directory(
             )
             if results and results.get('documents'):
                 for i in range(len(results['documents'][0])):
+                    if _ghost_hit(results, i):
+                        continue
                     meta = results['metadatas'][0][i]
                     chain = meta.get('directory_chain', '').lower()
                     parent = meta.get('parent_directory', '').lower()
@@ -17304,6 +17564,9 @@ def check_tools_status(ctx: "Context | None" = None) -> str:
             "  ✅ diff_files / reset_write_counter",
             "     Compare two files; reset the per-session write circuit breaker.",
             "",
+            "  ✅ compare_documents",
+            "     What changed between two revisions of a document, and addendum checks.",
+            "",
             "  💡 Write tools do NOT auto-index — call reindex_file(path) once you're",
             "     done editing a file so ChromaDB reflects the new content.",
             "",
@@ -17484,6 +17747,48 @@ def _service_link(db_path: str, document: str, channel: str) -> tuple:
         return _sl.link_for(db_path, document, channel, base_url=_base, desk_on=_desk_on)
     except Exception:
         return "", ""
+
+
+_AI_NOTED_AT = 0.0
+
+
+def _note_ai_connected(via: str) -> None:
+    """Setup's "Connect your AI" (2026-12-23, David): note that a signed-in Claude, Grok or Muse is using AI-Prowler, in
+    ~/.ai-prowler/ai_connected.json. Only the time and the way in ('connector' / 'desktop'), never who or a token.
+    At most once every 10 minutes; never raises (can't affect the request)."""
+    global _AI_NOTED_AT
+    try:
+        import json as _j, time as _t, pathlib as _p, os as _o
+        _now = _t.time()
+        if _now - _AI_NOTED_AT < 600:
+            return
+        _AI_NOTED_AT = _now
+        _td = _o.environ.get("AIPROWLER_TEST_STATE_DIR", "").strip()
+        _f = (_p.Path(_td) if _td else _p.Path.home() / ".ai-prowler") / "ai_connected.json"
+        try:
+            _old = _j.loads(_f.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            _old = {}
+        _old.setdefault("first_at", _now)
+        _old.update(last_at=_now, via=via)
+        _f.parent.mkdir(parents=True, exist_ok=True)
+        _tmp = _f.with_suffix(".tmp")
+        _tmp.write_text(_j.dumps(_old), encoding="utf-8")
+        _o.replace(_tmp, _f)
+    except Exception:
+        pass
+
+
+def _is_outside_ai(path: str, method: str, scope, oauth: bool) -> bool:
+    """A call to the tools from someone's AI app: signed in through the connector, or from outside this PC.
+    AI-Prowler's own programs call themselves at 127.0.0.1 with the plain token, and don't count."""
+    if method != "POST" or not (path == "/mcp" or path.startswith("/mcp/")):
+        return False
+    if oauth:
+        return True
+    host = next((v.decode("latin-1") for k, v in scope.get("headers", []) if k.lower() == b"host"), "")
+    host = host.rsplit(":", 1)[0].strip("[]").lower()
+    return bool(host) and host not in ("127.0.0.1", "localhost", "::1", "0.0.0.0")
 
 
 def _note_app_seen(app: str, scope) -> None:
@@ -20444,16 +20749,20 @@ def _mileage_reimb_summary(db_path: str, ukey: str, is_admin: bool) -> dict:
         p = _mo.reimbursement_preview(db_path, ukey)
         mine = _mo.list_reimbursements(db_path, ukey, limit=6)
         queue = _mo.list_reimbursements(db_path, statuses=["submitted", "approved"]) if is_admin else []
+        # 2026-12-24: the owner still needs a paid one's statement; those in "mine" are listed there already
+        listed = {r["reimbursement_id"] for r in mine}
+        paid = [r for r in _mo.list_reimbursements(db_path, statuses=["paid"], limit=6)
+                if r["reimbursement_id"] not in listed] if is_admin else []
         has_crew_car = any(v["ownership"] == "crew" for v in _mo.list_vehicles(db_path, restrict_user_key=ukey))
         return {"current": {k: p[k] for k in ("period_start", "period_end", "kind", "trip_count", "miles",
                                               "amount_usd", "parking_tolls_usd")}
                 | {"status": (p["existing"] or {}).get("status", ""),
                    "reimbursement_id": (p["existing"] or {}).get("reimbursement_id", ""),
                    "gap_days": sorted({g["date"] for g in p["gaps"]})},
-                "mine": mine, "queue": queue,
-                "show": bool(p["trip_count"] or mine or queue or has_crew_car)}
+                "mine": mine, "queue": queue, "paid": paid,
+                "show": bool(p["trip_count"] or mine or queue or paid or has_crew_car)}
     except Exception:
-        return {"show": False, "mine": [], "queue": []}
+        return {"show": False, "mine": [], "queue": [], "paid": []}
 
 
 @mcp.tool()
@@ -32453,6 +32762,17 @@ async def reindex_file(filepath: str, ctx: Context = None) -> str:
     if not Path(resolved).is_file():
         return f"❌ Not a file (or does not exist): {resolved}"
 
+    # 2026-12-20: only files under a tracked (indexed) entry. The read
+    # allowlist also covers Access-Only folders, and re-indexing a file there
+    # put it in the index with no Update Index entry -- nothing could show,
+    # refresh or remove it (found: work-folder files like app.css).
+    if not _is_indexed_path(resolved):
+        return (f"ℹ️  Not re-indexed: {resolved} is not in a tracked (indexed) "
+                "folder, so it isn't part of the knowledge base. Files in "
+                "Access-Only folders are readable but never indexed. To add it "
+                "to the knowledge base, use index_path on it (it is then listed "
+                "in Update Index).")
+
     # No longer builds a collection_resolver -- there is only one physical
     # collection now. Scope is carried entirely by build_scope_resolver()'s
     # "scope" chunk-metadata tag (wired into index_file_list already).
@@ -34957,6 +35277,74 @@ def _run_server_mode(port: int, token: str,
                 await _crm_app_serve(path, send, scope, receive)
                 return
 
+            # -- Lexi app (PWA), server mode (Sprint 1, 2026-12-19) -- static
+            # shell at /lexi/; /lexi-login is the same AI-Prowler name + token
+            # check as /crm-login and issues the same kind of access session;
+            # every /lexi-api call resolves that session to a real user/role.
+            if _lexi_dispatch_path(path):
+                if path == "/lexi-login" and method == "POST":
+                    import json as _lx_json
+                    try:
+                        _lx_req = _lx_json.loads(await _read_body(receive) or b"{}") or {}
+                    except Exception:
+                        _lx_req = {}
+                    _lx_name = str(_lx_req.get("name", "")).strip()
+                    _lx_entered = str(_lx_req.get("token", "")).strip()
+                    _lx_user = (_resolve_user(_hot_reload_users(users_data), _lx_entered)
+                                if _lx_name and _lx_entered else None)
+                    if (_lx_user is None or
+                            (_lx_user.get("name", "") or "").strip().lower() != _lx_name.lower()):
+                        await _send_json(send, 401, {"ok": False,
+                            "error": "Name or password not recognized."})
+                        return
+                    _lx_access = _srv_secrets.token_urlsafe(48)
+                    _srv_access_tokens[_lx_access] = _lx_entered
+                    _srv_pwa_last_used[_lx_access] = _srv_time.time()
+                    _log.info("Lexi sign-in: user=%s role=%s",
+                              _lx_user.get("id"), _lx_user.get("role"))
+                    await _send_json(send, 200, {"ok": True,
+                        "access_token": _lx_access,
+                        "name": _lx_user.get("name", ""),
+                        "role": _lx_user.get("role", "")})
+                    return
+                if path == "/lexi-logout" and method == "POST":
+                    _lx_tok = _bearer_from_scope(scope)
+                    if _lx_tok and _srv_access_tokens.get(_lx_tok, _lx_tok) != _lx_tok:
+                        _srv_access_tokens.pop(_lx_tok, None)
+                        _srv_pwa_last_used.pop(_lx_tok, None)
+                    await _send_json(send, 200, {"ok": True})
+                    return
+                _lx_identity = None
+                if path == _LEXI_ASK_PATH and _lexi_assistant_bearer(scope):
+                    # Phone voice assistant ("Ask Lexi" key): this path only.
+                    _lx_identity = _lexi_server_identity_for_key(
+                        _lexi_assistant_record(_lexi_assistant_bearer(scope)),
+                        _hot_reload_users(users_data))
+                    if _lx_identity is None:
+                        await _lexi_send_json(send, 401, _LEXI_KEY_REJECTED)
+                        return
+                    await _lexi_dispatch(path, scope, receive, send, _lx_identity)
+                    return
+                if path.startswith("/lexi-api/"):
+                    _lx_tok = _bearer_from_scope(scope)
+                    _lx_raw = _srv_raw_token_for(_lx_tok) if _lx_tok else None
+                    _lx_user = (_resolve_user(_hot_reload_users(users_data), _lx_raw)
+                                if _lx_raw else None)
+                    if _lx_user is None:
+                        await _send_json(send, 401, {"ok": False,
+                            "error": "unauthorized", "message": "Please sign in."})
+                        return
+                    _lx_identity = {"id": _lx_user.get("id"),
+                                    "name": _lx_user.get("name", ""),
+                                    "role": _lx_user.get("role", ""),
+                                    "mode": "server",
+                                    # the Estimator keeps each company's projects apart
+                                    "company_id": (users_data or {}).get("company_id") or "",
+                                    # the whole record, so Lexi's tools see exactly this person's scopes
+                                    "account": dict(_lx_user)}
+                await _lexi_dispatch(path, scope, receive, send, _lx_identity)
+                return
+
             # ── Estimator web app + API, server mode (Coder 2 Sprint 3, 2026-11-08) ──
             # Everyone signs in (Estimator login with the AI-Prowler name + token, or the
             # Jobs app's access token); roles come from users.json (prowler_link).
@@ -35380,6 +35768,7 @@ def _run_server_mode(port: int, token: str,
                 if _srv_pa_user is None:
                     await _send_json(send, 401, {"ok": False, "error": "Invalid or revoked token"})
                     return
+                _note_app_seen("crm_app" if _srv_pa_is_crm else "jobs_app", scope)   # Setup (2026-12-23: on a server too)
 
                 _srv_pa_body = await _read_body(receive)
                 try:
@@ -37742,6 +38131,40 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                 await _crm_app_serve(path, send, scope, receive)
                 return
 
+            # -- Lexi app (PWA), personal mode (Sprint 1, 2026-12-19) -- static
+            # shell at /lexi/; the panel signs in with /pwa-verify (same token
+            # as Jobs/Remote) and every /lexi-api call needs that Bearer token.
+            # No loopback bypass: tunnel traffic also arrives via loopback.
+            if _lexi_dispatch_path(path):
+                if path == "/lexi-logout" and method == "POST":
+                    _lx_b = b'{"ok":true}'
+                    await send({"type": "http.response.start", "status": 200,
+                                "headers": [[b"content-type", b"application/json"],
+                                            [b"content-length", str(len(_lx_b)).encode()],
+                                            [b"cache-control", b"no-store"]]})
+                    await send({"type": "http.response.body", "body": _lx_b,
+                                "more_body": False})
+                    return
+                _lx_identity = None
+                if path == _LEXI_ASK_PATH and _lexi_assistant_bearer(scope):
+                    # Phone voice assistant ("Ask Lexi" key): this path only.
+                    _lx_rec = _lexi_assistant_record(_lexi_assistant_bearer(scope))
+                    if not _lx_rec or _lx_rec.get("user_id") != "owner":
+                        await _lexi_send_json(send, 401, _LEXI_KEY_REJECTED)
+                        return
+                    await _lexi_dispatch(path, scope, receive, send,
+                                         {"id": "owner", "name": "Owner", "role": "owner",
+                                          "mode": "personal",
+                                          "assistant_key_id": _lx_rec.get("id")})
+                    return
+                if path.startswith("/lexi-api/"):
+                    if not await _pwa_personal_auth(scope, send):
+                        return
+                    _lx_identity = {"id": "owner", "name": "Owner",
+                                    "role": "owner", "mode": "personal"}
+                await _lexi_dispatch(path, scope, receive, send, _lx_identity)
+                return
+
 
             # ── Estimator web app + API, personal mode (Coder 2 Sprint 3, 2026-11-08) ──
             # Same PC: no login. Through Remote Access: the Jobs app's Bearer Token or
@@ -38316,6 +38739,9 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                                         [b"www-authenticate", www]]})
                 await send({"type": "http.response.body", "body": body, "more_body": False})
                 return
+
+            if _is_outside_ai(path, method, scope, tok != token):
+                _note_ai_connected("connector")
 
             # Authenticated — forward to FastMCP.
             #

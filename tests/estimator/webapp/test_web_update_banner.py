@@ -58,7 +58,7 @@ def test_page_loads_its_scripts_at_versioned_addresses(call):
     build = call("GET", f"{API}/health").json()["build"]
     for path in ("/estimator/", "/estimator/index.html", "/estimator/?embed=1"):
         page = call("GET", path).body.decode("utf-8")
-        refs = re.findall(r'(?:src|href)="([^"]+\.(?:js|css)[^"]*)"', page)
+        refs = re.findall(r'(?:src|href)="([^"]+\.(?:js|css)\b[^"]*)"', page)          # not manifest.json
         assert refs and all(r.endswith("?v=" + build) for r in refs), refs
         assert 'src="tour.js?v=' in page and 'href="app.css?v=' in page
     r = call("GET", f"/estimator/app.js?v={build}")

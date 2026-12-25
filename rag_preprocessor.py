@@ -7199,6 +7199,17 @@ def remove_directory_from_index(directory: str) -> dict:
                         files_removed  = 1
                 except Exception as e:
                     errors.append(f"ChromaDB file delete: {e}")
+                if not chunks_removed:
+                    # 2026-12-20: the stored path can differ only in letter
+                    # casing (Windows) -- match case-insensitively too.
+                    try:
+                        ids, seen = _scan_chunk_ids(
+                            collection, lambda fp: path_equals(fp, directory))
+                        if ids:
+                            chunks_removed = _delete_ids(collection, ids)
+                            files_removed = len(seen)
+                    except Exception as e:
+                        errors.append(f"ChromaDB file delete (any casing): {e}")
             else:
                 # Directory path: page through metadata, gather matching IDs
                 #
@@ -7258,6 +7269,167 @@ def remove_directory_from_index(directory: str) -> dict:
         'files_removed':  files_removed,   # B-03 fix — was missing, now matches the docstring
         'errors':         errors,
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Index hygiene (2026-12-20): no pieces left behind that nothing shows or removes
+# ══════════════════════════════════════════════════════════════════════════════
+# A piece ("chunk") of the index belongs to a file. Nothing in the app lists or
+# removes pieces whose file is not under a tracked entry, so such pieces stayed
+# searchable forever (found: an old work folder's guide, test files, files from
+# a writable folder). These helpers remove a path's pieces whatever its letter
+# casing, and find / remove every piece not under a tracked entry.
+
+def _is_real_file_path(fp: str) -> bool:
+    """A Windows drive path or UNC path -- the only kind the cleanup touches.
+    Anything else (no path, a synthetic source name) is never deleted."""
+    s = normalise_path(fp or "")
+    return (len(s) > 2 and s[1] == ":" and s[0].isalpha()) or s.startswith("\\\\")
+
+
+def _scan_chunk_ids(collection, keep_fn, pagesize: int = 500):
+    """Page through every chunk's metadata. Returns (ids, {filepath: count})
+    for chunks where keep_fn(filepath) is True."""
+    ids, files = [], {}
+    offset = 0
+    while True:
+        batch = collection.get(limit=pagesize, offset=offset, include=['metadatas'])
+        got = batch.get('ids') or []
+        if not got:
+            break
+        for doc_id, meta in zip(got, batch.get('metadatas') or []):
+            fp = (meta or {}).get('filepath', '') or ''
+            if keep_fn(fp):
+                ids.append(doc_id)
+                files[fp] = files.get(fp, 0) + 1
+        offset += pagesize
+        if len(got) < pagesize:
+            break
+    return ids, files
+
+
+def _delete_ids(collection, ids) -> int:
+    for i in range(0, len(ids), 100):
+        collection.delete(ids=ids[i:i + 100])
+    return len(ids)
+
+
+def _forget_records_under(path: str, *, exact: bool) -> None:
+    """Drop tracking-DB and email-index records for a file (exact) or a folder,
+    case-insensitively, so a later Update Index scan doesn't report or re-add
+    them. Never touches the tracked list itself."""
+    match = (lambda k: path_equals(k, path)) if exact else \
+            (lambda k: path_startswith(k, path))
+    try:
+        db = load_tracking_database()
+        changed = False
+        for k in list(db):
+            if match(k):
+                del db[k]
+                changed = True
+                continue
+            files_map = (db[k] or {}).get('files') or {}
+            for fk in [fk for fk in files_map if match(fk)]:
+                del files_map[fk]
+                changed = True
+        if changed:
+            save_tracking_database(db)
+    except Exception as e:
+        print(f"⚠️  Tracking DB: {e}")
+    try:
+        email_db = load_email_index()
+        gone = [k for k in email_db if match(k)]
+        for k in gone:
+            del email_db[k]
+        if gone:
+            save_email_index(email_db)
+    except Exception as e:
+        print(f"⚠️  Email index: {e}")
+
+
+def purge_path_chunks(path: str, *, is_dir: bool = False) -> dict:
+    """Delete every piece of one file (is_dir=False) or of everything under a
+    folder (is_dir=True), matching the path case-insensitively, and forget
+    its tracking records. The tracked list is NOT changed. Used when a file
+    or folder is deleted, moved away or renamed.
+    Returns {'chunks_removed', 'files_removed'}."""
+    target = normalise_path(str(path))
+    client, embedding_func = get_chroma_client()
+    collection = client.get_or_create_collection(
+        name=COLLECTION_NAME, embedding_function=embedding_func)
+    removed, files = 0, set()
+    if not is_dir:
+        # Fast path: the stored path is normally exactly this one.
+        try:
+            hit = collection.get(where={"filepath": target}, include=[])
+            exact_ids = hit.get('ids') or []
+        except Exception:
+            exact_ids = []
+        if exact_ids:
+            removed += _delete_ids(collection, exact_ids)
+            files.add(target)
+    if is_dir or not removed:
+        # Slow path: same path with other letter casing (Windows), or a folder.
+        keep = (lambda fp: path_startswith(fp, target)) if is_dir else \
+               (lambda fp: path_equals(fp, target))
+        ids, seen = _scan_chunk_ids(collection, keep)
+        removed += _delete_ids(collection, ids)
+        files.update(seen)
+    _forget_records_under(target, exact=not is_dir)
+    return {'chunks_removed': removed, 'files_removed': len(files)}
+
+
+def find_untracked_chunks() -> dict:
+    """Pieces whose file is not under any tracked entry (read-only).
+    Returns {'files': {filepath: chunks}, 'chunks': n, 'kept_unknown': n}.
+    Pieces without a real file path are never counted for removal
+    ('kept_unknown')."""
+    tracked = [normalise_path(d) for d in (load_auto_update_list() or [])]
+
+    def untracked(fp):
+        return _is_real_file_path(fp) and not any(path_startswith(fp, t) for t in tracked)
+
+    client, embedding_func = get_chroma_client()
+    collection = client.get_or_create_collection(
+        name=COLLECTION_NAME, embedding_function=embedding_func)
+    _ids, files = _scan_chunk_ids(collection, untracked)
+    _u_ids, unknown = _scan_chunk_ids(collection, lambda fp: not _is_real_file_path(fp))
+    return {'files': files, 'chunks': sum(files.values()),
+            'kept_unknown': sum(unknown.values())}
+
+
+def remove_untracked_chunks() -> dict:
+    """Delete every piece whose file is not under a tracked entry, and the
+    tracking/email records for those files. Tracked entries and files on
+    disk are never touched. Re-reads the tracked list at the moment it runs.
+    Returns {'chunks_removed', 'files_removed', 'files': {fp: n}}."""
+    tracked = [normalise_path(d) for d in (load_auto_update_list() or [])]
+
+    def untracked(fp):
+        return _is_real_file_path(fp) and not any(path_startswith(fp, t) for t in tracked)
+
+    client, embedding_func = get_chroma_client()
+    collection = client.get_or_create_collection(
+        name=COLLECTION_NAME, embedding_function=embedding_func)
+    ids, files = _scan_chunk_ids(collection, untracked)
+    removed = _delete_ids(collection, ids)
+    # Forget tracking records outside every tracked entry, so they can't
+    # bring the files back or show up as "deleted" in a later scan.
+    try:
+        db = load_tracking_database()
+        stale = [k for k in db
+                 if _is_real_file_path(k) and not any(
+                     path_startswith(k, t) or path_startswith(t, k) for t in tracked)]
+        for k in stale:
+            del db[k]
+        if stale:
+            save_tracking_database(db)
+    except Exception as e:
+        print(f"⚠️  Tracking DB: {e}")
+    for fp in files:
+        _forget_records_under(fp, exact=True)
+    return {'chunks_removed': removed, 'files_removed': len(files), 'files': files}
+
 
 def generate_auto_update_script():
     """Generate auto-update script for all tracked directories"""

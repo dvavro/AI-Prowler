@@ -162,7 +162,7 @@ def test_list_surfaces_have_delete_buttons():                                 # 
     assert 'askConfirm(msg, del, "/plan-sets/" + ps.id + "/remove", {}' in js
     assert '"plan-remove"' in js
     # Gated on the edit roles, and hidden while a set is still being read.
-    assert 'if (!canEdit || ps.status === "processing") return el("td", {});' in js
+    assert 'if (!canEdit || planBusy(ps)) return el("td", {});' in js
     # The confirm box has its own status div on each list surface (the project page's
     # upload box already owns id "plan-message").
     assert js.count('"plan-remove-message"') == 2

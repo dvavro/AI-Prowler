@@ -10,7 +10,7 @@ The Estimates screen shows every trade and line on an estimate, and where each q
 5. Click **✓ Check it** for the reviewer's checks (errors that block approval, warnings to look at). Owners and estimators can also **Compare with past jobs**.
 6. **Good / better / best options**: click **Price the options**, then **Use this one…** to switch the trade to an option.
 7. **＋ Add a line by hand** adds a line that doesn't come from a trade (a dumpster, a permit). Give a unit cost or a price book key. Click **Recalculate** after prices or markups change.
-8. An estimate that's approved or sent can't be changed. Click **New version…**, say what's changing, and **Yes**. The old version stays as it was and its open quotes are voided.
+8. An estimate that's approved or sent can't be changed as it is. Click **✏️ Reopen for changes…** to put the same estimate back to draft, then approve it again and make a new quote. **New version…** makes a separate copy instead: the old version stays as it was and its open quotes are voided. One the customer accepted needs a change order.
 
 ## Good to know
 - In Measure from plans (takeoff), a measurement's **Detail** lists the priced lines it feeds, and the **Lines** tab highlights all the measurements behind a line.

@@ -52,6 +52,7 @@ from __future__ import annotations
 import importlib
 import logging
 import threading
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -65,7 +66,76 @@ ENGINE_MODULES = ("estimator.plan_engine",)
 RUN_INLINE = False                    # tests set this to process in the caller's thread
 
 _engine: dict | None = None
-_lock = threading.Lock()
+_lock = threading.Lock()               # plans are read one at a time; the rest wait their turn
+
+# 2026-12-23 (many files uploaded at once): which plan sets are being read or waiting their turn. Kept as small files that
+# are touched while the reading lives, so any AI-Prowler process can tell a reading that goes on from one that a restart cut
+# off (its status would say "processing" for ever, and it could never be read again).
+BEAT_SECONDS = 10
+STOPPED_AFTER = 60
+STOPPED_SAY = "Reading stopped because AI-Prowler was closed or restarted. Read it again."
+_active: dict[int, str] = {}
+_active_lock = threading.Lock()
+_beater: threading.Thread | None = None
+
+
+def _beat_file(plan_set_id: int) -> Path:
+    from estimator import config
+    return config.data_dir() / "cache" / "plan_reading" / f"{int(plan_set_id)}.txt"
+
+
+def _beat(plan_set_id: int, what: str) -> None:
+    try:
+        f = _beat_file(plan_set_id)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(what, encoding="utf-8")
+    except OSError:
+        log.debug("couldn't note that plan set %s is %s", plan_set_id, what)
+
+
+def _beat_loop() -> None:
+    global _beater
+    while True:
+        time.sleep(BEAT_SECONDS)
+        with _active_lock:
+            if not _active:
+                _beater = None
+                return
+            for pid, what in _active.items():
+                _beat(pid, what)
+
+
+def _note(plan_set_id: int, what: str | None) -> None:
+    """what: "waiting", "reading", or None when it's over."""
+    global _beater
+    with _active_lock:
+        if what is None:
+            _active.pop(int(plan_set_id), None)
+            try:
+                _beat_file(plan_set_id).unlink(missing_ok=True)
+            except OSError:
+                pass
+            return
+        _active[int(plan_set_id)] = what
+        _beat(plan_set_id, what)
+        if _beater is None:
+            _beater = threading.Thread(target=_beat_loop, name="plan-reading-beat", daemon=True)
+            _beater.start()
+
+
+def reading_state(ps: dict) -> str | None:
+    """For a plan set whose status is "processing": "reading", "waiting" (its turn) or "stopped" (cut off by a restart)."""
+    if ps["status"] != "processing":
+        return None
+    try:
+        f = _beat_file(ps["id"])
+        if time.time() - f.stat().st_mtime > STOPPED_AFTER:
+            return "stopped"
+        return "waiting" if f.read_text(encoding="utf-8").strip() == "waiting" else "reading"
+    except FileNotFoundError:
+        return "stopped"
+    except OSError:
+        return "reading"
 
 
 def register_engine(name: str, fn) -> None:
@@ -150,7 +220,7 @@ def start(conn, ctx: RequestContext, plan_set_id: int, confirm: bool = False, op
         raise NotAvailable("the plan engine isn't installed yet (it's being built on the Coder 2 track). Until then, "
                            "read the plans yourself and give the measurements to the estimate, or use runner_start "
                            "and runner_submit_takeoff", plan_set_id=ps["id"])
-    if ps["status"] == "processing":
+    if ps["status"] == "processing" and reading_state(ps) != "stopped":
         raise InvalidInput(f"plan set {store.plan_set_label(conn, ps)} ({ps['original_name']}) is already being read",
                            plan_set_id=ps["id"])
     if ps["status"] == "processed":
@@ -161,20 +231,35 @@ def start(conn, ctx: RequestContext, plan_set_id: int, confirm: bool = False, op
     elif not confirm:
         store._confirm(False, f"Read plan set {store.plan_set_label(conn, ps)} ({ps['original_name']}) with the plan "
                        "engine now?", plan_set_id=ps["id"])
-    store.mark_processing(conn, ctx, ps["id"], eng["name"])
+    _note(ps["id"], "waiting")
+    try:
+        store.mark_processing(conn, ctx, ps["id"], eng["name"])
+    except BaseException:
+        _note(ps["id"], None)
+        raise
     if ctx.mode == "server" and ps["queue_state"] == "waiting":     # small set read here after all
         import shutil
         shutil.rmtree(server_jobs._dirs()["jobs"] / server_jobs._key(ctx.company_id, ps["id"]), ignore_errors=True)
         conn.execute("UPDATE plan_sets SET queue_state = NULL WHERE id = ?", (ps["id"],))
     if RUN_INLINE or open_conn is None:
-        return {**_run_engine(conn, ctx, ps["id"], eng)} | {"plan_set_id": ps["id"]}
+        _note(ps["id"], "reading")
+        try:
+            return {**_run_engine(conn, ctx, ps["id"], eng)} | {"plan_set_id": ps["id"]}
+        finally:
+            _note(ps["id"], None)
 
     def work():
-        with _lock, closing(open_conn()) as c2:
-            try:
-                _run_engine(c2, ctx, ps["id"], eng)
-            except EstimatorError:
-                pass                           # already recorded as failed with the reason
+        try:
+            with _lock, closing(open_conn()) as c2:
+                if c2.execute("SELECT 1 FROM plan_sets WHERE id = ?", (ps["id"],)).fetchone() is None:
+                    return                         # removed while it waited its turn
+                _note(ps["id"], "reading")
+                try:
+                    _run_engine(c2, ctx, ps["id"], eng)
+                except EstimatorError:
+                    pass                           # already recorded as failed with the reason
+        finally:
+            _note(ps["id"], None)
 
     thread = threading.Thread(target=work, name=f"plan-set-{ps['id']}", daemon=True)
     thread.start()

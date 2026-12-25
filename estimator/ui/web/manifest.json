@@ -1,0 +1,19 @@
+{
+  "id": "/estimator/",
+  "name": "AI-Prowler Estimator",
+  "short_name": "Estimator",
+  "description": "AI-Prowler Estimator: measure plans, price jobs and send quotes",
+  "start_url": "/estimator/",
+  "scope": "/estimator/",
+  "display": "standalone",
+  "background_color": "#07080f",
+  "theme_color": "#07080f",
+  "icons": [
+    {
+      "src": "/estimator/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

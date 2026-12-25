@@ -34,6 +34,10 @@ TRADE_WORDS = {
     "asphalt": ["asphalt", "blacktop", "sealcoat", "seal coat", "sealcoating", "repave", "parking lot"],
     "excavation": ["excavation", "excavate", "excavating", "grading", "regrade", "land clearing", "lot clearing",
                    "site work", "sitework", "fill dirt", "trenching", "silt fence"],
+    # 2026-12-23 (David): site drainage and utilities; a house's own drains stay plumbing's, a French drain landscaping's
+    "civil": ["civil construction", "civil work", "storm drain", "storm drains", "storm drainage", "storm sewer", "storm sewers",
+              "drainage project", "drainage improvements", "site drainage", "site utilities", "underground utilities", "sewer main",
+              "wastewater line", "wastewater main", "water main", "culvert", "culverts", "curb inlet", "curb inlets", "manhole", "manholes"],
     "steel": ["structural steel", "steel beam", "steel beams", "i-beam", "i beam", "steel column", "steel columns",
               "metal deck", "steel erection", "lally column"],
     "siding": ["siding install", "new siding", "re-side"],

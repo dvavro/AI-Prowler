@@ -296,6 +296,9 @@ Source: "week_plan.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "gui_autosave.py"; DestDir: "{app}"; Flags: ignoreversion
 ; 2026-12-03 (v10.0.0): coding tools for Claude/Muse/Grok — apply_patch, run_tests, code search, git (ai_prowler_mcp imports it)
 Source: "coding_tools.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "doc_compare.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "doc_compare_addenda.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "doc_compare_media.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "db_backup_ops.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "db_export_ops.py"; DestDir: "{app}"; Flags: ignoreversion
 ; 2026-10-24: mileage tracker (Jobs app Mileage tab) — also in release.py MANIFEST_FILES
@@ -382,6 +385,68 @@ Source: "crm\manifest.json"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\sw.js"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\icon-192.png"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "crm\icon-512.png"; DestDir: "{app}\crm"; Flags: ignoreversion
+; Lexi (Sprint 0/1 + 1.5, 2026-12-19): policy registry, contracts, session
+; service, Home card, /lexi/ PWA panel + portrait/loops. Speaking clips
+; ship after 540x960 compression; confirmation clip held (viseme retake).
+Source: "lexi\__init__.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\contracts.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\gui_card.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\media_manifest.json"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\panel.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\policy.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\policy_data.json"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\session.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\manual.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\debug_log.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\language.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\settings.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\speech.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\voice_pack.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\assistant_keys.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\voice\voice_server.py"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
+Source: "lexi\voice\lexi_ref.wav"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
+Source: "lexi\voice\lexi_hi.wav"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
+Source: "lexi\voice\lexi_hi.json"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
+; Live Lexi (2026-12-22): only the small programs that download and run it. Ditto itself
+; (code + models, several GB) is NEVER shipped; the user downloads it from the Home tab.
+Source: "lexi\face_pack.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\face\face_server.py"; DestDir: "{app}\lexi\face"; Flags: ignoreversion
+Source: "lexi\face\install_face.py"; DestDir: "{app}\lexi\face"; Flags: ignoreversion
+Source: "lexi\face\home_points.json"; DestDir: "{app}\lexi\face"; Flags: ignoreversion
+Source: "lexi\targets.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\setup_engine.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\server_limits.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\summaries.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\actions.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\navigation.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\page_help.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\answers.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\tasks.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\audit.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\gui_bridge.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\build_keyshapes_v3.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\web\icon-192.png"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\icon-512.png"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\index.html"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\manifest.json"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\portrait.png"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\sw.js"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-listening-loop.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-thinking-loop.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\widget.js"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-greeting.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-morning-briefing.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-onboarding-opener.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-done-sent.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-held-nothing-sent.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-offline-line.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\stage.js"; DestDir: "{app}\lexi\web"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-idle-loop.mp4"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-stage-base.jpg"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-viseme-sprite.jpg"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-keyshapes.jpg"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-keyshapes-v3.jpg"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
+Source: "lexi\web\media\lexi-home-pose.jpg"; DestDir: "{app}\lexi\web\media"; Flags: ignoreversion
 Source: "crm\README.md"; DestDir: "{app}\crm"; Flags: ignoreversion
 Source: "RAG_RUN.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -569,6 +634,7 @@ Source: "estimator\database\migrations.py"; DestDir: "{app}\estimator\database";
 Source: "estimator\director\__init__.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
 Source: "estimator\director\briefing.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
 Source: "estimator\director\engine.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
+Source: "estimator\director\page_guide.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
 Source: "estimator\director\jobs.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
 Source: "estimator\director\overrides.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
 Source: "estimator\director\playbooks.py"; DestDir: "{app}\estimator\director"; Flags: ignoreversion
@@ -586,6 +652,7 @@ Source: "estimator\drawing_model\geometry.py"; DestDir: "{app}\estimator\drawing
 Source: "estimator\drawing_model\revisions.py"; DestDir: "{app}\estimator\drawing_model"; Flags: ignoreversion
 Source: "estimator\drawing_model\server_jobs.py"; DestDir: "{app}\estimator\drawing_model"; Flags: ignoreversion
 Source: "estimator\drawing_model\store.py"; DestDir: "{app}\estimator\drawing_model"; Flags: ignoreversion
+Source: "estimator\drawing_model\sheet_names.py"; DestDir: "{app}\estimator\drawing_model"; Flags: ignoreversion
 Source: "estimator\drawing_model\uploads.py"; DestDir: "{app}\estimator\drawing_model"; Flags: ignoreversion
 Source: "estimator\errors.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\estimating\__init__.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -594,6 +661,9 @@ Source: "estimator\estimating\company_assemblies.py"; DestDir: "{app}\estimator\
 Source: "estimator\estimating\assembly_starters.json"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\api\assemblies_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\bid_packages_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\spec_check_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\workspace_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
+Source: "estimator\api\sheet_names_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\api\collab_api.py"; DestDir: "{app}\estimator\api"; Flags: ignoreversion
 Source: "estimator\estimating\change_orders.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\inspection_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -608,8 +678,10 @@ Source: "estimator\estimating\setup.py"; DestDir: "{app}\estimator\estimating"; 
 Source: "estimator\estimating\tax_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\tax_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\tax_guide.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\tax_check_rules.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\compliance_review.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\bid_package.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
+Source: "estimator\estimating\spec_check.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\validate.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\zip_lookup.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
 Source: "estimator\estimating\inspection_refs.py"; DestDir: "{app}\estimator\estimating"; Flags: ignoreversion
@@ -633,6 +705,9 @@ Source: "estimator\modules\construction\asphalt\tests\golden.yaml"; DestDir: "{a
 Source: "estimator\modules\construction\excavation\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\excavation"; Flags: ignoreversion
 Source: "estimator\modules\construction\excavation\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\excavation"; Flags: ignoreversion
 Source: "estimator\modules\construction\excavation\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\excavation\tests"; Flags: ignoreversion
+Source: "estimator\modules\construction\civil\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\civil"; Flags: ignoreversion
+Source: "estimator\modules\construction\civil\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\civil"; Flags: ignoreversion
+Source: "estimator\modules\construction\civil\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\civil\tests"; Flags: ignoreversion
 Source: "estimator\modules\construction\steel\manifest.yaml"; DestDir: "{app}\estimator\modules\construction\steel"; Flags: ignoreversion
 Source: "estimator\modules\construction\steel\pricing_defaults.csv"; DestDir: "{app}\estimator\modules\construction\steel"; Flags: ignoreversion
 Source: "estimator\modules\construction\steel\tests\golden.yaml"; DestDir: "{app}\estimator\modules\construction\steel\tests"; Flags: ignoreversion
@@ -774,6 +849,10 @@ Source: "estimator\plan_engine\legends.py"; DestDir: "{app}\estimator\plan_engin
 Source: "estimator\plan_engine\ocr.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\pdf_objects.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\pdf_pages.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
+Source: "estimator\plan_engine\corner.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
+Source: "estimator\plan_engine\scale_text.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
+Source: "estimator\plan_engine\pipe_notes.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
+Source: "estimator\plan_engine\structure_notes.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\schedules.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\roof.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
 Source: "estimator\plan_engine\site.py"; DestDir: "{app}\estimator\plan_engine"; Flags: ignoreversion
@@ -824,6 +903,7 @@ Source: "estimator\takeoff\audit.py"; DestDir: "{app}\estimator\takeoff"; Flags:
 Source: "estimator\takeoff\llm_demolition.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_drywall.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_fencing.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\llm_civil.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_flooring.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_framing.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\llm_hvac.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
@@ -849,6 +929,7 @@ Source: "estimator\takeoff\sheet_trades.py"; DestDir: "{app}\estimator\takeoff";
 Source: "estimator\takeoff\slab_find.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\takeoff_import.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\takeoff\takeoff_report.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
+Source: "estimator\takeoff\takeoff_checks.py"; DestDir: "{app}\estimator\takeoff"; Flags: ignoreversion
 Source: "estimator\team.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\collab.py"; DestDir: "{app}\estimator"; Flags: ignoreversion
 Source: "estimator\ui\__init__.py"; DestDir: "{app}\estimator\ui"; Flags: ignoreversion
@@ -882,7 +963,9 @@ Source: "estimator\ui\model.py"; DestDir: "{app}\estimator\ui"; Flags: ignorever
 Source: "estimator\ui\setup_flow.py"; DestDir: "{app}\estimator\ui"; Flags: ignoreversion
 Source: "estimator\ui\web\app.css"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\app.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
+Source: "estimator\ui\web\ruler.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\estimates.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
+Source: "estimator\ui\web\manifest.json"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\icon-192.png"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\icon-512.png"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\index.html"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
@@ -891,6 +974,8 @@ Source: "estimator\ui\web\quantities.js"; DestDir: "{app}\estimator\ui\web"; Fla
 Source: "estimator\ui\web\reports.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\settings.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\bid_packages.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
+Source: "estimator\ui\web\spec_check.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
+Source: "estimator\ui\web\workspace.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\tour.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\review.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion
 Source: "estimator\ui\web\verify.js"; DestDir: "{app}\estimator\ui\web"; Flags: ignoreversion

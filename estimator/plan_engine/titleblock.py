@@ -21,7 +21,7 @@ DATE_RES = (
     (re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d|\d\d)\b"), ("m", "d", "y")),
 )
 PLAN_WORDS = ("PLAN", "PLANS", "ELEVATION", "ELEVATIONS", "SECTION", "SECTIONS", "DETAIL", "DETAILS", "SCHEDULE",
-              "SCHEDULES", "NOTES", "COVER", "TITLE SHEET", "LAYOUT", "DIAGRAM", "RISER", "LEGEND", "INDEX")
+              "SCHEDULES", "PROFILE", "PROFILES", "NOTES", "COVER", "TITLE SHEET", "LAYOUT", "DIAGRAM", "RISER", "LEGEND", "INDEX")
 
 # Sheet number prefixes (US National CAD Standard) -> discipline.
 PREFIX = {"A": "architectural", "AD": "architectural", "ID": "architectural", "I": "architectural",
@@ -35,7 +35,9 @@ PREFIX = {"A": "architectural", "AD": "architectural", "ID": "architectural", "I
           "G": "general", "GI": "general", "T": "general", "CV": "general", "X": "general"}
 # Title words beat a missing or unknown prefix (checked in order).
 TITLE_DISCIPLINE = (("ROOF PLAN", "roof"), ("ROOFING", "roof"), ("SITE PLAN", "site"), ("PLOT PLAN", "site"),
-                    ("GRADING", "civil"), ("UTILITY", "civil"), ("LANDSCAPE", "landscape"), ("PLANTING", "landscape"),
+                    ("GRADING", "civil"), ("UTILITY", "civil"), ("UTILITIES", "civil"), ("STORM", "civil"), ("WASTEWATER", "civil"),
+                    ("SANITARY SEWER", "civil"), ("SEWER PLAN", "civil"), ("SEWER PROFILE", "civil"), ("WATER PLAN", "civil"),
+                    ("WATER LINE", "civil"), ("WATER PROFILE", "civil"), ("DRAINAGE", "civil"), ("PAVING", "civil"), ("EROSION", "civil"), ("LANDSCAPE", "landscape"), ("PLANTING", "landscape"),
                     ("IRRIGATION", "landscape"), ("FOUNDATION", "structural"), ("FRAMING", "structural"),
                     ("STRUCTURAL", "structural"), ("ELECTRICAL", "electrical"), ("LIGHTING", "electrical"),
                     ("POWER", "electrical"), ("PLUMBING", "plumbing"), ("SANITARY", "plumbing"),

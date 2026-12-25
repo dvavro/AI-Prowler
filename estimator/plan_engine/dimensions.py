@@ -173,9 +173,9 @@ def _current_ratio(vp: dict) -> float | None:
         return float(vp["scale_ratio"])
     note = vp.get("scale_note")
     if note:
-        from estimator.drawing_model.geometry import parse_scale
+        from estimator.drawing_model.geometry import parse_scales
         try:
-            ratio, nts = parse_scale(note)
+            ratio, _up, nts = parse_scales(note)
         except Exception:  # noqa: BLE001
             return None
         return None if nts or ratio is None else float(ratio)

@@ -138,6 +138,42 @@ def group_lines(words: list[Word]) -> list[Line]:
     return lines
 
 
+def read_one(path, page_no: int) -> Page:
+    """One page's words and lines of writing (no picture, no line work): enough to read a title block again."""
+    import logging
+
+    import pdfplumber
+
+    # A sheet whose letters are drawn as lines has no text, and pdfplumber takes a minute or more to find that out.
+    import pypdfium2 as pdfium
+    with PDFIUM_LOCK:
+        doc = pdfium.PdfDocument(str(path))
+        try:
+            if not 1 <= page_no <= len(doc):
+                raise ValueError(f"the PDF has no page {page_no}")
+            pg = doc[page_no - 1]
+            try:
+                w, h = pg.get_size()
+                tp = pg.get_textpage()
+                empty = tp.count_chars() == 0
+                tp.close()
+            finally:
+                pg.close()
+        finally:
+            doc.close()
+    if empty:
+        return Page(page_no=page_no, width=round(w / PT, 3), height=round(h / PT, 3))
+    logging.getLogger("pdfminer").setLevel(logging.ERROR)
+    with pdfplumber.open(str(path)) as plumb:
+        pp = plumb.pages[page_no - 1]
+        page = Page(page_no=page_no, width=round(float(pp.width) / PT, 3), height=round(float(pp.height) / PT, 3))
+        for w in pp.extract_words(keep_blank_chars=False, use_text_flow=False, extra_attrs=["size"]):
+            if (w.get("text") or "").strip():
+                page.words.append(Word(w["text"].strip(), w["x0"] / PT, w["top"] / PT, w["x1"] / PT, w["bottom"] / PT, float(w.get("size") or 0)))
+        page.lines = group_lines(page.words)
+        return page
+
+
 def page_segments(path, page_no: int) -> list:
     """The line work of one page (Sprint 11: Find similar and learned symbols, without reading the whole set)."""
     import logging
@@ -188,7 +224,7 @@ def read(path: Path, work_dir: Path | None, max_pages: int, render: bool = True)
                     pdf_page.close()
                 if img is not None:
                     out = Path(work_dir) / f"sheet_{i + 1:03d}.png"
-                    img.convert("RGB").save(out, "PNG", optimize=True)
+                    img.convert("RGB").save(out, "PNG")          # optimize=True: 5 times slower, same size
                     page.image_path = str(out)
                 pp = plumb.pages[i]
                 for w in pp.extract_words(keep_blank_chars=False, use_text_flow=False, extra_attrs=["size"]):

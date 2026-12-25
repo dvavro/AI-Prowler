@@ -76,6 +76,8 @@ def _watched_page(browser, site, **context_args):
     ctx = browser.new_context(**context_args)
     pg = ctx.new_page()
     pg.set_default_timeout(15000)
+    # Lexi's floating widget (2026-12-19) is served by AI-Prowler itself, which isn't running here
+    pg.route("**/lexi/**", lambda r: r.fulfill(status=200, content_type="text/javascript", body=""))
     problems = []
     pg.on("pageerror", lambda e: problems.append("page error: " + str(e)))
     # A failed request is reported with its URL (the console message alone doesn't say which file).

@@ -228,6 +228,8 @@ def _scale_ratio(row) -> float | None:
     """The viewport's scale as a number, or None when it has no usable scale."""
     if row is None or row["is_nts"]:
         return None
+    if "scale_ratio_v" in row.keys() and row["scale_ratio_v"]:
+        return None                                          # a profile: one number would measure it wrong
     try:
         ratio = float(row["scale_ratio"]) if row["scale_ratio"] not in (None, "") else None
     except (TypeError, ValueError):

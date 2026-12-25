@@ -7,6 +7,8 @@ Reports (owner, manager, staff; read only unless noted):
   POST /reports/export {estimate_id?, status?, format: csv|xlsx}   est_export: writes a file to the exports folder
        {kind: "takeoff", estimate_id, format: pdf|html|xlsx|csv, summary?, include_waiting?}   the takeoff report (F7)
   GET  /reports/takeoff/<estimate_id>/summary   the takeoff report's drafted scope summary, to edit before export
+  GET  /reports/takeoff/<estimate_id>/checks    what to check before relying on the takeoff, and what was said to be OK
+  POST /reports/takeoff/<estimate_id>/checks/ok {keys, reason?}, .../undo {key}   a person says it isn't a problem, or takes that back
   GET  /reports/files/<name>               download a file from the exports folder (only that folder, plain names only)
 Plan revisions (the overlay):
   GET  /reports/revisions?estimate_id=     saved revision reports, and revised plan sets not compared yet
@@ -24,6 +26,7 @@ from datetime import date, datetime, timezone
 from estimator.api import nav
 
 _TAKEOFF = re.compile(r"^/reports/takeoff/(\d+)$")
+_CHECKS = re.compile(r"^/reports/takeoff/(\d+)/checks(?:/(ok|undo))?$")
 _REVISION = re.compile(r"^/reports/revisions/(\d+)$")
 _FILE = re.compile(r"^/reports/files/([A-Za-z0-9_.-]{1,120})$")
 FILE_TYPES = {".csv": "text/csv; charset=utf-8",
@@ -71,6 +74,25 @@ def route(m: str, sub: str, req, ctx, conn):
         data = tr.gather(conn, ctx, int(mm.group(1)), q.get("waiting") == "1")
         return _ok(summary=tr.draft_summary(data), measurements=data["count"], totals=data["totals"])
 
+    mm = _CHECKS.match(sub)
+    if mm:
+        from estimator.estimating import service
+        from estimator.takeoff import takeoff_checks as tc
+        eid, act = int(mm.group(1)), mm.group(2)
+        if act is None and m == "GET":
+            out = tc.checks(conn, ctx, eid)
+        elif act and m == "POST":
+            b = _body(req)
+            keys = b.get("keys") if act == "ok" else [b.get("key")]
+            if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+                raise _refuse("say which check (keys)")
+            out = tc.waive(conn, ctx, eid, keys, str(b.get("reason") or "")) if act == "ok" else tc.unwaive(conn, ctx, eid, keys[0])
+        else:
+            raise _refuse(f"no such Estimator API call: {m} {sub}", 404, "not_found")
+        if not see:                                          # about the company's own prices
+            out = {**out, **tc.printed(out)}
+        return _ok(**out, can_ok=ctx.role in service.EDIT_ROLES)
+
     if sub == "/reports/export" and m == "POST":
         from estimator import exports
         b = _body(req)
@@ -85,7 +107,7 @@ def route(m: str, sub: str, req, ctx, conn):
             text = b.get("summary")
             if text is not None and not isinstance(text, str):
                 raise _refuse("summary must be text")
-            out = tr.export(conn, ctx, eid, fmt, summary=text, include_waiting=b.get("include_waiting") is True)
+            out = tr.export(conn, ctx, eid, fmt, summary=text, include_waiting=b.get("include_waiting") is True, include_checks=b.get("include_checks") is not False)
             return _ok(file=out["file"], format=out["format"], what=out["what"], summary=out["summary"],
                        note=out.get("note"), url=f"/estimator-api/reports/files/{out['file']}")
         fmt = str(b.get("format") or "csv").lower()

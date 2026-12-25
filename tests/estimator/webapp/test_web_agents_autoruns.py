@@ -31,7 +31,7 @@ def test_every_trades_auto_runs_are_listed(call, db):                           
     ctx = personal_context()
     est = service.create_estimate(db, ctx, "Auto run house")
     trades = _trades()
-    assert len(trades) == 15
+    assert len(trades) == 20
     ids = {}
     for i, t in enumerate(trades):
         status = ("done", "failed", "running")[i % 3]

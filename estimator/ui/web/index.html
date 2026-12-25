@@ -7,10 +7,14 @@
   <title>AI-Prowler Estimator</title>
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Estimator">
+  <link rel="manifest" href="/estimator/manifest.json">
   <link rel="stylesheet" href="app.css">
   <script src="app.js" defer></script>
   <script src="review.js" defer></script>
   <script src="estimates.js" defer></script>
+  <script src="spec_check.js" defer></script>
   <script src="symbol_art.js" defer></script>
   <script src="verify.js" defer></script>
   <script src="quantities.js" defer></script>
@@ -18,6 +22,8 @@
   <script src="reports.js" defer></script>
   <script src="settings.js" defer></script>
   <script src="bid_packages.js" defer></script>
+  <script src="ruler.js" defer></script>
+  <script src="workspace.js" defer></script>
   <script src="tour.js" defer></script>
 </head>
 <body>
@@ -51,5 +57,7 @@
   </div>
 
   <noscript>The Estimator needs JavaScript turned on.</noscript>
+<!-- Lexi floating widget (Sprint 1.5): one logical Lexi, shared asset -->
+<script src="/lexi/widget.js" data-lexi-app="estimator" defer></script>
 </body>
 </html>

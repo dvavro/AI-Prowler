@@ -160,6 +160,9 @@ def _registered_tool_names() -> set:
     import coding_tools
     names.update(fn.__name__ for fn in coding_tools._TOOL_FUNCS)
     assert set(coding_tools.TOOL_NAMES) == {fn.__name__ for fn in coding_tools._TOOL_FUNCS}
+    # 2026-12-23: compare_documents - doc_compare.register(mcp, ...) does the same.
+    import doc_compare
+    names.update(fn.__name__ for fn in doc_compare._TOOL_FUNCS)
     # 2026-12-10: the CRM's crm_ tools too - crm_mcp_tools.register(mcp) calls mcp.tool()(fn) for each one.
     import os
     import sys

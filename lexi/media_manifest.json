@@ -1,0 +1,2916 @@
+{
+ "schema_version": 2,
+ "generated": "2026-12-19",
+ "rule": "Pre-rendered clips + local TTS only; animation consumes zero AI credits at runtime.",
+ "ffmpeg_available_on_build_pc": false,
+ "shipping_note": "Sprint 1.6 (2026-12-19): one continuous greeting-look stage (540x960, lip centre x0.522/y0.644). Briefing/done/held/offline + listening/thinking loops re-framed to the stage (scale+translate by measured lip centre/mouth-width proxy, blurred-edge fill where the crop leaves the source frame; backgrounds of those clips still differ from the greeting background and crossfade). Greeting/onboarding already on stage, bytes unchanged. Alive idle loop derived from onboarding 21.2-24.2s ping-pong replaces static-portrait Idle in voice mode. Dynamic lines lip-sync via the browser viseme rig (lexi/web/stage.js, 15 mouth shapes extracted from greeting-look footage) timed from text and re-anchored to speechSynthesis word boundaries where available; external generated-audio viseme tracks accepted. Confirmation clip NOT shippable until viseme retake approved. Zero AI credits for animation at runtime. Canonical-pose hub 2026-12-19: David rejected slow near-still weird pose; home pose = greeting frame 204 (t=8.50s, natural smile); idle/listening/thinking rebuilt from home pose + blink + slow drift; every transition morphs through home pose (600ms eased, double-buffered, preloaded). Warp rig 2026-12-19: dynamic lip-sync warps the home pose itself (jaw/cheeks/chin/lip corners, wide feather to zero displacement at the boundary, drawn cavity/teeth through a feathered lip slit); the square sprite patch is no longer composited (sil tile MAD 28.0 / feather-ring MAD 33.8 vs home pose made its edge visible). stage.js loaded as ?v=warp1. Keyshapes v2 2026-12-19: warp v1 drawn cavity rejected by David (thin dark slit at panel size); dynamic lip-sync blends photographic keyshapes atlas lexi-keyshapes.jpg; stage.js ?v=key2.",
+ "clips": [
+  {
+   "id": "greeting",
+   "master_file": "Lexi avatar/clips/lexi-talking-avatar.mp4",
+   "state": "speaking",
+   "transcript": "Hi, I'm Lexi — I'll be your dispatcher here at AI-Prowler. What's on today?",
+   "duration_sec": 10.0,
+   "master_bytes": 11298503,
+   "master_sha256": "096f02db04f27e68ab6414990420189c4e766384d7f28ba4f90865a2d145de40",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "approved original timing (David approved)",
+   "viseme_status": "approved",
+   "shippable": true,
+   "shipped_file": "media/lexi-greeting.mp4",
+   "shipping_plan": "shipped Sprint 1.5 at 540x960: PyAV libx264 CRF26 + AAC 96k",
+   "shipped_bytes": 711515,
+   "shipped_sha256": "7f8af0f5ae395322902ac5b02dc027be26fe305d17c9febccc15b4fa75763635",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 10.005,
+   "shipped_frames": 240,
+   "master_frames": 240,
+   "framing_before": {
+    "lip_center": [
+     0.522,
+     0.644
+    ],
+    "mouth_width_proxy": 0.424,
+    "dimensions": "540x960"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.644
+    ],
+    "dimensions": "540x960"
+   }
+  },
+  {
+   "id": "morning_briefing",
+   "master_file": "Lexi avatar/clips/lexi-morning-briefing.mp4",
+   "state": "speaking",
+   "transcript": "Morning — here's what's on today. I'll walk you through the jobs, and flag anything that needs your call.",
+   "duration_sec": 10.0,
+   "master_bytes": 12984412,
+   "master_sha256": "3a97765fb4eaedb957116ff20f37a71f93b999cad87429e3f8d8563cca2a7706",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "regenerated, sync 0.77, zero lag",
+   "viseme_status": "approved by David 2026-12-18",
+   "shippable": true,
+   "shipped_file": "media/lexi-morning-briefing.mp4",
+   "shipping_plan": "Sprint 1.6 re-framed to common 540x960 stage: PyAV libx264 CRF26 + AAC 96k (loops silent, no audio track)",
+   "shipped_bytes": 885375,
+   "shipped_sha256": "fd105321fa03b9325f64a068b8795aa238fd4f633938d4e8c1e6202a6d85c0a6",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 9.92,
+   "shipped_frames": 237,
+   "master_frames": 237,
+   "framing_before": {
+    "lip_center": [
+     0.5,
+     0.544
+    ],
+    "mouth_width_proxy": 0.361,
+    "dimensions": "540x960"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.644
+    ],
+    "dimensions": "540x960"
+   },
+   "reframe": {
+    "scale": 1.1745,
+    "dx": -35,
+    "dy": 5,
+    "frames": 237
+   }
+  },
+  {
+   "id": "confirmation",
+   "master_file": "Lexi avatar/clips/lexi-confirmation-prompt.mp4",
+   "state": "needs_you",
+   "transcript": "Before I send anything, take a look at the card — that's the exact text. Send it, or hold off?",
+   "duration_sec": 10.0,
+   "master_bytes": 9612544,
+   "master_sha256": "3bc21b61e59841df7d501f8b373cb277a79c4b2ec7a55f2d55c62025ae245608",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "regenerated, sync 0.80, zero lag",
+   "viseme_status": "FAILED viseme inspection (wrong mouth shapes); retake pending",
+   "shippable": false,
+   "shipped_file": "NOT SHIPPABLE until viseme retake is approved (spec 10.4 / Sprint 0 gate)",
+   "shipping_plan": "compress to 540x960, target ~1 MB per talking clip, ~9 MB library"
+  },
+  {
+   "id": "listening_loop",
+   "master_file": "Lexi avatar/clips/lexi-listening-loop.mp4",
+   "state": "listening",
+   "transcript": "",
+   "duration_sec": 8.0,
+   "master_bytes": 1307319,
+   "master_sha256": "dd34291ab4d4b450d18c958392378688ca9cea30c48f4dc808f880efaad6829d",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "silent alive loop from canonical home pose (blink/slow drift, natural closed-lip smile)",
+   "viseme_status": "n/a (silent)",
+   "shippable": true,
+   "shipped_file": "media/lexi-listening-loop.mp4",
+   "shipping_plan": "Sprint 1.6 re-framed to common 540x960 stage: PyAV libx264 CRF26 + AAC 96k (loops silent, no audio track)",
+   "framing_before": {
+    "lip_center": [
+     0.492,
+     0.548
+    ],
+    "mouth_width_proxy": 0.396,
+    "dimensions": "720x1280"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.644
+    ],
+    "dimensions": "540x960"
+   },
+   "shipped_bytes": 264860,
+   "shipped_sha256": "73db0a5019177780e3ea9b154215418963a164ac4bc3c8a8934271f6c1395fe8",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 12.0,
+   "reframe": {
+    "scale": 1.0707,
+    "dx": -97,
+    "dy": -133,
+    "frames": 193
+   },
+   "mouth_motion": {
+    "method": "mean abs frame-diff in mouth box y588-648 x222-342 (540x960 stage), dark-frac openness proxy y600-640 x240-325",
+    "before": {
+     "mouth_motion_mean": 1.779,
+     "mouth_motion_p90": 3.591,
+     "eye_motion_mean": 2.726,
+     "dark_frac_mean": 0.0134,
+     "dark_frac_std": 0.0073,
+     "dark_frac_max": 0.0271
+    },
+    "after": {
+     "mouth_motion_mean": 0.1395,
+     "eye_motion_mean": 0.391,
+     "dark_frac_std": 0.0009
+    },
+    "fix": "2026-12-19 canonical-pose hub: slow near-still weird-pose loops rejected by David; rebuilt from natural home pose with blink + slow drift, mouth connected",
+    "threshold_mouth_motion_mean": 0.2,
+    "threshold": 0.2
+   },
+   "shipped_frames": 288,
+   "head_motion": {
+    "method": "eyes-nose template track (downscale 2x), dy/dx px on 540x960 stage; p95 quantized by 2px tracker steps (48 px/s = one step/frame)",
+    "before": {
+     "head_amp_y_px": 30.0,
+     "head_amp_x_px": 26.0,
+     "head_speed_mean_px_s": 22.9,
+     "head_speed_p95_px_s": 67.9,
+     "head_speed_max_px_s": 173.1
+    },
+    "after": {
+     "head_speed_mean_px_s": 0.6,
+     "head_speed_p95_px_s": 1.2,
+     "note": "canonical home pose whole-frame slow drift, amplitude <1px"
+    },
+    "threshold_head_speed_mean_px_s": 12,
+    "threshold_head_speed_p95_px_s": 60,
+    "fix": "near-still base + slow whole-frame drift; alive motion slow/gentle, mouth connected to face",
+    "blink_count_per_loop": 3,
+    "eye_band": [
+     383,
+     447
+    ]
+   },
+   "source": "derived: canonical home pose (greeting frame 204, t=8.50s) + real blink patch (greeting frame 238) + slow whole-frame drift; mouth is the natural home-pose smile, connected by construction"
+  },
+  {
+   "id": "onboarding_opener",
+   "master_file": "Lexi avatar/clips/lexi-onboarding-opener.mp4",
+   "state": "speaking",
+   "transcript": "Hi, I'm Lexi — I'll be your dispatcher here at AI-Prowler. In about ten minutes I'll know your business well enough to run your mornings: your jobs, your customers, your invoices. I'll ask you questions one at a time, and you just talk — there's nothing to fill out. Anything I get wrong, say 'fix that' and we'll redo it. First: what's your business called, and what do you do?",
+   "duration_sec": 25.0,
+   "master_bytes": 28179030,
+   "master_sha256": "6f80d46455f99532a58600e824fc0a79c81e4833c530cc8bbd2f077e51139132",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "transcript-verified correct words",
+   "viseme_status": "not separately inspected",
+   "shippable": true,
+   "shipped_file": "media/lexi-onboarding-opener.mp4",
+   "shipping_plan": "shipped Sprint 1.5 at 540x960: PyAV libx264 CRF26 + AAC 96k",
+   "shipped_bytes": 2038427,
+   "shipped_sha256": "5a0482aba6d976d25308faada34e1931a7f0a757e1151ea24acdf2c8183724bd",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 24.802,
+   "shipped_frames": 593,
+   "master_frames": 593,
+   "framing_before": {
+    "lip_center": [
+     0.522,
+     0.656
+    ],
+    "mouth_width_proxy": 0.428,
+    "dimensions": "540x960"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.656
+    ],
+    "dimensions": "540x960"
+   }
+  },
+  {
+   "id": "done",
+   "master_file": "Lexi avatar/clips/lexi-done-sent.mp4",
+   "state": "speaking",
+   "transcript": "Done — that's sent. Anything else?",
+   "duration_sec": 8.0,
+   "master_bytes": 7672248,
+   "master_sha256": "12e3cb6e9413179ebfa09f5842178b27bb8654a65e6a6d0417ba8744d2593fca",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "transcript-verified correct words",
+   "viseme_status": "not separately inspected",
+   "shippable": true,
+   "shipped_file": "media/lexi-done-sent.mp4",
+   "shipping_plan": "Sprint 1.6 re-framed to common 540x960 stage: PyAV libx264 CRF26 + AAC 96k (loops silent, no audio track)",
+   "shipped_bytes": 514388,
+   "shipped_sha256": "2e2ec2208e2feb58f5b165034cb64aac1f05bae88501048d72a12505666a2115",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 7.81,
+   "shipped_frames": 185,
+   "master_frames": 185,
+   "framing_before": {
+    "lip_center": [
+     0.478,
+     0.631
+    ],
+    "mouth_width_proxy": 0.333,
+    "dimensions": "540x960"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.656
+    ],
+    "dimensions": "540x960"
+   },
+   "reframe": {
+    "scale": 1.2733,
+    "dx": -47,
+    "dy": -153,
+    "frames": 185
+   }
+  },
+  {
+   "id": "held",
+   "master_file": "Lexi avatar/clips/lexi-held-nothing-sent.mp4",
+   "state": "speaking",
+   "transcript": "Held. Nothing sent. It's right here whenever you're ready.",
+   "duration_sec": 10.0,
+   "master_bytes": 10968749,
+   "master_sha256": "5bbb647da119020e41a9f200efd7088b4ae5219208d74acb5305d0484655e3c2",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "already in sync",
+   "viseme_status": "not separately inspected",
+   "shippable": true,
+   "shipped_file": "media/lexi-held-nothing-sent.mp4",
+   "shipping_plan": "Sprint 1.6 re-framed to common 540x960 stage: PyAV libx264 CRF26 + AAC 96k (loops silent, no audio track)",
+   "shipped_bytes": 753308,
+   "shipped_sha256": "7bb4b7fdb82bcfd135eaba03fcbe5e698c71b6f2e4da83b1319ac09911b7bf0f",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 10.01,
+   "shipped_frames": 240,
+   "master_frames": 240,
+   "framing_before": {
+    "lip_center": [
+     0.456,
+     0.625
+    ],
+    "mouth_width_proxy": 0.393,
+    "dimensions": "540x960"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.656
+    ],
+    "dimensions": "540x960"
+   },
+   "reframe": {
+    "scale": 1.0789,
+    "dx": 16,
+    "dy": -29,
+    "frames": 240
+   }
+  },
+  {
+   "id": "thinking_loop",
+   "master_file": "Lexi avatar/clips/lexi-thinking-loop.mp4",
+   "state": "thinking",
+   "transcript": "",
+   "duration_sec": 8.0,
+   "master_bytes": 2651725,
+   "master_sha256": "6cf1eb49d20e77d3de93c0c45fca328d5c85830c574f977b03a9122861ec7674",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "silent alive loop from canonical home pose (blink/slow drift, natural closed-lip smile)",
+   "viseme_status": "n/a (silent)",
+   "shippable": true,
+   "shipped_file": "media/lexi-thinking-loop.mp4",
+   "shipping_plan": "Sprint 1.6 re-framed to common 540x960 stage: PyAV libx264 CRF26 + AAC 96k (loops silent, no audio track)",
+   "framing_before": {
+    "lip_center": [
+     0.525,
+     0.628
+    ],
+    "mouth_width_proxy": 0.374,
+    "dimensions": "720x1280"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.637
+    ],
+    "dimensions": "540x960"
+   },
+   "shipped_bytes": 293138,
+   "shipped_sha256": "14624826405dcdeb77f892c49ae47625798a4c0553ac1399da571baa1b703588",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 12.0,
+   "reframe": {
+    "scale": 1.1337,
+    "dx": -147,
+    "dy": -293,
+    "frames": 193
+   },
+   "mouth_motion": {
+    "method": "mean abs frame-diff in mouth box y588-648 x222-342 (540x960 stage), dark-frac openness proxy y600-640 x240-325",
+    "before": {
+     "mouth_motion_mean": 2.938,
+     "mouth_motion_p90": 7.378,
+     "eye_motion_mean": 3.598,
+     "dark_frac_mean": 0.0447,
+     "dark_frac_std": 0.0411,
+     "dark_frac_max": 0.0979
+    },
+    "after": {
+     "mouth_motion_mean": 0.1067,
+     "eye_motion_mean": 0.3736,
+     "dark_frac_std": 0.0009
+    },
+    "fix": "2026-12-19 canonical-pose hub: slow near-still weird-pose loops rejected by David; rebuilt from natural home pose with blink + slow drift, mouth connected",
+    "threshold_mouth_motion_mean": 0.2,
+    "threshold": 0.2
+   },
+   "shipped_frames": 288,
+   "head_motion": {
+    "method": "eyes-nose template track (downscale 2x), dy/dx px on 540x960 stage; p95 quantized by 2px tracker steps (48 px/s = one step/frame)",
+    "before": {
+     "head_amp_y_px": 90.0,
+     "head_amp_x_px": 42.0,
+     "head_speed_mean_px_s": 43.3,
+     "head_speed_p95_px_s": 107.3,
+     "head_speed_max_px_s": 244.8
+    },
+    "after": {
+     "head_speed_mean_px_s": 0.6,
+     "head_speed_p95_px_s": 1.2,
+     "note": "canonical home pose whole-frame slow drift, amplitude <1px"
+    },
+    "threshold_head_speed_mean_px_s": 12,
+    "threshold_head_speed_p95_px_s": 60,
+    "fix": "near-still base + slow whole-frame drift; alive motion slow/gentle, mouth connected to face",
+    "blink_count_per_loop": 4,
+    "eye_band": [
+     374,
+     438
+    ]
+   },
+   "source": "derived: canonical home pose (greeting frame 204, t=8.50s) + real blink patch (greeting frame 238) + slow whole-frame drift; mouth is the natural home-pose smile, connected by construction"
+  },
+  {
+   "id": "offline",
+   "master_file": "Lexi avatar/clips/lexi-offline-line.mp4",
+   "state": "offline",
+   "transcript": "I can't reach that right now — but here's what I can do while we wait.",
+   "duration_sec": 8.0,
+   "master_bytes": 7827865,
+   "master_sha256": "a6cbfde4591655bdd0016d9061c0773f9a9a43ca72c6c60387a6fbc56da4cf7d",
+   "dimensions": "720x1280",
+   "codec": "H.264 + AAC",
+   "transcript_verified": true,
+   "sync_status": "take 2, sync 0.84, transcript-verified",
+   "viseme_status": "not separately inspected",
+   "shippable": true,
+   "shipped_file": "media/lexi-offline-line.mp4",
+   "shipping_plan": "Sprint 1.6 re-framed to common 540x960 stage: PyAV libx264 CRF26 + AAC 96k (loops silent, no audio track)",
+   "shipped_bytes": 593432,
+   "shipped_sha256": "66d39b4a1e64c8b98750ac48b92facd3c7fb9d92a11bd9044df97d2e9f6c83e7",
+   "shipped_dimensions": "540x960",
+   "shipped_duration_sec": 7.81,
+   "shipped_frames": 185,
+   "master_frames": 185,
+   "framing_before": {
+    "lip_center": [
+     0.433,
+     0.644
+    ],
+    "mouth_width_proxy": 0.369,
+    "dimensions": "540x960"
+   },
+   "framing_after": {
+    "lip_center": [
+     0.544,
+     0.644
+    ],
+    "dimensions": "540x960"
+   },
+   "reframe": {
+    "scale": 1.1491,
+    "dx": 13,
+    "dy": -92,
+    "frames": 185
+   }
+  },
+  {
+   "id": "idle_loop",
+   "state": "idle",
+   "shippable": true,
+   "shipped_file": "media/lexi-idle-loop.mp4",
+   "shipped_dimensions": "540x960",
+   "shipped_bytes": 1308912,
+   "shipped_sha256": "5c4fe75d944d6cbb472757f9ee4571f7eacd9485d0c3fc96858e75be96289fff",
+   "shipped_duration_sec": 20.0,
+   "shipped_frames": 500,
+   "source": "drawn from the canonical home pose by Ditto (Apache-2.0) with a planned, silent motion (David 2026-12-22: more head movement and blinks): head turns up to 5 degrees, one nod, 9 blinks, eyes stay on the viewer, mouth stays the closed home-pose smile; loops at the home pose",
+   "framing_after": {
+    "lip_center": [
+     0.522,
+     0.644
+    ],
+    "dimensions": "540x960"
+   },
+   "transcript": "",
+   "sync_status": "silent alive loop from canonical home pose (head turns, blinks, closed-lip smile)",
+   "codec": "H.264 (silent)",
+   "transcript_verified": true,
+   "viseme_status": "n/a (silent)",
+   "shipping_plan": "lexi_eval/idle_make.py at 540x960, 25 fps, libx264 CRF16, bt709",
+   "mouth_motion": {
+    "method": "mean abs frame-diff in mouth box y588-648 x222-342 (540x960 stage), dark-frac openness proxy y600-640 x240-325",
+    "before": {
+     "mouth_motion_mean": 5.274,
+     "mouth_motion_p90": 12.019,
+     "eye_motion_mean": 3.635,
+     "dark_frac_mean": 0.0565,
+     "dark_frac_std": 0.0329,
+     "dark_frac_max": 0.1688
+    },
+    "after": {
+     "mouth_motion_mean": 0.57,
+     "eye_motion_mean": 0.956,
+     "dark_frac_std": 0.0005,
+     "mouth_open_median": 0.053,
+     "mouth_open_max": 0.099,
+     "blinks_per_loop": 9,
+     "note": "her head turns, so mouth-box pixels change; mouth_open = lip gap / eye distance"
+    },
+    "fix": "2026-12-19 canonical-pose hub: slow near-still weird-pose loops rejected by David; rebuilt from natural home pose with blink + slow drift, mouth connected; 2026-12-22 redrawn with head turns and blinks, mouth closed",
+    "threshold_mouth_motion_mean": 0.2,
+    "threshold": 0.2
+   },
+   "head_motion": {
+    "method": "eyes-nose template track (downscale 2x), dy/dx px on 540x960 stage; p95 quantized by 2px tracker steps (48 px/s = one step/frame)",
+    "before": {
+     "head_amp_y_px": 24.0,
+     "head_amp_x_px": 38.0,
+     "head_speed_mean_px_s": 49.1,
+     "head_speed_p95_px_s": 214.7,
+     "head_speed_max_px_s": 336.0
+    },
+    "after": {
+     "head_speed_mean_px_s": 6.7,
+     "head_speed_p95_px_s": 20.4,
+     "nose_travel_px": [
+      29.2,
+      18.6
+     ],
+     "note": "face-point track of the nose, smoothed over 9 frames"
+    },
+    "threshold_head_speed_mean_px_s": 12,
+    "threshold_head_speed_p95_px_s": 60,
+    "fix": "2026-12-22: real head turns and a nod (David asked for more movement)",
+    "blink_count_per_loop": 9,
+    "eye_band": [
+     477,
+     541
+    ]
+   },
+   "master_file": "lexi/web/media/lexi-home-pose.jpg",
+   "master_bytes": 97666,
+   "master_sha256": "d391d003a21ed72cbd00c7b176cfd031fb23281fe20976f179cbce07789b32ad",
+   "dimensions": "540x960"
+  }
+ ],
+ "encoder": "PyAV 18.1.1 (libx264 CRF26 preset medium + AAC 96k canned clips; loops/idle silent), 540x960, 24fps",
+ "shipped_speaking_clips_total_bytes": 5496445,
+ "shipped_library_total_bytes": 8400473,
+ "stage": {
+  "width": 540,
+  "height": 960,
+  "lip_center": [
+   0.522,
+   0.644
+  ],
+  "mouth_width_proxy_target": 0.424,
+  "tolerance_pct": 3,
+  "measurement": "lip-redness block peak, motion/stage-centre prior, median of 28 sampled frames; mouth-width proxy = redness band width at lip row (expression/background sensitive, used for scale only)",
+  "background_note": "greeting/onboarding/idle/base/sprite share the greeting background; briefing/done/held/offline/listening/thinking backgrounds differ in the source footage and crossfade on the common stage",
+  "canonical_home_pose": {
+   "file": "media/lexi-home-pose.jpg",
+   "source_clip": "lexi-greeting.mp4",
+   "source_frame": 204,
+   "source_time_sec": 8.5,
+   "selection": "natural gentle closed-lip smile, eyes open, head centred; scored on mouth darkness/smile width/eye openness/sharpness/symmetry, NOT most-closed frame",
+   "metrics": {
+    "mouth_dark": 0.4650000035762787,
+    "smile_width": 164,
+    "eye_dark": 0.186
+   },
+   "bytes": 97666,
+   "sha256": "d391d003a21ed72cbd00c7b176cfd031fb23281fe20976f179cbce07789b32ad",
+   "blink_source_frame": 238,
+   "blink_source_time_sec": 9.917,
+   "transition": {
+    "hub": "every scene change morphs current -> home pose -> next scene",
+    "duration_ms": 600,
+    "easing": "cubic-bezier(.4,0,.2,1)",
+    "scale_align": "1.015 -> 1",
+    "hard_switch_mad": 9.585,
+    "morph_max_step_mad": 1.448,
+    "morph_mean_step_mad": 0.77,
+    "no_blank": "home layer always present; branch media preloaded; latest request wins"
+   }
+  }
+ },
+ "rig_assets": {
+  "stage_js": {
+   "file": "web/stage.js",
+   "bytes": 96081,
+   "sha256": "d19fc90f8033150b8f3174089d6cb4971055d3afa9cf97048c67af343b5ed973"
+  },
+  "base_image": {
+   "file": "media/lexi-stage-base.jpg",
+   "dimensions": "540x960",
+   "bytes": 97666,
+   "sha256": "d391d003a21ed72cbd00c7b176cfd031fb23281fe20976f179cbce07789b32ad",
+   "source": {
+    "clip": "lexi-onboarding-opener.mp4",
+    "t": 21.75,
+    "metrics": {
+     "dark": 0.0024,
+     "teeth": 0.0606,
+     "width": 0.3611,
+     "red": 171.6
+    },
+    "bytes": 82136
+   }
+  },
+  "viseme_sprite": {
+   "file": "media/lexi-viseme-sprite.jpg",
+   "dimensions": "1100x420",
+   "tile": "220x140",
+   "mouth_box_stage_px": [
+    171,
+    548,
+    391,
+    688
+   ],
+   "order": [
+    "sil",
+    "PP",
+    "FF",
+    "TH",
+    "DD",
+    "kk",
+    "CH",
+    "SS",
+    "nn",
+    "RR",
+    "aa",
+    "E",
+    "I",
+    "O",
+    "U"
+   ],
+   "bytes": 102018,
+   "sha256": "c87190b9538aa11005d9713196615092ffc78b570be5bae59b3493bf50880453",
+   "shapes": {
+    "sil": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 21.75,
+     "metrics": {
+      "dark": 0.0024,
+      "teeth": 0.0606,
+      "width": 0.3611,
+      "red": 171.6
+     },
+     "tile": [
+      0,
+      0
+     ]
+    },
+    "PP": {
+     "clip": "lexi-greeting.mp4",
+     "t": 4.458,
+     "metrics": {
+      "dark": 0.0131,
+      "teeth": 0.0455,
+      "width": 0.3278,
+      "red": 184.8
+     },
+     "tile": [
+      1,
+      0
+     ]
+    },
+    "FF": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 17.458,
+     "metrics": {
+      "dark": 0.0275,
+      "teeth": 0.1825,
+      "width": 0.35,
+      "red": 139.1
+     },
+     "tile": [
+      2,
+      0
+     ]
+    },
+    "TH": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 16.708,
+     "metrics": {
+      "dark": 0.0389,
+      "teeth": 0.1707,
+      "width": 0.4981,
+      "red": 143.2
+     },
+     "tile": [
+      3,
+      0
+     ]
+    },
+    "DD": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 16.167,
+     "metrics": {
+      "dark": 0.0462,
+      "teeth": 0.1545,
+      "width": 0.3278,
+      "red": 147.8
+     },
+     "tile": [
+      4,
+      0
+     ]
+    },
+    "kk": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 12.583,
+     "metrics": {
+      "dark": 0.0616,
+      "teeth": 0.0621,
+      "width": 0.3389,
+      "red": 147.1
+     },
+     "tile": [
+      0,
+      1
+     ]
+    },
+    "CH": {
+     "clip": "lexi-greeting.mp4",
+     "t": 6.833,
+     "metrics": {
+      "dark": 0.0455,
+      "teeth": 0.0229,
+      "width": 0.3204,
+      "red": 162.0
+     },
+     "tile": [
+      1,
+      1
+     ]
+    },
+    "SS": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 6.208,
+     "metrics": {
+      "dark": 0.0232,
+      "teeth": 0.1306,
+      "width": 0.3519,
+      "red": 137.9
+     },
+     "tile": [
+      2,
+      1
+     ]
+    },
+    "nn": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 21.708,
+     "metrics": {
+      "dark": 0.0025,
+      "teeth": 0.0587,
+      "width": 0.3611,
+      "red": 172.8
+     },
+     "tile": [
+      3,
+      1
+     ]
+    },
+    "RR": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 2.083,
+     "metrics": {
+      "dark": 0.05,
+      "teeth": 0.1359,
+      "width": 0.3093,
+      "red": 157.4
+     },
+     "tile": [
+      4,
+      1
+     ]
+    },
+    "aa": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 13.792,
+     "metrics": {
+      "dark": 0.1019,
+      "teeth": 0.0217,
+      "width": 0.4722,
+      "red": 134.4
+     },
+     "tile": [
+      0,
+      2
+     ]
+    },
+    "E": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 10.083,
+     "metrics": {
+      "dark": 0.0169,
+      "teeth": 0.1912,
+      "width": 0.4944,
+      "red": 141.4
+     },
+     "tile": [
+      1,
+      2
+     ]
+    },
+    "I": {
+     "clip": "lexi-greeting.mp4",
+     "t": 7.25,
+     "metrics": {
+      "dark": 0.0331,
+      "teeth": 0.1652,
+      "width": 0.5093,
+      "red": 140.4
+     },
+     "tile": [
+      2,
+      2
+     ]
+    },
+    "O": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 10.958,
+     "metrics": {
+      "dark": 0.1071,
+      "teeth": 0.0442,
+      "width": 0.3204,
+      "red": 157.8
+     },
+     "tile": [
+      3,
+      2
+     ]
+    },
+    "U": {
+     "clip": "lexi-onboarding-opener.mp4",
+     "t": 1.458,
+     "metrics": {
+      "dark": 0.0897,
+      "teeth": 0.1223,
+      "width": 0.2981,
+      "red": 159.8
+     },
+     "tile": [
+      4,
+      2
+     ]
+    }
+   },
+   "selection": "exemplars selected from greeting/onboarding frames by measured mouth metrics (dark openness, teeth, width); not phoneme-aligned ground truth - David visual check is the acceptance gate"
+  },
+  "keyshapes": {
+   "file": "media/lexi-keyshapes.jpg",
+   "dimensions": "1800x1014",
+   "tile": "360x338 rig region x102 y470",
+   "order": [
+    "sil",
+    "PP",
+    "FF",
+    "TH",
+    "DD",
+    "kk",
+    "CH",
+    "SS",
+    "nn",
+    "RR",
+    "aa",
+    "E",
+    "I",
+    "O",
+    "U"
+   ],
+   "bytes": 401198,
+   "sha256": "577904a4316d4548d1c15daaa38956a0024f05d084728ced006751e605e1b2ea",
+   "method": "photographic lower-face keyshapes from greeting/onboarding exemplars (same source times as viseme sprite), upper-face template + lip-centroid aligned to home pose, ring colour-matched; runtime inverse-distance top-3 blend under wide elliptical feather; sil = home pose itself",
+   "rejected": "warp v1 drawn cavity: David deployed 2026-12-19, thin dark horizontal slit at panel size, worse than sprite",
+   "alignment_report": {
+    "sil": {
+     "dx": 0,
+     "dy": 0,
+     "align_mad": 0.0,
+     "ring_mad": 0.0,
+     "gains": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "offs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "lip": [
+      281.7,
+      621.4
+     ],
+     "lip_shift": [
+      0,
+      0
+     ],
+     "lip_after": [
+      281.7,
+      621.4
+     ],
+     "dark": 0.0221,
+     "teeth": 0.1142
+    },
+    "PP": {
+     "dx": -11,
+     "dy": 4,
+     "align_mad": 20.39,
+     "ring_mad": 28.21,
+     "gains": [
+      0.973,
+      0.993,
+      1.001
+     ],
+     "offs": [
+      3.2,
+      0.7,
+      2.9
+     ],
+     "lip": [
+      284.8,
+      622.1
+     ],
+     "lip_shift": [
+      -3,
+      -1
+     ],
+     "lip_after": [
+      284.2,
+      622.1
+     ],
+     "dark": 0.0718,
+     "teeth": 0.0644
+    },
+    "FF": {
+     "dx": -6,
+     "dy": 4,
+     "align_mad": 15.49,
+     "ring_mad": 21.71,
+     "gains": [
+      1.025,
+      1.054,
+      1.054
+     ],
+     "offs": [
+      -1.8,
+      -5.6,
+      -3.6
+     ],
+     "lip": [
+      283.0,
+      621.7
+     ],
+     "lip_shift": [
+      -1,
+      0
+     ],
+     "lip_after": [
+      282.8,
+      621.7
+     ],
+     "dark": 0.0258,
+     "teeth": 0.2793
+    },
+    "TH": {
+     "dx": -9,
+     "dy": 6,
+     "align_mad": 17.07,
+     "ring_mad": 25.39,
+     "gains": [
+      1.008,
+      1.028,
+      1.023
+     ],
+     "offs": [
+      -1.3,
+      -4.9,
+      -2.6
+     ],
+     "lip": [
+      283.5,
+      622.0
+     ],
+     "lip_shift": [
+      -2,
+      -1
+     ],
+     "lip_after": [
+      283.2,
+      622.0
+     ],
+     "dark": 0.0462,
+     "teeth": 0.2027
+    },
+    "DD": {
+     "dx": -8,
+     "dy": 6,
+     "align_mad": 16.13,
+     "ring_mad": 23.4,
+     "gains": [
+      1.006,
+      1.021,
+      1.021
+     ],
+     "offs": [
+      -0.9,
+      -4.2,
+      -3.4
+     ],
+     "lip": [
+      283.7,
+      622.0
+     ],
+     "lip_shift": [
+      -2,
+      -1
+     ],
+     "lip_after": [
+      283.3,
+      622.0
+     ],
+     "dark": 0.0687,
+     "teeth": 0.1854
+    },
+    "kk": {
+     "dx": -6,
+     "dy": 13,
+     "align_mad": 20.28,
+     "ring_mad": 26.08,
+     "gains": [
+      0.986,
+      1.016,
+      1.044
+     ],
+     "offs": [
+      9.0,
+      2.4,
+      0.2
+     ],
+     "lip": [
+      284.5,
+      622.1
+     ],
+     "lip_shift": [
+      -3,
+      -1
+     ],
+     "lip_after": [
+      283.9,
+      622.1
+     ],
+     "dark": 0.0926,
+     "teeth": 0.1129
+    },
+    "CH": {
+     "dx": -20,
+     "dy": -5,
+     "align_mad": 17.01,
+     "ring_mad": 24.04,
+     "gains": [
+      1.031,
+      1.055,
+      1.063
+     ],
+     "offs": [
+      -4.8,
+      -4.6,
+      -1.0
+     ],
+     "lip": [
+      284.2,
+      621.9
+     ],
+     "lip_shift": [
+      -3,
+      0
+     ],
+     "lip_after": [
+      283.8,
+      621.8
+     ],
+     "dark": 0.0464,
+     "teeth": 0.1579
+    },
+    "SS": {
+     "dx": -12,
+     "dy": 8,
+     "align_mad": 17.36,
+     "ring_mad": 27.85,
+     "gains": [
+      1.006,
+      1.043,
+      1.058
+     ],
+     "offs": [
+      1.0,
+      -4.5,
+      -2.7
+     ],
+     "lip": [
+      283.6,
+      622.0
+     ],
+     "lip_shift": [
+      -2,
+      -1
+     ],
+     "lip_after": [
+      283.2,
+      622.0
+     ],
+     "dark": 0.049,
+     "teeth": 0.1915
+    },
+    "nn": {
+     "dx": -10,
+     "dy": 25,
+     "align_mad": 18.48,
+     "ring_mad": 25.45,
+     "gains": [
+      0.976,
+      1.033,
+      1.077
+     ],
+     "offs": [
+      10.6,
+      0.8,
+      -1.8
+     ],
+     "lip": [
+      284.6,
+      621.2
+     ],
+     "lip_shift": [
+      -3,
+      0
+     ],
+     "lip_after": [
+      283.9,
+      621.2
+     ],
+     "dark": 0.0298,
+     "teeth": 0.1961
+    },
+    "RR": {
+     "dx": -15,
+     "dy": 6,
+     "align_mad": 20.71,
+     "ring_mad": 28.39,
+     "gains": [
+      0.984,
+      1.014,
+      1.024
+     ],
+     "offs": [
+      0.5,
+      -4.5,
+      -2.6
+     ],
+     "lip": [
+      284.8,
+      622.4
+     ],
+     "lip_shift": [
+      -3,
+      -1
+     ],
+     "lip_after": [
+      284.4,
+      622.4
+     ],
+     "dark": 0.089,
+     "teeth": 0.1039
+    },
+    "aa": {
+     "dx": -19,
+     "dy": 10,
+     "align_mad": 23.57,
+     "ring_mad": 33.0,
+     "gains": [
+      1.023,
+      1.057,
+      1.061
+     ],
+     "offs": [
+      -0.4,
+      -4.8,
+      -1.9
+     ],
+     "lip": [
+      285.1,
+      622.6
+     ],
+     "lip_shift": [
+      -3,
+      -1
+     ],
+     "lip_after": [
+      284.6,
+      622.6
+     ],
+     "dark": 0.2045,
+     "teeth": 0.044
+    },
+    "E": {
+     "dx": -18,
+     "dy": 9,
+     "align_mad": 21.64,
+     "ring_mad": 29.3,
+     "gains": [
+      1.019,
+      1.03,
+      1.037
+     ],
+     "offs": [
+      -0.8,
+      -2.1,
+      -1.4
+     ],
+     "lip": [
+      283.8,
+      621.9
+     ],
+     "lip_shift": [
+      -2,
+      0
+     ],
+     "lip_after": [
+      283.6,
+      621.9
+     ],
+     "dark": 0.0362,
+     "teeth": 0.1359
+    },
+    "I": {
+     "dx": -9,
+     "dy": 3,
+     "align_mad": 14.0,
+     "ring_mad": 22.46,
+     "gains": [
+      0.979,
+      1.01,
+      1.031
+     ],
+     "offs": [
+      5.1,
+      1.0,
+      1.0
+     ],
+     "lip": [
+      283.6,
+      621.3
+     ],
+     "lip_shift": [
+      -2,
+      0
+     ],
+     "lip_after": [
+      283.1,
+      621.3
+     ],
+     "dark": 0.0421,
+     "teeth": 0.2404
+    },
+    "O": {
+     "dx": -23,
+     "dy": 7,
+     "align_mad": 23.73,
+     "ring_mad": 32.68,
+     "gains": [
+      1.007,
+      1.025,
+      1.024
+     ],
+     "offs": [
+      -2.1,
+      -4.6,
+      -1.6
+     ],
+     "lip": [
+      285.0,
+      622.9
+     ],
+     "lip_shift": [
+      -3,
+      -1
+     ],
+     "lip_after": [
+      284.7,
+      622.9
+     ],
+     "dark": 0.1969,
+     "teeth": 0.0583
+    },
+    "U": {
+     "dx": -25,
+     "dy": 5,
+     "align_mad": 25.52,
+     "ring_mad": 33.76,
+     "gains": [
+      1.011,
+      1.047,
+      1.043
+     ],
+     "offs": [
+      -3.7,
+      -6.9,
+      0.3
+     ],
+     "lip": [
+      284.9,
+      622.6
+     ],
+     "lip_shift": [
+      -3,
+      -1
+     ],
+     "lip_after": [
+      284.7,
+      622.6
+     ],
+     "dark": 0.1878,
+     "teeth": 0.0615
+    }
+   }
+  },
+  "keyshapes_v3": {
+   "file": "media/lexi-keyshapes-v3.jpg",
+   "dimensions": "1800x1014",
+   "tile": "360x338 rig region x102 y470",
+   "order": [
+    "sil",
+    "PP",
+    "FF",
+    "TH",
+    "DD",
+    "kk",
+    "CH",
+    "SS",
+    "nn",
+    "RR",
+    "aa",
+    "E",
+    "I",
+    "O",
+    "U"
+   ],
+   "bytes": 338570,
+   "sha256": "200d7739d7e65710c7cefd364ad19b0aa4e138ed1f261cbf4654f60f7790ecf2",
+   "method": "v3 stabilized Tier-1 2026-12-19: TPS warp of the v2 atlas anchoring nose (full), jaw dx (full)/dy (0.4), chin dy (0.35) to canonical home geometry; ring colour re-matched; runtime mouth-only superellipse mask excluding nose/chin/jaw + 35ms weight low-pass + amplitude caps (stage.js ?v=key3). Builder: lexi/build_keyshapes_v3.py; proof/metrics in work root lexi_lipsync_v3_*",
+   "landmarks_v2": {
+    "nose_tip": {
+     "home": [
+      282,
+      552
+     ],
+     "dx_range": [
+      -7.0,
+      10.0
+     ],
+     "dx_sd": 4.46,
+     "dy_range": [
+      -19.0,
+      10.0
+     ],
+     "dy_sd": 7.25,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       5.0,
+       -5.0,
+       0.94
+      ],
+      "FF": [
+       -6.0,
+       -3.0,
+       0.97
+      ],
+      "TH": [
+       1.0,
+       -5.0,
+       0.95
+      ],
+      "DD": [
+       -1.0,
+       -5.0,
+       0.96
+      ],
+      "kk": [
+       1.0,
+       10.0,
+       0.94
+      ],
+      "CH": [
+       -7.0,
+       -5.0,
+       0.96
+      ],
+      "SS": [
+       0.0,
+       -1.0,
+       0.96
+      ],
+      "nn": [
+       -2.0,
+       9.0,
+       0.96
+      ],
+      "RR": [
+       3.0,
+       -8.0,
+       0.93
+      ],
+      "aa": [
+       4.0,
+       -7.0,
+       0.91
+      ],
+      "E": [
+       4.0,
+       6.0,
+       0.93
+      ],
+      "I": [
+       -3.0,
+       -1.0,
+       0.97
+      ],
+      "O": [
+       10.0,
+       -11.0,
+       0.92
+      ],
+      "U": [
+       7.0,
+       -19.0,
+       0.89
+      ]
+     }
+    },
+    "nose_base": {
+     "home": [
+      282,
+      562
+     ],
+     "dx_range": [
+      -6.0,
+      10.0
+     ],
+     "dx_sd": 4.59,
+     "dy_range": [
+      -19.0,
+      9.0
+     ],
+     "dy_sd": 7.17,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       6.0,
+       -5.0,
+       0.92
+      ],
+      "FF": [
+       -6.0,
+       -3.0,
+       0.95
+      ],
+      "TH": [
+       1.0,
+       -5.0,
+       0.93
+      ],
+      "DD": [
+       -1.0,
+       -5.0,
+       0.95
+      ],
+      "kk": [
+       1.0,
+       9.0,
+       0.91
+      ],
+      "CH": [
+       -6.0,
+       -5.0,
+       0.95
+      ],
+      "SS": [
+       0.0,
+       -1.0,
+       0.95
+      ],
+      "nn": [
+       -2.0,
+       9.0,
+       0.94
+      ],
+      "RR": [
+       4.0,
+       -9.0,
+       0.9
+      ],
+      "aa": [
+       5.0,
+       -7.0,
+       0.88
+      ],
+      "E": [
+       4.0,
+       6.0,
+       0.9
+      ],
+      "I": [
+       -3.0,
+       -2.0,
+       0.96
+      ],
+      "O": [
+       10.0,
+       -11.0,
+       0.89
+      ],
+      "U": [
+       8.0,
+       -19.0,
+       0.85
+      ]
+     }
+    },
+    "chin": {
+     "home": [
+      282,
+      672
+     ],
+     "dx_range": [
+      0.0,
+      1.0
+     ],
+     "dx_sd": 0.25,
+     "dy_range": [
+      0.0,
+      15.0
+     ],
+     "dy_sd": 4.2,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       1.0,
+       2.0,
+       0.38
+      ],
+      "FF": [
+       1.0,
+       6.0,
+       0.75
+      ],
+      "TH": [
+       1.0,
+       5.0,
+       0.61
+      ],
+      "DD": [
+       1.0,
+       12.0,
+       0.69
+      ],
+      "kk": [
+       1.0,
+       15.0,
+       0.47
+      ],
+      "CH": [
+       1.0,
+       10.0,
+       0.74
+      ],
+      "SS": [
+       1.0,
+       2.0,
+       0.54
+      ],
+      "nn": [
+       1.0,
+       7.0,
+       0.73
+      ],
+      "RR": [
+       1.0,
+       6.0,
+       0.43
+      ],
+      "aa": [
+       1.0,
+       11.0,
+       0.26
+      ],
+      "E": [
+       1.0,
+       11.0,
+       0.48
+      ],
+      "I": [
+       1.0,
+       7.0,
+       0.8
+      ],
+      "O": [
+       1.0,
+       9.0,
+       0.28
+      ],
+      "U": [
+       1.0,
+       2.0,
+       0.31
+      ]
+     }
+    },
+    "jawL": {
+     "home": [
+      212,
+      642
+     ],
+     "dx_range": [
+      0.0,
+      15.0
+     ],
+     "dx_sd": 3.74,
+     "dy_range": [
+      -11.0,
+      11.0
+     ],
+     "dy_sd": 6.81,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       15.0,
+       2.0,
+       0.92
+      ],
+      "FF": [
+       15.0,
+       11.0,
+       0.82
+      ],
+      "TH": [
+       15.0,
+       6.0,
+       0.85
+      ],
+      "DD": [
+       15.0,
+       9.0,
+       0.89
+      ],
+      "kk": [
+       15.0,
+       11.0,
+       0.83
+      ],
+      "CH": [
+       15.0,
+       8.0,
+       0.81
+      ],
+      "SS": [
+       15.0,
+       2.0,
+       0.77
+      ],
+      "nn": [
+       15.0,
+       8.0,
+       0.79
+      ],
+      "RR": [
+       15.0,
+       -5.0,
+       0.83
+      ],
+      "aa": [
+       15.0,
+       -5.0,
+       0.89
+      ],
+      "E": [
+       15.0,
+       8.0,
+       0.86
+      ],
+      "I": [
+       15.0,
+       10.0,
+       0.83
+      ],
+      "O": [
+       15.0,
+       -5.0,
+       0.89
+      ],
+      "U": [
+       15.0,
+       -11.0,
+       0.85
+      ]
+     }
+    },
+    "jawR": {
+     "home": [
+      352,
+      642
+     ],
+     "dx_range": [
+      0.0,
+      15.0
+     ],
+     "dx_sd": 3.83,
+     "dy_range": [
+      -2.0,
+      11.0
+     ],
+     "dy_sd": 4.74,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       15.0,
+       6.0,
+       0.89
+      ],
+      "FF": [
+       12.0,
+       0.0,
+       0.98
+      ],
+      "TH": [
+       14.0,
+       1.0,
+       0.97
+      ],
+      "DD": [
+       9.0,
+       6.0,
+       0.94
+      ],
+      "kk": [
+       13.0,
+       11.0,
+       0.85
+      ],
+      "CH": [
+       10.0,
+       5.0,
+       0.96
+      ],
+      "SS": [
+       15.0,
+       -2.0,
+       0.95
+      ],
+      "nn": [
+       14.0,
+       -1.0,
+       0.98
+      ],
+      "RR": [
+       13.0,
+       6.0,
+       0.9
+      ],
+      "aa": [
+       15.0,
+       11.0,
+       0.83
+      ],
+      "E": [
+       15.0,
+       10.0,
+       0.93
+      ],
+      "I": [
+       11.0,
+       0.0,
+       0.98
+      ],
+      "O": [
+       15.0,
+       11.0,
+       0.81
+      ],
+      "U": [
+       15.0,
+       10.0,
+       0.86
+      ]
+     }
+    },
+    "lipL": {
+     "home": [
+      207,
+      596
+     ],
+     "dx_range": [
+      0.0,
+      19.0
+     ],
+     "dx_sd": 6.57,
+     "dy_range": [
+      -7.0,
+      14.0
+     ],
+     "dy_sd": 5.15,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       19.0,
+       6.0,
+       0.96
+      ],
+      "FF": [
+       1.0,
+       -2.0,
+       0.92
+      ],
+      "TH": [
+       10.0,
+       3.0,
+       0.97
+      ],
+      "DD": [
+       8.0,
+       1.0,
+       0.91
+      ],
+      "kk": [
+       8.0,
+       -5.0,
+       0.91
+      ],
+      "CH": [
+       15.0,
+       9.0,
+       0.95
+      ],
+      "SS": [
+       14.0,
+       3.0,
+       0.97
+      ],
+      "nn": [
+       7.0,
+       4.0,
+       0.93
+      ],
+      "RR": [
+       17.0,
+       1.0,
+       0.91
+      ],
+      "aa": [
+       19.0,
+       -1.0,
+       0.93
+      ],
+      "E": [
+       17.0,
+       14.0,
+       0.98
+      ],
+      "I": [
+       4.0,
+       -1.0,
+       0.91
+      ],
+      "O": [
+       19.0,
+       -2.0,
+       0.93
+      ],
+      "U": [
+       19.0,
+       -7.0,
+       0.92
+      ]
+     }
+    },
+    "lipR": {
+     "home": [
+      357,
+      596
+     ],
+     "dx_range": [
+      0.0,
+      18.0
+     ],
+     "dx_sd": 4.49,
+     "dy_range": [
+      -9.0,
+      25.0
+     ],
+     "dy_sd": 7.11,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       11.0,
+       -3.0,
+       0.93
+      ],
+      "FF": [
+       9.0,
+       4.0,
+       0.91
+      ],
+      "TH": [
+       13.0,
+       2.0,
+       0.89
+      ],
+      "DD": [
+       10.0,
+       1.0,
+       0.91
+      ],
+      "kk": [
+       8.0,
+       4.0,
+       0.92
+      ],
+      "CH": [
+       7.0,
+       6.0,
+       0.9
+      ],
+      "SS": [
+       11.0,
+       1.0,
+       0.94
+      ],
+      "nn": [
+       12.0,
+       2.0,
+       0.91
+      ],
+      "RR": [
+       14.0,
+       -9.0,
+       0.92
+      ],
+      "aa": [
+       12.0,
+       1.0,
+       0.93
+      ],
+      "E": [
+       18.0,
+       2.0,
+       0.91
+      ],
+      "I": [
+       10.0,
+       0.0,
+       0.88
+      ],
+      "O": [
+       15.0,
+       -5.0,
+       0.93
+      ],
+      "U": [
+       2.0,
+       25.0,
+       0.84
+      ]
+     }
+    },
+    "lipC": {
+     "home": [
+      282,
+      598
+     ],
+     "dx_range": [
+      -9.0,
+      9.0
+     ],
+     "dx_sd": 5.62,
+     "dy_range": [
+      -23.0,
+      7.0
+     ],
+     "dy_sd": 9.38,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       9.0,
+       7.0,
+       0.75
+      ],
+      "FF": [
+       -9.0,
+       -10.0,
+       0.68
+      ],
+      "TH": [
+       -5.0,
+       -10.0,
+       0.71
+      ],
+      "DD": [
+       -6.0,
+       -10.0,
+       0.68
+      ],
+      "kk": [
+       3.0,
+       -23.0,
+       0.74
+      ],
+      "CH": [
+       2.0,
+       7.0,
+       0.81
+      ],
+      "SS": [
+       2.0,
+       -5.0,
+       0.75
+      ],
+      "nn": [
+       1.0,
+       5.0,
+       0.9
+      ],
+      "RR": [
+       -1.0,
+       -13.0,
+       0.66
+      ],
+      "aa": [
+       6.0,
+       -11.0,
+       0.26
+      ],
+      "E": [
+       8.0,
+       4.0,
+       0.68
+      ],
+      "I": [
+       -9.0,
+       -8.0,
+       0.71
+      ],
+      "O": [
+       7.0,
+       -14.0,
+       0.34
+      ],
+      "U": [
+       -2.0,
+       -22.0,
+       0.49
+      ]
+     }
+    }
+   },
+   "landmarks_v3_atlas": {
+    "nose_tip": {
+     "home": [
+      282,
+      552
+     ],
+     "dx_range": [
+      -1.0,
+      0.0
+     ],
+     "dx_sd": 0.5,
+     "dy_range": [
+      -2.0,
+      1.0
+     ],
+     "dy_sd": 0.94,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       0.0,
+       -1.0,
+       0.94
+      ],
+      "FF": [
+       -1.0,
+       0.0,
+       0.98
+      ],
+      "TH": [
+       -1.0,
+       0.0,
+       0.96
+      ],
+      "DD": [
+       -1.0,
+       0.0,
+       0.96
+      ],
+      "kk": [
+       0.0,
+       1.0,
+       0.95
+      ],
+      "CH": [
+       -1.0,
+       -1.0,
+       0.96
+      ],
+      "SS": [
+       -1.0,
+       0.0,
+       0.97
+      ],
+      "nn": [
+       -1.0,
+       1.0,
+       0.97
+      ],
+      "RR": [
+       0.0,
+       -1.0,
+       0.92
+      ],
+      "aa": [
+       0.0,
+       -1.0,
+       0.9
+      ],
+      "E": [
+       -1.0,
+       1.0,
+       0.94
+      ],
+      "I": [
+       -1.0,
+       0.0,
+       0.98
+      ],
+      "O": [
+       0.0,
+       -2.0,
+       0.9
+      ],
+      "U": [
+       0.0,
+       -2.0,
+       0.85
+      ]
+     }
+    },
+    "nose_base": {
+     "home": [
+      282,
+      562
+     ],
+     "dx_range": [
+      -1.0,
+      0.0
+     ],
+     "dx_sd": 0.5,
+     "dy_range": [
+      -3.0,
+      1.0
+     ],
+     "dy_sd": 1.09,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       0.0,
+       -1.0,
+       0.92
+      ],
+      "FF": [
+       -1.0,
+       0.0,
+       0.95
+      ],
+      "TH": [
+       -1.0,
+       0.0,
+       0.94
+      ],
+      "DD": [
+       -1.0,
+       -1.0,
+       0.94
+      ],
+      "kk": [
+       0.0,
+       1.0,
+       0.93
+      ],
+      "CH": [
+       -1.0,
+       -1.0,
+       0.95
+      ],
+      "SS": [
+       -1.0,
+       0.0,
+       0.96
+      ],
+      "nn": [
+       -1.0,
+       1.0,
+       0.96
+      ],
+      "RR": [
+       0.0,
+       -1.0,
+       0.88
+      ],
+      "aa": [
+       0.0,
+       -1.0,
+       0.87
+      ],
+      "E": [
+       0.0,
+       1.0,
+       0.91
+      ],
+      "I": [
+       -1.0,
+       0.0,
+       0.97
+      ],
+      "O": [
+       0.0,
+       -2.0,
+       0.86
+      ],
+      "U": [
+       0.0,
+       -3.0,
+       0.8
+      ]
+     }
+    },
+    "chin": {
+     "home": [
+      282,
+      672
+     ],
+     "dx_range": [
+      0.0,
+      1.0
+     ],
+     "dx_sd": 0.25,
+     "dy_range": [
+      0.0,
+      15.0
+     ],
+     "dy_sd": 3.47,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       1.0,
+       3.0,
+       0.49
+      ],
+      "FF": [
+       1.0,
+       3.0,
+       0.85
+      ],
+      "TH": [
+       1.0,
+       3.0,
+       0.77
+      ],
+      "DD": [
+       1.0,
+       7.0,
+       0.82
+      ],
+      "kk": [
+       1.0,
+       15.0,
+       0.7
+      ],
+      "CH": [
+       1.0,
+       5.0,
+       0.83
+      ],
+      "SS": [
+       1.0,
+       2.0,
+       0.7
+      ],
+      "nn": [
+       1.0,
+       3.0,
+       0.87
+      ],
+      "RR": [
+       1.0,
+       5.0,
+       0.57
+      ],
+      "aa": [
+       1.0,
+       8.0,
+       0.37
+      ],
+      "E": [
+       1.0,
+       8.0,
+       0.58
+      ],
+      "I": [
+       1.0,
+       4.0,
+       0.89
+      ],
+      "O": [
+       1.0,
+       7.0,
+       0.37
+      ],
+      "U": [
+       1.0,
+       3.0,
+       0.41
+      ]
+     }
+    },
+    "jawL": {
+     "home": [
+      212,
+      642
+     ],
+     "dx_range": [
+      -1.0,
+      14.0
+     ],
+     "dx_sd": 3.77,
+     "dy_range": [
+      -6.0,
+      11.0
+     ],
+     "dy_sd": 5.91,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       11.0,
+       11.0,
+       0.91
+      ],
+      "FF": [
+       6.0,
+       11.0,
+       0.85
+      ],
+      "TH": [
+       10.0,
+       11.0,
+       0.83
+      ],
+      "DD": [
+       7.0,
+       11.0,
+       0.88
+      ],
+      "kk": [
+       5.0,
+       11.0,
+       0.84
+      ],
+      "CH": [
+       8.0,
+       11.0,
+       0.84
+      ],
+      "SS": [
+       14.0,
+       11.0,
+       0.79
+      ],
+      "nn": [
+       9.0,
+       11.0,
+       0.85
+      ],
+      "RR": [
+       5.0,
+       3.0,
+       0.79
+      ],
+      "aa": [
+       6.0,
+       3.0,
+       0.85
+      ],
+      "E": [
+       6.0,
+       10.0,
+       0.82
+      ],
+      "I": [
+       7.0,
+       11.0,
+       0.87
+      ],
+      "O": [
+       -1.0,
+       -6.0,
+       0.84
+      ],
+      "U": [
+       3.0,
+       -4.0,
+       0.8
+      ]
+     }
+    },
+    "jawR": {
+     "home": [
+      352,
+      642
+     ],
+     "dx_range": [
+      0.0,
+      11.0
+     ],
+     "dx_sd": 2.6,
+     "dy_range": [
+      -7.0,
+      8.0
+     ],
+     "dy_sd": 3.98,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       8.0,
+       -6.0,
+       0.85
+      ],
+      "FF": [
+       6.0,
+       -4.0,
+       0.98
+      ],
+      "TH": [
+       6.0,
+       -4.0,
+       0.96
+      ],
+      "DD": [
+       7.0,
+       -3.0,
+       0.94
+      ],
+      "kk": [
+       3.0,
+       5.0,
+       0.79
+      ],
+      "CH": [
+       7.0,
+       -3.0,
+       0.96
+      ],
+      "SS": [
+       7.0,
+       -7.0,
+       0.94
+      ],
+      "nn": [
+       6.0,
+       -6.0,
+       0.97
+      ],
+      "RR": [
+       6.0,
+       -3.0,
+       0.88
+      ],
+      "aa": [
+       9.0,
+       -2.0,
+       0.8
+      ],
+      "E": [
+       11.0,
+       -5.0,
+       0.92
+      ],
+      "I": [
+       5.0,
+       -4.0,
+       0.98
+      ],
+      "O": [
+       5.0,
+       8.0,
+       0.78
+      ],
+      "U": [
+       10.0,
+       -5.0,
+       0.83
+      ]
+     }
+    },
+    "lipL": {
+     "home": [
+      207,
+      596
+     ],
+     "dx_range": [
+      -5.0,
+      17.0
+     ],
+     "dx_sd": 6.39,
+     "dy_range": [
+      0.0,
+      22.0
+     ],
+     "dy_sd": 6.42,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       10.0,
+       14.0,
+       0.98
+      ],
+      "FF": [
+       -5.0,
+       2.0,
+       0.93
+      ],
+      "TH": [
+       0.0,
+       6.0,
+       0.97
+      ],
+      "DD": [
+       -1.0,
+       4.0,
+       0.93
+      ],
+      "kk": [
+       3.0,
+       10.0,
+       0.92
+      ],
+      "CH": [
+       7.0,
+       14.0,
+       0.96
+      ],
+      "SS": [
+       5.0,
+       8.0,
+       0.98
+      ],
+      "nn": [
+       -3.0,
+       0.0,
+       0.94
+      ],
+      "RR": [
+       6.0,
+       8.0,
+       0.92
+      ],
+      "aa": [
+       17.0,
+       22.0,
+       0.96
+      ],
+      "E": [
+       5.0,
+       13.0,
+       0.98
+      ],
+      "I": [
+       -3.0,
+       3.0,
+       0.91
+      ],
+      "O": [
+       15.0,
+       19.0,
+       0.96
+      ],
+      "U": [
+       10.0,
+       9.0,
+       0.92
+      ]
+     }
+    },
+    "lipR": {
+     "home": [
+      357,
+      596
+     ],
+     "dx_range": [
+      0.0,
+      10.0
+     ],
+     "dx_sd": 2.98,
+     "dy_range": [
+      -21.0,
+      0.0
+     ],
+     "dy_sd": 5.39,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       0.0,
+       -4.0,
+       0.93
+      ],
+      "FF": [
+       4.0,
+       0.0,
+       0.91
+      ],
+      "TH": [
+       6.0,
+       -4.0,
+       0.92
+      ],
+      "DD": [
+       6.0,
+       -2.0,
+       0.92
+      ],
+      "kk": [
+       0.0,
+       -3.0,
+       0.9
+      ],
+      "CH": [
+       6.0,
+       -4.0,
+       0.91
+      ],
+      "SS": [
+       3.0,
+       -3.0,
+       0.95
+      ],
+      "nn": [
+       5.0,
+       -4.0,
+       0.9
+      ],
+      "RR": [
+       6.0,
+       -9.0,
+       0.93
+      ],
+      "aa": [
+       10.0,
+       -21.0,
+       0.91
+      ],
+      "E": [
+       8.0,
+       -3.0,
+       0.93
+      ],
+      "I": [
+       5.0,
+       -3.0,
+       0.9
+      ],
+      "O": [
+       2.0,
+       -3.0,
+       0.92
+      ],
+      "U": [
+       8.0,
+       -14.0,
+       0.88
+      ]
+     }
+    },
+    "lipC": {
+     "home": [
+      282,
+      598
+     ],
+     "dx_range": [
+      -9.0,
+      9.0
+     ],
+     "dx_sd": 6.43,
+     "dy_range": [
+      -23.0,
+      12.0
+     ],
+     "dy_sd": 9.46,
+     "per_viseme": {
+      "sil": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "PP": [
+       6.0,
+       8.0,
+       0.84
+      ],
+      "FF": [
+       -9.0,
+       -8.0,
+       0.64
+      ],
+      "TH": [
+       -9.0,
+       -7.0,
+       0.69
+      ],
+      "DD": [
+       -9.0,
+       -8.0,
+       0.64
+      ],
+      "kk": [
+       -9.0,
+       -4.0,
+       0.61
+      ],
+      "CH": [
+       -1.0,
+       8.0,
+       0.82
+      ],
+      "SS": [
+       -3.0,
+       -5.0,
+       0.75
+      ],
+      "nn": [
+       -1.0,
+       -1.0,
+       0.94
+      ],
+      "RR": [
+       -9.0,
+       -6.0,
+       0.64
+      ],
+      "aa": [
+       9.0,
+       -23.0,
+       0.35
+      ],
+      "E": [
+       1.0,
+       -2.0,
+       0.68
+      ],
+      "I": [
+       -9.0,
+       -6.0,
+       0.67
+      ],
+      "O": [
+       9.0,
+       12.0,
+       0.31
+      ],
+      "U": [
+       -5.0,
+       -23.0,
+       0.43
+      ]
+     }
+    }
+   },
+   "proof_metrics": {
+    "v2": {
+     "nose": {
+      "framediff_mean": 4.733,
+      "framediff_p95": 15.6,
+      "framediff_max": 17.361
+     },
+     "chin": {
+      "framediff_mean": 5.209,
+      "framediff_p95": 16.919,
+      "framediff_max": 32.249
+     },
+     "jawL": {
+      "framediff_mean": 6.478,
+      "framediff_p95": 25.266,
+      "framediff_max": 29.778
+     },
+     "jawR": {
+      "framediff_mean": 7.92,
+      "framediff_p95": 25.38,
+      "framediff_max": 45.567
+     },
+     "mouth": {
+      "framediff_mean": 8.532,
+      "framediff_p95": 30.05,
+      "framediff_max": 33.073
+     },
+     "openness_darkfrac": {
+      "min": 0.0241,
+      "max": 0.2996,
+      "range": 0.2756
+     },
+     "openness_interior_height_px": {
+      "min": 0.0,
+      "max": 59.0,
+      "range": 59.0
+     },
+     "ring_mad_vs_home": {
+      "mean": 5.708,
+      "max": 8.064
+     }
+    },
+    "v3": {
+     "nose": {
+      "framediff_mean": 0.109,
+      "framediff_p95": 0.338,
+      "framediff_max": 0.457
+     },
+     "chin": {
+      "framediff_mean": 0.068,
+      "framediff_p95": 0.175,
+      "framediff_max": 0.265
+     },
+     "jawL": {
+      "framediff_mean": 0.46,
+      "framediff_p95": 1.265,
+      "framediff_max": 1.491
+     },
+     "jawR": {
+      "framediff_mean": 0.51,
+      "framediff_p95": 1.287,
+      "framediff_max": 1.437
+     },
+     "mouth": {
+      "framediff_mean": 3.632,
+      "framediff_p95": 9.234,
+      "framediff_max": 11.687
+     },
+     "openness_darkfrac": {
+      "min": 0.0306,
+      "max": 0.2206,
+      "range": 0.19
+     },
+     "openness_interior_height_px": {
+      "min": 9.0,
+      "max": 48.0,
+      "range": 39.0
+     },
+     "ring_mad_vs_home": {
+      "mean": 2.708,
+      "max": 4.078
+     }
+    }
+   }
+  }
+ }
+}

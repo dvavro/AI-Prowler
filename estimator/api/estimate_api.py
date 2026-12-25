@@ -23,7 +23,8 @@ est_validate, est_scenarios / est_choose_scenario, est_compare_history, est_crea
    POST /estimates/<id>/inspection-review {zip_code?, module_id?}     run the Inspector's code review (one trade, or all construction trades on the estimate)
    POST /estimates/<id>/inspection-review/<review_id>/apply {item_id, rev}   add a suggested item as a line
    GET  /estimates/<id>/tax-review                                    the latest Tax collection review, if any
-   POST /estimates/<id>/tax-review {zip_code?, building_type?}        run the Tax collection review (one LLM call for the whole estimate; read-only)
+   POST /estimates/<id>/tax-review/rules {zip_code?, wait?}           look up the tax rules for the job's zip in the background: {state: ready|looking|problem, why}
+   POST /estimates/<id>/tax-review {zip_code?, building_type?, owner_type?}  run the Tax collection review (one LLM call for the whole estimate; read-only)
    GET  /estimates/<id>/bom                                   the bill of materials: material lines per construction trade
    POST /estimates/<id>/bom/ordered {section_id, item_key, ordered}   tick a BOM item ordered (or untick it)
   POST /estimates/<id>/update-from-plans {rev, confirm?}           every trade re-priced with its approved measurements
@@ -43,7 +44,7 @@ _ACTION = re.compile(r"^/estimates/(\d+)/(options|options/choose|lines|calculate
 _LINE = re.compile(r"^/estimates/(\d+)/lines/(\d+)$")
 _BOM = re.compile(r"^/estimates/(\d+)/bom(?:/(ordered))?$")
 _INSPECTION = re.compile(r"^/estimates/(\d+)/inspection-review(?:/(\d+)/apply)?$")
-_TAX = re.compile(r"^/estimates/(\d+)/tax-review$")
+_TAX = re.compile(r"^/estimates/(\d+)/tax-review(/rules)?$")
 # 2026-12-11 (David): 📐 Estimate from the plans, trade by trade (estimator/takeoff/trade_board.py)
 _PLAN_TRADES = re.compile(r"^/estimates/(\d+)/plan-trades(?:/([a-z_]+)/from-model)?$")
 
@@ -275,6 +276,11 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
     if tm:
         from estimator.estimating import tax_review
         eid = int(tm.group(1))
+        if tm.group(2):
+            if m != "POST":
+                return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")
+            b = _body(req)
+            return _json(200, tax_review.look_up_rules(conn, ctx, eid, _text(b, "zip_code", 10) or None, waiting=b.get("wait") is True))
         if m == "GET":
             review = tax_review.latest_review(conn, ctx.company_id, eid)
             return _ok(review=redact(review, see) if review else None)
@@ -282,7 +288,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
             return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")
         b = _body(req)
         out = tax_review.run_review(
-            conn, ctx, eid, _text(b, "zip_code", 10) or None, _text(b, "building_type", 20) or None)
+            conn, ctx, eid, _text(b, "zip_code", 10) or None, _text(b, "building_type", 20) or None, _text(b, "owner_type", 20) or "unknown")
         return _json(200, redact(out, see))
     mm = _DETAIL.match(sub) or _ACTION.match(sub)
     eid, what = int(mm.group(1)), mm.group(2)

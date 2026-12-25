@@ -65,7 +65,8 @@ QUANTITY_TRADES = [t for t in ALL_TRADES if t not in ("concrete", "electrical")]
 
 
 def test_strategies_list_all_fifteen_trades():                                              # AS-01
-    assert sorted(autorun_api.STRATEGIES) == ALL_TRADES
+    assert sorted(autorun_api.STRATEGIES) == sorted(ALL_TRADES + ["civil"])
+    assert autorun_api.STRATEGIES["civil"]["local"] is True          # 2026-12-24: read on this PC, so it isn't refused when the AI is off
     concrete, electrical = autorun_api.STRATEGIES["concrete"], autorun_api.STRATEGIES["electrical"]
     assert concrete["label"] == "Concrete" and electrical["label"] == "Electrical"
     assert concrete["geometric"] is True and electrical["geometric"] is False  # electrical is LLM-only

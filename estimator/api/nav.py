@@ -81,6 +81,11 @@ SCREENS = (
 PAGES = (
     {"id": "project", "label": "Project", "from": "projects", "sprint": 2,
      "tools": ["est_project_status", "est_get_estimate", "plan_upload", "plan_status"]},
+    # 2026-12-23: inside a project the menu is its steps: its drawings by picture, its symbols, its quotes.
+    {"id": "project_plans", "label": "Plans & drawings", "from": "plans", "sprint": 20,
+     "tools": ["plan_status", "plan_get_sheets", "plan_get_sheet_image"]},
+    {"id": "project_symbols", "label": "Plan symbol check", "from": "reviews", "sprint": 20, "tools": ["symbol_detections_list"]},
+    {"id": "project_quotes", "label": "Quotes", "from": "bids", "sprint": 20, "tools": ["bid_list"]},
     # Also a left-menu screen now; this entry covers the per-project deep link #/quick/<id>.
     {"id": "quick", "label": "Quick estimate", "from": "dashboard", "sprint": 2,
      "tools": ["est_list_modules", "est_quick_questions", "est_quick_answer", "est_create_estimate",
@@ -112,7 +117,7 @@ PAGES = (
      "tools": ["est_get_estimate", "est_add_line_item", "est_calculate", "est_validate", "est_scenarios",
                "est_choose_scenario", "est_compare_history", "est_create_revision", "est_create_change_order",
                "est_quick_answer", "takeoff_list",
-               "assembly_apply"]},
+               "assembly_apply", "est_spec_check"]},
     # Sprint 11: one plan set's detection panel - thumbnails, filters, approve / take out / relabel, find similar.
     {"id": "symbol_review", "label": "Check symbols", "from": "reviews", "sprint": 11,
      "tools": ["symbol_detections_list", "symbol_detection_review", "symbol_find_similar", "plan_status"]},

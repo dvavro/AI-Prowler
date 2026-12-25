@@ -89,6 +89,55 @@ def parse_scale(note: str) -> tuple[Decimal | None, bool]:
     raise InvalidInput(f"I can't read the scale note '{note}'. Try 1/4\" = 1'-0\", 1\" = 20', 1:100 or NTS")
 
 
+# 2026-12-23 (David: "support both vertical and horizontal scaling where they can be different"): profiles and cross
+# sections stretch the heights. HORIZONTAL/VERTICAL = 20'/2' · H: 1"=20' V: 1"=5' · 1"=40' HORIZ., 1"=4' VERT.
+_ACROSS, _UP = r"(?:HORIZONTAL|HORIZ|HOR|H)\b\.?", r"(?:VERTICAL|VERT|V)\b\.?"
+_ONE_SCALE = (r"(\d+(?:\s*-?\s*\d+/\d+|/\d+)?\s*(?:\"|IN\b\.?)\s*=\s*\d+(?:\.\d+)?\s*(?:'|FT\b\.?|FEET\b)(?:\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\")?"
+              r"|\d+\s*:\s*\d+(?:\.\d+)?)")
+_BOTH = re.compile(_ACROSS + r"\s*[/&]\s*" + _UP + r"\s*(?:SCALE)?\s*[:=]?\s*(?:1\s*\"\s*=\s*)?(\d+(?:\.\d+)?)\s*(?:'|FT\b\.?)?\s*/\s*(?:1\s*\"\s*=\s*)?(\d+(?:\.\d+)?)\s*(?:'|FT\b\.?)")
+
+
+def _plain(note) -> str:
+    s = str(note or "").upper()
+    for a, b in (("’", "'"), ("′", "'"), ("‘", "'"), ("”", '"'), ("″", '"'), ("“", '"'), ("''", '"')):
+        s = s.replace(a, b)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def one_way(note, up: bool) -> str | None:
+    """The scale written for one direction: '1"=5\'' from "VERT. SCALE: 1"=5'" (up) - or None."""
+    word, s = _UP if up else _ACROSS, _plain(note)
+    m = re.search(r"\b" + word + r"\s*(?:SCALE)?\s*[:=]?\s*" + _ONE_SCALE, s) or re.search(_ONE_SCALE + r"\s*\(?\s*" + word, s)
+    return m.group(1) if m else None
+
+
+def parse_scales(note: str) -> tuple[Decimal | None, Decimal | None, bool]:
+    """A scale note -> (horizontal ratio, vertical ratio when it's another one, is_nts). Any note parse_scale reads works
+    too, with None for the vertical: the same both ways."""
+    s = _plain(note)
+    m = _BOTH.search(s)
+    if m:
+        across, up = Decimal(m.group(1)) * 12, Decimal(m.group(2)) * 12
+        if across <= 0 or up <= 0:
+            raise InvalidInput(f"'{note}' isn't a scale I can use")
+        return across, None if across == up else up, False
+    # "1"=40' HORIZ., 1"=4' VERT." and "H: 1"=40' V: 1"=4'": which way round the words stand is the same for both
+    for pat in (_ACROSS + r"\s*(?:SCALE)?\s*[:=]?\s*" + _ONE_SCALE + r".*?\b" + _UP + r"\s*(?:SCALE)?\s*[:=]?\s*" + _ONE_SCALE,
+                _ONE_SCALE + r"\s*\(?\s*" + _ACROSS + r".*?" + _ONE_SCALE + r"\s*\(?\s*" + _UP):
+        m = re.search(r"(?<![A-Z])" + pat, s)
+        if m:
+            across, up = parse_scale(m.group(1))[0], parse_scale(m.group(2))[0]
+            return across, None if across == up else up, False
+    for pat in (_UP + r"\s*(?:SCALE)?\s*[:=]?\s*" + _ONE_SCALE + r".*?\b" + _ACROSS + r"\s*(?:SCALE)?\s*[:=]?\s*" + _ONE_SCALE,
+                _ONE_SCALE + r"\s*\(?\s*" + _UP + r".*?" + _ONE_SCALE + r"\s*\(?\s*" + _ACROSS):
+        m = re.search(r"(?<![A-Z])" + pat, s)
+        if m:
+            up, across = parse_scale(m.group(1))[0], parse_scale(m.group(2))[0]
+            return across, None if across == up else up, False
+    ratio, nts = parse_scale(note)
+    return ratio, None, nts
+
+
 def parse_length(text, default_unit: str = "ft") -> Decimal:
     """A typed distance -> feet. 12'-6", 12' 6", 12.5 ft, 150 in, 6", 3.5 m, 350 cm. A bare number uses default_unit."""
     if isinstance(text, (int, float, Decimal)):
@@ -175,12 +224,37 @@ def feet_per_unit(sheet_units: str, scale_ratio: Decimal | None, is_nts: bool) -
     return scale_ratio / 12
 
 
-def measure(geometry: dict, factor: Decimal | None) -> dict | None:
-    """Real size of a shape: length_ft for lines and paths; area_sqft and perimeter_ft for closed shapes."""
+def feet_text(ratio: Decimal) -> str:
+    """How much one paper inch is, the way it's said on site plans: 240 -> 20 ft."""
+    return f"{(ratio / 12).quantize(Decimal('0.001')).normalize():f} ft"
+
+
+def real_scales(viewport) -> tuple[Decimal | None, Decimal | None]:
+    """(horizontal, vertical or None when it's the same) of a viewport row."""
+    keys = viewport.keys()
+    v = viewport["scale_ratio_v"] if "scale_ratio_v" in keys else None
+    return (Decimal(viewport["scale_ratio"]) if viewport["scale_ratio"] else None), (Decimal(v) if v else None)
+
+
+def measure(geometry: dict, factor: Decimal | None, factor_v: Decimal | None = None) -> dict | None:
+    """Real size of a shape: length_ft for lines and paths; area_sqft and perimeter_ft for closed shapes.
+
+    factor_v: feet per drawing unit up and down the sheet, when that isn't the same as across it (a profile). Then a line
+    also says how far it runs (run_ft, as stations count), how far it rises or falls (rise_ft) and its slope_pct."""
     if factor is None:
         return None
     pts = geometry["points"]
     gtype = geometry["type"]
+    if factor_v is not None and factor_v != factor:
+        pts = [[x * factor, y * factor_v] for x, y in pts]
+        if gtype in ("line", "polyline"):
+            run = sum((abs(pts[i + 1][0] - pts[i][0]) for i in range(len(pts) - 1)), Decimal(0))
+            rise = abs(pts[-1][1] - pts[0][1])
+            return {"length_ft": q(path_length(pts)), "run_ft": q(run), "rise_ft": q(rise),
+                    **({"slope_pct": q(rise / run * 100)} if run > 0 else {})}
+        if gtype == "polygon":
+            return {"area_sqft": q(polygon_area(pts)), "perimeter_ft": q(polygon_perimeter(pts))}
+        return {}
     if gtype in ("line", "polyline"):
         return {"length_ft": q(path_length(pts) * factor)}
     if gtype == "polygon":
@@ -188,15 +262,20 @@ def measure(geometry: dict, factor: Decimal | None) -> dict | None:
     return {}
 
 
-def calibrate(p1, p2, real_distance) -> Decimal:
-    """Two-point calibration: two points on the paper (inches) and the real distance between them -> scale_ratio."""
+def calibrate(p1, p2, real_distance, axis: str | None = None) -> Decimal:
+    """Two-point calibration: two points on the paper (inches) and the real distance between them -> scale_ratio.
+    axis: "h" counts only how far apart they are across the sheet, "v" only up and down it."""
     a = [dec(p1[0], "p1.x"), dec(p1[1], "p1.y")] if isinstance(p1, (list, tuple)) and len(p1) == 2 else None
     b = [dec(p2[0], "p2.x"), dec(p2[1], "p2.y")] if isinstance(p2, (list, tuple)) and len(p2) == 2 else None
     if a is None or b is None:
         raise InvalidInput("calibration needs two points, each [x, y]")
-    paper = _dist(a, b)
+    if axis not in (None, "", "h", "v"):
+        raise InvalidInput("axis must be h (across), v (up and down) or left out")
+    paper = abs(a[0] - b[0]) if axis == "h" else abs(a[1] - b[1]) if axis == "v" else _dist(a, b)
     if paper == 0:
-        raise InvalidInput("the two calibration points are the same point")
+        raise InvalidInput("the two calibration points are the same point" if not axis or _dist(a, b) == 0 else
+                           "the two points are straight above each other; pick two side by side" if axis == "h" else
+                           "the two points are level with each other; pick one above the other")
     real_ft = parse_length(real_distance)
     if real_ft <= 0:
         raise InvalidInput("the real distance must be more than zero")

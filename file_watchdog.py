@@ -90,6 +90,35 @@ _pending: dict      = {}   # path -> earliest-time-to-index
 _pending_lock       = threading.Lock()
 _stop_event         = threading.Event()
 
+# Pending-queue key prefixes. A plain path = (re)index that file.
+_DIR_KEY     = "__DIR__"      # a folder appeared: index it
+_DEL_KEY     = "__DEL__"      # a file was deleted / moved away: remove its pieces
+_DELDIR_KEY  = "__DELDIR__"   # a folder was deleted / moved away: remove its pieces
+
+# The tracked entries (from ~/.rag_auto_update_dirs.json), lower-cased and
+# backslash-normalised. None = not loaded yet (then nothing is filtered).
+# 2026-12-20: a tracked FILE is watched through its parent folder, and every
+# other file in that folder used to be indexed too -- untracked, so it could
+# never be seen or removed in Update Index. Only tracked paths are indexed now.
+_tracked_paths = None
+
+
+def _norm_key(p: str) -> str:
+    return str(p).replace("/", "\\").rstrip("\\").lower()
+
+
+def _set_tracked(paths) -> None:
+    global _tracked_paths
+    _tracked_paths = [_norm_key(p) for p in (paths or [])]
+
+
+def _is_tracked_path(path: str) -> bool:
+    """True if path is a tracked entry or under one (case-insensitive)."""
+    if _tracked_paths is None:
+        return True
+    p = _norm_key(path)
+    return any(p == t or p.startswith(t + "\\") for t in _tracked_paths)
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -284,6 +313,36 @@ def _do_reindex_file(filepath: str):
         log.error("Failed to index %s: %s", filepath, exc)
 
 
+def _do_purge(path: str, is_dir: bool):
+    """Remove the pieces of a deleted / moved-away file or folder (2026-12-20).
+
+    Before this the watcher only ever ADDED: a deleted file's pieces stayed
+    searchable, and a renamed or moved file was searchable under both its old
+    and its new name, until someone ran Update Index by hand. If the path is
+    back by the time this runs (an editor's save-by-replace does
+    delete-then-create), it is re-indexed instead of removed.
+    """
+    try:
+        _ensure_on_path()
+        global _rag_preprocessor
+        if _rag_preprocessor is None:
+            import rag_preprocessor as _rp
+            _rag_preprocessor = _rp
+        rp = _rag_preprocessor
+        fp = rp.normalise_path(path)
+        if is_dir and Path(fp).is_dir():
+            return
+        if not is_dir and Path(fp).is_file():
+            _do_reindex_file(fp)
+            return
+        result = rp.purge_path_chunks(fp, is_dir=is_dir)
+        if result.get("chunks_removed"):
+            log.info("Removed %s: %s  (%d chunk(s))",
+                     "folder" if is_dir else "file", fp, result["chunks_removed"])
+    except Exception as exc:
+        log.error("Failed to remove pieces of %s: %s", path, exc)
+
+
 def _do_index_directory(dirpath: str):
     """
     Index all Smart-Scan-allowed files in a newly-dropped directory.
@@ -325,6 +384,18 @@ def _do_index_directory(dirpath: str):
         log.error("Failed to index directory %s: %s", dirpath, exc)
 
 
+def _process_pending(key: str):
+    """Run one due queue entry (index a folder / file, or remove pieces)."""
+    if key.startswith(_DELDIR_KEY):
+        _do_purge(key[len(_DELDIR_KEY):], is_dir=True)
+    elif key.startswith(_DEL_KEY):
+        _do_purge(key[len(_DEL_KEY):], is_dir=False)
+    elif key.startswith(_DIR_KEY):
+        _do_index_directory(key[len(_DIR_KEY):])
+    else:
+        _do_reindex_file(key)
+
+
 # ── Watchdog event handler ────────────────────────────────────────────────────
 
 def _make_handler():
@@ -337,6 +408,9 @@ def _make_handler():
     class _Handler(FileSystemEventHandler):
         def _schedule_file(self, path: str):
             if _should_skip_always(path):
+                return
+            if not _is_tracked_path(path):
+                log.debug("Not tracked, not indexed: %s", path)
                 return
             # Smart Scan pre-filter: skip-listed extensions are dropped
             # immediately at event time so they never sit in the queue.
@@ -353,11 +427,22 @@ def _make_handler():
                 _pending[path] = time.time() + DEBOUNCE_SECONDS
             log.debug("Queued: %s", path)
 
+        def _schedule_removal(self, path: str, is_dir: bool):
+            """Queue removal of a deleted / moved-away path's pieces."""
+            if not is_dir and _should_skip_always(path):
+                return
+            if not _is_tracked_path(path):
+                return
+            with _pending_lock:
+                _pending[(_DELDIR_KEY if is_dir else _DEL_KEY) + path] = (
+                    time.time() + DEBOUNCE_SECONDS
+                )
+
         def on_created(self, event):
             if event.is_directory:
-                if not _is_skip_dir(event.src_path):
+                if not _is_skip_dir(event.src_path) and _is_tracked_path(event.src_path):
                     with _pending_lock:
-                        _pending["__DIR__" + event.src_path] = (
+                        _pending[_DIR_KEY + event.src_path] = (
                             time.time() + DEBOUNCE_SECONDS
                         )
             else:
@@ -367,11 +452,17 @@ def _make_handler():
             if not event.is_directory:
                 self._schedule_file(event.src_path)
 
+        def on_deleted(self, event):
+            self._schedule_removal(event.src_path, event.is_directory)
+
         def on_moved(self, event):
+            # The old location's pieces go (rename / move away) ...
+            self._schedule_removal(event.src_path, event.is_directory)
+            # ... and the new location is indexed (if it is tracked).
             if event.is_directory:
-                if not _is_skip_dir(event.dest_path):
+                if not _is_skip_dir(event.dest_path) and _is_tracked_path(event.dest_path):
                     with _pending_lock:
-                        _pending["__DIR__" + event.dest_path] = (
+                        _pending[_DIR_KEY + event.dest_path] = (
                             time.time() + DEBOUNCE_SECONDS
                         )
             else:
@@ -490,6 +581,7 @@ def run():
 
     handler      = _make_handler()
     current_dirs = _load_tracked_dirs()
+    _set_tracked(current_dirs)
     observers    = _start_observers(current_dirs, handler)
     last_reload  = time.time()
 
@@ -504,14 +596,12 @@ def run():
                     del _pending[path]
 
             for path, _ in ready:
-                if path.startswith("__DIR__"):
-                    _do_index_directory(path[len("__DIR__"):])
-                else:
-                    _do_reindex_file(path)
+                _process_pending(path)
 
             # ── Reload tracked dirs periodically ─────────────────────────────
             if now - last_reload >= RELOAD_INTERVAL_S:
                 new_dirs = _load_tracked_dirs()
+                _set_tracked(new_dirs)
 
                 # Normalize: file paths -> parent dir (same as _start_observers)
                 # so comparison against observer keys is apples-to-apples.

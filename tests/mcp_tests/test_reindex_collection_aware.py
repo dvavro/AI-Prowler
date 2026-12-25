@@ -67,6 +67,13 @@ def _field_crew(uid="jake-r"):
 
 class TestReindexFileSingleCollection:
 
+    @pytest.fixture(autouse=True)
+    def _file_is_tracked(self, mcp_mod, monkeypatch):
+        # 2026-12-20: reindex_file now refuses files outside every tracked
+        # entry (tested in test_index_hygiene_tools.py::HT3). These tests
+        # are about collection handling, so their temp file counts as tracked.
+        monkeypatch.setattr(mcp_mod, "_is_indexed_path", lambda p: True)
+
     def test_purges_only_the_single_collection(self, mcp_mod, monkeypatch, tmp_path):
         """reindex_file purges from the one physical collection directly --
         no sweep across client.list_collections()."""

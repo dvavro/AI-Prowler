@@ -170,7 +170,8 @@ def _factors(conn, sheet: dict) -> dict:
     """{viewport id: real feet per drawing unit} for the sheet's measurable viewports."""
     from estimator.drawing_model import geometry as geo
     out = {}
-    for v in conn.execute("SELECT id, scale_ratio, is_nts FROM viewports WHERE sheet_id = ?", (sheet["id"],)):
+    for v in conn.execute("SELECT id, scale_ratio, is_nts FROM viewports WHERE sheet_id = ?"
+                          " AND scale_ratio_v IS NULL", (sheet["id"],)):      # a profile isn't a floor plan
         try:
             f = geo.feet_per_unit(sheet["units"], Decimal(v["scale_ratio"]) if v["scale_ratio"] else None,
                                   bool(v["is_nts"]))

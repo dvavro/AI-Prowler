@@ -481,15 +481,89 @@ def est_compliance_action(estimate_id: int, action: str, module_id: str = "", na
                                               "override or clear_override"})
 
 
-def est_tax_review(estimate_id: int, zip_code: str = "", building_type: str = "") -> str:
+def est_tax_review(estimate_id: int, zip_code: str = "", building_type: str = "", owner_type: str = "") -> str:
     """Run the Tax collection review on an estimate: checks the tax collected on each trade against the
     sales-tax rules for the job's zip code and returns, per trade, whether the tax is right, what should be collected,
     and what mismatches - with the building type (residential or nonresidential) it assumed and why. building_type
     sets it ("residential" / "nonresidential"); without it the review says which it assumes from the address. The
+    rules are looked up for the job's zip in any state (AI credits, then kept until January 1st). owner_type "exempt" (a public school, city or
+    church) or "private" sets whether materials can be bought tax free. The
     Tax Collection role must be on (an API provider); the zip defaults to the one in the estimate's address. Read-only:
     it never changes tax settings or line prices."""
     return _run(lambda c: tax_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
-                                               building_type or None))
+                                               building_type or None, owner_type or "unknown"))
+
+
+async def est_spec_check(estimate_id: int, action: str = "status", spec: str = "", older: str = "", addenda: str = "",
+                         answer: str = "", item: int = 0, rev: int = 0, price_key: str = "", quantity: str = "", unit_cost: str = "",
+                         part: int = 1, picture: int = 0, yes: bool = False, check_id: int = 0):
+    """Check an estimate against its job's spec: what a new spec revision or an addendum changes, and what that does to the
+    estimate's price. "A new spec came out, how does it change my estimate?", "Did addendum 2 change my price?", "Does my
+    quote cover what the spec asks for?". Personal installs only.
+
+    - action="compare" + spec (the newest spec) (+ older: the revision the estimate was made from) (+ addenda, separated by
+      ";"): full file paths, or ids from status. Compares wording, tables and pictures and checks each addendum. With no older
+      and no addenda, the estimate is checked against the spec itself. Two different documents are refused. An addendum
+      bound INTO the spec is found and checked by itself: don't give it again. With a third revision, older is the one the
+      ESTIMATE follows ("plan" in status), which isn't always the one before.
+    - action="status": the documents, the latest check and its result (call again while state is "working").
+    - action="match" (+ part): the changes and the estimate for YOU to match, with the rules. No API cost. Look at changed
+      pictures with action="picture" + picture. L refs are the user's learnings: use them. Then action="submit" + answer (the one JSON object). The app prices it; never
+      state money yourself. Prefer this in a chat.
+    - action="run": the Inspector agent does the matching instead (API key and budget).
+    - action="apply" + item + rev (+ price_key and quantity, or unit_cost in dollars, when it needs a price): puts one
+      suggestion on the estimate. ONLY after the user agreed to that item.
+    - action="learn" + yes: after giving the results, ASK the user whether AI-Prowler should remember these spec changes.
+
+    Tell the user, in this order: the summary of what changed; addendum instructions that are wrong or not carried out; what
+    changes on the estimate and by how much; what must still be found out; what wasn't checked. For an approved, sent or won
+    estimate say it needs reopening, a new version or a change order first."""
+    import asyncio
+
+    from estimator.estimating import spec_check as sc
+    act = (action or "status").strip().lower()
+    eid, cid = int(estimate_id), int(check_id) or None
+
+    def doc(c, x, role):
+        x = str(x or "").strip().strip('"')
+        import re as _re
+        return x if not x or _re.fullmatch(r"[sb]\d+", x) else sc.add_document(c, _ctx(), eid, x, role)["id"]
+
+    def go(c):
+        ctx = _ctx()
+        if act == "compare":
+            out = sc.start(c, ctx, eid, doc(c, spec, "spec"), doc(c, older, "spec"),
+                           [doc(c, a, "addendum") for a in addenda.split(";") if a.strip()], wait=60)
+        elif act == "match":
+            return sc.for_chat(c, ctx, eid, cid, part)
+        elif act == "submit":
+            out = sc.submit(c, ctx, eid, answer, cid)
+        elif act == "run":
+            out = sc.run_impact(c, ctx, eid, cid)
+        elif act == "apply":
+            chk = cid or (sc.view(c, ctx, eid) or {}).get("id") or 0
+            cents = int(round(float(str(unit_cost).replace("$", "").replace(",", "")) * 100)) if str(unit_cost).strip() else None
+            return sc.apply_item(c, ctx, eid, chk, int(item), int(rev), price_key=price_key or None, quantity=quantity or None,
+                                 unit_cost_cents=cents)
+        elif act == "learn":
+            return sc.learn(c, ctx, eid, cid or (sc.view(c, ctx, eid) or {}).get("id") or 0, bool(yes))
+        elif act == "status":
+            out = sc.view(c, ctx, eid, cid, wait=45)
+            docs = [{k: d[k] for k in ("id", "name", "role", "from")} for d in sc.documents(c, ctx, eid)]
+            return {"ok": True, "documents": docs, "plan": sc.plan(c, ctx, eid), "check": out}
+        else:
+            raise InvalidInput("action is compare, status, match, submit, run, apply, picture or learn")
+        return {"ok": True, "check": out}
+
+    if act == "picture":
+        def look(c):
+            return {"ok": True, "file": str(sc.picture_file(c, _ctx(), eid, cid, int(picture)))}
+        got = json.loads(await asyncio.to_thread(_run, look))
+        if not got.get("ok"):
+            return json.dumps(got)
+        from mcp.server.fastmcp import Image
+        return [f"Picture {picture}: old on the left, new on the right, differences boxed in red.", Image(path=got["file"])]
+    return await asyncio.to_thread(_run, go)
 
 
 def est_bom(estimate_id: int) -> str:
@@ -1017,7 +1091,7 @@ def plan_get_viewports(sheet_id: int) -> str:
 def plan_set_scale(viewport_id: int, scale_note: str = "", scale_ratio: str = "", calibration: dict | str = "",
                    confirm: bool = False) -> str:
     """Set a viewport's scale and re-measure everything in it. Give one of: scale_note like 1/4" = 1'-0", 1" = 20',
-    1:100 or NTS; scale_ratio (real per paper, e.g. 48); or calibration {"p1": [x, y], "p2": [x, y], "distance":
+    1:100 or NTS, or a profile's two scales like H: 1" = 20' V: 1" = 2'; scale_ratio (real per paper, e.g. 48); or calibration {"p1": [x, y], "p2": [x, y], "distance":
     "12'-6\""} from two points on the sheet and the real distance between them. Asks first."""
     def go(c):
         cal = _obj(calibration, "calibration") if calibration not in ("", None, {}) else None
@@ -1623,7 +1697,7 @@ def bid_result_record(package_id: int, outcome: str = "", opened_at: str = "", o
 TOOLS = (
     est_director_start, est_director_next, est_director_change_lane, est_job_status, est_jobs_board,
     est_director_add_trade, est_project_trades, est_director_book_site_visit, est_validate, est_scenarios, est_choose_scenario,
-    est_inspection_review, est_tax_review, est_compliance_review, est_compliance_action,
+    est_inspection_review, est_tax_review, est_compliance_review, est_compliance_action, est_spec_check,
     est_bom,
     est_followups_due, est_director_briefing, est_director_inbox, est_director_watch_now, est_director_watch_status,
     est_director_settings_get, est_director_settings_update, est_playbook_list, est_playbook_update,

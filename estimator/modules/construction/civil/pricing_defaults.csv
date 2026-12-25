@@ -1,0 +1,63 @@
+price_key,description,kind,unit,cost
+cv_mobilize_ea,"Pipe crew and machine mobilization (sample)",equipment,ea,3500.00
+cv_rcp_10_lf,"RCP storm pipe 8 or 10 in per linear ft (sample)",material,lf,34.00
+cv_hdpe_10_lf,"HDPE or PP storm pipe 8 or 10 in per linear ft (sample)",material,lf,13.00
+cv_rcp_12_lf,"RCP storm pipe 12 or 15 in per linear ft (sample)",material,lf,38.00
+cv_hdpe_12_lf,"HDPE or PP storm pipe 12 or 15 in per linear ft (sample)",material,lf,18.00
+cv_rcp_18_lf,"RCP storm pipe 18 in per linear ft (sample)",material,lf,46.00
+cv_hdpe_18_lf,"HDPE or PP storm pipe 18 in per linear ft (sample)",material,lf,26.00
+cv_rcp_24_lf,"RCP storm pipe 24 in per linear ft (sample)",material,lf,66.00
+cv_hdpe_24_lf,"HDPE or PP storm pipe 24 in per linear ft (sample)",material,lf,39.00
+cv_rcp_30_lf,"RCP storm pipe 30 in per linear ft (sample)",material,lf,92.00
+cv_hdpe_30_lf,"HDPE or PP storm pipe 30 in per linear ft (sample)",material,lf,58.00
+cv_rcp_36_lf,"RCP storm pipe 36 in per linear ft (sample)",material,lf,125.00
+cv_hdpe_36_lf,"HDPE or PP storm pipe 36 in per linear ft (sample)",material,lf,78.00
+cv_rcp_42_lf,"RCP storm pipe 42 in per linear ft (sample)",material,lf,165.00
+cv_hdpe_42_lf,"HDPE or PP storm pipe 42 in per linear ft (sample)",material,lf,104.00
+cv_rcp_48_lf,"RCP storm pipe 48 in per linear ft (sample)",material,lf,210.00
+cv_hdpe_48_lf,"HDPE or PP storm pipe 48 in per linear ft (sample)",material,lf,132.00
+cv_rcp_60_lf,"RCP storm pipe 54 or 60 in per linear ft (sample)",material,lf,310.00
+cv_hdpe_60_lf,"HDPE or PP storm pipe 54 or 60 in per linear ft (sample)",material,lf,205.00
+cv_box_lf,"Precast box culvert per linear ft (sample)",material,lf,480.00
+cv_ww_6_lf,"SDR-26 sewer pipe 6 in per linear ft (sample)",material,lf,11.00
+cv_ww_8_lf,"SDR-26 sewer pipe 8 in per linear ft (sample)",material,lf,17.00
+cv_ww_10_lf,"SDR-26 sewer pipe 10 in per linear ft (sample)",material,lf,26.00
+cv_ww_12_lf,"SDR-26 sewer pipe 12 in per linear ft (sample)",material,lf,37.00
+cv_water_4_lf,"C900 or ductile iron water main 4 in per linear ft (sample)",material,lf,16.00
+cv_water_6_lf,"C900 or ductile iron water main 6 in per linear ft (sample)",material,lf,22.00
+cv_water_8_lf,"C900 or ductile iron water main 8 in per linear ft (sample)",material,lf,31.00
+cv_water_10_lf,"C900 or ductile iron water main 10 in per linear ft (sample)",material,lf,43.00
+cv_water_12_lf,"C900 or ductile iron water main 12 in per linear ft (sample)",material,lf,56.00
+cv_water_16_lf,"C900 or ductile iron water main 16 in per linear ft (sample)",material,lf,92.00
+cv_inlet_ea,"Curb or area inlet each (sample)",material,ea,3200.00
+cv_storm_mh_ea,"Storm manhole or junction box each (sample)",material,ea,4200.00
+cv_headwall_ea,"Headwall or end treatment each (sample)",material,ea,3800.00
+cv_storm_fitting_ea,"Storm drain wye or bend each (sample)",material,ea,450.00
+cv_basin_ea,"Plastic drain basin each, about 24 in (sample)",material,ea,1500.00
+cv_riprap_sy,"Rock riprap in place per sq yd (sample)",material,sy,85.00
+cv_ww_mh_ea,"Wastewater manhole each (sample)",material,ea,4800.00
+cv_ww_service_ea,"Sewer service or cleanout each (sample)",material,ea,350.00
+cv_valve_ea,"Gate valve and box each (sample)",material,ea,1400.00
+cv_hydrant_ea,"Fire hydrant assembly each (sample)",material,ea,5200.00
+cv_fitting_ea,"Restrained water main fitting each (sample)",material,ea,420.00
+cv_water_service_ea,"Water service and meter box each (sample)",material,ea,650.00
+cv_tie_in_ea,"Tie-in to an existing main each (sample)",other,ea,2500.00
+cv_crew_day,"Pipe crew per day - foreman, operator, 2 pipe layers, laborer (sample)",labor,day,3200.00
+cv_rock_cy,"Trench rock per cubic yard (sample)",labor,cy,75.00
+cv_bedding_cy,"Bedding stone delivered per cubic yard (sample)",material,cy,38.00
+cv_select_cy,"Select backfill delivered per cubic yard (sample)",material,cy,32.00
+cv_haul_cy,"Haul-off and dump per loose cubic yard (sample)",other,cy,25.00
+cv_shoring_lf,"Trench safety per linear ft (sample)",other,lf,4.00
+cv_video_lf,"Clean and video pipe per linear ft (sample)",other,lf,3.00
+cv_test_lf,"Test sewer or water pipe per linear ft (sample)",other,lf,3.50
+cv_pave_sy,"Pavement cut and repair per sq yd (sample)",other,sy,95.00
+cv_silt_lf,"Silt fence installed per linear ft (sample)",material,lf,5.00
+cv_inlet_protect_ea,"Inlet protection each (sample)",material,ea,150.00
+cv_entrance_ea,"Construction entrance each (sample)",material,ea,2200.00
+cv_traffic_day,"Traffic control per day (sample)",other,day,850.00
+cv_staking_ea,"Survey, staking and as-builts (sample)",sub,ea,4500.00
+cv_permit_ea,"Site or utility permit (sample)",other,ea,750.00
+cv_inspect_ea,"Site utility inspection fee (sample)",other,ea,100.00
+cv_equip_own_day,"Excavator and loader you own per day - wear, teeth, fuel (sample)",other,day,650.00
+cv_equip_rent_day,"Excavator and loader rental per day (sample)",equipment,day,1500.00
+cv_equip_operated_day,"Excavator and loader with operators per day (sample)",sub,day,2900.00

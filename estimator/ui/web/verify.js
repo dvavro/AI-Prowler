@@ -48,8 +48,7 @@ async function renderSymbolReview(main, planSetId) {
   const canReview = !!revs.can_review;
   const estId = ps.estimate.id;
   const msg = el("div", { id: "symrev-message", role: "status" });
-  const parts = [el("p", {}, el("a", { href: "#/reviews" }, "← All reviews"), " · ",
-      el("a", { href: "#/projects/" + estId }, "Project page"), " · ", el("a", { href: "#/takeoffs/" + estId }, "📏 Measure")),
+  const parts = [el("p", {}, el("a", { href: "#/projects/" + estId }, "← Project home"), " · ", el("a", { href: "#/takeoffs/" + estId }, "📏 Measure")),
     // 2026-11-20 (David): the heading said "undefined" - the plan set's file name is "file" in the API
     el("div", { class: "page-head" }, el("h2", { id: "symrev-title" }, "✅ " + (ps.plan_set.file || ps.plan_set.original_name || "Plan set " + planSetId)
       + (ps.plan_set.revision > 1 ? " (rev " + ps.plan_set.revision + ")" : "")), helpLink("reviews")),

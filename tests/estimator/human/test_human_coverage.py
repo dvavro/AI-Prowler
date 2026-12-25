@@ -55,6 +55,9 @@ COVERAGE = {
     # opens a plan set and a sheet, comments, sees no price).
     # Pages — opened from a screen, not the menu.
     ("page", "project"): ("test_human_assemblies.py", "test_human_plans.py"),
+    ("page", "project_plans"): ("test_human_workspace.py",),
+    ("page", "project_symbols"): ("test_human_workspace.py",),
+    ("page", "project_quotes"): ("test_human_workspace.py",),
     ("page", "quick"): ("test_human_quick.py",),
     ("page", "start"): ("test_human_assemblies.py",),
     ("page", "jobs"): (ROLES,),

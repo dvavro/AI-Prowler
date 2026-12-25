@@ -1634,9 +1634,11 @@ def test_cant_tell_keeps_what_was_saved(prog):
     assert prog.state(dataclasses.replace(m, detect=boom)) == sw.DONE
 
 
-def test_connect_ai_has_no_check_and_keeps_done(prog):
+def test_connect_ai_check_only_ever_says_yes_and_keeps_done(prog, monkeypatch, tmp_path):
+    """2026-12-23: it's done once an AI has used AI-Prowler; before that, what the person said is kept."""
+    monkeypatch.setattr(sw, "AI_SEEN_PATH", tmp_path / "ai_connected.json")
     prog.states = {"connect_ai": sw.DONE}
-    assert sw.BY_ID["connect_ai"].detect is None and prog.state(sw.BY_ID["connect_ai"]) == sw.DONE
+    assert sw.BY_ID["connect_ai"].confirmable and prog.state(sw.BY_ID["connect_ai"]) == sw.DONE
 
 
 def test_a_skipped_step_stays_skipped_when_its_check_is_false(prog):
@@ -1646,7 +1648,7 @@ def test_a_skipped_step_stays_skipped_when_its_check_is_false(prog):
 
 
 def test_every_module_with_a_flow_uses_a_check_or_has_a_reason():
-    assert [m.id for m in sw.MODULES if m.detect is None and not m.info_only] == ["connect_ai"]
+    assert [m.id for m in sw.MODULES if m.detect is None and not m.info_only] == []
 
 
 def test_turning_desk_off_in_settings_removes_it_from_setup(lit_panel, desk_switch, monkeypatch):

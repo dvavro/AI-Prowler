@@ -7,6 +7,7 @@ est_export(kind="takeoff") writes it to the Estimator's exports folder as:
          area with the measurement drawn on it. Made with the same headless browser as the bid PDF; with no browser
          the HTML is kept and the result says so;
 - html - the same page;
+- what to check before relying on it, and what a person looked at and said is OK (takeoff_checks.py), after the scope;
 - xlsx - a Summary sheet (the scope summary and the priced totals per trade question) and a Measurements sheet;
 - csv  - the measurement rows.
 
@@ -33,7 +34,7 @@ COLUMNS = ("Trade", "Sheet", "Measurement", "Question", "Quantity", "Unit", "Slo
            "Source", "Status", "Approved by", "Approved")
 AGENT_SOURCES = {"llm-takeoff": "AI (read from the plans)", "wiring-takeoff": "AI (wiring run)"}
 SNAP_PX = 460                     # the picture's long side
-MAX_SNAPSHOTS = 120
+MAX_SNAPSHOTS = 400              # 2026-12-24: a civil job has close to 200; past the limit the report says pictures were left out
 
 
 def _registry():
@@ -193,7 +194,11 @@ def snapshot(sheet: dict, shapes: list) -> str | None:
     lw = max(2, int(max(crop.width, crop.height) / 150))
     for g in shapes:
         q = [((float(p[0]) * kx - x0), (float(p[1]) * ky - y0)) for p in g["points"] if len(p) >= 2]
-        if g.get("type") == "polygon" and len(q) >= 3:
+        if g.get("type") == "point":                         # places, not a shape: the pipe notes or inlets it was read from, each circled
+            r = lw * 3
+            for x, y in q:
+                draw.ellipse((x - r, y - r, x + r, y + r), outline=(220, 38, 38, 255), width=lw)
+        elif g.get("type") == "polygon" and len(q) >= 3:
             draw.polygon(q, fill=(220, 38, 38, 40), outline=(220, 38, 38, 255))
             draw.line(q + [q[0]], fill=(220, 38, 38, 255), width=lw)
         elif len(q) >= 2:
@@ -215,13 +220,25 @@ def _e(t) -> str:
     return html.escape(str(t if t is not None else ""))
 
 
+def _checks_html(got: dict | None) -> str:
+    if not got or not (got["open"] or got["passed"]):
+        return ""
+    from estimator.takeoff.takeoff_checks import line
+    out = ["<div class='check'><h2>Check before you rely on this</h2>"]
+    out.append("<ul>" + "".join(f"<li>{_e(line(c))}</li>" for c in got["open"]) + "</ul>" if got["open"] else "<p>Nothing is left to check.</p>")
+    if got["passed"]:
+        out.append("<h3>Looked at, and OK</h3><ul class='d'>" + "".join(
+            f"<li>{_e(line(c))} <b>OK</b>, {_e(c['waived_by'])} {_e(c['waived_at'][:10])}{': ' + _e(c['reason']) if c['reason'] else ''}</li>" for c in got["passed"]) + "</ul>")
+    return "".join(out) + "</div>"
+
+
 def report_html(data: dict, summary: str, company: str = "", snapshots: bool = True) -> str:
     est = data["estimate"]
-    made = 0
+    made = left_out = 0
     parts = [f"<h1>Takeoff report</h1><p class='sub'>{_e(est['title'])} &middot; estimate {est['id']}"
              f"{' rev ' + _e(est['revision']) if est.get('revision') else ''}"
              f"{' &middot; ' + _e(company) if company else ''} &middot; {datetime.now():%B %d, %Y}</p>",
-             f"<div class='summary'><h2>Scope</h2><p>{_e(summary)}</p></div>"]
+             f"<div class='summary'><h2>Scope</h2><p>{_e(summary)}</p></div>", _checks_html(data.get("checks"))]
     if data["totals"]:
         parts.append("<h2>Totals (approved, priced)</h2><table><tr><th>Trade</th><th>Quantity</th>"
                      "<th class='n'>Amount</th></tr>"
@@ -235,7 +252,9 @@ def report_html(data: dict, summary: str, company: str = "", snapshots: bool = T
             for r in s["rows"]:
                 pic = None
                 sheet = data["sheets"].get(r["sheet_id"]) if r["sheet_id"] else None
-                if snapshots and sheet and r["geometry"] and made < MAX_SNAPSHOTS:
+                if snapshots and sheet and r["geometry"] and made >= MAX_SNAPSHOTS:
+                    left_out += 1
+                elif snapshots and sheet and r["geometry"]:
                     pic = snapshot(sheet, r["geometry"])
                     made += 1 if pic else 0
                 slope = (f"<br>at {_e(r['slope'])}: <b>{_num(r['true_qty'])} {_e(r['unit'])}</b> along the slope"
@@ -248,6 +267,8 @@ def report_html(data: dict, summary: str, company: str = "", snapshots: bool = T
                     + f" &middot; {_e(r['source'])}"
                     + (f" &middot; approved by {_e(r['approved_by'])} {_e(r['approved_at'])}" if r["approved_by"] else "")
                     + "</span></div></div>")
+    if left_out:
+        parts.append(f"<p class='d'>The last {left_out} measurements have no picture, to keep the file a size that can be emailed.</p>")
     if not data["trades"]:
         parts.append("<p>No approved measurements yet.</p>")
     css = ("body{font-family:Segoe UI,Arial,sans-serif;color:#1f2933;margin:28px;font-size:12px}"
@@ -255,6 +276,7 @@ def report_html(data: dict, summary: str, company: str = "", snapshots: bool = T
            "h3{font-size:13px;margin:14px 0 6px;color:#3e4c59}.sub{color:#616e7c;margin:2px 0 14px}"
            ".summary{background:#f4f7fb;border:1px solid #d6dbe1;border-radius:6px;padding:4px 12px}"
            "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #e4e7eb;padding:4px 6px;text-align:left}"
+           ".check{border:1px solid #e0a83a;background:#fffaf0;border-radius:6px;padding:4px 12px;margin-top:12px}.check li{margin:3px 0}"
            ".n{text-align:right}.m{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #eef0f3;"
            "page-break-inside:avoid}.m img{width:230px;border:1px solid #d6dbe1;border-radius:4px}.q{font-size:15px}"
            ".d{color:#616e7c}.waiting{color:#a35d00;font-weight:600}@page{margin:14mm}")
@@ -273,12 +295,14 @@ def _rows(data: dict) -> list[tuple]:
 
 
 def export(conn, ctx: RequestContext, estimate_id: int, fmt: str = "pdf", *, summary: str | None = None,
-           include_waiting: bool = False, snapshots: bool = True) -> dict:
+           include_waiting: bool = False, snapshots: bool = True, include_checks: bool = True) -> dict:
     from estimator import exports
+    from estimator.takeoff import takeoff_checks
     fmt = (fmt or "pdf").lower().lstrip(".")
     if fmt not in FORMATS:
         raise InvalidInput("a takeoff report can be pdf, html, xlsx or csv", field="format")
     data = gather(conn, ctx, estimate_id, include_waiting)
+    data["checks"] = takeoff_checks.printed(takeoff_checks.checks(conn, ctx, estimate_id)) if include_checks else None
     text = (summary or "").strip() or draft_summary(data)
     if len(text) > 3000:
         raise InvalidInput("keep the scope summary under 3,000 characters", field="summary")
@@ -312,6 +336,8 @@ def export(conn, ctx: RequestContext, estimate_id: int, fmt: str = "pdf", *, sum
         exports._write_xlsx(path, {
             "Summary": (("Item", "Amount"), [("Scope", text)] + [(f"{t['trade']}: {t['question']}",
                                                                    f"{_num(t['qty'])} {t['unit']}") for t in data["totals"]]),
+            **({"Check": (("Check before you rely on this", "OK'd by", "Why"), [(takeoff_checks.line(c), "", "") for c in data["checks"]["open"]] + [
+                (takeoff_checks.line(c), f"{c['waived_by']} {c['waived_at'][:10]}", c["reason"]) for c in data["checks"]["passed"]])} if data["checks"] and (data["checks"]["open"] or data["checks"]["passed"]) else {}),
             "Measurements": (COLUMNS, rows)})
     else:
         path = folder / f"{base}.csv"

@@ -344,6 +344,33 @@ REFERENCE_REQUIREMENTS: dict[str, tuple[dict, ...]] = {
          "code_ref": "Clean Water Act NPDES (EPA Construction General Permit)",
          "note": "many states and cities set lower thresholds - verify"},
     ),
+    # 2026-12-23 (David): civil construction - site drainage and utilities
+    "civil": (
+        {"id": "utility_locate", "description": "Utilities located and marked through the state one-call (811) center"
+                                                " before digging",
+         "code_ref": "State one-call law", "note": "notice period varies by state - usually 2 to 3 working days"},
+        {"id": "trench_protection", "description": "Trenches 5 ft deep or more protected by sloping, shoring or a"
+                                                   " trench box, checked daily by a competent person",
+         "code_ref": "OSHA 29 CFR 1926.651, 1926.652", "note": "many cities also want an engineer's trench safety plan"},
+        {"id": "pipe_bedding", "description": "Pipe bedded and backfilled in compacted lifts to the plans and the pipe"
+                                              " standard",
+         "code_ref": "ASTM D2321 (plastic), ASTM C1479 (concrete)", "note": "the city's standard details usually govern"},
+        {"id": "sewer_test", "description": "New gravity sewer tested for leaks, and plastic pipe for deflection, before"
+                                            " it's accepted",
+         "code_ref": "ASTM F1417 / local utility standard", "note": "only where sewer is laid"},
+        {"id": "water_test", "description": "New water main pressure tested and disinfected before it's put in service",
+         "code_ref": "AWWA C600 / C605, C651", "note": "only where water main is laid"},
+        {"id": "water_sewer_apart", "description": "Water main and sewer kept the required distance apart where they run"
+                                                   " side by side or cross",
+         "code_ref": "State drinking-water rules", "note": "distances vary by state - verify"},
+        {"id": "stormwater_permit", "description": "Construction stormwater permit and erosion control where an acre"
+                                                   " or more is disturbed",
+         "code_ref": "Clean Water Act NPDES (EPA Construction General Permit)",
+         "note": "many states and cities set lower thresholds - verify"},
+        {"id": "right_of_way", "description": "Work in a public road or easement permitted by the city, county or state"
+                                              " road department, with traffic control",
+         "code_ref": "Local ordinance / MUTCD Part 6", "note": "only where the work touches a public road"},
+    ),
     # 2026-12-04 (takeoff parity F8): structural steel
     "steel": (
         {"id": "engineered_design", "description": "Beam and column sizes, connections and base plates match the"
@@ -385,6 +412,8 @@ TRADE_CODE = {
     "masonry": "the Florida Building Code",
     "excavation": "the Florida Building Code, OSHA's excavation rules and Florida's one-call law (Ch. 556, F.S.)",
     "steel": "the Florida Building Code and AISC 360",
+    "civil": "the city's or county's utility and drainage standards, FDOT's specifications where a road is touched, OSHA's excavation"
+             " rules and Florida's one-call law (Ch. 556, F.S.)",
     "plumbing": "the Florida Plumbing Code",
     "roofing": "the Florida Building Code",
     "siding": "the Florida Building Code",
@@ -541,6 +570,8 @@ TRADE_CODE_US = {
     "masonry": "the International Residential Code (IRC)",
     "excavation": "the International Residential Code (IRC), OSHA's excavation rules and the state one-call law",
     "steel": "the International Building Code (IBC) or IRC and AISC 360",
+    "civil": "the city's or utility's standard specifications and details, the state road department's where a road is touched, the state's"
+             " drinking-water and wastewater rules, OSHA's excavation rules and the state one-call law",
     "plumbing": "the plumbing code (the International Plumbing Code, IPC, or in some states the Uniform Plumbing"
                 " Code, UPC - the section numbers here are the IPC's; in a UPC state cite the matching UPC section)",
     "roofing": "the International Residential Code (IRC)",

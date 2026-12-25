@@ -46,7 +46,7 @@ async function renderEstimate(main, id) {
   const meas = new Map(links.measurements.map(m => [m.id, m]));
   const msg = el("div", { id: "estimate-message", role: "status" });
   const t = est.totals || {};
-  const parts = [el("p", {}, el("a", { href: "#/projects/" + est.id }, "← Project page"), " · ", el("a", { href: "#/estimates" }, "All estimates")),
+  const parts = [el("p", {}, el("a", { href: "#/projects/" + est.id }, "← Project home")),
     el("div", { class: "page-head" }, el("h2", {}, "🧮 " + est.title + (est.revision > 1 ? " (v" + est.revision + ")" : "")),
       el("div", { class: "row" }, el("span", { class: "status big" }, words(est.status)), helpLink("estimates")))];
   if (est.editing_warning) parts.push(el("p", { class: "note warn" }, est.editing_warning));
@@ -91,6 +91,8 @@ async function renderEstimate(main, id) {
     parts.push(sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book));
   }
   for (const tr of tradesWithoutLines) parts.push(sectionBlock(d, { id: null, module_id: tr.module_id, lines: [], subtotal_cents: 0 }, tr, lineLinks, meas, focusLine, msg, book));
+  // 2026-12-23 (David): the spec check - a new spec revision or an addendum, and what it does to this estimate's price.
+  if (typeof specCheckCard === "function" && !est.practice) parts.push(specCheckCard(d));
   // The Tax collection review is one card for the whole estimate, not per trade (unlike the Inspector's).
   if (est.sections.some(s => s.lines.length)) parts.push(taxReviewCard(d, msg));
   // The Inspector's code review lives inside each trade's section now (sectionBlock).
@@ -820,6 +822,12 @@ function taxReviewCard(d, msg) {
     // The building type the review used, and why - estimates carry no such flag, so the review must say.
     box.append(el("p", { class: "muted", id: "tax-building-type" },
       "Building type: " + words(review.building_type || "") + " — " + (review.assumption || "")));
+    // 2026-12-24: which rules it was checked against, looked up for this zip
+    if (j.rules) box.append(el("p", { class: "muted", id: "tax-rules" }, "Checked against the rules looked up for this zip code " + when(j.rules.looked_up_at) + ": the rate is " + num(parseFloat(j.rules.rate) * 100, 3) + "%. Read from: ",
+      ...(j.rules.sources || []).slice(0, 6).flatMap((s, i) => [i ? ", " : "", /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.title]),
+      j.rules.note ? el("div", { class: "small" }, "Not sure of: " + j.rules.note) : null));
+    if (j.rules_problem) box.append(el("p", { class: "note warn", id: "tax-rules-problem" }, "⚠️ The rules for this zip code couldn't be looked up: " + j.rules_problem +
+      ". It was checked only against the rules built into AI-Prowler. Press Run the review again to retry."));
   }
   const runRow = el("div", { class: "row" });
   let zipInput = null;
@@ -837,6 +845,13 @@ function taxReviewCard(d, msg) {
     el("option", { value: "nonresidential" }, "Nonresidential"));
   pick.value = (review && review.building_type) || "unknown";
   runRow.append(el("label", {}, "Building type ", pick));
+  // 2026-12-24 (a public school in Texas): an exempt owner can take the tax on materials out of the cost
+  const owner = el("select", { id: "tax-owner-pick", "aria-label": "Project owner" },
+    el("option", { value: "unknown" }, "Not sure — let the review say"),
+    el("option", { value: "private" }, "Private: a person or a company"),
+    el("option", { value: "exempt" }, "Tax exempt: public school, city, county, state, church"));
+  owner.value = (review && review.jurisdiction && review.jurisdiction.owner_type) || "unknown";
+  runRow.append(el("label", {}, "Project owner ", owner));
   const run = el("button", { class: "button", type: "button", id: "tax-run" },
     review ? "Run the review again" : "Run tax review");
   runRow.append(run);
@@ -851,7 +866,7 @@ function taxReviewCard(d, msg) {
   if (whyDisabled) runRow.append(el("span", { class: "muted small" }, whyDisabled));
   if (!tax.enabled && !review) {
     box.append(el("p", { class: "muted small", id: "tax-collector-off-hint" },
-      "🧾 The Tax Collection agent can check the tax on this estimate against Florida's sales-tax rules for its zip code. " +
+      "🧾 The Tax Collection agent can look up the sales-tax rules for this job's zip code, in any state, and check the estimate against them. " +
       "It's off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents and budget (Tax Collection)."));
   }
   run.addEventListener("click", async () => {
@@ -860,15 +875,24 @@ function taxReviewCard(d, msg) {
     run.disabled = true;
     const label = run.textContent, started = Date.now();
     run.textContent = "⏳ Reviewing…";
+    let looking = true;
     const tick = () => {
       const s = Math.round((Date.now() - started) / 1000);
-      runStatus.replaceChildren("Tax Collection is checking the tax on each trade for zip " + z +
-        " — this usually takes about a minute (" + s + " s so far).");
+      runStatus.replaceChildren(looking ? "Looking up the sales-tax rules for zip " + z + " — the first time at a zip code this can take a minute or two (" + s + " s so far)."
+        : "Tax Collection is checking the tax on each trade for zip " + z + " — this usually takes about a minute (" + s + " s so far).");
     };
     tick();
     const timer = setInterval(tick, 1000);
     try {
-      await api("POST", "/estimates/" + est.id + "/tax-review", { zip_code: z, building_type: pick.value });
+      // the lookup runs in the background and is asked about in short calls; whatever it ends in, the review runs and says so
+      let r = await api("POST", "/estimates/" + est.id + "/tax-review/rules", { zip_code: z });
+      while (r.state === "looking" && Date.now() - started < 300000) {
+        await new Promise(ok => setTimeout(ok, 2500));
+        r = await api("POST", "/estimates/" + est.id + "/tax-review/rules", { zip_code: z, wait: true });
+      }
+      looking = false;
+      tick();
+      await api("POST", "/estimates/" + est.id + "/tax-review", { zip_code: z, building_type: pick.value, owner_type: owner.value });
       clearInterval(timer);
       runStatus.replaceChildren("✓ Review done — loading it…");
       toast("Tax review done");
@@ -887,7 +911,7 @@ function taxReviewCard(d, msg) {
       el("td", {}, icon[item.status] || "?"),
       el("td", {}, item.trade === "company" ? "Tax rate" : words(item.trade || ""),
         el("div", { class: "muted small" }, item.description)),
-      el("td", {}, item.tax_ref),
+      el("td", {}, item.rule_name || item.tax_ref),
       el("td", { class: "money" }, money(item.tax_charged_cents || 0)),
       el("td", { class: "money" }, money(item.tax_should_be_cents || 0)),
       el("td", {}, item.note || "")));
@@ -897,9 +921,12 @@ function taxReviewCard(d, msg) {
       el("tbody", {}, rows)));
     box.append(el("p", { class: "muted", id: "tax-totals" },
       "Tax collected " + money(review.tax_charged_cents || 0) + " · should be " + money(review.tax_should_be_cents || 0)));
+    const inCost = (review.jurisdiction || {}).tax_paid_in_cost;      // left out for people who don't see costs
+    if (inCost && inCost.total) box.append(el("p", { class: "muted", id: "tax-in-cost" }, "Tax you pay yourself, already inside the cost: " + money(inCost.total) + " (" + money(inCost.material) + " of it on materials)." +
+      ((review.jurisdiction || {}).owner_type === "exempt" ? " The owner is tax exempt, so tax on materials may come out: get the exemption certificate first." : "")));
   }
   box.append(el("p", { class: "muted small" },
-    "Sales-tax rules vary by county and state — confirm with the Florida Department of Revenue (or your state's revenue department) before changing what you collect. This review reports; it never changes tax settings or line prices."));
+    "Sales-tax rules vary by county and state — confirm with the revenue department of the state the job is in before changing what you collect. This review reports; it never changes tax settings or line prices."));
   return box;
 }
 

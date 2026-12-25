@@ -118,6 +118,58 @@ async function reportWinLoss(body) {
   body.replaceChildren(...parts);
 }
 
+// What to check before relying on the takeoff, and a person's OK on what isn't a problem (2026-12-24, David: "we need check section to the report and
+// a way to waive them ok if its not an issue"). An OK stays when the plans are read again, until the check says something else.
+function takeoffChecksCard(estimateId) {
+  const box = el("div", { class: "card section", id: "trc-card" }, el("p", { class: "muted" }, "Looking for things to check…"));
+  const send = async (what, body, b) => {
+    b.disabled = true;
+    try { draw(await api("POST", "/reports/takeoff/" + estimateId + "/checks/" + what, body)); }
+    catch (e) { b.disabled = false; if (e.status !== 401) toast(e.message); }
+  };
+  const where = c => (c.sheets || []).length ? "Sheet " + c.sheets.join(", ") + ": " : "";
+  const said = c => c.measurement_id ? el("a", { href: "#/takeoffs/" + estimateId + "?m=" + c.measurement_id, title: "See it on the drawing" }, where(c) + c.text) : where(c) + c.text;
+  const okButton = (label, keys, row, id) => {
+    const b = el("button", { class: "button small", type: "button", "data-ok": id }, label);
+    b.addEventListener("click", () => {
+      const why = el("input", { maxlength: 300, placeholder: "Why it's OK (optional)", "aria-label": "Why it's OK", class: "trc-why" });
+      const go = el("button", { class: "primary small", type: "button" }, "✅ Mark OK"), no = el("button", { class: "button small", type: "button" }, "Cancel");
+      const form = el("div", { class: "row trc-form" }, why, go, no);
+      const save = () => send("ok", { keys, reason: why.value.trim() }, go);
+      go.addEventListener("click", save);
+      why.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+      no.addEventListener("click", () => { form.remove(); b.hidden = false; });
+      b.hidden = true;
+      row.append(form);
+      why.focus();
+    });
+    return b;
+  };
+  function draw(r) {
+    const parts = [el("h3", {}, "🔎 Check before you rely on this"),
+      el("p", { class: "muted small", id: "trc-count" }, r.open.length ? r.open.length + " to check" + (r.passed.length ? " · " + r.passed.length + " marked OK" : "") : r.passed.length ? "✅ Nothing left to check · " + r.passed.length + " marked OK" : "✅ Nothing to check.")];
+    for (const g of r.groups) {
+      const list = r.open.filter(c => c.group === g.id);
+      if (!list.length) continue;
+      const head = el("div", { class: "trc-head" }, el("strong", {}, g.title + " (" + list.length + ")"));
+      if (r.can_ok && list.length > 1) head.append(okButton("All " + list.length + " are OK…", list.map(c => c.key), head, g.id));
+      parts.push(head, el("ul", { class: "trc-list", "data-group": g.id }, list.map(c => {
+        const li = el("li", { "data-check": c.key }, el("span", {}, said(c)));
+        if (r.can_ok) li.append(okButton("It's OK…", [c.key], li, c.key));
+        return li;
+      })));
+    }
+    if (r.passed.length) parts.push(el("details", { id: "trc-ok" }, el("summary", {}, "Marked OK (" + r.passed.length + ")"), el("ul", { class: "trc-list" }, r.passed.map(c => {
+      const undo = el("button", { class: "button small", type: "button", "data-undo": c.key }, "↩ Check it again");
+      undo.addEventListener("click", () => send("undo", { key: c.key }, undo));
+      return el("li", {}, el("span", {}, "✅ ", said(c), el("span", { class: "muted small" }, " — " + c.waived_by + ", " + when(c.waived_at) + (c.reason ? ": " + c.reason : ""))), r.can_ok ? undo : null);
+    }))));
+    box.replaceChildren(...parts);
+  }
+  api("GET", "/reports/takeoff/" + estimateId + "/checks").then(draw, e => { if (e.status !== 401) box.replaceChildren(errorBox(e)); });
+  return box;
+}
+
 // The takeoff report to hand on (takeoff parity F7, 2026-12-03): the scope summary is drafted from the approved
 // totals and edited here before export; PDF (with a picture of each measurement on its sheet), Excel or CSV.
 function takeoffReportCard(estimateId) {
@@ -125,6 +177,7 @@ function takeoffReportCard(estimateId) {
   const fmt = el("select", { id: "trr-format", "aria-label": "Format" },
     [["pdf", "PDF with pictures"], ["xlsx", "Excel"], ["csv", "CSV"], ["html", "Web page"]].map(([v, l]) => el("option", { value: v }, l)));
   const waiting = el("input", { type: "checkbox", id: "trr-waiting" });
+  const checks = el("input", { type: "checkbox", id: "trr-checks", checked: true });
   const go1 = el("button", { class: "primary", type: "button", id: "trr-export" }, "⬇ Export the takeoff report");
   const redraft = el("button", { class: "button", type: "button", id: "trr-redraft" }, "Draft it again");
   const msg = el("div", { id: "trr-message", role: "status" });
@@ -140,7 +193,7 @@ function takeoffReportCard(estimateId) {
     msg.replaceChildren(el("p", { class: "muted" }, fmt.value === "pdf" ? "Making the PDF…" : "Exporting…"));
     try {
       const r = await api("POST", "/reports/export", { kind: "takeoff", estimate_id: estimateId, format: fmt.value,
-        summary: text.value.trim() || null, include_waiting: waiting.checked });
+        summary: text.value.trim() || null, include_waiting: waiting.checked, include_checks: checks.checked });
       await downloadFile(r.url, r.file);
       msg.replaceChildren(el("p", {}, "Exported " + r.what + " → ", el("strong", { id: "trr-file" }, r.file),
         el("span", { class: "muted" }, " (also kept in the Estimator's exports folder).")),
@@ -156,6 +209,7 @@ function takeoffReportCard(estimateId) {
       "(or ask the AI to write it)."),
     el("label", {}, "Scope summary", text),
     el("div", { class: "row" }, el("label", {}, "Format ", fmt), el("label", { class: "check" }, waiting, " Include ones not approved yet (marked)"),
+      el("label", { class: "check", title: "Left out when it's for a customer who doesn't need it" }, checks, " Print what to check, and what's marked OK"),
       go1, redraft), msg);
 }
 
@@ -172,7 +226,7 @@ async function reportTakeoff(body, estimate) {
   r.notes.forEach(n => parts.push(el("p", { class: "note" }, n)));
   parts.push(el("p", {}, el("a", { href: "#/takeoffs/" + r.estimate_id }, "📏 Open in Measure"), " · ",
     el("a", { href: "#/estimates/" + r.estimate_id }, "🧮 Open the estimate")));
-  if (t.approved || t.waiting) parts.push(takeoffReportCard(r.estimate_id));
+  if (t.approved || t.waiting) parts.push(takeoffChecksCard(r.estimate_id), takeoffReportCard(r.estimate_id));
   if (!r.trades.length) parts.push(el("div", { class: "card empty" }, "No measurements on this project yet. ",
     el("a", { href: "#/takeoffs/" + r.estimate_id }, "Open Measure"), " and measure the plans."));
   for (const tr of r.trades) {

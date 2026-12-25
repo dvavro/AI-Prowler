@@ -1,0 +1,27 @@
+# Golden cases: sample prices, no markups. Totals in cents. Worked out by hand.
+- name: 300 ft of storm drain with 3 inlets and a manhole, 8 ft deep
+  answers: {storm_18_lf: 100, storm_36_lf: 200, inlets: 3, storm_mh: 1, depth_ft: 8}
+  # crew (100/120 + 200/80) x 8/6 + 4/2 = 6.4 -> 7 days; bedding (460 + 1420) / 27 -> 70 cy; haul (810 + 3140) / 27 x 1.25 -> 183 cy
+  expected_lines: {mobilize: 350000, storm_18_rcp: 460000, storm_36_rcp: 2500000, inlets: 960000, storm_mh: 420000, crew: 2240000, bedding: 266000,
+                   haul: 457500, shoring: 120000, test_storm: 90000, staking: 450000, equip_own: 455000}
+  expected_total_cents: 8768500
+- name: 300 ft of sewer and 400 ft of water main, half of it in rock, rented machines
+  answers: {ww_8_lf: 300, ww_mh: 2, ww_services: 4, water_8_lf: 400, valves: 2, hydrants: 1, fittings: 5, tie_ins: 1, rock_pct: 50, equipment: rent}
+  # crew 300/150 + 400/180 + 2/2 + 14.5/6 = 7.6 -> 8 days; trench 700 x 3 x 6 / 27 = 467 cy, half rock -> 234
+  expected_lines: {mobilize: 350000, ww_8: 510000, water_8: 1240000, ww_mh: 960000, ww_services: 140000, valves: 280000, hydrants: 520000,
+                   fittings: 210000, tie_ins: 250000, crew: 2560000, rock: 1755000, bedding: 258400, haul: 277500, shoring: 280000, test_pipe: 245000,
+                   staking: 450000, equip_rent: 1200000}
+  expected_total_cents: 11485900
+- name: 120 ft of 24 in plastic pipe at 4 ft, under a road with select backfill
+  answers: {storm_material: hdpe, storm_24_lf: 120, depth_ft: 4, select_backfill: true, pave_sy: 60, traffic_days: 2, staking: false}
+  # no trench safety line under 5 ft; backfill 120 x (4.1 x 4 - 8.1) / 27 -> 37 cy; all the dirt goes: 120 x 4.1 x 4 / 27 x 1.25 -> 92 cy
+  expected_lines: {mobilize: 350000, storm_24_hdpe: 468000, crew: 320000, bedding: 79800, backfill: 118400, haul_all: 230000, test_storm: 36000,
+                   pavement: 570000, traffic: 170000, equip_own: 65000}
+  expected_total_cents: 2407200
+# Prices here are the shipped samples; a company's own price book changes nothing in these tests.
+- name: concrete and plastic storm drain on one job, with 4 and 10 in water main
+  answers: {storm_18_lf: 100, storm_18_pl_lf: 100, storm_10_pl_lf: 100, water_4_lf: 100, water_10_lf: 100, depth_ft: 4, staking: false}
+  # crew 300/120 + 200/180 = 3.6 -> 4 days; bedding (100 + 200) x 2.6 + 200 x 4.6 = 1700 / 27 -> 63 cy; haul (300 x 3.4 + 200 x 8.1) / 27 x 1.25 -> 123 cy
+  expected_lines: {mobilize: 350000, storm_10_hdpe: 130000, storm_18_rcp: 460000, storm_18_hdpe: 260000, water_4: 160000, water_10: 430000, crew: 1280000,
+                   bedding: 239400, haul: 307500, test_storm: 90000, test_pipe: 70000, equip_own: 260000}
+  expected_total_cents: 4036900

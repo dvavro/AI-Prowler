@@ -349,8 +349,9 @@ def test_small_processing_on_the_server(two, tmp_path):  # S24-G01
     # 2026-12-12: photos / image files can't be uploaded as plans any more, so the image-set case is gone.
     assert engine.start(s, MANAGER, big, confirm=True)["status"] == "waiting_for_processing_pc"
     assert "more than the server's limit of 10" in engine.start(s, MANAGER, big, confirm=True)["why"]
-    s.execute("UPDATE plan_sets SET status = 'processing' WHERE id = ?", (big,))        # one at a time
-    assert "one at a time" in engine.start(s, MANAGER, small, confirm=True)["why"]
+    # 2026-12-23: another one being read no longer sends a small set to a processing PC; it waits its turn here
+    s.execute("UPDATE plan_sets SET status = 'processing' WHERE id = ?", (big,))
+    assert sj.guard(s, MANAGER, store.load_plan_set(s, MANAGER, small))["where"] == "here"
     s.execute("UPDATE plan_sets SET status = 'uploaded' WHERE id = ?", (big,))
     out = engine.start(s, MANAGER, small, confirm=True)
     assert out["status"] == "processed"

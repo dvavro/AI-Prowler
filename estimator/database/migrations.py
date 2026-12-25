@@ -1427,6 +1427,72 @@ CREATE TABLE tax_rules (
     PRIMARY KEY (company_id, zip, module_id)
 )
 """),
+    # 2026-12-23 (David: "a new spec change happens, and the contractor wants to see how it affects its estimate/cost"):
+    # the spec check (estimating/spec_check.py) - an estimate's spec revisions and addenda, and each check: what was
+    # compared, where the result is, what it does to the estimate, and whether the person wanted it remembered.
+    (49, "spec check on an estimate", """
+CREATE TABLE spec_documents (
+    id           INTEGER PRIMARY KEY,
+    company_id   TEXT NOT NULL,
+    estimate_id  INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    file         TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    role         TEXT NOT NULL DEFAULT 'spec',
+    added_by     TEXT,
+    added_at     TEXT NOT NULL
+);
+CREATE INDEX ix_spec_documents ON spec_documents (company_id, estimate_id);
+CREATE TABLE spec_checks (
+    id           INTEGER PRIMARY KEY,
+    company_id   TEXT NOT NULL,
+    estimate_id  INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    spec_doc     TEXT NOT NULL,
+    older_doc    TEXT,
+    addenda_json TEXT NOT NULL DEFAULT '[]',
+    names_json   TEXT NOT NULL DEFAULT '{}',
+    state        TEXT NOT NULL DEFAULT 'working',
+    step         TEXT,
+    result_dir   TEXT,
+    impact_json  TEXT,
+    learned      TEXT,
+    created_by   TEXT,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX ix_spec_checks ON spec_checks (company_id, estimate_id, id)
+"""),
+    # 2026-12-23 (David, drainage profiles): a view's own vertical scale (HORIZONTAL/VERTICAL = 20'/2'); empty = the
+    # same as scale_ratio, which is then the horizontal one.
+    (50, "a vertical scale of its own for profiles", """
+ALTER TABLE viewports ADD COLUMN scale_ratio_v TEXT;
+ALTER TABLE sheet_view_fixes ADD COLUMN scale_ratio_v TEXT
+"""),
+    # 2026-12-24 (David, a Texas job: "always look up tax per zipcode"): the rules the Tax collection review checks
+    # against, looked up for each zip and trade (estimating/tax_check_rules.py) and kept until January 1st.
+    (51, "tax rules to check an estimate against, per zip", """
+CREATE TABLE tax_check_rules (
+    company_id   TEXT NOT NULL,
+    zip          TEXT NOT NULL,
+    module_id    TEXT NOT NULL,
+    trade_json   TEXT NOT NULL,
+    place_json   TEXT NOT NULL,
+    looked_up_at TEXT NOT NULL,
+    good_until   TEXT NOT NULL,
+    PRIMARY KEY (company_id, zip, module_id)
+)
+"""),
+    # 2026-12-24 (David: "a way to waive them ok if its not an issue"): a person's OK on a check of the takeoff report
+    (52, "checks on the takeoff report a person said are OK", """
+CREATE TABLE takeoff_waivers (
+    company_id  TEXT NOT NULL,
+    estimate_id INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    check_key   TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    waived_by   TEXT NOT NULL,
+    waived_at   TEXT NOT NULL,
+    PRIMARY KEY (company_id, estimate_id, check_key)
+)
+"""),
 ]
 
 
@@ -1461,6 +1527,11 @@ def migrate(conn: sqlite3.Connection, target: int | None = None) -> list[int]:
             continue
         conn.execute("BEGIN IMMEDIATE")
         try:
+            # 2026-12-24: the first page after an update sends several requests at once, and each opens the database. Only one may
+            # upgrade it: the others waited for the lock above and then ran the same steps ("table ... already exists", an error page).
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone():
+                conn.execute("COMMIT")
+                continue
             for statement in _split(sql):
                 conn.execute(statement)
             conn.execute(

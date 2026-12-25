@@ -17,7 +17,7 @@ def j(s):
 def test_list_modules():  # S2-T01
     r = j(t.est_list_modules())
     assert r["ok"] and {m["id"] for m in r["modules"]} >= {"pressure_washing", "house_cleaning"}
-    assert j(t.est_list_modules("construction"))["count"] == 20      # + garage_doors (2026-11-27), the 4 F8 trades (2026-12-04)
+    assert j(t.est_list_modules("construction"))["count"] == 21      # + garage_doors (2026-11-27), the 4 F8 trades (2026-12-04)
 
 
 def test_full_quick_flow():  # S2-T02
@@ -79,7 +79,7 @@ def test_register_on_fastmcp(monkeypatch):  # S2-T07
     server = FastMCP("estimator-test")
     names = t.register(server)
     listed = {tool.name for tool in asyncio.run(server.list_tools())}
-    assert set(names) <= listed and len(names) == len(t.TOOLS) == 134       # -1 plan_rebuild_view (2026-12-12, photos of plans removed), +1 plan_rebuild_view (2026-12-11), +1 plan_find_views (2026-12-11), +10 bid package tools (2026-12-09), +1 est_compliance_action (2026-12-09), +1 est_compliance_review (2026-12-09), -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +4 assembly_list/draft/save/apply (2026-12-03, company assemblies), +3 takeoff_import, plan_rename_sheets, plan_scale_from_dimension (2026-12-03, takeoff parity), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18), +1 est_project_trades (2026-11-14), +6 assemblies, line edits, add/remove trade, design firm (Coder 1 S25), +4 revisions/server queue (Coder 1 S24), +5 symbol_* tools (Coder 2 S10-11), +2 plan_get_rooms_walls / plan_trade_answers (S12)
+    assert set(names) <= listed and len(names) == len(t.TOOLS) == 135       # -1 plan_rebuild_view (2026-12-12, photos of plans removed), +1 plan_rebuild_view (2026-12-11), +1 plan_find_views (2026-12-11), +10 bid package tools (2026-12-09), +1 est_compliance_action (2026-12-09), +1 est_compliance_review (2026-12-09), -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +4 assembly_list/draft/save/apply (2026-12-03, company assemblies), +3 takeoff_import, plan_rename_sheets, plan_scale_from_dimension (2026-12-03, takeoff parity), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18), +1 est_project_trades (2026-11-14), +6 assemblies, line edits, add/remove trade, design firm (Coder 1 S25), +4 revisions/server queue (Coder 1 S24), +5 symbol_* tools (Coder 2 S10-11), +2 plan_get_rooms_walls / plan_trade_answers (S12)
     tool = next(x for x in asyncio.run(server.list_tools()) if x.name == "est_quick_answer")
     assert {"estimate_id", "module_id", "answers", "rev"} <= set(tool.inputSchema["properties"])
 

@@ -62,6 +62,13 @@ REM stand-in AI inside the sandbox — never a paid API, never the real install.
 REM Spec: tests\gui_agents_e2e\AGENTS_GUI_E2E_TEST_SPEC.md   Logs: tests\gui_agents_e2e\results\run_<time>\
 if /i "%~1"=="agents-gui" goto :agents_gui
 
+REM -- Lexi browser E2E (2026-12-19 greeting regression) --
+REM   run_tests.bat lexi-browser            headless Playwright suite
+REM   run_tests.bat lexi-browser --human    visible browser, slowed down
+REM Sandbox only (tmp settings/DBs, fake identity, no keys/spend); see
+REM tests\lexi\browser\conftest.py. Logs: test_logs\lexi_e2e_*.log
+if /i "%~1"=="lexi-browser" goto :lexi_browser
+
 REM ── Database sandbox ──────────────────────────────────────────────────────────
 REM AIPROWLER_TEST_STATE_DIR is read by rag_preprocessor.py at module import
 REM time to redirect CHROMA_DB_PATH away from ~/AI-Prowler/rag_database to a
@@ -224,6 +231,18 @@ goto :ag_loop
 "%PYTHON%" -c "import playwright, time_machine" 2>nul || "%PYTHON%" -m pip install playwright time-machine --quiet
 if defined AG_FAST (echo [run_tests] Agents GUI suite - headless, full speed) else (echo [run_tests] Agents GUI suite - HUMAN MODE: watch the browser windows)
 "%PYTHON%" -m pytest "%~dp0tests\gui_agents_e2e" -s -v -p no:cacheprovider --rootdir "%~dp0." %AG_REST%
+set "TEST_RC=%ERRORLEVEL%"
+endlocal & exit /b %TEST_RC%
+
+:lexi_browser
+set "LX_REST="
+:lx_loop
+shift
+if "%~1"=="" goto :lx_go
+set "LX_REST=%LX_REST% %1"
+goto :lx_loop
+:lx_go
+call "%~dp0run_tests_lexi_e2e.bat" %LX_REST%
 set "TEST_RC=%ERRORLEVEL%"
 endlocal & exit /b %TEST_RC%
 

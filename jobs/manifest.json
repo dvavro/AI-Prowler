@@ -3,6 +3,7 @@
   "short_name": "AI-Prowler",
   "description": "AI-Prowler field crew companion \u00e2\u20ac\u201d jobs, clock in/out, photos",
   "start_url": "/jobs/",
+  "scope": "/jobs/",
   "display": "standalone",
   "background_color": "#07080f",
   "theme_color": "#00d4ff",

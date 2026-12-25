@@ -12,7 +12,9 @@ The AI matches, it does not invent: the prompt carries the estimate's lines
 with the tax actually charged on each one (from the pricing stack), the
 company's markups (tax_pct, taxable_kinds, tax_base), the jurisdiction
 (city/state/county) and an app-provided taxability reference list
-(tax_refs.py) that the AI checks against. It answers with STRICT JSON. A
+that the AI checks against: the rules looked up for the job's zip code, in any
+state (tax_check_rules.py, 2026-12-24), plus the Florida rules built in
+(tax_refs.py). It answers with STRICT JSON. A
 parse failure rejects the whole response and stores nothing.
 
 The review is READ-ONLY: it reports per trade whether the tax collected is
@@ -42,13 +44,14 @@ from datetime import datetime, timezone
 from estimator.agents import ai_log, providers, roles
 from estimator.context import RequestContext
 from estimator.errors import EstimatorError, InvalidInput, NotFound
-from estimator.estimating import service
+from estimator.estimating import service, tax_check_rules
 from estimator.estimating.tax_refs import county_surtax, tax_reference_items
 from estimator.estimating.zip_lookup import lookup_zip, parse_zip_from_address
 
 ROLE = "tax_collector"           # the agent role that turns this on (roles.py)
 STATUSES = ("ok", "over", "under", "flag")
 BUILDING_TYPES = ("residential", "nonresidential", "unknown")
+OWNER_TYPES = ("private", "exempt", "unknown")          # exempt: a public school, a city, a church
 # "unknown" is what the card sends when the owner lets the review say: the AI
 # states its assumption, and the stored building_type is always residential or
 # nonresidential - never "unknown".
@@ -129,10 +132,10 @@ def _line_text(ln: dict) -> str:
                f", contractor pays tax {_dollars(paid)} - included in the cost" if paid else ""))
 
 
-def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> tuple[str, str]:
+def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str, looked: dict | None = None, owner_type: str = "unknown") -> tuple[str, str]:
     """(system, user) for the review: every trade's lines with the tax charged, the company's
     markups, the jurisdiction, the building type (or that none was given), and the reference
-    taxability rules the AI checks against."""
+    taxability rules the AI checks against. looked: tax_check_rules.reference(), the rules looked up for this zip."""
     trade_ids = [s["module_id"] for s in est["sections"] if s["lines"]]
     # The tax guide (2026-12-16): when the estimate was priced from the guide, its per-trade notes say what was
     # charged and why - the review checks those, never the manual rate (which isn't used then).
@@ -143,7 +146,10 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
     else:
         place = (f"unknown — the zip lookup was unreachable, so the city and state are unverified "
                  f"(zip {jurisdiction['zip']})")
-    if jurisdiction.get("county"):
+    if looked:
+        county = (f"{jurisdiction.get('county') or 'see the zip'}. The full rate at this zip was LOOKED UP and is CONFIRMED at {looked['rate']} (state plus every local "
+                  f"rate) - use it, and don't call the local part unconfirmed")
+    elif jurisdiction.get("county"):
         county = (f"{jurisdiction['county']} (from the zip code's center - a zip that crosses a county line may be "
                   f"in the other county; say to verify when that matters)")
         known = county_surtax(jurisdiction.get("state_abbr"), jurisdiction.get("county"))
@@ -169,7 +175,7 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
             who = "company setting: " + (
                 "the contractor pays the tax on its materials, built into the price - the customer is charged none"
                 if markups.contractor_pays(cat) else "sales tax is charged to the customer")
-        sections.append(f"\n{_trade_name(s['module_id'])} [{kind}; {who}] "
+        sections.append(f"\n{_trade_name(s['module_id'])} [module_id: {s['module_id']}; {kind}; {who}] "
                         f"(tax charged on this trade: {_dollars(charged)}):\n"
                         + "\n".join(_line_text(ln) for ln in s["lines"]))
     if building_type in ("residential", "nonresidential"):
@@ -179,7 +185,17 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
         building = ("No building type was given. Say which you assume - residential or nonresidential - from the "
                     "address and the estimate title, and why, in 'assumption'. The Florida cleaning rules turn "
                     "on this, so never silently assume: the assumption is shown on the review.")
-    refs = _ref_lines(tax_reference_items(jurisdiction.get("state_abbr")))
+    state = (looked or {}).get("state") or jurisdiction.get("state_abbr")
+    items = ([r for r in tax_reference_items(state) if r["id"] not in ("other_state", "fl_rate")] + looked["items"]) if looked else tax_reference_items(state)
+    refs = _ref_lines(items)
+    paid = tax_in_cost(est)
+    owner = {"exempt": "The owner of this project is TAX EXEMPT (the user says so): apply the exempt-owner rule.",
+             "private": "The owner of this project is private, not tax exempt (the user says so): the exempt-owner rule doesn't apply.",
+             }.get(owner_type, "Whether the owner is tax exempt isn't given. If the title or address suggests a public school, city, county, state or church, say in "
+                               "the trade's note what would change if it is, and that the user should confirm it. Don't call the item wrong for that alone.")
+    if paid["total"]:
+        owner += (f" The contractor's own tax inside the cost is {_dollars(paid['total'])}, of which {_dollars(paid['material'])} is on materials: when the "
+                  f"exempt-owner rule applies, name the amount that could come out of the cost, and use status 'flag' until the certificate is in hand.")
     kinds = ", ".join(markups.taxable_kinds) or "(none)"
     if guide:
         settings_text = (
@@ -210,12 +226,14 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
         f"Jurisdiction: {place}\n"
         f"County: {county}\n"
         f"\nBuilding type: {building}\n"
+        f"\nOwner: {owner}\n"
         + settings_text +
         f"\nLine items, per trade (the tax charged is what the estimate actually collects on each line):"
         + "".join(sections) +
         "\n\nReference - the sales-tax rules to check the estimate against (do not add other rules):\n" + refs +
         "\n\nFor each trade on the estimate add one checklist item with id \"trade:<module_id>\" and trade "
-        "\"<module_id>\": tax_charged_cents is the tax charged on that trade's lines as listed above - add them "
+        "\"<module_id>\", copying the module_id exactly as given with its lines, never made up from the trade's name. The checklist's "
+        "ids are exactly these: " + ", ".join([f'"trade:{m}"' for m in trade_ids] + ['"rate"']) + ". For each trade tax_charged_cents is the tax charged on that trade's lines as listed above - add them "
         "up, do not re-price them. tax_should_be_cents is what the reference list says should be collected on "
         "that trade's lines: the taxable base is each line's cost (or cost + overhead + profit when the "
         "company's tax_base is 'price'); the rate is the state's rate plus any county surtax - when the surtax "
@@ -236,6 +254,25 @@ def build_prompt(est: dict, markups, jurisdiction: dict, building_type: str) -> 
 
 
 # ------------------------------------------------------------------ the answer
+
+def _words(text: str) -> frozenset:
+    return frozenset(re.findall(r"[a-z0-9]+", text.lower())) - {"and", "the", "of", "trade"}
+
+
+def _match_trade(said: str, trade_ids: list[str]) -> str | None:
+    """The estimate's trade the AI meant when it wrote the trade's name instead of its id (2026-12-24, David's drainage job:
+    'civil_construction_drainage_utilities' for civil). None when no trade, or more than one, fits: that is never guessed."""
+    if said in trade_ids:
+        return said
+    w, names = _words(said), {m: (_words(m), _words(_trade_name(m))) for m in trade_ids}
+    if not w:
+        return None
+    for fits in (lambda own: w in own, lambda own: any(w <= o or o <= w for o in own if o)):
+        hits = [m for m, own in names.items() if fits(own)]
+        if hits:
+            return hits[0] if len(hits) == 1 else None
+    return None
+
 
 def parse_tax_response(text: str, trade_ids: list[str]) -> dict:
     """The AI's reply as a validated review. Anything wrong rejects the whole response -
@@ -268,6 +305,10 @@ def parse_tax_response(text: str, trade_ids: list[str]) -> dict:
         for key in ("id", "trade", "description", "tax_ref", "status"):
             if not isinstance(item.get(key), str) or not item[key].strip():
                 raise TaxReviewError(f"{where} is missing {key}")
+        if item["id"].strip().startswith("trade:"):
+            by_id, by_trade = (_match_trade(v.strip(), trade_ids) for v in (item["id"].strip()[len("trade:"):], item["trade"]))
+            if by_id and by_trade in (by_id, None) and (by_trade or item["trade"] == item["id"][len("trade:"):]):
+                item = {**item, "id": "trade:" + by_id, "trade": by_id}
         if item["status"] not in STATUSES:
             raise TaxReviewError(f"{where} has status '{item['status']}' (ok, over, under or flag)")
         if item["id"] in seen:
@@ -286,7 +327,7 @@ def parse_tax_response(text: str, trade_ids: list[str]) -> dict:
         clean = {"id": item["id"].strip()[:80], "trade": item["trade"].strip()[:64],
                  "description": item["description"].strip()[:500],
                  "tax_ref": item["tax_ref"].strip()[:80], "status": item["status"],
-                 "note": str(item.get("note") or "").strip()[:500],
+                 "note": str(item.get("note") or "").strip()[:1500],
                  "tax_charged_cents": item["tax_charged_cents"],
                  "tax_should_be_cents": item["tax_should_be_cents"]}
         out.append(clean)
@@ -296,10 +337,20 @@ def parse_tax_response(text: str, trade_ids: list[str]) -> dict:
         raise TaxReviewError("the AI's checklist doesn't cover the estimate's trades"
                              + (f" (missing: {', '.join(missing)})" if missing else "")
                              + (f" (extra: {', '.join(extra)})" if extra else ""))
-    return {"building_type": building_type, "assumption": assumption.strip()[:500], "checklist": out}
+    return {"building_type": building_type, "assumption": assumption.strip()[:1000], "checklist": out}
 
 
 # ------------------------------------------------------------------ the call
+
+def tax_in_cost(est: dict) -> dict:
+    """{"total", "material"} cents of sales tax the contractor pays itself, inside the estimate's cost."""
+    out = {"total": 0, "material": 0}
+    for ln in (ln for s in est["sections"] for ln in s["lines"]):
+        cents = ((ln.get("calc") or {}).get("price") or {}).get("contractor_tax_cents") or 0
+        out["total"] += cents
+        out["material"] += cents if ln["kind"] == "material" else 0
+    return out
+
 
 def _call(conn, ctx: RequestContext, cfg: dict, est: dict, system: str, user: str) -> tuple[str, str, str, int]:
     """One text call on the main provider, then the backup. (text, provider, model, AI Log id).
@@ -371,11 +422,23 @@ def latest_review(conn, company_id: str, estimate_id: int) -> dict | None:
     return out
 
 
+def look_up_rules(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None = None, waiting: bool = False) -> dict:
+    """Start (or ask about) the lookup of the rules for the job's zip: tax_check_rules.start(). waiting: only asking whether it's done."""
+    service._require_edit_role(ctx)
+    est = service.get_estimate(conn, ctx, estimate_id)
+    zip_code = (zip_code or "").strip() or parse_zip_from_address(est.get("address") or "")
+    cfg = roles.get_role(conn, ctx.company_id, ROLE)
+    if not re.fullmatch(r"\d{5}", zip_code or "") or cfg["provider"] not in providers.API_PROVIDERS or not cfg["ready"]:
+        return {"state": "ready", "why": ""}                 # run_review says what's wrong
+    return tax_check_rules.start(conn, ctx, zip_code, [s["module_id"] for s in est["sections"] if s["lines"]], again=not waiting)
+
+
 def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None = None,
-               building_type: str = "unknown") -> dict:
+               building_type: str = "unknown", owner_type: str = "unknown") -> dict:
     """Run the tax review and store it. Returns {"review": the shaped review}.
 
-    One LLM call for the whole estimate (not one per trade). The zip comes from
+    One LLM call for the whole estimate (not one per trade), after the rules for the
+    job's zip are looked up when they aren't kept yet (tax_check_rules.py). The zip comes from
     the caller or the estimate's address; the jurisdiction comes from the zip
     lookup (unverified when the lookup is unreachable, and the review still
     runs). The building type comes from the caller ("residential" /
@@ -402,6 +465,9 @@ def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None
     if building_type not in BUILDING_TYPES:
         raise InvalidInput("building_type must be residential, nonresidential or unknown",
                            field="building_type")
+    owner_type = (owner_type or "unknown").strip().lower()
+    if owner_type not in OWNER_TYPES:
+        raise InvalidInput("owner_type must be private, exempt or unknown", field="owner_type")
     cfg = roles.get_role(conn, ctx.company_id, ROLE)
     if cfg["provider"] not in providers.API_PROVIDERS:
         raise InvalidInput("the Tax Collection agent is off — turn it on in AI-Prowler's 🏗 Estimator tab → 🤖 AI agents"
@@ -413,7 +479,9 @@ def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None
                                               "state_abbr": None}
     jurisdiction["verified"] = place is not None
     markups, _settings = service.company_markups(conn, ctx.company_id)
-    system, user = build_prompt(est, markups, jurisdiction, building_type)
+    problem = tax_check_rules.ensure(conn, ctx, zip_code, trade_ids)
+    looked = tax_check_rules.reference(conn, ctx.company_id, zip_code, trade_ids)
+    system, user = build_prompt(est, markups, jurisdiction, building_type, looked, owner_type)
     text, _provider, _model, log_id = _call(conn, ctx, cfg, est, system, user)
     try:
         parsed = parse_tax_response(text, trade_ids)
@@ -421,6 +489,13 @@ def run_review(conn, ctx: RequestContext, estimate_id: int, zip_code: str | None
         ai_log.set_error(conn, ctx.company_id, log_id, str(exc))
         raise TaxReviewError(f"the tax review couldn't be used: {exc}") from None
     ai_log.set_parsed(conn, ctx.company_id, log_id, parsed)
+    names = {r["id"]: r["tax_ref"] for r in (looked or {}).get("items") or []}
+    for item in parsed["checklist"]:                         # the statute, not the lookup's own id for it
+        if item["tax_ref"].strip("[]") in names:
+            item["rule_name"] = names[item["tax_ref"].strip("[]")][:200]
+    jurisdiction.update(owner_type=owner_type, tax_paid_in_cost=tax_in_cost(est),
+                        rules={"looked_up_at": looked["looked_up_at"], "rate": looked["rate"], "sources": looked["sources"], "note": looked["note"]} if looked else None,
+                        rules_problem=problem)
     stored_jurisdiction = dict(jurisdiction)
     with service.transaction(conn):
         cur = conn.execute("INSERT INTO tax_reviews (company_id, estimate_id, zip_code, jurisdiction_json,"

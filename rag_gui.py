@@ -877,6 +877,20 @@ class MultiFolderDialog:
 
 # ── Main GUI ──────────────────────────────────────────────────────────────────
 
+def _canvas_like_the_page(canvas):
+    """A scrolling page's canvas in the same colour as the page on it, so a page shorter than the window doesn't end in
+    white (David 2026-12-23, Server tab with setup folded up). Follows a theme change too."""
+    def match(_e=None):
+        try:
+            bg = ttk.Style().lookup('TFrame', 'background')
+            if bg:
+                canvas.configure(background=bg)
+        except tk.TclError:
+            pass
+    match()
+    canvas.bind('<<ThemeChanged>>', match, add='+')
+
+
 class RAGGui:
     def __init__(self, root):
         self.root = root
@@ -3555,6 +3569,7 @@ or from the Help menu."""
         outer_frame.rowconfigure(0, weight=1)
 
         canvas = tk.Canvas(outer_frame, highlightthickness=0)
+        _canvas_like_the_page(canvas)
         vsb    = ttk.Scrollbar(outer_frame, orient='vertical', command=canvas.yview)
         inner  = ttk.Frame(canvas)
 
@@ -3655,9 +3670,13 @@ or from the Help menu."""
         # server mode, so a banner there would never show — this one does.
         self._upd_banner_host = ttk.Frame(server_frame, padding=(12, 8, 12, 0))
         self._upd_banner_host.pack(side='top', fill='x')
+        # 2026-12-23: with the Setup Center on this tab it can be taller than the window, so it scrolls (like Home).
+        _srv_outer = ttk.Frame(server_frame)
+        _srv_outer.pack(fill='both', expand=True)
+        _srv_scroll = self._make_scrollable_tab(_srv_outer)
 
         # ── Layout ────────────────────────────────────────────────────────────
-        container = ttk.Frame(server_frame, padding=(40, 30))
+        container = ttk.Frame(_srv_scroll, padding=(40, 30))
         container.pack(fill='both', expand=True)
 
         # Icon
@@ -3681,6 +3700,27 @@ or from the Help menu."""
                   font=('Arial', 10), foreground='gray').pack(anchor='center', pady=(2, 16))
 
         ttk.Separator(container, orient='horizontal').pack(fill='x', pady=(0, 16))
+
+        # -- Lexi card (Sprint 1, 2026-12-19): same card as personal Home;
+        # opens the shared /lexi/ panel. Never raises.
+        try:
+            from lexi.gui_card import build_lexi_card
+            self._lexi_card = build_lexi_card(container, self)
+            # Lexi's "Take me there" works on the server's window too (2026-12-23).
+            from lexi.gui_bridge import start_polling as _lexi_poll
+            _lexi_poll(self)
+        except Exception as _lx_err:
+            self._lexi_card = None
+            print(f"Lexi card not loaded: {_lx_err}")
+
+        # 🧭 Set up AI-Prowler + ➕ Add a service (2026-12-23, David): the same panel as the personal Home page, with
+        # the server's own list of steps and services (setup_wizard.SERVER_MODULES / SERVER_SERVICES).
+        try:
+            from setup_wizard import build_setup_center
+            self._setup_center = build_setup_center(container, self)
+        except Exception as _sc_err:
+            self._setup_center = None
+            print(f"Setup Center not loaded: {_sc_err}")
 
         # Status grid
         status_frame = ttk.LabelFrame(container, text="Server Status", padding=(20, 12))
@@ -3862,6 +3902,20 @@ or from the Help menu."""
                       font=('Arial', 56)).pack(anchor='center')
 
         ttk.Separator(container, orient='horizontal').pack(fill='x', pady=(12, 12))
+
+        # -- Lexi card (Sprint 1, 2026-12-19): on/off, mode, status, Open Lexi,
+        # Help me set up. Opens the shared /lexi/ panel in the browser (Tk
+        # cannot play MP4 clips). Never raises; Lexi failure must not break Home.
+        try:
+            from lexi.gui_card import build_lexi_card
+            self._lexi_card = build_lexi_card(container, self)
+            # Sprint 2 GUI bridge: Lexi "Take me there" selects the tab,
+            # scrolls to the section, highlights it. Never raises.
+            from lexi.gui_bridge import start_polling as _lexi_poll
+            _lexi_poll(self)
+        except Exception as _lx_err:
+            self._lexi_card = None
+            print(f"Lexi card not loaded: {_lx_err}")
 
         # ── 🧭 Setup Center (SETUP_CENTER_SPEC.md, Phase 1 2026-09-30) ─────────
         # Lives permanently on the Home page: guides new users and is reused
@@ -8212,6 +8266,16 @@ or from the Help menu."""
             command=self._remove_tracked_directory
         )
         self.remove_tracked_btn.pack(side='left')
+        # 2026-12-20: pieces whose file is not under any tracked entry (an old
+        # folder, test data, files indexed by older versions) are invisible in
+        # this list and Remove Selected can't reach them -- this finds and
+        # removes them, showing the count and folders first.
+        self.cleanup_untracked_btn = ttk.Button(
+            tracked_btn_row,
+            text="🧹 Clean up untracked pieces",
+            command=self._cleanup_untracked_index
+        )
+        self.cleanup_untracked_btn.pack(side='left', padx=(8, 0))
         # ── R-071: Access-Only Folders — readable, not indexed ─────────────
         access_frame = ttk.LabelFrame(
             f,
@@ -9273,6 +9337,7 @@ or from the Help menu."""
         
         # Create canvas and scrollbar for scrolling
         canvas = tk.Canvas(settings_frame, highlightthickness=0)
+        _canvas_like_the_page(canvas)
         scrollbar = ttk.Scrollbar(settings_frame, orient="vertical", command=canvas.yview)
         
         # Inner frame to hold all content
@@ -22331,10 +22396,11 @@ or from the Help menu."""
 
                     # Register for tracking — use the file itself when a
                     # single file was queued, not the parent directory.
-                    stopped_mid = stats.get('stopped_at', 0) > 0
-                    if not stopped_mid:
-                        track_path = directory if is_file else directory
-                        self._register_directory_for_tracking(track_path, recursive)
+                    # 2026-12-20: also when the run was stopped part-way. The
+                    # files indexed before the stop are in the index, so the
+                    # entry must exist or nothing can show or remove them
+                    # (Resume / Update Index indexes the rest under it).
+                    self._register_directory_for_tracking(directory, recursive)
                 else:
                     if is_file:
                         # Non-smart-scan: index the single file directly
@@ -22345,6 +22411,10 @@ or from the Help menu."""
                             pause_event=self._index_pause_event,
                             root_directory=str(Path(directory).parent),
                         )
+                        # 2026-12-20: was never tracked -- the file was in
+                        # the index but not in Update Index, so it could not
+                        # be seen, refreshed or removed.
+                        self._register_directory_for_tracking(directory, recursive)
                     else:
                         index_directory(directory, recursive=recursive, quiet=False)
                         stats = {'processed': 0, 'skipped': 0,
@@ -23697,6 +23767,82 @@ or from the Help menu."""
             self.output_queue.put(("done", "remove_tracked"))
         finally:
             sys.stdout = old_stdout
+
+    # ── 2026-12-20: Clean up untracked pieces ──────────────────────────────
+    def _cleanup_untracked_index(self):
+        """Find pieces not under any tracked entry; show them; remove on Yes."""
+        self.update_output.delete("1.0", tk.END)
+        self.update_progress.start()
+        self.cleanup_untracked_btn.configure(state="disabled")
+        self.status_var.set("Looking for untracked pieces…")
+        threading.Thread(target=self._cleanup_untracked_find_worker,
+                         daemon=True).start()
+
+    @staticmethod
+    def _untracked_folder_lines(files: dict, limit: int = 12) -> list:
+        by_dir = {}
+        for fp, n in files.items():
+            d = str(Path(fp).parent)
+            by_dir[d] = by_dir.get(d, 0) + n
+        rows = sorted(by_dir.items(), key=lambda x: -x[1])
+        lines = [f"{n:>6}  {d}" for d, n in rows[:limit]]
+        if len(rows) > limit:
+            lines.append(f"   … and {len(rows) - limit} more folder(s)")
+        return lines
+
+    def _cleanup_untracked_find_worker(self):
+        try:
+            from rag_preprocessor import find_untracked_chunks
+            found = find_untracked_chunks()
+        except Exception as e:
+            self.output_queue.put(("error", f"Could not check the index: {e}"))
+            self.output_queue.put(("done", "cleanup_untracked"))
+            return
+        self.root.after(0, lambda: self._cleanup_untracked_ask(found))
+
+    def _cleanup_untracked_ask(self, found: dict):
+        self.update_progress.stop()
+        if not found.get("chunks"):
+            self.cleanup_untracked_btn.configure(state="normal")
+            self.status_var.set("Nothing to clean up")
+            self.update_output.insert(
+                tk.END, "✅ Nothing to clean up: every piece in the index "
+                        "belongs to a tracked entry.\n")
+            return
+        lines = self._untracked_folder_lines(found["files"])
+        if not messagebox.askyesno(
+                "Clean up untracked pieces",
+                f"{found['chunks']:,} piece(s) from {len(found['files']):,} file(s) "
+                f"are in the index but not under any tracked entry, so nothing "
+                f"shows them here — yet search still returns them.\n\n"
+                f"Pieces per folder:\n" + "\n".join(lines) + "\n\n"
+                f"Remove them? Tracked entries and the files on disk are not "
+                f"touched."):
+            self.cleanup_untracked_btn.configure(state="normal")
+            self.status_var.set("Clean up cancelled — nothing removed")
+            return
+        self.update_progress.start()
+        self.status_var.set("Removing untracked pieces…")
+        threading.Thread(target=self._cleanup_untracked_remove_worker,
+                         daemon=True).start()
+
+    def _cleanup_untracked_remove_worker(self):
+        old_stdout = sys.stdout
+        sys.stdout = TextRedirector(self.output_queue, "update")
+        try:
+            from rag_preprocessor import remove_untracked_chunks
+            result = remove_untracked_chunks()
+            print(f"🧹 Removed {result['chunks_removed']:,} untracked piece(s) "
+                  f"from {result['files_removed']:,} file(s):")
+            for line in self._untracked_folder_lines(result["files"], limit=40):
+                print(f"   {line}")
+            print("\n✅ Done — tracked entries and files on disk were not touched.")
+            self.output_queue.put(("status", "Untracked pieces removed"))
+        except Exception as e:
+            self.output_queue.put(("error", f"Error cleaning up: {e}"))
+        finally:
+            sys.stdout = old_stdout
+            self.output_queue.put(("done", "cleanup_untracked"))
 
     def _offer_embedding_retry(self):
         """
@@ -26054,6 +26200,9 @@ or from the Help menu."""
                         self.update_progress.stop()
                         self.remove_tracked_btn.configure(state='normal')
                         self.refresh_tracked_dirs()
+                    elif msg_data == 'cleanup_untracked':
+                        self.update_progress.stop()
+                        self.cleanup_untracked_btn.configure(state='normal')
                     
         except queue.Empty:
             pass

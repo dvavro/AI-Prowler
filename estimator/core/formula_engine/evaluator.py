@@ -23,8 +23,8 @@ import warnings
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from functools import lru_cache
 
-MAX_FORMULA_LENGTH = 500
-MAX_NODES = 200
+MAX_FORMULA_LENGTH = 2000           # 2026-12-24: civil adds up 30 kinds of pipe (was less)
+MAX_NODES = 600
 MAX_EXPONENT = 10
 MAX_ABS_RESULT = Decimal("1e15")
 PRECISION = 34

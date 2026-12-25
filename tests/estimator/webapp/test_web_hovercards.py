@@ -26,7 +26,8 @@ def test_both_buttons_get_a_hover_card():                                       
 
 def test_every_auto_run_trade_has_its_own_needs():                                          # HC-02
     trades = re.findall(r'"(\w+)"', _block("const AUTO_RUN_TRADES", ";"))
-    assert len(trades) == 15
+    from estimator.api.autorun_api import STRATEGIES
+    assert set(trades) == set(STRATEGIES)                    # 2026-12-24: five trades had a reader and a button that stayed off
     needs = _block("const AUTO_RUN_NEEDS = {", "const WIRING_NEEDS")
     for t in trades:
         m = re.search(r"\b" + t + r": \{ needs: \[(.*?)\],\s*tips: \[(.*?)\] \}", needs, re.S)

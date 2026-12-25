@@ -73,7 +73,8 @@ Sprint 5 (Coder 2), Plans screen (owner, manager, staff, field; changes by owner
   POST /sheets/<id>/remove {confirm?}       remove one sheet and everything from it (asks first)
   GET  /sheets/<id>                 the sheet with its paper size, and its viewports (plan_get_viewports)
   GET  /sheets/<id>/image           the rendered sheet (plan_get_sheet_image)
-  POST /viewports/<id>/scale {scale_note | scale_ratio | calibration: {p1, p2, distance}, confirm?}   (plan_set_scale)
+  POST /viewports/<id>/scale {scale_note, scale_note_v? | scale_ratio | calibration: {p1, p2, distance, axis?: h|v}, confirm?}
+                                     (plan_set_scale; scale_note_v or axis: a profile's own vertical scale)
 Sprint 6-7 (Coder 2):
   GET  /sheets/<id> also returns found (what the plan engine found, by kind) and tiles (zoom levels for the viewer)
   GET  /sheets/<id>/objects?kind=   drawing objects with their shapes and layer group (plan_get_objects), up to 5,000
@@ -153,6 +154,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     # Self-contained app (spec: no CDN, no web fonts): only our own files may load.
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; "
+                               "media-src 'self' blob:; "          # floating Lexi's voice (2026-12-23)
                                "script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'",
 }
 
@@ -282,6 +284,12 @@ def web_build() -> str:
     see). Recomputed only when a file's size or time changes."""
     import hashlib
     files = sorted(p for p in WEB_DIR.iterdir() if p.is_file() and p.suffix.lower() in (".html", ".js", ".css"))
+    # Lexi floating widget (Sprint 1.5) is loaded by this page from
+    # /lexi/widget.js; hashing it here means a widget update also gets a
+    # fresh versioned address instead of a 4-hour Cloudflare cache hit.
+    _lexi_widget = WEB_DIR.parents[2] / "lexi" / "web" / "widget.js"
+    if _lexi_widget.is_file():
+        files.append(_lexi_widget)
     key = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files)
     if _web_build_cache.get("key") != key:
         h = hashlib.sha256()
@@ -382,6 +390,9 @@ def is_upload(method: str, path: str) -> bool:
     if method.upper() == "POST" and p.startswith(API + "/"):
         from estimator.api import bid_packages_api        # 2026-12-09: a bid's documents (up to 150 MB) stream too
         if bid_packages_api.is_upload(method, p[len(API):]):
+            return True
+        from estimator.api import spec_check_api          # 2026-12-23: specs and addenda (up to 150 MB)
+        if spec_check_api.is_upload(method, p[len(API):]):
             return True
     return method.upper() == "POST" and p.startswith(API + "/") and (
         bool(_STAGE.match(p[len(API):])) or p[len(API):] == SYNC_RECEIVE)
@@ -692,6 +703,16 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     if bid_packages_api.handles(sub):
         return bid_packages_api.route(m, sub, req, ctx, conn)
 
+    # ---------------------------------------------------------- 2026-12-23: the project workspace (menu and drawings)
+    from estimator.api import workspace_api
+    if workspace_api.handles(sub):
+        return workspace_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-12-23: spec check (spec revisions and addenda)
+    from estimator.api import spec_check_api
+    if spec_check_api.handles(sub):
+        return spec_check_api.route(m, sub, req, ctx, conn, see)
+
     # ---------------------------------------------------------- 2026-12-02: the project's generated drawings, in one list
     from estimator.api import drawings_api
     if drawings_api.handles(sub):
@@ -716,6 +737,11 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     from estimator.api import pictures_api
     if pictures_api.handles(sub):
         return pictures_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-12-23: sheets named from their title blocks
+    from estimator.api import sheet_names_api
+    if sheet_names_api.handles(sub):
+        return sheet_names_api.route(m, sub, req, ctx, conn)
 
     # ---------------------------------------------------------- Sprint 5: Plans (plan engine, sheets, scales)
     if sub == "/plans" or sub.startswith(("/plan-sets/", "/sheets/", "/viewports/", "/schedule-rows/")):
@@ -1612,7 +1638,8 @@ def _plans(m: str, sub: str, req: Request, ctx, conn) -> Response:
         ratio = b.get("scale_ratio")
         return _ask_first(lambda: store.set_scale(conn, ctx, int(mm.group(1)), scale_note=_opt(b, "scale_note"),
                                                   scale_ratio=None if ratio in (None, "") else str(ratio),
-                                                  calibration=cal or None, confirm=b.get("confirm") is True))
+                                                  calibration=cal or None, confirm=b.get("confirm") is True,
+                                                  scale_note_v=_opt(b, "scale_note_v")))
 
     return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")
 
@@ -1795,7 +1822,7 @@ def _opt(b: dict, key: str) -> str | None:
 
 # ------------------------------------------------------------------ static files
 
-_ASSET_REF = re.compile(rb'((?:src|href)=")([A-Za-z0-9_\-]+\.(?:js|css))(")')
+_ASSET_REF = re.compile(rb'((?:src|href)=")([A-Za-z0-9_\-]+\.(?:js|css)|/lexi/widget\.js)(")')
 
 
 def _versioned_page(page: bytes) -> bytes:

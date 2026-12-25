@@ -91,9 +91,58 @@ def test_run_button_works_on_an_approved_estimate(page, db, approved_estimate):
         assert page.is_enabled("#tax-run")
         page.click("#tax-run")
         assert page.inner_text("#tax-run") == "⏳ Reviewing…"
-        assert "checking the tax" in page.inner_text("#tax-status")
+        page.wait_for_function("() => document.querySelector('#tax-status').innerText.includes('checking the tax')")
         page.wait_for_selector("#tax-checklist")
         assert "Volusia County" in page.inner_text("#tax-jurisdiction")
         assert page.inner_text("#tax-run") == "Run the review again"
+    finally:
+        providers.set_provider(None)
+
+
+def test_a_texas_school_is_checked_against_texas_rules(page, db, monkeypatch):
+    """2026-12-24 (David: "always look up tax per zipcode"): the rules are looked up first, the owner can be set as tax exempt, and the card says
+    which rules it used and how much tax is inside the cost."""
+    import os
+    from compliance import ai
+    look = {"state": "TX", "county": "Travis County", "city": "Lago Vista", "state_rate": "0.0625", "local_rate": "0.02", "rate": "0.0825", "rate_ref": "Comptroller",
+            "trades": [{"trade": "civil", "residential": {"who_pays": "contractor", "rule": "a", "rule_ref": "r"}, "nonresidential": {"who_pays": "contractor", "rule": "b", "rule_ref": "34 TAC 3.291"}}],
+            "rentals": {"rule": "c", "rule_ref": "r"}, "exempt_owner": {"rule": "Bought tax free with a certificate.", "rule_ref": "Tex. Tax Code 151.311"},
+            "unsure": "", "sources": [{"title": "Texas Comptroller", "url": "https://comptroller.texas.gov/x"}]}
+    calls = []
+
+    def ask(system, user, web):
+        calls.append(user)
+        time.sleep(1.5)
+        return json.dumps(look), {"input": 1, "output": 1}, "test"
+    monkeypatch.setattr(ai, "ASK", ask)
+    db.execute("INSERT INTO zip_cache (zip_code, city, state, state_abbr, latitude, longitude, county, county_fips, looked_up_at) VALUES ('78645', 'Leander', 'Texas', 'TX', '30.4', '-97.9',"
+               " 'Travis County', '48453', '2026-12-06T10:00:00+00:00')")
+    service.save_markups(db, CTX, overhead_pct="0.1", profit_pct="0.1", labor_burden_pct="0", tax_pct="0.0825", taxable_kinds=("material",), tax_base="cost", minimum_charge_cents=0, tax_mode="by_trade")
+    e = service.create_estimate(db, CTX, "School drainage", address="Austin Texas 78645")
+    service.add_line_item(db, CTX, e["id"], e["rev"], kind="material", description="Storm drain, 18 in RCP", quantity=100, unit="lf", unit_cost_cents=1000, module_id="civil")
+    fake = SlowFakeTextProvider()
+    item = {"id": "trade:civil_construction_drainage_utilities", "trade": "civil_construction_drainage_utilities", "description": "Civil", "tax_ref": "tx_exempt_owner", "status": "flag",
+            "note": "$82.50 could come out with the certificate", "tax_charged_cents": 0, "tax_should_be_cents": 0}
+    fake.replies["claude_api"] = [json.dumps({"building_type": "nonresidential", "assumption": "a school", "checklist": [item, {**item, "id": "rate", "trade": "company"}]})]
+    roles.update_role(db, CTX, "tax_collector", {"provider": "claude_api"}, confirm=True)
+    db.commit()
+    providers.set_provider(fake)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)                                 # the lookup in the background, as in the app
+    try:
+        page.goto(page.base + f"#/estimates/{e['id']}")
+        page.wait_for_selector("#tax-run")
+        dismiss_tour(page)
+        page.select_option("#tax-owner-pick", "exempt")
+        page.click("#tax-run")
+        page.wait_for_function("() => document.querySelector('#tax-status').innerText.includes('Looking up the sales-tax rules for zip 78645')")
+        page.wait_for_selector("#tax-checklist", timeout=30000)
+        said = page.inner_text("#tax-review")
+        assert "Tex. Tax Code 151.311" in page.inner_text("#tax-checklist") and "the rate is 8.25%" in said
+        assert page.get_attribute("#tax-rules a", "href") == "https://comptroller.texas.gov/x"
+        assert "already inside the cost: $82.50 ($82.50 of it on materials)" in said and "get the exemption certificate first" in said
+        assert page.input_value("#tax-owner-pick") == "exempt" and len(calls) == 1
+        assert "Florida" not in said
+        if os.environ.get("ESTIMATOR_SHOT"):
+            page.locator("#tax-review").screenshot(path=os.environ["ESTIMATOR_SHOT"] + "/tax.png")
     finally:
         providers.set_provider(None)

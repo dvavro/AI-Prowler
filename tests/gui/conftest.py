@@ -326,11 +326,18 @@ def gui(isolated_env, dialogs, monkeypatch, _tk_root):
 
     # Wipe any leftover children from the previous test before instantiating
     # the new RAGGui (it builds many widgets as children of root).
+    # 2026-12-24: a notebook's destroy() can stop halfway on an error from one of its widgets. The old notebooks then stayed and
+    # shared the window with the new one: after a dozen tests each page was 1 px high and the Setup scroll tests failed now and then.
     for child in list(root.winfo_children()):
         try:
             child.destroy()
         except Exception:
-            pass
+            try:
+                root.tk.call("destroy", str(child))
+            except Exception:
+                pass
+            root.children.pop(child._name, None)
+    assert not [c for c in root.winfo_children() if c.winfo_manager() == "pack"], "the last test's window is still there"
 
     app = gui_mod.RAGGui(root)
 

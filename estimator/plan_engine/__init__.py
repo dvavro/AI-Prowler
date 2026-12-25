@@ -210,10 +210,34 @@ def _pdf(path: Path, work: Path | None) -> dict:
             e["notes"].insert(0, "text read by OCR - check the sheet number and scale")
         if source == "raster":
             e["notes"][1:1] = prep_notes + [RASTER_NOTE]
+        if not (sheet["sheet_no"] and sheet["title"]):
+            _name_from_picture(path, page, sheet, e)
         sheets.append(sheet)
         extras.append(e)
     entries = _finish(sheets, extras, work, pdf_path=path)
     return {"page_count": count, "sheets": sheets, "engine": ENGINE_NAME, "symbol_dictionary": entries}
+
+
+def _name_from_picture(path: Path, page, sheet: dict, e: dict) -> None:
+    """2026-12-23 (David: 37 sheets all called "Page 1"): the page has no text where its name is - CAD programs often draw every
+    letter as lines - so the title block is read from its picture (corner.py). Only what that is sure of is used."""
+    from estimator.plan_engine import corner, ocr, titleblock
+    if not ocr.available():
+        return
+    try:
+        n = corner.read_pdf(path, page.page_no)
+    except Exception:  # noqa: BLE001 - a sheet without a name is still a sheet
+        return
+    if n.sheet_no_sure and not sheet["sheet_no"]:
+        sheet["sheet_no"] = n.sheet_no
+    if n.title_sure and not sheet["title"]:
+        sheet["title"] = n.title
+    if sheet["sheet_no"] or sheet["title"]:
+        if sheet["discipline"] == "other":
+            sheet["discipline"] = titleblock.discipline_for(sheet["sheet_no"], sheet["title"])
+        sheet["confidence"] = max(sheet["confidence"], 0.6)
+    if n.why:
+        e["notes"].append("name to check: " + "; ".join(n.why))
 
 
 def _scan_page(path: Path, page) -> list[str]:
@@ -243,7 +267,7 @@ def _scan_page(path: Path, page) -> list[str]:
                 from PIL import Image
                 with Image.open(page.image_path) as old:
                     size = (old.size[0], max(1, round(old.size[0] * img.size[1] / img.size[0])))
-                img.resize(size, Image.Resampling.LANCZOS).convert("RGB").save(page.image_path, "PNG", optimize=True)
+                img.resize(size, Image.Resampling.LANCZOS).convert("RGB").save(page.image_path, "PNG")
             except Exception:  # noqa: BLE001 - keep the original picture
                 pass
     if ocr.available():

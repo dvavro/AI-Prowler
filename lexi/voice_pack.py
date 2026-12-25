@@ -1,0 +1,407 @@
+"""Lexi voice pack: her cloned voice for live answers (2026-12-21).
+
+The voice itself runs in a SEPARATE program, lexi/voice/voice_server.py, under the voice
+pack's own Python (torch + chatterbox-tts, MIT). AI-Prowler never imports torch for this:
+it starts that program on 127.0.0.1, asks it for one sentence of audio at a time, and keeps
+a small on-disk cache. Zero credits, nothing leaves the PC.
+
+Optional and invisible when absent: with no voice pack installed (phones, PCs without it,
+any failure) the page keeps using the browser voice exactly as before.
+
+Where the pack's Python is found (first that exists):
+  1. ~/.ai-prowler/lexi_voice_pack.json  {"python": "...\\python.exe", "port": 8767,
+                                           "enabled": true}
+  2. ~/AI-Prowler/lexi_voice_pack/venv/Scripts/python.exe
+LEXI_VOICE_PACK_CONFIG / LEXI_VOICE_CACHE override the paths (tests).
+"""
+from __future__ import annotations
+
+import atexit
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+VOICE_DIR = HERE / "voice"
+SERVER = VOICE_DIR / "voice_server.py"
+ASSETS = ("lexi_ref.wav", "lexi_hi.wav", "lexi_hi.json")
+DEFAULT_PORT = 8767
+# Bump when the voice changes (settings or assets) so cached audio is not reused.
+VOICE_VERSION = "E35-greeting-minus1.5-hi-splice-tidy-words-2026-12-21b"
+MAX_TEXT = 600
+CACHE_MAX_FILES = 400
+HEALTH_TTL = 3.0
+
+
+class VoicePackUnavailable(RuntimeError):
+    """The voice pack is not installed, not ready, or failed: use the browser voice."""
+
+
+def config_path() -> Path:
+    env = os.environ.get("LEXI_VOICE_PACK_CONFIG")
+    return Path(env) if env else Path.home() / ".ai-prowler" / "lexi_voice_pack.json"
+
+
+def cache_dir() -> Path:
+    env = os.environ.get("LEXI_VOICE_CACHE")
+    return Path(env) if env else Path.home() / ".ai-prowler" / "lexi_voice_cache"
+
+
+def log_path() -> Path:
+    return Path.home() / ".ai-prowler" / "logs" / "lexi_voice.log"
+
+
+def load_config() -> dict:
+    try:
+        cfg = json.loads(config_path().read_text(encoding="utf-8"))
+        return cfg if isinstance(cfg, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def python_path(cfg: dict | None = None) -> Path | None:
+    cfg = load_config() if cfg is None else cfg
+    cands = []
+    if cfg.get("python"):
+        cands.append(Path(str(cfg["python"])))
+    if not os.environ.get("LEXI_VOICE_PACK_CONFIG"):   # tests: config file only
+        cands.append(Path.home() / "AI-Prowler" / "lexi_voice_pack" / "venv" / "Scripts" / "python.exe")
+    for p in cands:
+        try:
+            if p.is_file():
+                return p
+        except OSError:
+            continue
+    return None
+
+
+def installed(cfg: dict | None = None) -> bool:
+    cfg = load_config() if cfg is None else cfg
+    if cfg.get("enabled") is False:
+        return False
+    return bool(python_path(cfg)) and SERVER.is_file() and all((VOICE_DIR / a).is_file() for a in ASSETS)
+
+
+MAX_PITCH_SHIFT = 6.0
+
+
+def pitch_semitones(pitch) -> float:
+    """Lexi's pitch setting (1.0 = her normal voice, 1.1 = 10% higher...) as a semitone
+    shift for her own voice, rounded to half a semitone so the cache stays small and
+    limited to +/- MAX_PITCH_SHIFT (David, 2026-12-22). Pure."""
+    import math
+    try:
+        p = float(pitch)
+    except (TypeError, ValueError):
+        return 0.0
+    if not p > 0 or p != p or p == float("inf"):
+        return 0.0
+    st = round(12.0 * math.log2(p) * 2) / 2
+    st = max(-MAX_PITCH_SHIFT, min(MAX_PITCH_SHIFT, st))
+    return 0.0 if st == 0 else st
+
+
+def cache_key(text: str, semitones: float = 0.0) -> str:
+    tag = f"\npitch={semitones:+.1f}" if semitones else ""    # normal pitch keeps its old key
+    return hashlib.sha256(f"{VOICE_VERSION}\n{text}{tag}".encode("utf-8")).hexdigest()
+
+
+def clean_text(text: str) -> str:
+    return " ".join(str(text or "").split())[:MAX_TEXT]
+
+
+def clean_words(words) -> list:
+    """Keep only well-formed [word, start, end] rows (bounded), so a bad reply from the
+    voice program can never reach the page as anything but plain timings."""
+    out = []
+    for w in (words if isinstance(words, list) else [])[:400]:
+        try:
+            word, s, e = str(w[0])[:40], float(w[1]), float(w[2])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if 0 <= s <= e < 600:
+            out.append([word, round(s, 3), round(e, 3)])
+    return out
+
+
+def _http(url: str, data: bytes | None = None, timeout: float = 5.0):
+    """(status, headers, body). Module-level so tests can replace it."""
+    req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET",
+                                 headers={"Content-Type": "application/json"} if data is not None else {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers or {}), e.read() or b""
+
+
+def is_outdated(health: dict) -> bool:
+    """A voice program from an older AI-Prowler: before 2026-12-21b it reported neither
+    "aligner" nor "memory"; before 2026-12-22 it could not change her pitch ("pitch")."""
+    return bool(health.get("ok")) and "pitch" not in health
+
+
+def has_shutdown(health: dict) -> bool:
+    """Voice programs since 2026-12-21b answer /shutdown (they report "aligner"/"memory")."""
+    return "aligner" in health or "memory" in health or "pitch" in health
+
+
+def _port_owner_pid(port: int) -> int:
+    """PID listening on 127.0.0.1:<port>, or 0."""
+    try:
+        import psutil  # optional
+        for c in psutil.net_connections(kind="tcp"):
+            if c.laddr and c.laddr.port == port and c.status == "LISTEN" and c.pid:
+                return int(c.pid)
+        return 0
+    except Exception:  # noqa: BLE001 - no psutil / no rights: try netstat
+        pass
+    if sys.platform != "win32":
+        return 0
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                             timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                             ).stdout
+    except Exception:  # noqa: BLE001
+        return 0
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[3].upper() == "LISTENING" and \
+                parts[1].endswith(f":{port}") and parts[4].isdigit():
+            return int(parts[4])
+    return 0
+
+
+def _command_line(pid: int) -> str:
+    try:
+        import psutil  # optional
+        return " ".join(psutil.Process(pid).cmdline())
+    except Exception:  # noqa: BLE001
+        pass
+    if sys.platform != "win32":
+        return ""
+    try:
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def retire_outdated_server(port: int) -> bool:
+    """Stop an older Lexi voice program on <port>. Only a process whose command line runs
+    voice_server.py is ever stopped; anything else on the port is left alone."""
+    pid = _port_owner_pid(port)
+    if not pid or pid == os.getpid() or "voice_server.py" not in _command_line(pid):
+        return False
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+                           timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.kill(pid, 15)
+    except Exception:  # noqa: BLE001
+        return False
+    for _ in range(20):                      # wait for the port to free (max ~4 s)
+        if not _port_owner_pid(port):
+            break
+        time.sleep(0.2)
+    return True
+
+
+class VoicePack:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc: subprocess.Popen | None = None
+        self._health = {"t": 0.0, "value": {}}
+        self.last_error = ""
+
+    # ---- process -----------------------------------------------------
+    def port(self) -> int:
+        try:
+            return int(load_config().get("port") or DEFAULT_PORT)
+        except (TypeError, ValueError):
+            return DEFAULT_PORT
+
+    def health(self, fresh: bool = False) -> dict:
+        now = time.time()
+        if not fresh and now - self._health["t"] < HEALTH_TTL:
+            return self._health["value"]
+        try:
+            st, _h, body = _http(f"http://127.0.0.1:{self.port()}/health", timeout=1.5)
+            value = json.loads(body or b"{}") if st == 200 else {}
+        except Exception:  # noqa: BLE001 - not running
+            value = {}
+        self._health = {"t": now, "value": value}
+        return value
+
+    def ensure_started(self) -> bool:
+        """Start the voice server if installed and not running. Never blocks on load."""
+        cfg = load_config()
+        if not installed(cfg):
+            return False
+        h = self.health()
+        if h.get("ok") and is_outdated(h):
+            # An older voice program left running by an earlier AI-Prowler (iPhone check,
+            # 2026-12-21): no word timings and no /shutdown, so it could never be unloaded.
+            retire_outdated_server(self.port())
+            self._health = {"t": 0.0, "value": {}}
+            h = self.health(fresh=True)
+        if h.get("ok"):
+            return True
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                return True               # starting up
+            py = python_path(cfg)
+            log_path().parent.mkdir(parents=True, exist_ok=True)
+            logf = open(log_path(), "a", encoding="utf-8")   # never a pipe: progress output fills it
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+            try:
+                # TQDM_DISABLE: Chatterbox prints a progress bar per line (megabytes of log).
+                env = dict(os.environ, TQDM_DISABLE="1")
+                self.proc = subprocess.Popen(
+                    [str(py), "-u", str(SERVER), "--port", str(self.port())],
+                    stdout=logf, stderr=subprocess.STDOUT, cwd=str(VOICE_DIR),
+                    creationflags=flags, env=env)
+            except OSError as e:
+                self.last_error = f"could not start the voice pack: {e}"
+                return False
+            atexit.register(self.stop)
+            return True
+
+    def stop(self):
+        """Unload her voice: frees its GPU memory and RAM. Also reaches a voice program
+        an earlier AI-Prowler left running (it is asked to exit over /shutdown)."""
+        with self.lock:
+            p, self.proc = self.proc, None
+        try:
+            h = self.health(fresh=True)
+            if h.get("ok") and not has_shutdown(h):
+                retire_outdated_server(self.port())     # oldest code has no /shutdown
+            elif p is not None or h.get("ok"):
+                _http(f"http://127.0.0.1:{self.port()}/shutdown", b"{}", timeout=2.0)
+        except Exception:  # noqa: BLE001 - not running / already gone
+            pass
+        if p and p.poll() is None:
+            try:
+                p.wait(5)
+            except Exception:  # noqa: BLE001
+                p.terminate()
+                try:
+                    p.wait(5)
+                except Exception:  # noqa: BLE001
+                    p.kill()
+        self._health = {"t": 0.0, "value": {}}
+
+    def stop_unless(self, anyone_wants_voice) -> bool:
+        """Unload when no one will hear her (all text-only / Lexi off / voice off).
+        Returns True when it unloaded something."""
+        if anyone_wants_voice():
+            return False
+        running = (self.proc is not None and self.proc.poll() is None) or \
+            bool(self.health(fresh=True).get("ok"))
+        if running:
+            self.stop()
+        return running
+
+    def status(self) -> dict:
+        """What the page needs: may it ask for her voice right now?"""
+        cfg = load_config()
+        inst = installed(cfg)
+        h = self.health() if inst else {}
+        mem = h.get("memory") if isinstance(h.get("memory"), dict) else {}
+        return {"installed": inst, "ready": bool(h.get("ready")),
+                "starting": bool(inst and not h.get("ready") and self.proc is not None
+                                 and self.proc.poll() is None),
+                "device": h.get("device", ""), "version": VOICE_VERSION,
+                # what her voice costs while loaded (shown in Lexi settings)
+                "memory": {"gpu_mb": int(mem.get("gpu_mb") or 0),
+                           "ram_mb": int(mem.get("ram_mb") or 0),
+                           "gpu_exact": bool(mem.get("gpu_exact"))} if h.get("ready") else {}}
+
+    # ---- audio -------------------------------------------------------
+    def synthesize(self, text: str, timeout: float = 60.0, semitones: float = 0.0) -> tuple:
+        """(wav_bytes, duration_sec, words). words = [[word, start, end], ...] timed on the
+        audio itself ([] when the pack could not time them). `semitones` shifts her pitch
+        (pitch_semitones of the user's setting). Cached per text and pitch. Raises
+        VoicePackUnavailable."""
+        text = clean_text(text)
+        if not text:
+            raise VoicePackUnavailable("nothing to say")
+        try:
+            semitones = max(-MAX_PITCH_SHIFT, min(MAX_PITCH_SHIFT, float(semitones or 0)))
+        except (TypeError, ValueError):
+            semitones = 0.0
+        cdir = cache_dir()
+        key = cache_key(text, semitones)
+        wav_p, meta_p = cdir / f"{key}.wav", cdir / f"{key}.json"
+        try:
+            if wav_p.is_file() and meta_p.is_file():
+                os.utime(wav_p, None)
+                meta = json.loads(meta_p.read_text(encoding="utf-8"))
+                return (wav_p.read_bytes(), float(meta["duration"]),
+                        clean_words(meta.get("words")))
+        except (OSError, ValueError, KeyError):
+            pass
+        if not installed():
+            raise VoicePackUnavailable("voice pack not installed")
+        h = self.health()
+        if not h.get("ready"):
+            self.ensure_started()
+            raise VoicePackUnavailable("voice pack is starting")
+        if semitones and not h.get("pitch"):
+            # A voice program from an older AI-Prowler can't shift pitch and would send her
+            # normal pitch: never store that under the shifted name. Replace it (the page
+            # uses the device voice for these few seconds).
+            self.ensure_started()
+            raise VoicePackUnavailable("voice pack is restarting to change pitch")
+        try:
+            st, headers, body = _http(f"http://127.0.0.1:{self.port()}/speak",
+                                      json.dumps({"text": text,
+                                                  "pitch_semitones": semitones}).encode(),
+                                      timeout=timeout)
+        except Exception as e:  # noqa: BLE001
+            self._health = {"t": 0.0, "value": {}}
+            raise VoicePackUnavailable(f"voice pack did not answer: {type(e).__name__}") from e
+        if st != 200 or not body.startswith(b"RIFF"):
+            raise VoicePackUnavailable(f"voice pack error {st}")
+        hl = {k.lower(): v for k, v in (headers or {}).items()}
+        try:
+            duration = float(hl.get("x-lexi-duration") or 0)
+        except ValueError:
+            duration = 0.0
+        try:
+            words = clean_words(json.loads(hl.get("x-lexi-words") or "[]"))
+        except ValueError:
+            words = []
+        try:
+            cdir.mkdir(parents=True, exist_ok=True)
+            wav_p.write_bytes(body)
+            meta_p.write_text(json.dumps({"duration": duration, "text": text[:200],
+                                          "words": words}), encoding="utf-8")
+            self._trim_cache(cdir)
+        except OSError:
+            pass
+        return body, duration, words
+
+    @staticmethod
+    def _trim_cache(cdir: Path):
+        wavs = sorted(cdir.glob("*.wav"), key=lambda p: p.stat().st_mtime)
+        for p in wavs[:-CACHE_MAX_FILES] if len(wavs) > CACHE_MAX_FILES else []:
+            for q in (p, p.with_suffix(".json")):
+                try:
+                    q.unlink()
+                except OSError:
+                    pass
+
+
+PACK = VoicePack()

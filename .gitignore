@@ -133,6 +133,7 @@ tests/gui_jobs_e2e_server/artifacts/
 tests/gui_jobs_timemachine/artifacts/
 tests/gui_remote_e2e/artifacts/
 tests/gui_agents_e2e/results/
+tests/lexi/browser/artifacts/
 *.orig
 *.pid
 

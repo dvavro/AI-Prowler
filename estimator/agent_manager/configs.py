@@ -38,6 +38,8 @@ DEFAULT_SHEET_RULES = {
     "masonry": {"prefixes": ["A", "S"], "titles": ["elevations", "wall sections", "masonry"]},
     "asphalt": {"prefixes": ["C", "L"], "titles": ["site plan", "paving", "grading", "parking"]},
     "excavation": {"prefixes": ["C", "L"], "titles": ["grading", "site plan", "erosion", "utility", "earthwork"]},
+    "civil": {"prefixes": ["C"], "titles": ["storm", "drainage", "sewer", "wastewater", "water plan", "water line", "utility", "utilities",
+                                            "plan and profile", "profile", "culvert", "erosion"]},
     "steel": {"prefixes": ["S"], "titles": ["framing", "structural", "steel", "beam schedule"]},
     "landscaping": {"prefixes": ["L", "C"], "titles": ["landscape", "irrigation", "planting"]},
     "demolition": {"prefixes": ["D", "A"], "titles": ["demolition", "demo plan", "existing", "grinding", "prep plan"]},

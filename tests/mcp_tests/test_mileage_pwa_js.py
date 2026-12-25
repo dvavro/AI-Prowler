@@ -23,7 +23,9 @@ const html = fs.readFileSync(process.argv[2], 'utf8');
 const a = html.indexOf('// ── MILEAGE TRACKER (2026-10-24)');
 const b = html.indexOf('// ── REPORTS (2026-09-23');
 if (a < 0 || b < a) { console.log(JSON.stringify({error: 'mileage section not found'})); process.exit(0); }
-const SRC = html.slice(a, b);
+// with the page's own date reader (2026-12-24: job dates come as YYYY-MM-DD or MM/DD/YYYY)
+const SRC = html.slice(html.indexOf('function parseJobDate(s)'), html.indexOf('// ── CALENDAR ──')) + html.slice(a, b);
+const US = d => d.slice(5, 7) + '/' + d.slice(8, 10) + '/' + d.slice(0, 4);
 const TODAY = (d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10))(new Date());
 const els = {};
 function el(id) { if (!els[id]) els[id] = {id, innerHTML: '', textContent: '', style: {}, value: '', className: ''}; return els[id]; }
@@ -31,6 +33,8 @@ global.document = {getElementById: el, createElement: () => ({style: {}, click()
                    body: {appendChild() {}}, querySelectorAll: () => []};
 global.state = {serverMode: true, userRole: 'owner',
                 jobs: [{id: 'JOB-0007', customer: 'Smiths', date: TODAY, status: 'Scheduled', start: '09:00'},
+                       {id: 'JOB-0009', customer: 'Garcias', date: US(TODAY), status: 'Scheduled', start: '11:00'},
+                       {id: 'JOB-0010', customer: 'Another day', date: '01/02/2020', status: 'Scheduled'},
                        {id: 'JOB-0008', customer: 'Done Co', date: TODAY, status: 'Complete'}]};
 global.esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 global.toasts = []; global.showToast = (m, t) => toasts.push([m, t || '']);
@@ -57,7 +61,9 @@ const LOG = {enabled: true, start: TODAY, end: TODAY, user_key: 'u_owner', is_ad
     mine: [{reimbursement_id: 'REIM-0002', period_start: '2026-08-01', period_end: '2026-08-31', total_usd: 15.2, status: 'paid',
             paid_date: '2026-09-03', paid_method: 'check', paid_reference: '1042', crew: 'Dave'}],
     queue: [{reimbursement_id: 'REIM-0003', period_start: '2026-09-01', period_end: '2026-09-30', total_usd: 7.6, status: 'submitted', crew: 'Sam', user_key: 'u_sam'},
-            {reimbursement_id: 'REIM-0004', period_start: '2026-09-01', period_end: '2026-09-30', total_usd: 3.8, status: 'approved', crew: 'Pat', user_key: 'u_pat'}]}};
+            {reimbursement_id: 'REIM-0004', period_start: '2026-09-01', period_end: '2026-09-30', total_usd: 3.8, status: 'approved', crew: 'Pat', user_key: 'u_pat'}],
+    paid: [{reimbursement_id: 'REIM-0001', period_start: '2026-07-01', period_end: '2026-07-31', total_usd: 11.35, status: 'paid',
+            paid_date: '2026-08-04', paid_method: 'cash', crew: 'Pat', user_key: 'u_pat'}]}};
 const FINDINGS = {start: TODAY, end: TODAY, findings: [
   {id: 'duplicate:' + TODAY + ':TRIP-0002', check: 'duplicate', title: 'possible duplicate trip', severity: 'high', trip_id: 'TRIP-0002',
    message: 'TRIP-0002 looks like a copy of TRIP-0001', fix: {action: 'void', trip_id: 'TRIP-0002', summary: 'remove TRIP-0002'}},
@@ -163,9 +169,16 @@ def test_downloads_export_and_statement(run):
     assert any(m.startswith("Downloaded Mileage_reimbursement_REIM-0002.pdf") for m, _ in run["toasts"])
 
 
+def test_a_paid_one_stays_on_the_owners_page(run):
+    """2026-12-24: marked paid, it left the page, and its statement with it."""
+    c = run["content"]
+    row = c[c.index("RECENTLY PAID"):]
+    assert "REIM-0001" in row and "Paid 2026-08-04" in row and "miReimbStatement" in row
+
+
 def test_cancelled_on_arrival_lists_open_jobs_today(run):
     s = run["cancel_sheet"]
-    assert "Smiths" in s and "Done Co" not in s
+    assert "Smiths" in s and "Garcias" in s and "Done Co" not in s and "Another day" not in s
     c = _calls(run, "job_cancelled_on_arrival")
     assert c and c[0]["job_id"] == "JOB-0007"
 

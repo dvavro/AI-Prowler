@@ -152,11 +152,7 @@ def guard(conn, ctx: RequestContext, ps: dict) -> dict:
         return {"where": "processing_pc",
                 "why": f"{pages or 'an unknown number of'} sheet(s) is more than the server's limit of "
                        f"{s['small_max_sheets']}"}
-    busy = conn.execute("SELECT id, company_id, estimate_id, original_name FROM plan_sets WHERE company_id = ?"
-                        " AND status = 'processing' AND id != ?", (ctx.company_id, ps["id"])).fetchone()
-    if busy:
-        return {"where": "processing_pc", "why": f"the server is already reading plan set "
-                f"{store.plan_set_label(conn, dict(busy))} ({busy['original_name']}) (one at a time)"}
+    # 2026-12-23: still one at a time - the reader's own line (engine._lock) - so several uploaded together wait their turn.
     return {"where": "here", "small": True, "pages": pages}
 
 
@@ -432,7 +428,7 @@ def export_results(conn, plan_set_id: int) -> tuple[dict, dict, dict[int, tuple[
     for s in conn.execute("SELECT * FROM sheets WHERE plan_set_id = ? ORDER BY page_no", (plan_set_id,)).fetchall():
         vps = [{"key": str(v["id"]), "label": v["label"],
                 "bbox": json.loads(v["bbox_json"]) if v["bbox_json"] else None, "scale_note": v["scale_note"],
-                "scale_ratio": v["scale_ratio"], "scale_method": v["scale_method"],
+                "scale_ratio": v["scale_ratio"], "scale_ratio_v": v["scale_ratio_v"], "scale_method": v["scale_method"],
                 "scale_confidence": v["scale_confidence"], "is_nts": bool(v["is_nts"])}
                for v in conn.execute("SELECT * FROM viewports WHERE sheet_id = ? ORDER BY id", (s["id"],))]
         objs = []

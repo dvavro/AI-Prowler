@@ -673,6 +673,67 @@ MANIFEST_FILES = [
     "crm/sw.js",
     "crm/icon-192.png",
     "crm/icon-512.png",
+    # Lexi (Sprint 0/1 + 1.5, 2026-12-19): policy registry, contracts,
+    # session service, Home card, /lexi/ PWA panel + portrait/loops.
+    # Speaking clips ship after 540x960 compression; confirmation
+    # clip held until viseme retake approved (lexi/media_manifest.json).
+    "lexi/__init__.py",
+    "lexi/contracts.py",
+    "lexi/gui_card.py",
+    "lexi/media_manifest.json",
+    "lexi/panel.py",
+    "lexi/policy.py",
+    "lexi/policy_data.json",
+    "lexi/session.py",
+    "lexi/manual.py",
+    "lexi/debug_log.py",
+    "lexi/language.py",
+    "lexi/settings.py",
+    "lexi/speech.py",
+    "lexi/voice_pack.py",
+    "lexi/assistant_keys.py",
+    "lexi/voice/voice_server.py",
+    "lexi/voice/lexi_ref.wav",
+    "lexi/voice/lexi_hi.wav",
+    "lexi/voice/lexi_hi.json",
+    "lexi/face_pack.py",
+    "lexi/face/face_server.py",
+    "lexi/face/install_face.py",
+    "lexi/face/home_points.json",
+    "lexi/targets.py",
+    "lexi/setup_engine.py",
+    "lexi/server_limits.py",
+    "lexi/summaries.py",
+    "lexi/actions.py",
+    "lexi/navigation.py",
+    "lexi/page_help.py",
+    "lexi/answers.py",
+    "lexi/tasks.py",
+    "lexi/audit.py",
+    "lexi/gui_bridge.py",
+    "lexi/build_keyshapes_v3.py",
+    "lexi/web/icon-192.png",
+    "lexi/web/icon-512.png",
+    "lexi/web/index.html",
+    "lexi/web/manifest.json",
+    "lexi/web/portrait.png",
+    "lexi/web/sw.js",
+    "lexi/web/media/lexi-listening-loop.mp4",
+    "lexi/web/media/lexi-thinking-loop.mp4",
+"lexi/web/widget.js",
+"lexi/web/media/lexi-greeting.mp4",
+"lexi/web/media/lexi-morning-briefing.mp4",
+"lexi/web/media/lexi-onboarding-opener.mp4",
+"lexi/web/media/lexi-done-sent.mp4",
+"lexi/web/media/lexi-held-nothing-sent.mp4",
+"lexi/web/media/lexi-offline-line.mp4",
+    "lexi/web/stage.js",
+    "lexi/web/media/lexi-idle-loop.mp4",
+    "lexi/web/media/lexi-stage-base.jpg",
+    "lexi/web/media/lexi-viseme-sprite.jpg",
+    "lexi/web/media/lexi-keyshapes.jpg",
+    "lexi/web/media/lexi-keyshapes-v3.jpg",
+    "lexi/web/media/lexi-home-pose.jpg",
     # (2026-10-02: migrate_spreadsheet.py and AI-Prowler_Job_Tracker.xlsx
     # removed. The job tracker is the SQLite database ai_prowler_jobs.db, and
     # the installer stopped shipping both files — but they were still listed
@@ -728,6 +789,9 @@ MANIFEST_FILES = [
     "week_plan.py",
     "gui_autosave.py",          # 2026-12-02: the Small Business tab saves as you go
     "coding_tools.py",          # 2026-12-03 (v10.0.0): coding tools — ai_prowler_mcp imports it; also in the .iss
+    "doc_compare.py",           # 2026-12-23: compare_documents — ai_prowler_mcp imports it; also in the .iss
+    "doc_compare_addenda.py",
+    "doc_compare_media.py",
     # (cli_signin_relay.py / console_inject.py were removed 2026-10-22 with the
     # Jobs app's Claude CLI AI Route.)
     # Added v9.1.0: Jobs PWA — field crew job management interface served at
@@ -806,6 +870,7 @@ MANIFEST_FILES = [
     "estimator/**/*.js",
     "estimator/**/*.css",
     "estimator/**/*.html",
+    "estimator/ui/web/manifest.json",   # 2026-12-23: the home-screen app and which pages are its own
     "estimator/**/*.png",
     "estimator/**/*.svg",          # 2026-11-30: a trade's built-in drawings (windows_doors/pictures)
     "estimator/estimating/assembly_starters.json",   # 2026-12-03: the company assemblies' starter kits

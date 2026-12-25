@@ -478,5 +478,5 @@ def _render(work: Path, shapes: list, extra: list, w: float, h: float, texts: li
             draw.line([(x * scale, y * scale) for x, y in pts], fill=(0, 0, 0), width=1)
     _draw_texts(draw, texts or [], scale)
     out = Path(work) / "sheet_001.png"
-    img.save(out, "PNG", optimize=True)
+    img.save(out, "PNG")
     return str(out)

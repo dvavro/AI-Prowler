@@ -81,7 +81,7 @@ def _clean(obj: dict, kx: float, ky: float, sw: float, sh: float) -> list[dict]:
         nts = False
         if scale:
             try:
-                _ratio, nts = geo.parse_scale(scale)
+                _ratio, _up, nts = geo.parse_scales(scale)
             except Exception:  # noqa: BLE001 - a scale the parser can't read stays a note for the person
                 pass
         out.append({"title": (str(v.get("title") or "").strip()[:80] or kind.replace("_", " ").title()),
@@ -187,7 +187,7 @@ def apply_views(conn, ctx: RequestContext, sheet_id: int, views: list, *, confir
         nts = False
         if d["scale"]:
             try:
-                _r, nts = geo.parse_scale(d["scale"])
+                _r, _up, nts = geo.parse_scales(d["scale"])
             except Exception:  # noqa: BLE001
                 nts = None
         if nts:

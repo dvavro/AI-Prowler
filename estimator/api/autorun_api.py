@@ -266,7 +266,7 @@ def spawn_llm_agent(run_id: int, db_path=None):
     kwargs = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
               "cwd": str(Path(estimator.__file__).resolve().parents[1])}
     if os.name == "nt":
-        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP   # and none for the processes it starts (civil)
     else:
         kwargs["start_new_session"] = True
     return subprocess.Popen(cmd, **kwargs)
@@ -297,6 +297,8 @@ def _start_run(conn, ctx, run_id: int, candidates: list, module_id: str):
     from estimator.agents import roles
     from estimator.takeoff import llm_takeoff
     strategy = STRATEGIES[module_id]
+    if strategy.get("local"):                                # needs no AI, so nothing about the AI stops it
+        return _start_llm_agent(conn, ctx, run_id)
     setting = llm_takeoff.llm_setting(conn, ctx.company_id)
     # 2026-11-15 (David): with LLM takeoff on and its API key ready, AI Auto Measure/Count sends the sheet to the AI (after
     # calibrating it) even when the drawing has outlines - the AI reads the written dimensions and the footer detail,
@@ -722,6 +724,18 @@ STRATEGIES = {
         "geometric": False,           # LLM-only: no drawing detection, so no geometric fallback
         "llm_off": ("steel auto-run reads the plan with the AI — turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
                     " to let it read the beams, columns and deck, or measure them manually."),
+    },
+    "civil": {                        # 2026-12-24 (David): the pipe notes on storm, sewer and water sheets
+        "label": "Civil Construction",
+        "sheet_phrase": "the pipe plans and profiles",
+        "pick_sheet": lambda conn, ctx, estimate_id: pick_run_sheet(conn, ctx, estimate_id, "civil"),
+        "pick_viewport": _first_viewport,
+        "find_candidates": _no_candidates,
+        "results": lambda conn, ctx, row: _trade_results(conn, ctx, row, "civil"),
+        "geometric": False,
+        "local": True,                # read on this PC; the AI, when it's on, only checks what this PC isn't sure of
+        "llm_off": ("civil auto-run reads the pipe notes on this PC; turn AI measuring on in AI-Prowler's \U0001f3d7 Estimator tab → \U0001f916 AI agents and budget"
+                    " to let the AI check the ones it isn't sure of."),
     },
     "landscaping": {
         "label": "Landscaping",
@@ -1291,6 +1305,8 @@ def route(m: str, sub: str, req, ctx, conn):
         if busy is not None:
             raise _refuse("an auto-run is already going for this viewport; wait for it to finish")
         found = strategy["find_candidates"](conn, ctx.company_id, viewport_id)
+        if strategy.get("local"):
+            found = {"candidates": [{"id": "scope", "all_sheets": b.get("all_sheets") is True}]}
         run_id = create_run(conn, ctx, estimate_id, sheet_id, viewport_id, module_id, found["candidates"],
                             keep_approved=_keep_approved(b))
         return _start_run(conn, ctx, run_id, found["candidates"], module_id)
@@ -1382,6 +1398,8 @@ def route(m: str, sub: str, req, ctx, conn):
             if calc.get("auto_run_id") == old["id"]:
                 doomed.append(r["id"])
         found = STRATEGIES[old["module_id"]]["find_candidates"](conn, ctx.company_id, old["viewport_id"])
+        if STRATEGIES[old["module_id"]].get("local"):        # as much as the run it repeats
+            found = {"candidates": [{"id": "scope", "all_sheets": any(isinstance(c, dict) and c.get("all_sheets") for c in json.loads(old["candidates_json"] or "[]"))}]}
         with service.transaction(conn):
             for mid in doomed:
                 conn.execute("DELETE FROM measurements WHERE id = ?", (mid,))

@@ -229,3 +229,44 @@ def test_tax_review_card_shows_busy_state_while_running():
     assert "is checking the tax on each trade for zip" in card
     assert "✓ Review done — loading it…" in card
     assert "run.textContent = label" in card          # the button is restored on failure
+
+
+# ---- 2026-12-24 (David's drainage job): "the AI's checklist doesn't cover the estimate's trades (missing: trade:civil)
+#      (extra: trade:civil_construction_drainage_utilities)"
+
+def _item(tid, trade=None):
+    return {**WINDOW_ITEM, "id": "trade:" + tid, "trade": tid if trade is None else trade}
+
+
+def _parse(ids, *items):
+    from estimator.estimating import tax_review
+    text = _reply("nonresidential", "a school", *items, {**WINDOW_ITEM, "id": "rate", "trade": "company"})
+    return [c["id"] for c in tax_review.parse_tax_response(text, ids)["checklist"]]
+
+
+def test_a_trade_the_ai_wrote_by_its_name_is_the_estimates_trade():
+    for said in ("civil_construction_drainage_utilities", "civil_construction", "Civil Construction (Drainage and Utilities)", "civil"):
+        assert _parse(["civil"], _item(said)) == ["trade:civil", "rate"], said
+    assert _parse(["civil"], _item("civil", "Civil Construction (Drainage and Utilities)")) == ["trade:civil", "rate"]
+    assert _parse(["civil", "concrete"], _item("concrete"), _item("civil_construction")) == ["trade:concrete", "trade:civil", "rate"]
+
+
+def test_a_trade_that_is_not_on_the_estimate_is_still_refused():
+    from estimator.estimating.tax_review import TaxReviewError
+    for ids, items in ((["civil"], [_item("plumbing")]), (["civil"], [_item("construction_plumbing")]), (["civil"], [_item("civil"), _item("civil_construction")]),
+                       (["civil", "concrete"], [_item("civil")]), (["civil"], [_item("civil", "plumbing")])):
+        with pytest.raises(TaxReviewError):
+            _parse(ids, *items)
+
+
+def test_the_ai_is_given_each_trades_id(call, db, windows, fake):
+    from estimator.estimating import tax_review
+    est = service.get_estimate(db, CTX, windows["id"])
+    markups, _s = service.company_markups(db, CTX.company_id)
+    _system, user = tax_review.build_prompt(est, markups, {"zip": "78645", "city": "Leander", "state": "Texas", "state_abbr": "TX"}, "nonresidential")
+    assert "[module_id: window_cleaning;" in user and 'exactly these: "trade:window_cleaning", "rate"' in user
+
+
+def test_the_card_does_not_send_a_texas_job_to_florida():
+    src = (Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web" / "estimates.js").read_text(encoding="utf-8")
+    assert "the revenue department of the state the job is in" in src and "Florida Department of Revenue" not in src

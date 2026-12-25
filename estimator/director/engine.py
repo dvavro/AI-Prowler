@@ -1553,10 +1553,10 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
              "a plan set that wasn't read can't be measured", f"#/projects/{eid}?go=plans")
     if plans.get("need_scale"):
         item("scale", False, f"Set the scale on {plans['need_scale']} sheet(s)",
-             "a measurement on a sheet with no scale can't be turned into feet", f"#/projects/{eid}?go=plans")
+             "a measurement on a sheet with no scale can't be turned into feet", f"#/projects/{eid}/plans")
     if sym.get("to_check"):
         item("symbols", False, f"Check {sym['to_check']} symbol(s) the plans reader wasn't sure of",
-             "only symbols a person approved are counted", "#/reviews")
+             "only symbols a person approved are counted", f"#/projects/{eid}/symbols")
     if have_plans or tk:
         # 2026-11-21 (David): measuring by hand is too much work - the Director sends people to AI Auto Measure/Count (and, for
         # Electrical, ⚡ Run wiring for the cable), then to approve what they found.
@@ -1566,14 +1566,19 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         # 2026-12-11 (David): a project quoting several trades measures each one on 📐 Estimate from the plans
         # (a card per trade: its sheets, measure, approve, price); one trade keeps going to Measure.
         multi = len(want or trades) > 1
+        # 2026-12-23: a trade the AI can't measure yet (civil) isn't sent to a button that does nothing for it
+        from estimator.api.autorun_api import STRATEGIES
+        by_hand = bool(want or trades) and not any(t in STRATEGIES for t in (want or trades))
         item("measure", (tk.get("approved") and not waiting) or (trades and not tk),
              (f"Approve the {waiting} measurement(s) waiting (📐 Estimate from the plans, or Measure → Measurements)"
               if waiting and multi else
-              f"Approve the {waiting} measurement(s) {runs} found (Measure → Measurements: Approve all, or one by one)"
+              f"Approve the {waiting} measurement(s) {'waiting' if by_hand else runs + ' found'} (Measure → Measurements: Approve all, or one by one)"
               if waiting else
               "Measure each trade from the plans: 📐 Estimate from the plans (a card per trade)" if multi and not tk.get("approved") else
+              "Measure the plans: on Measure, use the 📏 Length and ⬠ Area tools" if by_hand and not tk.get("approved") else
               f"Measure the plans: on Measure, click {runs}" if not tk.get("approved") else
               f"Measurements approved ({tk['approved']})"),
+             "AI Auto Measure/Count doesn't do this trade yet; only approved measurements are priced" if by_hand else
              ("AI Auto Measure/Count reads the plans and measures and counts everything for you"
               + (", and the wiring run routes the cable from the panel" if wiring else "")
               + "; only approved measurements are priced"), f"#/plan-estimate/{eid}" if multi else f"#/takeoffs/{eid}")
@@ -1663,6 +1668,12 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
                                                  **({"audit_skipped": audit["summary"]} if audit["count"] else {})}))
             return True
 
+    # 2026-12-23 (David: the link "took me to upload files ... and it did not light the button"): how each open step is done and the button
+    # it's done with. The page lights that button, and Lexi says the same words.
+    from estimator.director.page_guide import how_to
+    for t in todo:
+        if not t["done"]:
+            t["how"], t["target"] = how_to(t["key"], t["text"], want or trades)
     first = next((t for t in todo if not t["done"] and t["key"] != "customer"
                   and not t["key"].startswith("change_")), None)
     choices = None
@@ -1690,6 +1701,7 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         "stage": stage.id, "agent": stage.agent, "say": say, "why": why, "todo": todo, "estimate_id": eid,
         **({"change_order": co} if co else {}),
         **({"choices": choices} if choices else {}),
+        **({"next_key": first["key"]} if first is not None else {}),
         "total_cents": total, "ready_ok": total > 0 and not still, "needs_customer": not has_customer,
         "trades_wanted": want, "trades_priced": trades, "pick_trades": not (want or trades),
         # the measurement audit: what makes the price wrong, and whether it just stopped the estimate moving on

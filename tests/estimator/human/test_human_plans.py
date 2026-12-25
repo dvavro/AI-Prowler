@@ -76,7 +76,7 @@ def test_human_plans_upload_read_rename_and_remove(page, db, smith):
     w.goto(f"#/plan-sets/{ps}", "#plan-remove", "back to the plan set")
     w.click("#plan-remove", "#plan-remove-confirm", "press 🗑️ Remove this plan set…", "Plan set")
     w.click("#plan-remove-confirm", None, "press Yes (remove)", "Plan set, remove")
-    page.wait_for_function("() => location.hash.startsWith('#/plans')")
+    page.wait_for_function("() => /^#.projects.[0-9]+.plans/.test(location.hash)")
     db.rollback()
     assert db.execute("SELECT COUNT(*) FROM plan_sets WHERE id = ?", (ps,)).fetchone()[0] == 0
     w.reached("plans read, renamed and removed")

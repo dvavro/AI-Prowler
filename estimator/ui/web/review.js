@@ -20,17 +20,21 @@ const TOOLS = [
   ["select", "↖", "Select", "Click a room, wall or symbol to select it (Shift-click for more). Drag to move around."],
   ["pan", "✋", "Pan", "Drag to move around the sheet."],
   ["zoomwin", "🔍", "Zoom window", "Drag a box to zoom into it. Click to zoom in one step."],
+  // 2026-12-24 (David: "the current measure tool is used for adding a scale not measuring distance"): ruler.js, only to look
+  ["distance", "↔", "Distance", "Click the start, then the end: it shows the real distance between them, sloped or not (Shift: straight across or up). Nothing is saved. Drag to move around, Esc to clear."],
   ["length", "📏", "Length", "Click along the line; double-click (or Enter) to finish."],
   ["area", "⬠", "Area", "Click the corners; click the first point, double-click or press Enter to finish."],
   ["rect", "▭", "Rectangle", "Click two opposite corners."],
   // 2026-11-18 (David): no Count tool — it counted badly and took view room; 🤖 AI Auto Measure/Count counts now.
   ["calibrate", "📐", "Calibrate", "Click both ends of a distance you know, then type its real length."],
+  // 2026-12-23 (David: "allow calibration just the subdrawing"): a sheet with several drawings - each in a box, with its own scale
+  ["viewbox", "▣", "Box a drawing", "Click two opposite corners around one drawing on the sheet: it gets its own scale, and the rest of the sheet isn't changed."],
   ["symbol", "✳", "Add symbol", "Click a symbol the plan engine missed, then say what it is."],
 ];
 // Keyboard shortcuts (2026-12-03, takeoff parity F3 - PlanSwift / zzTakeoff users work from the keyboard). A letter picks
 // a tool; F fits the sheet; C counts all like the symbol picked (this sheet); Esc cancels; Enter finishes a shape.
 // Never while typing in a box, and never with Ctrl / Cmd / Alt held (the browser's own shortcuts stay).
-const TOOL_KEYS = { s: "select", p: "pan", z: "zoomwin", l: "length", a: "area", r: "rect", k: "calibrate", y: "symbol" };
+const TOOL_KEYS = { s: "select", p: "pan", z: "zoomwin", l: "length", a: "area", r: "rect", k: "calibrate", b: "viewbox", y: "symbol", d: "distance" };
 const RV = { estimateId: null, data: null, sheetId: null, sheet: null, viewports: [], tiles: null, objects: [],
              inactiveTrades: [], groups: [], byId: new Map(), selected: new Set(), measurementId: null,
              tool: "select", draft: [], draftTool: null, view: {}, viewer: null, sheetGen: 0 };
@@ -87,7 +91,7 @@ async function renderReview(main, estimateId) {
   const d = RV.data;
   RV.draft = []; RV.draftTool = null;
   // A person who can approve but not measure only looks, approves and adds missed symbols.
-  if (!d.can_measure && !["select", "pan"].concat(d.can_approve ? ["symbol"] : []).includes(RV.tool)) RV.tool = "select";
+  if (!d.can_measure && !["select", "pan", "distance"].concat(d.can_approve ? ["symbol"] : []).includes(RV.tool)) RV.tool = "select";
   if (q.get("m")) RV.measurementId = +q.get("m") || null;
   // Sprint 8: ?line=<id> (from the Estimates screen) highlights every measurement behind that priced line.
   RV.lineId = +(q.get("line") || 0) || null;
@@ -403,7 +407,7 @@ function toolPalette(msg) {
   const box = el("div", { class: "bp-tools", role: "toolbar", "aria-label": "Tools", id: "bp-tools" });
   for (const [id, icon, label, help] of TOOLS) {
     if (["length", "area", "rect"].includes(id) && !RV.data.can_measure) continue;
-    if (id === "calibrate" && !RV.data.can_measure) continue;
+    if (["calibrate", "viewbox"].includes(id) && !RV.data.can_measure) continue;
     if (id === "symbol" && !RV.data.can_approve) continue;          // adding a symbol is an approver's decision
     const key = Object.keys(TOOL_KEYS).find(k => TOOL_KEYS[k] === id);
     const b = el("button", { class: "bp-tool" + (id === RV.tool ? " active" : ""), type: "button", "data-tool": id,
@@ -513,7 +517,7 @@ const CAD_NO_SCALE = "This drawing is a CAD file at real size, so it doesn't nee
   "⬠ Area or ▭ Rectangle and the lengths are already real.";
 
 function setTool(id, msg) {
-  if (id === "calibrate" && isCadSheet()) {      // say so now, not after both points are clicked (2026-11-19)
+  if (["calibrate", "viewbox"].includes(id) && isCadSheet()) {      // say so now, not after both points are clicked (2026-11-19)
     if (msg) msg.replaceChildren(el("p", { class: "note", id: "bp-cad-no-scale" }, CAD_NO_SCALE));
     return;
   }
@@ -529,7 +533,9 @@ function setTool(id, msg) {
   if ($("bp-tool-help")) $("bp-tool-help").textContent = (t ? t[3] : "") +
     (RV.draft.length ? " Your unfinished " + words(RV.draftTool || id) + " is kept — switch back to it to keep drawing, or press Finish." : "");
   if (RV.viewer) RV.viewer.box.classList.toggle("drawing", !["select", "pan"].includes(id));
-  if (msg && ["length", "area", "rect", "calibrate"].includes(id)) msg.replaceChildren();
+  if (RV.viewer) RV.viewer.showTape(id === "distance");
+  if (id !== "calibrate") RV.calHold = null;
+  if (msg && ["length", "area", "rect", "calibrate", "viewbox"].includes(id)) msg.replaceChildren();
 }
 function viewButtons() {
   const mk = (id, text, title, fn) => { const b = el("button", { class: "button", type: "button", id, title }, text); b.addEventListener("click", fn); return b; };
@@ -539,7 +545,106 @@ function viewButtons() {
     mk("bp-fit", "Fit", "Fit the sheet", () => RV.viewer.fit()),
     mk("bp-rotate", "⟳ Rotate", "Rotate the sheet 90° clockwise", () => RV.viewer.rotate()),
     mk("bp-zoom-sel", "Zoom to selection", "Zoom to what's selected", () => RV.viewer.zoomToSelection()),
+    boxesButton(), rulerButton("bp-ruler", on => RV.viewer.showRuler(on)),
     mk("bp-full", "⛶", "Full screen", () => toggleBpFull()));
+}
+
+// The boxes around the sheet's drawings, each with its own scale: shown unless switched off (this browser remembers).
+const BOXES_STORE = "est_review_boxes";
+function boxesOn() { try { return localStorage.getItem(BOXES_STORE) !== "0"; } catch (e) { return true; } }
+function boxesButton() {
+  const b = el("button", { class: "button", type: "button", id: "bp-boxes", title: "Show or hide the box around each drawing that has its own scale" });
+  const say = () => { b.textContent = "▣ Drawing boxes: " + (boxesOn() ? "on" : "off"); b.setAttribute("aria-pressed", String(boxesOn())); };
+  b.addEventListener("click", () => {
+    const on = !boxesOn();
+    try { localStorage.setItem(BOXES_STORE, on ? "1" : "0"); } catch (e) { /* storage off */ }
+    say();
+    drawBoxes();
+    if (on && !boxedViews().length) toast("No drawing on this sheet has its own box yet. Use ▣ Box a drawing to put one around it.");
+  });
+  say();
+  return b;
+}
+function isWholeSheet(v) { return !v.label && !v.drawn_by; }
+function boxedViews() { return isCadSheet() ? [] : (RV.viewports || []).filter(v => v.bbox && !isWholeSheet(v)); }
+function drawBoxes() {
+  if (!RV.viewer) return;
+  const old = RV.viewer.overlay.querySelector("#bp-boxes-layer");
+  if (old) old.remove();
+  if (!boxesOn()) return;
+  const g = svg("g", { id: "bp-boxes-layer" });
+  for (const v of boxedViews()) {
+    const [x0, y0, x1, y1] = v.bbox, cls = v.is_nts ? " nts" : v.measurable ? "" : " unscaled";
+    g.append(svg("polygon", { points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => p.join(",")).join(" "), class: "bp-viewbox" + cls, "data-view": v.id }));
+    const t = svg("text", { x: x0, y: y0 - 0.06, class: "bp-viewbox-label" + cls, "font-size": 12 / RV.viewer.z });
+    t.textContent = "▣ " + (v.label || "View " + v.id) + " · " + (v.is_nts ? "not to scale" : v.measurable ? (v.scale_ratio_v ? twoScales(v) : "1″ = " + inchIs(v.scale_ratio)) : "no scale yet");
+    g.append(t);
+  }
+  RV.viewer.overlay.append(g);
+}
+
+// Two corners clicked around one drawing: its name and, when it's printed, its scale; then it's calibrated on its own.
+function boxForm(msg, points) {
+  const [a, b] = points, bbox = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])].map(round3);
+  const name = el("input", { id: "bp-box-name", maxlength: 80, placeholder: "e.g. LINE D2 PROFILE", "aria-label": "Name of the drawing" });
+  const note = el("input", { id: "bp-box-scale", maxlength: 60, placeholder: "e.g. HORIZONTAL/VERTICAL = 20'/2'  ·  1\" = 30'", "aria-label": "Its printed scale" });
+  const ok = el("button", { class: "primary", type: "button", id: "bp-box-save" }, "Box this drawing…"), out = el("div", { id: "bp-box-confirm" });
+  const no = el("button", { class: "button", type: "button", id: "bp-box-cancel" }, "Cancel");
+  no.addEventListener("click", () => msg.replaceChildren());
+  msg.replaceChildren(el("div", { class: "card section", id: "bp-box-form" },
+    el("p", {}, "This drawing gets its own scale, " + (bbox[2] - bbox[0]).toFixed(1) + "″ by " + (bbox[3] - bbox[1]).toFixed(1) + "″ of the paper. The rest of the sheet isn't changed."),
+    el("div", { class: "row" }, el("label", {}, "Its name", name), el("label", {}, "Its scale, as printed under it (or leave empty and calibrate)", note), ok, no), out));
+  name.focus();
+  ok.addEventListener("click", () => {
+    let made = null;
+    const scale = note.value.trim();
+    reviewAsk(out, ok, "/sheets/" + RV.sheetId + "/viewports", { bbox, label: name.value.trim() || null },
+      x => { made = x.viewport; return "▣ " + made.label + " has its own box now."; }, "bp-box", true, true, async () => {
+        if (scale) {
+          try {
+            const x = await api("POST", "/viewports/" + made.id + "/scale", { scale_note: scale, confirm: true });
+            toast(made.label + ": " + (x.viewport.is_nts ? "not to scale" : x.viewport.scale_ratio_v ? twoScales(x.viewport) : "1″ = " + inchIs(x.viewport.scale_ratio)));
+            await openSheet(RV.sheetId, $("review-message"));
+            setTool("select", null);
+            return;
+          } catch (e) { setTool("calibrate", null); $("review-message").replaceChildren(errorBox(e), el("p", { class: "note" }, "The box is kept. Calibrate it instead: click both ends of a distance you know inside it.")); return; }
+        }
+        setTool("calibrate", null);
+        $("review-message").replaceChildren(el("p", { class: "note", id: "bp-box-next" }, "Now give " + made.label + " its scale: click both ends of a distance you know inside its box."));
+      });
+  });
+}
+
+// 📏 The scales printed on this sheet, without AI: each drawing gets its own box and scale (the same reading as on Plans & drawings).
+function readScalesButton() {
+  const b = el("button", { class: "button", type: "button", id: "bp-read-scales", title: "Finds the scale printed under each drawing on this sheet; the AI checks only the ones with a warning. Nothing changes until you say so." }, "📏 Read the printed scales");
+  b.addEventListener("click", async () => {
+    const msg = $("review-message"), sheet = RV.sheetId;
+    b.disabled = true;
+    msg.replaceChildren(el("p", { class: "note" }, "Reading the scales printed on this sheet… (a few seconds, up to a minute for a busy one)"));
+    try {
+      let got = await api("POST", "/sheets/" + sheet + "/read-scales", {}), aiSay = null;
+      if (sheet !== RV.sheetId) return;
+      if (!got.sure && aiScalesOn()) {                       // the same choice as on Plans & drawings: on unless switched off there
+        msg.replaceChildren(el("p", { class: "note" }, "🤖 The AI is checking the ones this AI-Prowler isn't sure of…"));
+        try { got = await api("POST", "/sheets/" + sheet + "/read-scales", { ai: true }); } catch (e) { if (e.status === 401) throw e; aiSay = "The AI didn't check them: " + e.message; }
+        if (sheet !== RV.sheetId) return;
+      }
+      if (got.ai_views) {                                    // the AI found the drawings, some perhaps with no scale printed
+        const use = el("button", { class: "primary", type: "button", id: "bp-scales-use" }, got.drawings ? "Box these drawings…" : "Mark it not to scale (NTS)…"), out = el("div", {});
+        use.addEventListener("click", () => reviewAsk(out, use, "/sheets/" + sheet + "/apply-views", { views: got.ai_views }, x => x.say, "bp-scales", true, true));
+        msg.replaceChildren(el("div", { class: "card section", id: "bp-scales-box" }, el("strong", {}, "🤖 What the AI found on this sheet"), el("ul", { id: "bp-scales-list" }, aiFound(got)), use, out));
+        return;
+      }
+      if (!got.views.length) { msg.replaceChildren(el("p", { class: "note", id: "bp-scales-none" }, "No printed scale was found on this sheet. Calibrate it, or box each drawing and type its scale.")); return; }
+      const use = el("button", { class: "primary", type: "button", id: "bp-scales-use" }, "Use these scales…"), out = el("div", {});
+      use.addEventListener("click", () => reviewAsk(out, use, "/sheets/" + sheet + "/use-scales", { views: got.views }, x => x.say || "Scale set.", "bp-scales", true, true));
+      msg.replaceChildren(el("div", { class: "card section", id: "bp-scales-box" }, el("strong", {}, "The scales printed on this sheet"),
+        el("ul", { id: "bp-scales-list" }, got.views.map(v => el("li", {}, (v.title || "The whole sheet") + ": ", el("strong", {}, v.scale), v.sure ? scaleMark(v) || " ✅" : " ⚠ please check", v.why ? el("div", { class: "small note" }, v.why) : null))),
+        el("p", { class: "muted small" }, got.views.length > 1 ? "Each drawing gets its own box and its own scale." : ""), aiSay ? el("p", { class: "note" }, aiSay) : null, use, out));
+    } catch (e) { if (e.status !== 401) msg.replaceChildren(errorBox(e)); } finally { b.disabled = false; }
+  });
+  return b;
 }
 
 // Full screen for the Blueprint Review viewer (2026-11-13: iPhone Safari has no Fullscreen API for page elements, so the
@@ -728,7 +833,8 @@ async function openSheet(sheetId, msg) {
   RV.inactiveTrades = s.inactive_trades || [];      // trades this sheet is switched off for (Plans screen)
   RV.objects = o.objects; RV.groups = o.layers;
   RV.byId = new Map(o.objects.map(x => [x.id, x]));
-  if (isCadSheet() && RV.tool === "calibrate") setTool("select", null);   // no Calibrate on a CAD drawing
+  RV.calHold = null;
+  if (isCadSheet() && ["calibrate", "viewbox"].includes(RV.tool)) setTool("select", null);   // no Calibrate on a CAD drawing
   const sel = $("bp-selection");
   if (sel) sel.remove();
   const warn = [];
@@ -736,8 +842,11 @@ async function openSheet(sheetId, msg) {
   // A CAD drawing is at real size: it never needs a scale (2026-11-19, David: the note sent him to 📐 Calibrate, which
   // then refused). Only a paper sheet (PDF, scan, photo) can have a view with no scale.
   if (!isCadSheet() && s.viewports.some(v => !v.measurable && !v.is_nts)) warn.push("Part of this sheet has no scale yet — set it with 📐 Calibrate or on the Plans screen before measuring there.");
-  $("bp-notes").replaceChildren(...(warn.length ? [el("p", { class: "note warn", id: "bp-sheet-note" }, warn.join(" "))] : []));
+  const unread = !isCadSheet() && RV.data.can_measure && s.viewports.every(v => isWholeSheet(v) && !v.measurable && !v.is_nts);
+  $("bp-notes").replaceChildren(...(warn.length ? [el("p", { class: "note warn", id: "bp-sheet-note" }, warn.join(" "), unread ? " " : null, unread ? readScalesButton() : null)] : []));
   RV.viewer.load();
+  RV.viewer.showRuler(rulerOn());
+  RV.viewer.showTape(RV.tool === "distance");
   fileLabel();
   drawLayersPanel();
   drawSymbolsPanel(msg);
@@ -889,6 +998,30 @@ class Viewer {
     // Room labels keep the same size on screen at any zoom (lines and dots use non-scaling strokes in the CSS).
     for (const t of this.overlay.querySelectorAll("text")) t.setAttribute("font-size", 12 / this.z);
     this.tilesFor();
+    if (this.ruler) this.ruler.draw();
+    if (this.tape) this.tape.draw();
+  }
+  // 📏 Distance between two points (ruler.js makeTape), against the pipe or line picked in the list when it's one length.
+  showTape(on) {
+    const was = this.tape && this.tapeOn === RV.sheetId ? this.tape.state : null;
+    if (this.tape) { this.tape.remove(); this.tape = null; }
+    if (!on || !RV.sheet) return;
+    this.tapeOn = RV.sheetId;
+    this.tape = makeTape({ was, parent: this.stage, panel: this.box, W: this.W, H: this.H, views: () => RV.viewports, toSheet: (x, y) => this.toSheet(x, y), ppi: () => this.z,
+      ft: v => { const f = feetPerUnit(v); return f ? [f, feetPerUnitUp(v)] : null; }, snap: (p, ev) => snapPoint(p, 10 / this.z, null),
+      compare: () => {
+        const m = currentMeasurement();
+        return m && m.sheet_id === RV.sheetId && m.unit === "lf" && m.kind === "length" && !(m.geometry && m.geometry.type === "point" && m.geometry.points.length > 1) ? { qty: parseFloat(m.qty), label: "In the list" } : null;
+      } });
+  }
+  // 📐 The ruler (ruler.js), on this sheet with its drawings' own scales; made again for each sheet.
+  showRuler(on) {
+    if (this.ruler) { this.ruler.remove(); this.ruler = null; }
+    if (!on || !RV.sheet) return;
+    this.ruler = makeRuler({ parent: this.stage, panel: this.box, W: this.W, H: this.H, paper: !isCadSheet(), canEdit: !!RV.data.can_measure, views: () => RV.viewports,
+      toSheet: (x, y) => this.toSheet(x, y), ppi: () => this.z, ft: v => { const f = feetPerUnit(v); return f ? [f, feetPerUnitUp(v)] : null; },
+      zoomTo: b => { if (b) this.zoomToBox(b); },
+      changed: async () => { const was = this.ruler.state; await openSheet(RV.sheetId, $("review-message")); if (this.ruler) this.ruler.restore(was); } });
   }
   tilesFor() {
     const t = RV.tiles;
@@ -957,7 +1090,7 @@ class Viewer {
     const dx = ev.clientX - s.x, dy = ev.clientY - s.y;
     if (!s.moved && Math.hypot(dx, dy) < 4) return;
     s.moved = true;
-    if (["select", "pan"].includes(RV.tool) || ev.buttons === 4) {
+    if (["select", "pan", "distance"].includes(RV.tool) || ev.buttons === 4) {
       this.tx = s.tx + dx; this.ty = s.ty + dy; this.render();
     } else if (RV.tool === "zoomwin") {
       const [x0, y0] = this.toSheet(s.x, s.y);
@@ -986,7 +1119,7 @@ class Viewer {
     }
     if (!s || s.moved) return;
     if (RV.tool === "select") { pickAt(s.target, s.shift, this.msg); return; }
-    if (RV.tool === "pan") return;
+    if (["pan", "distance"].includes(RV.tool)) return;
     const p = this.place(ev);
     if (RV.tool === "symbol") { addSymbolForm([round3(p[0]), round3(p[1])], this.msg); return; }
     addDraftPoint([round3(p[0]), round3(p[1])], this.msg);
@@ -1013,7 +1146,7 @@ class Viewer {
     return [ux, uy];
   }
   hover(ev) {
-    if (["select", "pan", "zoomwin"].includes(RV.tool)) return;
+    if (["select", "pan", "zoomwin", "distance"].includes(RV.tool)) return;
     this.drawDraft(this.place(ev));
   }
   key(ev) {
@@ -1091,8 +1224,8 @@ function snapPoint(p, tol, along) {
 
 // The tile comes through the API with the same sign-in (cookie, or the Jobs app's token - then fetched as a blob).
 // ?v= is which drawing it is (2026-11-25): a redrawn sheet can get the old one's number, and the browser keeps tiles.
-async function tileUrl(sheetId, level, x, y) {
-  const v = RV.tiles && RV.tiles.version ? "?v=" + encodeURIComponent(RV.tiles.version) : "";
+async function tileUrl(sheetId, level, x, y, version) {
+  const which = version || (RV.tiles && RV.tiles.version), v = which ? "?v=" + encodeURIComponent(which) : "";
   const path = API + "/sheets/" + sheetId + "/tiles/" + level + "/" + x + "/" + y + ".png" + v;
   if (!APP_TOKEN) return path;
   const r = await fetch(path, { credentials: "same-origin", headers: { Authorization: "Bearer " + APP_TOKEN } });
@@ -1127,6 +1260,7 @@ function drawOverlay(root) {
   meas.id = "bp-measurements";
   root.append(meas);
   drawMeasurements();
+  drawBoxes();
 }
 
 function objectShape(o) {
@@ -1297,12 +1431,12 @@ function addDraftPoint(p, msg) {
   }
   RV.draft.push(p);
   RV.viewer.drawDraft();
-  if ((tool === "rect" || tool === "calibrate") && RV.draft.length === 2) finishDraft(msg);
+  if (["rect", "calibrate", "viewbox"].includes(tool) && RV.draft.length === 2) finishDraft(msg);
 }
 
 function draftShape(pts) {
   const tool = RV.draftTool || RV.tool;
-  if (tool === "rect" && pts.length >= 2) {
+  if ((tool === "rect" || tool === "viewbox") && pts.length >= 2) {
     const [a, b] = pts;
     return { type: "polygon", points: [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]] };
   }
@@ -1324,14 +1458,20 @@ function feetPerUnit(v) {
   return parseFloat(v.scale_ratio) / 12;
 }
 
+// Up and down the sheet: the same, unless the view is a profile with a vertical scale of its own (2026-12-23).
+function feetPerUnitUp(v) { const f = feetPerUnit(v); return f && v.scale_ratio_v && RV.sheet.units === "paper_in" ? parseFloat(v.scale_ratio_v) / 12 : f; }
+
 function previewText(shape) {
+  if ((RV.draftTool || RV.tool) === "viewbox") return "Click the opposite corner of the drawing";
   if ((RV.draftTool || RV.tool) === "calibrate") {
     if (shape.points.length < 2) return "";
     const [a, b] = shape.points;
     return num(Math.hypot(b[0] - a[0], b[1] - a[1]), 3) + (RV.sheet.units === "paper_in" ? "″ on the paper" : " " + RV.sheet.units);
   }
-  const f = feetPerUnit(viewportAt(shape.points[0]));
-  if (!f) return "this part of the sheet has no scale yet";
+  const view = viewportAt(shape.points[0]), fx = feetPerUnit(view), fy = feetPerUnitUp(view);
+  if (!fx) return "this part of the sheet has no scale yet";
+  const f = 1;
+  shape = { type: shape.type, points: shape.points.map(([x, y]) => [x * fx, y * fy]) };          // feet from here on
   if (shape.type === "polygon") {
     let a2 = 0;
     const p = shape.points;
@@ -1341,6 +1481,12 @@ function previewText(shape) {
   }
   let len = 0;
   for (let i = 1; i < shape.points.length; i++) len += Math.hypot(shape.points[i][0] - shape.points[i - 1][0], shape.points[i][1] - shape.points[i - 1][1]);
+  if (fx !== fy) {
+    let run = 0;
+    for (let i = 1; i < shape.points.length; i++) run += Math.abs(shape.points[i][0] - shape.points[i - 1][0]);
+    const rise = Math.abs(shape.points[shape.points.length - 1][1] - shape.points[0][1]);
+    return "≈ " + num(len) + " ft · ↔ " + num(run) + " ft · ↕ " + num(rise) + " ft" + (run > 0 ? " · " + num(rise / run * 100, 2) + "%" : "");
+  }
   return "≈ " + num(len * f) + " ft";
 }
 
@@ -1361,11 +1507,12 @@ function draftReadout(text) {
 
 function finishDraft(msg) {
   const tool = RV.draftTool || RV.tool;
-  const need = { length: 2, area: 3, rect: 2, calibrate: 2 }[tool];
+  const need = { length: 2, area: 3, rect: 2, calibrate: 2, viewbox: 2 }[tool];
   if (!need || RV.draft.length < need) return;
   const shape = draftShape(RV.draft);
   RV.draft = []; RV.draftTool = null;
   RV.viewer.drawDraft();
+  if (tool === "viewbox") { boxForm(msg, [shape.points[0], shape.points[2]]); return; }
   if (tool === "calibrate") { calibrateForm(msg, shape.points); return; }
   const vp = viewportAt(shape.points[0]);
   if (!vp) { msg.replaceChildren(el("p", { class: "error" }, "That isn't inside a view on this sheet.")); return; }
@@ -1383,19 +1530,15 @@ function calibrateForm(msg, points) {
   const vp = viewportAt(points[0]);
   if (RV.sheet.units !== "paper_in") { msg.replaceChildren(el("p", { class: "error" }, "This drawing is a CAD file at real size; it doesn't need a scale.")); return; }
   if (!vp) { msg.replaceChildren(el("p", { class: "error" }, "Calibrate inside a view on the sheet.")); return; }
-  const dist = el("input", { id: "bp-cal-distance", maxlength: 30, placeholder: "12'-6\"", "aria-label": "Real distance" });
-  const ok = el("button", { class: "primary", type: "button", id: "bp-cal-set" }, "Set the scale…");
-  const paperIn = Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]);
-  const out = el("div", { id: "bp-cal-confirm" });
-  msg.replaceChildren(el("div", { class: "card section", id: "bp-cal-box" },
-    el("p", {}, "The two points are " + paperIn.toFixed(2) + "″ apart on the paper, in " + (vp.label || "the view") + ". How long is that in real life?"),
-    el("div", { class: "row" }, el("label", {}, "Real distance", dist), ok), out));
-  dist.focus();
-  ok.addEventListener("click", () => {
-    if (!dist.value.trim()) { dist.focus(); return; }
-    reviewAsk(out, ok, "/viewports/" + vp.id + "/scale", { calibration: { p1: points[0], p2: points[1], distance: dist.value.trim() } },
-      x => "Calibrated: 1″ = " + x.viewport.scale_ratio + "″; " + x.measured + " object(s) re-measured.", "bp-cal", true);
-  });
+  if (!RV.calHold || RV.calHold.vp !== vp.id) RV.calHold = { vp: vp.id };             // the other way, kept while this one is clicked
+  const boxButton = el("button", { class: "button small", type: "button", id: "bp-cal-boxit" }, "▣ Box a drawing");
+  boxButton.addEventListener("click", () => setTool("viewbox", msg));
+  const card = calCard({ points, view: vp, title: RV.sheet.title, whole: isWholeSheet(vp) && !boxedViews().length, boxButton, hold: RV.calHold, prefix: "bp-cal",
+    again: () => { setTool("calibrate", msg); },
+    next: way => msg.replaceChildren(el("div", { class: "card section", id: "bp-cal-next" }, calKept(RV.calHold), el("p", { class: "note" }, calNext(way)))),
+    ask: (out, ok, body, done) => reviewAsk(out, ok, "/viewports/" + vp.id + "/scale", body, done, "bp-cal", true) });
+  msg.replaceChildren(card.node);
+  card.dist.focus();
 }
 
 // The form for a new measurement: which trade and question it feeds, label, room, and approve now.
@@ -1478,7 +1621,7 @@ function saveForm(msg, what) {
 
 // Ask the server's question, then repeat with confirm=true. Unlike askThen, it keeps the viewer where it is and
 // only reloads the measurements (or the sheet, after a new scale).
-async function reviewAsk(msg, btn, path, body, doneText, prefix, reloadSheet, skipDetail) {
+async function reviewAsk(msg, btn, path, body, doneText, prefix, reloadSheet, skipDetail, after) {
   btn.disabled = true;
   msg.replaceChildren();
   const done = async r => {
@@ -1487,6 +1630,7 @@ async function reviewAsk(msg, btn, path, body, doneText, prefix, reloadSheet, sk
     RV.selected.clear();
     await refreshData();
     if (reloadSheet) await openSheet(RV.sheetId, $("review-message"));
+    if (after) await after(r);
     if (skipDetail) return;      // the caller stays where it is (the count table refreshes in place)
     // A new or changed measurement opens in the detail panel; after an approve (which returns only ids) the one
     // being looked at is shown again with its new state.
@@ -1571,7 +1715,8 @@ function hasConcreteTrade() { return !!(RV.data && RV.data.trades.some(t => t.mo
 // Every trade AI Auto Measure/Count can measure (2026-11-18): the 15 construction trades with an auto-run reader.
 // Services trades never deal with plans, so they never appear here.
 const AUTO_RUN_TRADES = ["concrete", "electrical", "plumbing", "hvac", "flooring", "roofing", "framing",
-  "windows_doors", "insulation", "demolition", "drywall", "siding", "fencing", "landscaping", "painting"];
+  "windows_doors", "insulation", "demolition", "drywall", "siding", "fencing", "landscaping", "painting",
+  "masonry", "asphalt", "excavation", "steel", "civil"];      // 2026-12-24 (David: "AI Measure is not light up"): these had no button though the first four had a reader
 function autoRunTrades() {
   return ((RV.data && RV.data.trades) || []).filter(t => AUTO_RUN_TRADES.includes(t.module_id));
 }
@@ -1610,7 +1755,10 @@ const AUTO_RUN_BLURBS = {
   insulation: "read the attic and wall insulation areas", demolition: "read the areas to demolish and count the fixtures",
   drywall: "read the ceiling area and the openings", siding: "read the wall areas and count the corners and openings",
   fencing: "read the fence length and count the gates", landscaping: "read the landscaped areas and count the shrubs, trees and zones",
-  painting: "read the ceiling and exterior areas and count the doors" };
+  painting: "read the ceiling and exterior areas and count the doors",
+  masonry: "read the brick, stone and block walls", asphalt: "read the paved areas and the parking lines",
+  excavation: "read the digs, fills, trenches and silt fence", steel: "read the beams, columns and deck",
+  civil: "read the length and size written on every pipe, count the inlets, manholes, wyes and bends, and check each line against its stations and numbers," };
 // 2026-11-21 (David): a hover card on 🤖 AI Auto Measure/Count and ⚡ Run wiring saying what each trade's run needs from the plans,
 // with recommendations - focused on the trade the button will run. needs: what has to be there; tips: what makes it
 // read well. Every trade's run also needs the sheet switched ON for the trade (Plans screen) and the AI turned on.
@@ -1650,6 +1798,18 @@ const AUTO_RUN_NEEDS = {
     tips: ["Written lengths along the fence line (or a scale) make the footage exact", "A fence detail gives the height and type"] },
   landscaping: { needs: ["The landscape plan (planting areas, trees, shrubs, irrigation zones), switched on for Landscaping"],
     tips: ["A plant schedule with quantities makes the counts exact", "Sod / mulch areas outlined and labelled are measured separately"] },
+  masonry: { needs: ["The exterior elevations or wall plan with the brick, stone or block shown, switched on for Masonry"],
+    tips: ["Written heights and lengths make the wall areas exact", "A wall section gives the kind of block and its reinforcing"] },
+  asphalt: { needs: ["The site or paving plan, switched on for Asphalt Paving"],
+    tips: ["Written dimensions or a scale make the areas exact", "The pavement section gives the thickness"] },
+  excavation: { needs: ["The grading plan, switched on for Excavation"],
+    tips: ["Spot elevations and contours help with cuts and fills", "Silt fence drawn on the erosion plan is read too"] },
+  steel: { needs: ["The structural framing plan with beam and column sizes, switched on for Structural Steel"],
+    tips: ["A column or beam schedule makes the weights exact"] },
+  civil: { needs: ["Storm, sewer or water sheets with the pipe written on them (127 LF OF 12\" HDPE), switched on for Civil", "Each sheet's title (STORM SEWER PROFILE, WATER PLAN): it says what the pipe is for"],
+    tips: ["It reads every sheet in one go, on this AI-Prowler, for free", "With AI measuring on, the AI checks only the notes it isn't sure of (uses AI credits)",
+      "On profiles each line's pipes are added up and checked against its stations", "Inlets, manholes, headwalls, plastic basins, wyes, bends and tie-ins are counted in the same run, each one once",
+      "Valves, hydrants and fittings on water plans are only symbols: count those with ✳ Add symbol, or type them in"] },
   painting: { needs: ["The floor plan with dimensions and the exterior elevations, switched on for Painting"],
     tips: ["A room finish schedule says which walls and ceilings get paint", "Ceiling heights on the sections give the wall area"] } };
 const WIRING_NEEDS = {
@@ -1686,6 +1846,8 @@ function needsCard(title, intro, warn, needs, tips) {
 
 function autoRunHelp() {
   const trade = AUTO.status === "running" && AUTO.moduleId ? AUTO.moduleId : selectedAutoRunTrade();
+  const mine = ((RV.data && RV.data.trades) || []).map(t => t.name).join(", ");
+  if (!trade && mine) return needsCard("🤖 AI Auto Measure/Count", null, "It can't measure " + mine + " yet. Use 📏 Length and ⬠ Area.", ["A trade it can measure on the project"], []);
   if (!trade) return needsCard("🤖 AI Auto Measure/Count", null, "Add a construction trade to this project first.",
     ["A construction trade on the project (Concrete, Electrical, Roofing…)", "The plans uploaded and read on the project page"], []);
   const anyOn = ((RV.data && RV.data.sheets) || []).some(s => !(s.inactive_trades || []).includes(trade));
@@ -1693,7 +1855,7 @@ function autoRunHelp() {
   return needsCard("🤖 AI Auto Measure/Count — " + tradeName(trade),
     "It will " + (AUTO_RUN_BLURBS[trade] || "read the quantities") + ", then you review and approve what it proposes.",
     anyOn ? null : "Every sheet is switched off for " + tradeName(trade) + " — switch the right sheet on from the Plans screen.",
-    n.needs.concat(["AI measuring turned on with an API key (AI-Prowler's 🏗 Estimator tab → 🤖 AI agents)"]), n.tips);
+    trade === "civil" ? n.needs : n.needs.concat(["AI measuring turned on with an API key (AI-Prowler's 🏗 Estimator tab → 🤖 AI agents)"]), n.tips);
 }
 
 function wiringHelp() {
@@ -1703,6 +1865,8 @@ function wiringHelp() {
 }
 
 function autoRunTitle(trade, anyOn) {
+  const mine = ((RV.data && RV.data.trades) || []).map(t => t.name).join(", ");
+  if (!trade && mine) return "AI Auto Measure/Count can't measure " + mine + " yet — use the 📏 Length and ⬠ Area tools.";
   if (!trade) return "Add a construction trade to this project first — AI Auto Measure/Count measures the quantities on the plans for that trade.";
   const name = tradeName(trade);
   if (!anyOn) return "Every sheet is switched off for " + name + " — switch the sheets on from the Plans screen.";
@@ -1755,6 +1919,7 @@ function agentMeasurementsOnSheet() {
 // so a row can only say whose outline it is and how many drawing objects it uses; the detail panel, which has
 // the calc, names the outline itself. If the list ever carries calc_json, the row uses it too.
 function agentSourceText(m) {
+  if (m.proposed_by === LLM_AGENT && m.module_id === "civil") return "🤖 read from the notes on the plan";
   if (m.proposed_by === LLM_AGENT) return "🤖 read from the plan by the AI — check the dimensions before approving";
   let from = "from the agent's outline";
   try {
@@ -1861,7 +2026,7 @@ function drawAutoRunStatus() {
     parts.push(autoRunningBanner());
   } else if (runHere && AUTO.status === "done") {
     const n = (AUTO.measurementIds || []).length;
-    const src = AUTO.source === "llm" ? " read from the plan by the AI" : "";
+    const src = AUTO.moduleId === "civil" ? " read from the notes on the plans" : AUTO.source === "llm" ? " read from the plan by the AI" : "";
     parts.push(el("p", { class: "note", id: "bp-auto-status", role: "status" }, n
       ? "AI Auto Measure/Count finished: " + n + " proposed measurement(s)" + src + " — review and approve them below."
       : "AI Auto Measure/Count finished: no measurements proposed on this sheet."));
@@ -1870,6 +2035,7 @@ function drawAutoRunStatus() {
     if (AUTO.source === "llm") parts.push(el("p", { class: "muted small", id: "bp-auto-scale" },
       AUTO.moduleId === "electrical" ? "📐 The AI counted the devices on the plan; counts don't need the sheet's scale."
         : AUTO.moduleId === "concrete" ? "📐 The AI read the slab's written dimensions off the plan; the app worked out the quantities from them, so they don't depend on the sheet's scale."
+        : AUTO.moduleId === "civil" ? "📐 The lengths, sizes and counts are the ones written on the plans, so they don't depend on the scales. See 📋 Measure steps for the totals and what to check."
         : "📐 The AI read the quantities off the plan; the app worked out the numbers from them, so they don't depend on the sheet's scale."));
     else if (AUTO.scale) parts.push(el("p", { class: "muted small", id: "bp-auto-scale" }, autoScaleText(AUTO.scale)));
     // The run calibrated the view itself, or found it couldn't (2026-11-13): say which, and what to do.
@@ -1939,6 +2105,11 @@ const AUTO_STEPS_BY_TRADE = { concrete: [["starting", "Starting the run"], ["fin
   electrical: [["starting", "Starting the run"], ["finding the electrical sheet", "Finding the electrical sheet (sheets switched on)"],
   ["reading the plan with the AI", "Sending the sheet to the AI to count the devices"],
   ["counting the devices", "Working out the device counts"]],
+  civil: [["starting", "Starting the run"], ["finding the sheets", "Finding the sheets switched on for Civil"],
+  ["reading the pipe notes", "Reading the length and size written on every pipe, and every inlet, manhole and fitting"],
+  ["the AI is checking", "The AI checks the notes this AI-Prowler isn't sure of"],
+  ["counting the inlets", "Counting each inlet, manhole and fitting once"],
+  ["working out the quantities", "Adding up each line and checking it against its stations"]],
   default: [["starting", "Starting the run"], ["finding the", "Finding the right sheet (sheets switched on)"],
   ["reading the plan with the AI", "Sending the sheet to the AI to read the quantities"],
   ["working out the quantities", "Working out the quantities"]] };
@@ -1949,8 +2120,9 @@ function autoRunningBanner() {
   let at = steps.findIndex(([k]) => step.startsWith(k.toLowerCase()));
   if (at < 0) at = step && step !== "starting" ? -1 : 0;
   const secs = Math.max(0, Math.round((Date.now() - (AUTO.startedAt || Date.now())) / 1000));
+  const far = /: (\d+ of \d+ sheets)/.exec(AUTO.step || "");
   const items = steps.map(([, label], i) => el("li", { class: at < 0 ? "todo" : i < at ? "done" : i === at ? "now" : "todo" },
-    (at >= 0 && i < at ? "✓ " : at === i ? "▶ " : "") + label));
+    (at >= 0 && i < at ? "✓ " : at === i ? "▶ " : "") + label + (at === i && far ? " (" + far[1] + ")" : "")));
   if (at < 0 && AUTO.step) items.push(el("li", { class: "now" }, "▶ " + AUTO.step));
   if (!autoTick) {
     autoTick = setInterval(() => {
@@ -2240,7 +2412,8 @@ function quantitiesStepsBox(q) {
   const conf = q.confidence;
   const confText = conf === undefined || conf === null || conf === "" ? ""
     : "Confidence: " + (typeof conf === "number" ? pct(conf) : conf) + ". ";
-  if (confText || q.notes) parts.push(el("p", { class: "muted small" }, confText + (q.notes || "")));
+  if ((q.remarks || []).length) parts.push(el("ul", { class: "small", id: "bp-auto-remarks" }, q.remarks.map(t => el("li", {}, t))));
+  else if (confText || q.notes) parts.push(el("p", { class: "muted small" }, confText + (q.notes || "")));
   return parts;
 }
 
@@ -2712,7 +2885,7 @@ function pollAutoRun() {
       AUTO.measurementIds = run.measurement_ids || [];
       AUTO.results = run.results || null;
       const n = AUTO.measurementIds.length;
-      const src = AUTO.source === "llm" ? " (read from the plan by the AI)" : "";
+      const src = AUTO.moduleId === "civil" ? "" : AUTO.source === "llm" ? " (read from the plan by the AI)" : "";
       const elec = AUTO.results && AUTO.results.electrical;
       const extra = AUTO.results && AUTO.results.concrete ? " — about " + num(AUTO.results.concrete.total_cuyd) + " cu yd of concrete"
         : elec ? " — " + (elec.counts || []).reduce((a, c) => a + (parseFloat(c.qty) || 0), 0) + " devices counted" : "";
@@ -2735,10 +2908,24 @@ function pollAutoRun() {
   }, AUTO_POLL_MS);
 }
 
-async function startAutoRun() {
+// Civil's pipe is spread over many sheets: all of them in one run, or only the open one (2026-12-24, David's 37 sheets).
+function askWhichSheets(trade) {
+  const on = ((RV.data && RV.data.sheets) || []).filter(s => !(s.inactive_trades || []).includes(trade));
+  const here = on.some(s => s.id === RV.sheetId);
+  if (on.length < 2) { startAutoRun(on.length === 1 && !here); return; }
+  const slot = $("bp-auto-slot"), b = (id, cls, text, all) => { const x = el("button", { class: cls, type: "button", id }, text); x.addEventListener("click", () => startAutoRun(all)); return x; };
+  const no = el("button", { class: "button", type: "button", id: "bp-auto-which-no" }, "Cancel");
+  no.addEventListener("click", drawAutoRunStatus);
+  slot.replaceChildren(el("div", { class: "note", id: "bp-auto-which" }, el("p", {}, el("strong", {}, "🤖 Which sheets? "), "It reads the length and size written on every pipe. Nothing is priced until you approve it."),
+    el("div", { class: "row" }, b("bp-auto-all", "primary", "All " + on.length + " sheets", true), here ? b("bp-auto-one", "button", "Only this sheet", false) : null, no)));
+  slot.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+async function startAutoRun(all) {
   if (AUTO.status === "running") return;
   const trade = selectedAutoRunTrade();
   if (!trade) return;   // the button is disabled without a runnable trade; a stray click does nothing
+  if (trade === "civil" && all === undefined) { askWhichSheets(trade); return; }
   // 2026-11-15 (David): one click measures the project. The open sheet is sent only when it is switched on for
   // the trade being run; otherwise the server picks the sheet that is on, and the plan's view on it.
   const here = !(RV.inactiveTrades || []).includes(trade);
@@ -2758,7 +2945,7 @@ async function startAutoRun() {
   if (slot && slot.scrollIntoView) slot.scrollIntoView({ block: "nearest", behavior: "smooth" });
   try {
     const r = await api("POST", "/auto-run", { estimate_id: RV.estimateId, sheet_id: here ? RV.sheetId : null,
-                                               module_id: trade, keep_approved: keepApprovedNow() });
+                                               module_id: trade, keep_approved: keepApprovedNow(), ...(trade === "civil" ? { all_sheets: !!all } : {}) });
     if (!r.run_id) throw new Error("AI Auto Measure/Count didn't start (no run id)");
     trackAutoRun(r.run_id, null);
   } catch (e) {
@@ -2980,7 +3167,7 @@ function guideCalibration() {
   if (!views.length) return ["missing", "not to scale — nothing to calibrate"];
   if (views.some(v => !v.measurable)) return ["missing", "not calibrated — calibrate before measuring"];
   const scaled = views.find(v => parseFloat(v.scale_ratio));
-  return ["approved", "✓ calibrated" + (scaled ? " — 1″ = " + scaled.scale_ratio + "″" : "")];
+  return ["approved", "✓ calibrated" + (scaled ? " — " + (scaled.scale_ratio_v ? twoScales(scaled) : "1″ = " + scaled.scale_ratio + "″") : "")];
 }
 
 // The auto calibrator (2026-11-13, David): per view, what it did or why a person must calibrate it, and a button to
@@ -4948,7 +5135,7 @@ async function showDetail(id, msg, zoom) {
     ["Status", words(x.status) + (x.locked ? " 🔒 locked" : "") + (x.reject_reason ? " — " + x.reject_reason : "")],
     ["How", (c.how || "") + (c.edited ? " · changed by " + c.edited.by + " from " + c.edited.from + " to " + c.edited.to : "")],
     ["Sheet", d.sheet ? (d.sheet.sheet_no || "page " + d.sheet.page_no) + (d.sheet.title ? " — " + d.sheet.title : "") : "—"],
-    ["View and scale", d.viewport ? (d.viewport.label || "view") + " · " + (d.viewport.is_nts ? "NTS" : d.viewport.scale_note || (d.viewport.scale_ratio ? "1:" + d.viewport.scale_ratio : "no scale")) + (d.viewport.scale_method ? " (" + words(d.viewport.scale_method) + ")" : "") : c.scale_ratio ? "1:" + c.scale_ratio : "—"],
+    ["View and scale", d.viewport ? (d.viewport.label || "view") + " · " + (d.viewport.is_nts ? "NTS" : d.viewport.scale_ratio_v ? twoScales(d.viewport) : d.viewport.scale_note || (d.viewport.scale_ratio ? "1:" + d.viewport.scale_ratio : "no scale")) + (d.viewport.scale_method ? " (" + words(d.viewport.scale_method) + ")" : "") : c.scale_ratio ? "1:" + c.scale_ratio : "—"],
     ["Method", words(x.method)], ["Confidence", pct(x.confidence)],
     ["Proposed by", proposedByWords(x.proposed_by)],
     agentOutline ? ["Agent outline", agentOutline] : null,

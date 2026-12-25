@@ -286,6 +286,7 @@ def display_sheet_title(title, plan_set_id: int, number: int, file_type: str) ->
 
 
 def _plan_set_out(conn, ps: dict) -> dict:
+    from estimator.drawing_model.engine import reading_state
     counts = conn.execute(
         "SELECT COUNT(DISTINCT s.id) AS sheets, COUNT(DISTINCT v.id) AS viewports FROM sheets s"
         " LEFT JOIN viewports v ON v.sheet_id = s.id WHERE s.plan_set_id = ?", (ps["id"],)).fetchone()
@@ -293,7 +294,7 @@ def _plan_set_out(conn, ps: dict) -> dict:
                            " WHERE s.plan_set_id = ?", (ps["id"],)).fetchone()[0]
     return {"id": ps["id"], "number": plan_set_number(conn, ps["company_id"], ps["estimate_id"], ps["id"]), "estimate_id": ps["estimate_id"], "file": ps["original_name"], "file_type": ps["file_type"],
             "revision": ps["revision"], "supersedes_plan_set_id": ps["supersedes_plan_set_id"],
-            "status": ps["status"], "error": ps["error"], "engine": ps["engine"], "page_count": ps["page_count"],
+            "status": ps["status"], "reading": reading_state(ps), "error": ps["error"], "engine": ps["engine"], "page_count": ps["page_count"],
             "sheets": counts["sheets"], "viewports": counts["viewports"], "objects": objects,
             "warnings": json.loads(ps["validation_json"] or "{}").get("warnings", []),
             "uploaded_by": ps["uploaded_by"], "created_at": ps["created_at"], "processed_at": ps["processed_at"],
@@ -312,6 +313,11 @@ def status(conn, ctx: RequestContext, plan_set_id: int) -> dict:
            "processing": "The plan engine is reading the sheets.",
            "processed": f"Read: {out['sheets']} sheet(s), {out['objects']} object(s).",
            "failed": f"Reading failed: {ps['error']}"}[ps["status"]]
+    if out["reading"] == "waiting":
+        say = "Waiting its turn: plans are read one at a time."
+    elif out["reading"] == "stopped":
+        from estimator.drawing_model.engine import STOPPED_SAY
+        say = STOPPED_SAY
     if ps["status"] == "processed" and unscaled:
         say += f" {len(unscaled)} sheet(s) need a scale before measuring (plan_set_scale)."
     from estimator.drawing_model import server_jobs
@@ -398,14 +404,19 @@ def _check_results(results) -> list[dict]:
             if key in keys:
                 raise InvalidInput(f"viewport key '{key}' appears twice on page {page}", field=f"{vw}.key")
             keys.add(key)
-            ratio, is_nts, note = None, bool(v.get("is_nts")), _text(v.get("scale_note"), f"{vw}.scale_note")
+            ratio, up, is_nts, note = None, None, bool(v.get("is_nts")), _text(v.get("scale_note"), f"{vw}.scale_note")
             if note:
-                ratio, nts_from_note = geo.parse_scale(note)
+                ratio, up, nts_from_note = geo.parse_scales(note)
                 is_nts = is_nts or nts_from_note
             if v.get("scale_ratio") not in (None, ""):
                 ratio = geo.dec(v["scale_ratio"], f"{vw}.scale_ratio")
                 if ratio <= 0:
                     raise InvalidInput(f"{vw}.scale_ratio must be more than zero", field=f"{vw}.scale_ratio")
+                up = None                                    # given on its own: the same both ways, unless said next
+            if v.get("scale_ratio_v") not in (None, ""):
+                up = geo.dec(v["scale_ratio_v"], f"{vw}.scale_ratio_v")
+                if up <= 0:
+                    raise InvalidInput(f"{vw}.scale_ratio_v must be more than zero", field=f"{vw}.scale_ratio_v")
             method = (v.get("scale_method") or ("note" if note else "none")).strip().lower()
             if method not in SCALE_METHODS:
                 raise InvalidInput(f"{vw}.scale_method must be one of {', '.join(SCALE_METHODS)}",
@@ -414,6 +425,7 @@ def _check_results(results) -> list[dict]:
                 "key": key, "label": _text(v.get("label"), f"{vw}.label"), "bbox_json": _bbox(v.get("bbox"),
                                                                                                f"{vw}.bbox"),
                 "scale_note": note, "scale_ratio": None if is_nts or ratio is None else ratio, "is_nts": is_nts,
+                "scale_ratio_v": None if is_nts or ratio is None or up == ratio else up,
                 "scale_method": method, "scale_confidence": _confidence(v.get("scale_confidence"),
                                                                         f"{vw}.scale_confidence")})
         for oi, o in enumerate(s.get("objects") or []):
@@ -491,8 +503,11 @@ def _real_units(units: str, viewport: dict | None, geometry: dict) -> str | None
     if units == "paper_in":
         if viewport is None:
             return None
-        ratio = Decimal(viewport["scale_ratio"]) if viewport["scale_ratio"] else None
+        ratio, up = geo.real_scales(viewport)
         factor = geo.feet_per_unit(units, ratio, bool(viewport["is_nts"]))
+        if up is not None:
+            measured = geo.measure(geometry, factor, geo.feet_per_unit(units, up, bool(viewport["is_nts"])))
+            return None if measured is None else json.dumps(measured)
     else:
         factor = geo.feet_per_unit(units, None, False)
     measured = geo.measure(geometry, factor)
@@ -531,11 +546,12 @@ def save_results(conn, ctx: RequestContext, plan_set_id: int, results: dict, eng
             for v in s["viewports"]:
                 vid = conn.execute(
                     "INSERT INTO viewports (company_id, sheet_id, label, bbox_json, scale_note, scale_ratio,"
-                    " scale_method, scale_confidence, is_nts) VALUES (?,?,?,?,?,?,?,?,?)",
+                    " scale_method, scale_confidence, is_nts, scale_ratio_v) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (company, sheet_id, v["label"], v["bbox_json"], v["scale_note"],
                      str(v["scale_ratio"]) if v["scale_ratio"] is not None else None, v["scale_method"],
-                     v["scale_confidence"], int(v["is_nts"]))).lastrowid
+                     v["scale_confidence"], int(v["is_nts"]), str(v["scale_ratio_v"]) if v["scale_ratio_v"] else None)).lastrowid
                 vp_rows[v["key"]] = {"id": vid, "scale_ratio": str(v["scale_ratio"]) if v["scale_ratio"] else None,
+                                     "scale_ratio_v": str(v["scale_ratio_v"]) if v["scale_ratio_v"] else None,
                                      "is_nts": v["is_nts"], "label": v["label"], "_box": _box(v["bbox_json"])}
                 counts["viewports"] += 1
             drawn = []
@@ -626,7 +642,7 @@ def mark_failed(conn, ctx: RequestContext, plan_set_id: int, reason: str) -> Non
 def _vp_out(v: dict) -> dict:
     return {"id": v["id"], "sheet_id": v["sheet_id"], "label": v["label"],
             "bbox": json.loads(v["bbox_json"]) if v["bbox_json"] else None, "scale_note": v["scale_note"],
-            "scale_ratio": v["scale_ratio"], "scale_method": v["scale_method"],
+            "scale_ratio": v["scale_ratio"], "scale_ratio_v": v.get("scale_ratio_v"), "scale_method": v["scale_method"],
             "scale_confidence": v["scale_confidence"], "is_nts": bool(v["is_nts"]),
             "measurable": bool(v["scale_ratio"]) and not v["is_nts"], "scale_set_by": v["scale_set_by"],
             "drawn_by": v.get("drawn_by"), "auto_calibration": _cal(v)}
@@ -658,7 +674,7 @@ def sheets(conn, ctx: RequestContext, plan_set_id: int, discipline: str | None =
         out.append({"id": s["id"], "page_no": s["page_no"], "sheet_no": s["sheet_no"], "title": display_sheet_title(s["title"], ps["id"], number, ps["file_type"]),
                     "discipline": s["discipline"], "revision": s["revision"], "revision_date": s["revision_date"],
                     "units": s["units"], "has_image": bool(s["image_path"]), "objects": n_objects,
-                    "viewports": [{k: v[k] for k in ("id", "label", "scale_note", "scale_ratio", "is_nts",
+                    "viewports": [{k: v[k] for k in ("id", "label", "scale_note", "scale_ratio", "scale_ratio_v", "is_nts",
                                                      "measurable")} for v in vps],
                     "needs_scale": bool(needs)})
     fixed = name_fixes(conn, ctx.company_id, ps["id"])
@@ -916,18 +932,29 @@ def _symbol_dictionary(conn, plan_set_id: int) -> list[dict] | None:
 # ---------------------------------------------------------------- corrections by a person
 
 def set_scale(conn, ctx: RequestContext, viewport_id: int, scale_note: str | None = None,
-              scale_ratio=None, calibration: dict | None = None, confirm: bool = False) -> dict:
+              scale_ratio=None, calibration: dict | None = None, confirm: bool = False, scale_note_v: str | None = None) -> dict:
     """Set a viewport's scale from a note (1/4" = 1'-0"), a ratio (48) or two points and a real distance, then
-    re-measure every object in it. NTS marks it not-to-scale (nothing in it is measured)."""
+    re-measure every object in it. NTS marks it not-to-scale (nothing in it is measured).
+
+    A profile's two scales: one note with both (HORIZONTAL/VERTICAL = 20'/2'), scale_note across with scale_note_v up and
+    down, or a calibration for each: {"h": {p1, p2, distance}, "v": {...}} both in one go, or one of them with "axis": "h"
+    or "v"; the other direction keeps what it had."""
     _role(ctx, EDIT_ROLES, "set plan scales")
     vp = _load_viewport(conn, ctx, viewport_id)
     sheet = _load_sheet(conn, ctx, vp["sheet_id"])
     given = [x for x in (scale_note, scale_ratio, calibration) if x not in (None, "", {})]
     if len(given) != 1:
         raise InvalidInput("give exactly one of scale_note, scale_ratio or calibration")
-    is_nts, method = False, "manual"
+    is_nts, method, up, both_note, one_way = False, "manual", None, scale_note, False
+    if scale_note_v and not scale_note:
+        raise InvalidInput("give the horizontal scale too")
     if scale_note:
-        ratio, is_nts = geo.parse_scale(scale_note)
+        ratio, up, is_nts = geo.parse_scales(scale_note)
+        if scale_note_v:
+            up, up2, nts_v = geo.parse_scales(scale_note_v)
+            if is_nts or nts_v or up2 is not None:
+                raise InvalidInput("give one scale for across and one for up and down, such as 1\" = 20' and 1\" = 2'")
+            both_note = f"H: {scale_note.strip()}  V: {scale_note_v.strip()}"
         method = "note"
     elif scale_ratio not in (None, ""):
         ratio = geo.dec(scale_ratio, "scale_ratio")
@@ -936,24 +963,55 @@ def set_scale(conn, ctx: RequestContext, viewport_id: int, scale_note: str | Non
     else:
         if not isinstance(calibration, dict):
             raise InvalidInput("calibration must be {\"p1\": [x, y], \"p2\": [x, y], \"distance\": \"12'-6\\\"\"}")
-        ratio = geo.calibrate(calibration.get("p1"), calibration.get("p2"), calibration.get("distance"))
+        two = {a: calibration[a] for a in ("h", "v") if calibration.get(a)}          # each way with its own two points
+        if two and not all(isinstance(c, dict) for c in two.values()):
+            raise InvalidInput("calibration h and v each need p1, p2 and distance")
+        if len(two) == 2:
+            ratio, up = (geo.calibrate(two[a].get("p1"), two[a].get("p2"), two[a].get("distance"), a) for a in ("h", "v"))
+        elif two:
+            (a, c), = two.items()
+            calibration = {**c, "axis": a}
+        axis = None if len(two) == 2 else calibration.get("axis") or None
+        if len(two) < 2:
+            ratio = geo.calibrate(calibration.get("p1"), calibration.get("p2"), calibration.get("distance"), axis)
+        if axis:                                             # one direction; the other keeps what it had
+            across, was_up = geo.real_scales(vp)
+            one_way = across is None
+            was_up = was_up if was_up is not None else across
+            ratio, up = (ratio, was_up) if axis == "h" else (across if across is not None else ratio, ratio)
         method = "calibration"
+    if up is not None and up == ratio:
+        up = None
     if sheet["units"] != "paper_in":
         raise InvalidInput(f"sheet {sheet['sheet_no'] or sheet['page_no']} is a CAD drawing in real {sheet['units']}; "
                            "it doesn't need a scale")
     n = conn.execute("SELECT COUNT(*) FROM drawing_objects WHERE viewport_id = ?", (vp["id"],)).fetchone()[0]
-    label = vp["label"] or f"viewport {vp['id']}"
+    others = conn.execute("SELECT COUNT(*) FROM viewports WHERE sheet_id = ? AND id != ?", (sheet["id"], vp["id"])).fetchone()[0]
+    page = f"sheet {sheet['sheet_no'] or sheet['page_no']}"
+    # 2026-12-23 (David: "I was only calibrating D2 ... is that what it means by applying it to the 129 objects?"): say what it covers
+    label, covers = ((f"{vp['label'] or 'the view'} on {page}", " Only what's inside its box; the other drawings keep their own scale." if others else "")
+                     if vp["label"] or vp.get("drawn_by") else
+                     (f"the rest of {page} (outside the boxed drawings)", "") if others else
+                     (f"the whole of {page}", " It counts for every drawing on this sheet. For one drawing only, put a box around it first."))
     what = "not to scale (NTS)" if is_nts else f"1 paper inch = {geo.q(ratio)} real inches"
-    _confirm(confirm, f"Set {label} on sheet {sheet['sheet_no'] or sheet['page_no']} to {what} and re-measure its "
-             f"{n} object(s)?", viewport_id=vp["id"], scale_ratio=None if is_nts else geo.q(ratio), is_nts=is_nts,
-             objects=n)
-    new_ratio = None if is_nts else str(ratio.normalize() if ratio == ratio.to_integral_value() else ratio)
+    if up is not None:
+        what = (f"1 paper inch = {geo.feet_text(ratio)} across (horizontal) and {geo.feet_text(up)} up and down (vertical)")
+    elif one_way:
+        what = f"1 paper inch = {geo.feet_text(ratio)} both across and up and down (the other way has no scale of its own yet)"
+    elif not is_nts and geo.real_scales(vp)[1] is not None:
+        what += " both ways (it had a vertical scale of its own)"
+    _confirm(confirm, f"Set {label} to {what} and re-measure its {n} object(s)?{covers}", viewport_id=vp["id"], scale_ratio=None if is_nts else geo.q(ratio), is_nts=is_nts,
+             objects=n, scale_ratio_v=None if up is None else geo.q(up))
+
+    def text(r):
+        return f"{r.normalize() if r == r.to_integral_value() else r:f}"          # 240, not 2.4E+2
+    new_ratio, new_up = None if is_nts else text(ratio), None if is_nts or up is None else text(up)
     with service.transaction(conn):
         conn.execute("UPDATE viewports SET scale_ratio = ?, is_nts = ?, scale_method = ?, scale_confidence = '1',"
                      " scale_note = COALESCE(?, scale_note), scale_set_by = ?, scale_set_at = ?,"
-                     " calibration_json = NULL WHERE id = ?",
-                     (new_ratio, int(is_nts), method, scale_note if scale_note else None, ctx.actor, _now(), vp["id"]))
-        vp_now = {"scale_ratio": new_ratio, "is_nts": is_nts}
+                     " calibration_json = NULL, scale_ratio_v = ? WHERE id = ?",
+                     (new_ratio, int(is_nts), method, both_note if both_note else None, ctx.actor, _now(), new_up, vp["id"]))
+        vp_now = {"scale_ratio": new_ratio, "scale_ratio_v": new_up, "is_nts": is_nts}
         measured = 0
         changed = []
         for o in conn.execute("SELECT id, geometry_json FROM drawing_objects WHERE viewport_id = ?",
@@ -968,7 +1026,8 @@ def set_scale(conn, ctx: RequestContext, viewport_id: int, scale_note: str | Non
         ps = load_plan_set(conn, ctx, sheet["plan_set_id"])
         _keep_view_fix(conn, ctx, sheet, _load_viewport(conn, ctx, vp["id"]))   # 2026-12-10: kept when read again
         service._log(conn, ctx, ps["estimate_id"], "plan_scale_set",
-                     {"viewport_id": vp["id"], "scale_ratio": new_ratio, "is_nts": is_nts, "method": method})
+                     {"viewport_id": vp["id"], "scale_ratio": new_ratio, "is_nts": is_nts, "method": method,
+                      **({"scale_ratio_v": new_up} if new_up else {})})
     return {"ok": True, "viewport": _vp_out(_load_viewport(conn, ctx, vp["id"])), "objects": n, "measured": measured,
             "measurements": affected, "note": "Kept if the plans are read again."}
 
@@ -1053,10 +1112,10 @@ def _keep_view_fix(conn, ctx, sheet: dict, vp: dict) -> None:
                      " AND label IS ? AND bbox_json IS ?", (ctx.company_id, sheet["plan_set_id"], sheet["page_no"],
                                                             added, vp["label"], vp["bbox_json"]))
         conn.execute("INSERT INTO sheet_view_fixes (company_id, plan_set_id, page_no, added, label, bbox_json, scale_note,"
-                     " scale_ratio, scale_method, is_nts, set_by, set_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     " scale_ratio, scale_method, is_nts, set_by, set_at, scale_ratio_v) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (ctx.company_id, sheet["plan_set_id"], sheet["page_no"], added, vp["label"], vp["bbox_json"],
                       vp["scale_note"], vp["scale_ratio"], vp["scale_method"] if vp["scale_ratio"] or vp["is_nts"]
-                      else None, int(bool(vp["is_nts"])), ctx.actor, _now()))
+                      else None, int(bool(vp["is_nts"])), ctx.actor, _now(), vp.get("scale_ratio_v")))
     except Exception:  # noqa: BLE001 - a database older than migration 42: the change itself still stands
         pass
 
@@ -1164,22 +1223,23 @@ def _apply_view_fixes(conn, company: str, sheet_id: int, fixes: list[dict], engi
         if match is None:
             continue
         conn.execute("UPDATE viewports SET scale_ratio = ?, is_nts = ?, scale_method = ?, scale_confidence = '1',"
-                     " scale_note = COALESCE(?, scale_note), scale_set_by = ?, scale_set_at = ? WHERE id = ?",
+                     " scale_note = COALESCE(?, scale_note), scale_set_by = ?, scale_set_at = ?, scale_ratio_v = ? WHERE id = ?",
                      (f["scale_ratio"], f["is_nts"], f["scale_method"] or "manual", f["scale_note"], f["set_by"],
-                      f["set_at"], match["id"]))
+                      f["set_at"], f.get("scale_ratio_v"), match["id"]))
         match["scale_ratio"], match["is_nts"] = f["scale_ratio"], bool(f["is_nts"])
+        match["scale_ratio_v"] = f.get("scale_ratio_v")
     drawn = []
     for f in fixes:
         if not f["added"]:
             continue
         vid = conn.execute("INSERT INTO viewports (company_id, sheet_id, label, bbox_json, scale_note, scale_ratio,"
-                           " scale_method, scale_confidence, is_nts, scale_set_by, scale_set_at, drawn_by)"
-                           " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                           " scale_method, scale_confidence, is_nts, scale_set_by, scale_set_at, drawn_by, scale_ratio_v)"
+                           " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            (company, sheet_id, f["label"], f["bbox_json"], f["scale_note"], f["scale_ratio"],
                             f["scale_method"] or "none", "1" if f["scale_ratio"] or f["is_nts"] else None, f["is_nts"],
                             f["set_by"] if f["scale_ratio"] or f["is_nts"] else None,
-                            f["set_at"] if f["scale_ratio"] or f["is_nts"] else None, f["set_by"])).lastrowid
-        drawn.append({"id": vid, "label": f["label"], "scale_ratio": f["scale_ratio"], "is_nts": bool(f["is_nts"]),
+                            f["set_at"] if f["scale_ratio"] or f["is_nts"] else None, f["set_by"], f.get("scale_ratio_v"))).lastrowid
+        drawn.append({"id": vid, "label": f["label"], "scale_ratio": f["scale_ratio"], "scale_ratio_v": f.get("scale_ratio_v"), "is_nts": bool(f["is_nts"]),
                       "_box": _box(f["bbox_json"])})
     return drawn
 

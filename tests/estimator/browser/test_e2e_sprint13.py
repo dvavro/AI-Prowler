@@ -370,6 +370,8 @@ def test_E2E_S13_M6_tablet_layout(browser, site, job):
         ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
                                   device_scale_factor=2)
         pg = ctx.new_page()
+        # Lexi's widget is served by AI-Prowler itself, which isn't running here (as in conftest's page fixture)
+        pg.route("**/lexi/**", lambda r: r.fulfill(status=200, content_type="text/javascript", body=""))
         pg.set_default_timeout(15000)
         pg.on("pageerror", lambda e: problems.append("page error: " + str(e)))
         pg.on("response", lambda r: r.status >= 400 and problems.append(f"HTTP {r.status}: {r.url}"))

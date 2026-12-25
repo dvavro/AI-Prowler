@@ -49,6 +49,16 @@ function qtyTradeCard(id, t) {
     el("h3", {}, QTY_TRADES[id] || words(id)), body, ...notes);
 }
 
+// Counted from the plans' symbols alone, or measured on site plans and profiles (civil): rooms, walls and scales don't matter to them.
+const QTY_SYMBOLS_ONLY = ["electrical", "plumbing", "civil"];
+
+// A trade of this project whose questions the plans can't answer (concrete, roofing ...).
+function qtyNoAnswerCard(t, estimateId) {
+  return el("div", { class: "card", id: "qty-trade-" + t.id, "data-trade": t.id }, el("h3", {}, t.name),
+    el("p", { class: "muted" }, "This trade isn't worked out from the plans by itself. ",
+      el("a", { href: "#/takeoffs/" + estimateId }, "Measure it on the plans"), " or answer its questions on the Estimate page."));
+}
+
 async function renderQuantities(main, estimateId) {
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   const height = q.get("height") || "";
@@ -67,8 +77,14 @@ async function renderQuantities(main, estimateId) {
     return;
   }
   const m = r.model, t = m.totals;
+  // 2026-12-23 (David): only the trades this project quotes. None picked yet: all of them, and where to pick.
+  const mine = r.project_trades || [];
+  const st = m.site || {};
+  const hasSite = (st.zones || []).length || (st.fences || []).length;
+  // An electrical or plumbing job: its counts, and nothing about rooms, walls, doors or ceiling heights.
+  const countsOnly = mine.length > 0 && mine.every(x => QTY_SYMBOLS_ONLY.includes(x.id));
   const parts = [...head, el("p", { class: "muted" }, r.estimate_title || ""),
-    el("p", { id: "qty-summary" }, m.summary)];
+    countsOnly ? null : el("p", { id: "qty-summary" }, m.summary)].filter(Boolean);
   // Sprint 16: plans read from a scan or photo - every number here is marked to check.
   if (m.needs_review) parts.push(el("p", { id: "qty-needs-review", class: "badge warn" },
     "Needs review: read from scanned or photographed plans"));
@@ -83,13 +99,13 @@ async function renderQuantities(main, estimateId) {
     if (pIn.checked) nq.set("proposed", "1");
     go("#/quantities/" + estimateId + (nq.toString() ? "?" + nq : ""));
   } }, "Work it out again");
-  parts.push(el("div", { class: "row filters" }, el("label", {}, "Ceiling height (ft) where the plans don't say", hIn),
+  parts.push(el("div", { class: "row filters" }, countsOnly ? null : el("label", {}, "Ceiling height (ft) where the plans don't say", hIn),
     el("label", {}, pIn, " Count symbols still to check"), apply));
 
-  for (const n of m.notes || []) parts.push(el("p", { class: "note" }, n));
-  const st = m.site || {};
-  const hasSite = (st.zones || []).length || (st.fences || []).length;
-  if (!m.rooms.length && hasSite) {
+  if (!countsOnly) for (const n of m.notes || []) parts.push(el("p", { class: "note" }, n));
+  if (countsOnly) {
+    // straight to the trade's counts
+  } else if (!m.rooms.length && hasSite) {
     parts.push(el("p", { class: "muted", id: "qty-site-only" }, "No floor plan rooms: this project's plans are site and landscape plans."));
   } else if (!m.rooms.length) {
     parts.push(el("div", { class: "card empty", id: "qty-empty" },
@@ -113,7 +129,7 @@ async function renderQuantities(main, estimateId) {
   }
   // Sprint 14: door and window schedule linking - each mark, its size and type, and how many are tagged on the plans.
   const marks = m.schedule_marks || [];
-  if (marks.length) {
+  if (marks.length && !countsOnly) {
     parts.push(el("h3", {}, "Door and window schedule"), qtyTable("qty-marks",
       ["Mark", "Kind", "Size (ft)", "Type", "On the plans", "In the schedule"],
       marks.map(k => [k.mark, words(k.kind), k.width_ft && k.height_ft ? qtyNum(k.width_ft) + " x " + qtyNum(k.height_ft) : "—",
@@ -122,14 +138,14 @@ async function renderQuantities(main, estimateId) {
   }
   // Sprint 14: exterior elevations - each side's wall (floor line to plate line) and its openings.
   const elevs = m.elevations || [];
-  if (elevs.length) {
+  if (elevs.length && !countsOnly) {
     parts.push(el("h3", {}, "Exterior elevations"), qtyTable("qty-elevations",
       ["Side", "Sheet", "Wall sq ft", "Openings", "Less openings", "Stories"],
       elevs.map(e => [e.view, e.sheet_no || "", qtyNum(e.wall_sqft), String(e.openings.length) + " (" + qtyNum(e.openings_sqft) + " sq ft)",
         qtyNum(e.net_sqft), String(e.stories)])));
   }
   // Sprint 15: the site - landscape zones by kind, fence lines and gates.
-  if (hasSite) {
+  if (hasSite && !countsOnly) {
     parts.push(el("h3", {}, "Site and landscape"));
     const z = st.zone_sqft || {};
     const zk = Object.keys(QTY_ZONES).filter(k => z[k]);
@@ -149,14 +165,20 @@ async function renderQuantities(main, estimateId) {
     }
     for (const n of st.notes || []) parts.push(el("p", { class: "small note" }, n));
   }
-  if ((m.skipped_sheets || []).length) {
+  if (!countsOnly && (m.skipped_sheets || []).length) {
     parts.push(el("details", { id: "qty-skipped" }, el("summary", {}, "Sheets not counted (" + m.skipped_sheets.length + ")"),
       el("ul", {}, m.skipped_sheets.map(s => el("li", {}, el("a", { href: "#/sheets/" + s.sheet_id }, s.sheet_no || "a sheet"), ": " + s.why)))));
   }
 
-  parts.push(el("h3", {}, "Each trade's answers"),
-    el("p", { class: "muted small" }, "All from the same rooms, walls and openings, so the trades agree. Electrical and plumbing count the symbols approved in Reviews. Price them on the Estimate page, or ask your AI to use these answers."));
-  parts.push(el("div", { class: "grid", id: "qty-trades" }, Object.keys(QTY_TRADES).filter(k => r.trades[k]).map(k => qtyTradeCard(k, r.trades[k]))));
+  const page = el("a", { id: "qty-pick-trades", href: "#/projects/" + estimateId }, "Project page");
+  parts.push(el("h3", {}, mine.length === 1 ? "What the plans say" : "Each trade's answers"),
+    el("p", { class: "muted small", id: "qty-which" }, ...(mine.length ? ["Only this project's trades: " + mine.map(x => x.name).join(", ") + ". Add or change them on the ", page, "."]
+      : ["No trade is picked for this project yet, so every trade is shown. Pick its trades on the ", page, "."])),
+    countsOnly ? el("p", { class: "muted small" }, "Counted from the symbols approved in Reviews. Price them on the Estimate page, or ask your AI to use these answers.")
+    : el("p", { class: "muted small" }, "All from the same rooms, walls and openings, so the trades agree. Electrical and plumbing count the symbols approved in Reviews. Price them on the Estimate page, or ask your AI to use these answers."));
+  parts.push(el("div", { class: "grid", id: "qty-trades" }, mine.length
+    ? mine.map(x => r.trades[x.id] ? qtyTradeCard(x.id, r.trades[x.id]) : qtyNoAnswerCard(x, estimateId))
+    : Object.keys(QTY_TRADES).filter(k => r.trades[k]).map(k => qtyTradeCard(k, r.trades[k]))));
   main.replaceChildren(...parts);
 }
 

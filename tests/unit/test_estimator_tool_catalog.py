@@ -32,8 +32,8 @@ def test_every_catalogued_estimator_tool_is_registered():
 
 
 def test_catalog_states_the_true_count():
-    assert len(TOOLS) == 134                      # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view (2026-12-11), +1 plan_find_views (2026-12-11), +10 bid package tools (2026-12-09), +1 est_compliance_action, +1 est_compliance_review (2026-12-09), -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18)
-    assert len(tc.tools_in_category("estimator")) == 134
+    assert len(TOOLS) == 135                      # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view (2026-12-11), +1 plan_find_views (2026-12-11), +10 bid package tools (2026-12-09), +1 est_compliance_action, +1 est_compliance_review (2026-12-09), -1 est_ai_privacy (2026-12-07), +3 change-order tools (2026-12-06), +1 est_tax_review (2026-12-06), +1 est_bom (2026-11-18), +1 est_inspection_review (2026-11-18)
+    assert len(tc.tools_in_category("estimator")) == 135      # +1 est_spec_check (2026-12-23)
 
 
 def test_estimator_category_exists_last_and_unlocked():
@@ -46,11 +46,17 @@ def test_estimator_category_exists_last_and_unlocked():
     assert not tc.category_is_locked("estimator")
 
 
+PERSONAL_ONLY = {"est_spec_check"}      # 2026-12-23 (David): the spec check, like compare_documents, isn't used in server mode
+
+
 def test_all_estimator_tools_are_both_modes():
     personal = set(tc.tools_available_in_mode("personal"))
     server = set(tc.tools_available_in_mode("server"))
     for name in tc.tools_in_category("estimator"):
         assert name in personal, name
+        if name in PERSONAL_ONLY:
+            assert name not in server and tc.modes_of(name) == {"personal"}, name
+            continue
         assert name in server, name
         assert tc.modes_of(name) == {"personal", "server"}, name
 
@@ -94,8 +100,8 @@ def test_panel_group_list_includes_estimator_with_119_tools():
                 cats.append((cat.key, tools))
         est = dict(cats).get("estimator")
         assert est is not None, mode
-        assert len(est) == 134, mode           # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view, +1 plan_find_views (2026-12-11), +10 bid package tools, +1 est_compliance_action, +1 est_compliance_review (2026-12-09)
-        assert set(est) == _registered_names(), mode
+        assert len(est) == (135 if mode == "personal" else 134), mode           # -1 plan_rebuild_view (2026-12-12), +1 plan_rebuild_view, +1 plan_find_views (2026-12-11), +10 bid package tools, +1 est_compliance_action, +1 est_compliance_review (2026-12-09)
+        assert set(est) == _registered_names() - (PERSONAL_ONLY if mode == "server" else set()), mode
 
 
 def test_panel_totals_include_estimator_tools():
@@ -111,6 +117,8 @@ def test_panel_totals_include_estimator_tools():
     # 2026-12-11: +1 plan_find_views (both modes) -> personal 409, server 380, catalog 431.
     # 2026-12-11: +1 plan_rebuild_view (both modes) -> personal 410, server 381, catalog 432.
     # 2026-12-12: -1 plan_rebuild_view (photos of plans removed) -> personal 409, server 380, catalog 431.
-    assert len(tc.tools_available_in_mode("personal")) == 409
-    assert len(tc.tools_available_in_mode("server")) == 380
-    assert len(tc.TOOL_CATALOG) == 431
+    # 2026-12-23: +1 cleanup_untracked_index (both modes, added 2026-12-20), +1 compare_documents and +1 est_spec_check
+    # (personal only) -> personal 412, server 381, catalog 434.
+    assert len(tc.tools_available_in_mode("personal")) == 412
+    assert len(tc.tools_available_in_mode("server")) == 381
+    assert len(tc.TOOL_CATALOG) == 434

@@ -1,5 +1,5 @@
 # Measure and approve on the plans
-<!-- screen: takeoffs; words: takeoff, measure, measurement, approve, blueprint review, ai auto measure, auto measure, auto count, ai auto run, auto run, keep approved items on rerun, rerun, audit, clean up, area, length, count, room, wall, layers, review queue, lock, suggestion -->
+<!-- screen: takeoffs; words: distance, civil, pipe, inlet, manhole, takeoff, measure, measurement, approve, blueprint review, ai auto measure, auto measure, auto count, ai auto run, auto run, keep approved items on rerun, rerun, audit, clean up, area, length, count, room, wall, layers, review queue, lock, suggestion -->
 Measure from plans (takeoff) is where you check what gets priced. Only approved measurements are priced, and an approved measurement is locked: the AI can only suggest a change to it, never overwrite it.
 
 1. Open **Measure** and pick the project (or click **📏 Measure from plans (takeoff)** on the project page). Read the plans first if you haven't. The **🧭 Director** box at the top says what to do next.
@@ -17,6 +17,8 @@ Measure from plans (takeoff) is where you check what gets priced. Only approved 
 - On an approved measurement, **Suggest a change…** records a different number beside the approved one. A person clicks **Accept the suggestion…** to use it. A rerun, re-reading the plans or changing a scale also shows up as a suggestion, or as "re-measure".
 
 ## Good to know
+- **📏 Distance** shows the real distance between two points you click, sloped or not. Nothing is saved: use it to check a number. Esc stops it.
+- **Civil** (storm, sewer, water): the run reads the pipe lengths and sizes written on every sheet and counts inlets, manholes, headwalls, plastic basins, wyes, bends and tie-ins, each one once. A ⚠ on a measurement says what didn't agree with the stations or the structure numbers. Valves, hydrants and fittings on water plans are only symbols: use **✳ Add symbol** or type them in.
 - While drawing, points snap to the corners of what's on the plan (a red ring shows the snap); hold **Alt** to place a point freely, hold **Shift** to keep a line straight across or down, and press **Backspace** to take back the last point. A drawn area can be saved as its **perimeter** instead (for example baseboard round a room).
 - **＋ Type a number in…** adds a measurement without drawing (from a site visit or a schedule).
 - The **To measure** tab lists every quantity each trade needs and the tool for it. When the job has none of something (no drive gates, no inspections), click **0 — none on this job** on its row: it saves 0, so it's priced as nothing and stops asking.

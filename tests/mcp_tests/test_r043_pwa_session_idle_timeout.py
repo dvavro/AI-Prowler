@@ -76,6 +76,12 @@ def test_R043_08_every_session_lookup_goes_through_the_timeout(mcp_module):
     direct = [m.group(0) for m in re.finditer(r"_srv_access_tokens\.get\([^)]*\)", rest)]
     # /pwa-logout's own check is allowed (it only decides whether to end a session)
     direct = [d for d in direct if "_srv_lo_tok" not in d]
+    # so is /lexi-logout's (2026-12-23), and only there: Lexi's requests go through the timeout
+    logout = src.split('path == "/lexi-logout"', 1)[1].split("return", 1)[0]
+    in_logout = "_srv_access_tokens.get(_lx_tok, _lx_tok)"
+    assert src.count(in_logout) == logout.count(in_logout) == 1
+    assert "_lx_raw = _srv_raw_token_for(_lx_tok)" in src
+    direct = [d for d in direct if d != in_logout]
     assert not direct, f"session lookups bypassing the idle timeout: {direct}"
     assert src.count("_srv_raw_token_for(") >= 4, "helper + /pwa-api + photos + MCP handler"
 

@@ -108,6 +108,7 @@ def test_modules_match_screenshot():  # S28-T09
     mods = model.modules()
     assert [(m["name"], m["category"], m["how"], m["version"]) for m in mods] == [
         ("Asphalt Paving", "construction", "quick or plans", "0.1.0"),  # 2026-12-04 (takeoff parity F8)
+        ("Civil Construction (Drainage and Utilities)", "construction", "quick or plans", "0.4.0"),  # 2026-12-24: storm wyes and bends, plastic drain basins
         ("Concrete", "construction", "quick or plans", "0.3.0"),       # 2026-11-15: footing cross-section below the slab
         ("Demolition", "construction", "quick or plans", "0.1.0"),
         ("Drywall", "construction", "quick or plans", "0.1.0"),

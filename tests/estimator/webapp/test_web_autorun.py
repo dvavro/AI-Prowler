@@ -567,3 +567,27 @@ def test_start_run_picks_the_plumbing_sheet(call, db, two_sheets, agent_spawns, 
     row = db.execute("SELECT sheet_id, viewport_id FROM auto_runs WHERE id = ?",
                      (r.json()["run_id"],)).fetchone()
     assert (row["sheet_id"], row["viewport_id"]) == (two_sheets["p1"], two_sheets["vp_p"])
+
+
+# ---------------------------------------------------------------- civil (2026-12-24, David: "the AI Measure is not light up")
+
+@pytest.mark.parametrize("everything", [True, False])
+def test_civil_starts_without_ai_on_all_sheets_or_one(call, db, tmp_path, agent_spawns, everything):
+    from pdfmaker import make_pdf
+
+    from estimator.drawing_model import store
+    ctx = personal_context()
+    est = service.create_estimate(db, ctx, "School drainage")["id"]
+    ps = store.upload(db, ctx, est, str(make_pdf(tmp_path / "g.pdf", [{"texts": [(1, 1, 9, '127 LF OF 12" HDPE')]}])), confirm=True)["plan_set_id"]
+    store.save_results(db, ctx, ps, {"sheets": [{"page_no": 1, "sheet_no": "86", "title": "STORM SEWER PROFILE - LINE G", "discipline": "civil", "units": "paper_in", "width": 36, "height": 24,
+                                                 "viewports": [{"key": "p"}], "objects": []}]}, "fake")
+    db.commit()
+    sid = db.execute("SELECT id FROM sheets").fetchone()[0]
+    r = json.loads(call("POST", f"{API}/auto-run", {"estimate_id": est, "sheet_id": sid, "module_id": "civil", "all_sheets": everything}).body)
+    assert r["status"] == "running" and "llm_takeoff_runner" in " ".join(agent_spawns.calls[-1][0])       # AI measuring is off, and it doesn't matter
+    row = db.execute("SELECT * FROM auto_runs WHERE id = ?", (r["run_id"],)).fetchone()
+    assert json.loads(row["candidates_json"]) == [{"id": "scope", "all_sheets": everything}]
+    db.execute("UPDATE auto_runs SET status = 'done' WHERE id = ?", (r["run_id"],))
+    db.commit()
+    again = json.loads(call("POST", f"{API}/auto-run/{r['run_id']}/rerun", {}).body)
+    assert json.loads(db.execute("SELECT candidates_json FROM auto_runs WHERE id = ?", (again["run_id"],)).fetchone()[0]) == [{"id": "scope", "all_sheets": everything}]

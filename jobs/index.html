@@ -77,6 +77,8 @@ html,body{height:100%;background:var(--bg);color:#ffffff;font-family:'Inter',-ap
    the strip also starts with an always-visible "✕ Exit" button by the thumb. */
 #routeMap.route-map-full .leaflet-top{top:calc(var(--safe-top) + 6px)}
 #routeMap.route-map-full .leaflet-right{right:env(safe-area-inset-right,0px)}
+/* 2026-12-24: beside the zoom buttons on the left; floating Lexi starts at the upper right and covered it */
+#routeMap.route-map-full .leaflet-top.leaflet-right{right:auto;left:calc(env(safe-area-inset-left,0px) + 50px)}
 #routeMap.route-map-full .route-map-fs-btn{width:44px;height:44px;font-size:22px;background:#ff4455;color:#fff;border-color:#fff}
 #routeMapFullStrip .fs-chip.fs-exit{position:sticky;left:0;z-index:1;background:#ff4455;border-color:#fff;color:#fff;font-weight:700;min-width:72px;justify-content:center;box-shadow:6px 0 8px rgba(10,12,20,.9)}
 #routeMapFullStrip .fs-chip{flex:none;display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 10px;border-radius:20px;border:1px solid #2a2f45;background:#141624;color:#e5e7eb;font-size:12px;cursor:pointer}
@@ -6257,6 +6259,11 @@ function _miReimbHtml(rb) {
     h += '<div style="font-size:12px;font-weight:700;color:var(--cyan);margin:12px 0 4px">WAITING ON YOU</div>';
     rb.queue.forEach(function (r) { h += _miReimbRow(r, true); });
   }
+  // 2026-12-24: once marked paid it left the owner's page, and its statement (PDF) with it
+  if ((rb.paid || []).length) {
+    h += '<div style="font-size:12px;font-weight:700;color:var(--cyan);margin:12px 0 4px">RECENTLY PAID</div>';
+    rb.paid.forEach(function (r) { h += _miReimbRow(r, true); });
+  }
   return h + '<p style="font-size:11px;color:var(--muted);margin:8px 0 0">Business driving in your own car is paid back at the IRS rate plus parking and tolls. Submit each pay period; the owner approves and marks it paid.</p></div></div>';
 }
 async function miReimbSubmit(period) {
@@ -6376,7 +6383,8 @@ function miCancelledForm() {
   var today = _miLocalIso(new Date());
   var jobs = (state.jobs || []).filter(function (j) {
     var st = (j.status || '').trim().toLowerCase();
-    return (j.date || '').slice(0, 10) === today && st !== 'complete' && st !== 'completed' && st !== 'cancelled';
+    // 2026-12-24: the job list can send the date as MM/DD/YYYY, so no job of today was ever offered here
+    return _toDateInputValue(j.date) === today && st !== 'complete' && st !== 'completed' && st !== 'cancelled';
   });
   var h = '<p style="font-size:12px;color:var(--sub);margin:0 0 6px">For when you drove to a job and the customer cancelled at the door. The drive there still counts as a business trip, and the job is marked Cancelled.</p>';
   jobs.forEach(function (j) {
@@ -13554,5 +13562,7 @@ async function _wpCheck(monday) {
 try { localStorage.removeItem('aiRoutingJob'); } catch (e) {}
 </script>
 <!-- The CRM is its own app at /crm/ (2026-12-18): its screens live in crm\crm_screens.html. -->
+<!-- Lexi floating widget (Sprint 1.5): one logical Lexi, shared asset -->
+<script src="/lexi/widget.js?v=sprint15" data-lexi-app="jobs" defer></script>
 </body>
 </html>

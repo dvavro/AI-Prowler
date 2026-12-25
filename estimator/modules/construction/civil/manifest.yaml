@@ -1,0 +1,263 @@
+# Civil construction (2026-12-23, David: "there should be a civil construction trade ... as this project is for drainage"): storm
+# drain, wastewater and water main by size, structures, and the trench they go in. Written by the sizes and depth on the plan and
+# profile sheets. Pipe is priced by the foot; one pipe crew digs, beds, lays and backfills, in days figured from the footage
+# (120 ft a day to 24 in, 80 to 36 in, 50 over that, 150 sewer, 180 water, slower when deeper than 6 ft; 2 structures a day).
+# Trench width: the pipe's outside + 2 ft (3 ft at least), worked out for four groups of sizes (to 15, 24, 36 in and over). All prices are samples.
+id: civil
+name: Civil Construction (Drainage and Utilities)
+version: 0.4.0
+category: construction
+path: both
+description: Site drainage and utilities - storm drain, wastewater and water main by pipe size, inlets, manholes, valves and hydrants, with trenching, bedding, trench safety, testing, erosion control and mobilization.
+minimum_charge: "2500.00"
+keywords: [civil, civil construction, civil work, site utilities, underground utilities, utility contractor, drainage project, drainage improvements, storm drain, storm drainage, storm sewer, sewer main, wastewater line, wastewater main, water main, culvert, manhole, curb inlet]
+required_any: [storm_10_lf, storm_12_lf, storm_18_lf, storm_24_lf, storm_30_lf, storm_36_lf, storm_42_lf, storm_48_lf, storm_60_lf, storm_10_pl_lf, storm_12_pl_lf, storm_18_pl_lf, storm_24_pl_lf, storm_30_pl_lf, storm_36_pl_lf, storm_42_pl_lf, storm_48_pl_lf, storm_60_pl_lf, box_lf, ww_6_lf, ww_8_lf, ww_10_lf, ww_12_lf, water_4_lf, water_6_lf, water_8_lf, water_10_lf, water_12_lf, water_16_lf, inlets, storm_mh, headwalls, storm_fittings, drain_basins, ww_mh, ww_services, valves, hydrants, fittings, water_services, tie_ins]
+notes:
+  - "Call 811 a few working days before digging so the utilities are marked."
+  - "A trench 5 ft deep or more needs shoring, a trench box or sloped sides; many cities want a trench safety plan by an engineer."
+  - "Check the plan's quantities against the profiles: pipe is usually paid by the station (horizontal) length."
+  - "Disturbing an acre or more usually needs a stormwater (NPDES) construction permit and an erosion plan."
+
+questions:
+  # ---- storm drain
+  - id: storm_material
+    label: "Storm drain pipe"
+    type: choice
+    default: rcp
+    help: "What the storm drain is made of. The size of each line is written on its profile. Both kinds on one job: choose concrete, and put the plastic pipe under Storm drain, plastic beside concrete."
+    choices:
+      - {value: rcp, label: "Reinforced concrete (RCP)", factor: "1"}
+      - {value: hdpe, label: "Plastic (HDPE or PP)", factor: "2"}
+  - {id: storm_10_lf, more: true, label: "Storm drain, 8 or 10 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_12_lf, label: "Storm drain, 12 or 15 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_18_lf, label: "Storm drain, 18 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_24_lf, label: "Storm drain, 24 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_30_lf, label: "Storm drain, 30 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_36_lf, label: "Storm drain, 36 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_42_lf, more: true, label: "Storm drain, 42 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_48_lf, more: true, label: "Storm drain, 48 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  - {id: storm_60_lf, more: true, label: "Storm drain, 54 or 60 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Length along the line. On a profile, count the stations (0+00 to 1+75 is 175 ft)."}
+  # 2026-12-24: a job with both kinds of pipe (David's school drainage: concrete and plastic on the same line)
+  - {id: storm_10_pl_lf, more: true, label: "Storm drain, 8 or 10 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_12_pl_lf, more: true, label: "Storm drain, 12 or 15 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_18_pl_lf, more: true, label: "Storm drain, 18 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_24_pl_lf, more: true, label: "Storm drain, 24 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_30_pl_lf, more: true, label: "Storm drain, 30 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_36_pl_lf, more: true, label: "Storm drain, 36 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_42_pl_lf, more: true, label: "Storm drain, 42 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_48_pl_lf, more: true, label: "Storm drain, 48 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: storm_60_pl_lf, more: true, label: "Storm drain, 54 or 60 in, plastic beside concrete", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Only on a job with both: the plastic (HDPE or PP) part. When all of it is one kind, choose the pipe above and use the lines above."}
+  - {id: box_lf, more: true, label: "Box culvert", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Precast box culvert, up to about 6 x 4 ft."}
+  - {id: inlets, label: "Curb and area inlets", type: integer, default: 0, min: 0, max: 5000, help: "Each inlet box with its top, grate or curb opening."}
+  - {id: storm_mh, label: "Storm manholes and junction boxes", type: integer, default: 0, min: 0, max: 5000, help: "Each one, up to about 8 ft deep."}
+  - {id: headwalls, label: "Headwalls and end treatments", type: integer, default: 0, min: 0, max: 5000, help: "Concrete headwalls or sloped ends where pipe comes to daylight."}
+  - {id: storm_fittings, more: true, label: "Storm wyes and bends", type: integer, default: 0, min: 0, max: 5000, help: "Each wye, tee or bend in the storm drain."}
+  - {id: drain_basins, more: true, label: "Plastic drain basins (Nyloplast)", type: integer, default: 0, min: 0, max: 5000, help: "Each plastic basin where roof or yard drains tie in, with its riser."}
+  - {id: riprap_sy, more: true, label: "Rock riprap", type: number, unit: sy, default: 0, min: 0, max: 200000,
+     help: "Rock at outfalls, in square yards."}
+  # ---- wastewater
+  - {id: ww_6_lf, label: "Wastewater (sewer) pipe, 6 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Gravity sewer pipe, SDR-26 PVC. Count the stations on the profile."}
+  - {id: ww_8_lf, label: "Wastewater (sewer) pipe, 8 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Gravity sewer pipe, SDR-26 PVC. Count the stations on the profile."}
+  - {id: ww_10_lf, more: true, label: "Wastewater (sewer) pipe, 10 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Gravity sewer pipe, SDR-26 PVC. Count the stations on the profile."}
+  - {id: ww_12_lf, more: true, label: "Wastewater (sewer) pipe, 12 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Gravity sewer pipe, SDR-26 PVC. Count the stations on the profile."}
+  - {id: ww_mh, label: "Wastewater manholes", type: integer, default: 0, min: 0, max: 5000, help: "Each one, up to about 8 ft deep."}
+  - {id: ww_services, more: true, label: "Sewer services and cleanouts", type: integer, default: 0, min: 0, max: 5000, help: "Each service connection or cleanout."}
+  # ---- water
+  - {id: water_4_lf, more: true, label: "Water main, 4 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "C900 PVC or ductile iron, with tracer wire and tape."}
+  - {id: water_6_lf, label: "Water main, 6 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "C900 PVC or ductile iron, with tracer wire and tape."}
+  - {id: water_8_lf, label: "Water main, 8 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "C900 PVC or ductile iron, with tracer wire and tape."}
+  - {id: water_10_lf, more: true, label: "Water main, 10 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "C900 PVC or ductile iron, with tracer wire and tape."}
+  - {id: water_12_lf, label: "Water main, 12 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "C900 PVC or ductile iron, with tracer wire and tape."}
+  - {id: water_16_lf, more: true, label: "Water main, 16 in", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "C900 PVC or ductile iron, with tracer wire and tape."}
+  - {id: valves, label: "Gate valves", type: integer, default: 0, min: 0, max: 5000, help: "Each valve with its box."}
+  - {id: hydrants, label: "Fire hydrants", type: integer, default: 0, min: 0, max: 5000, help: "Each hydrant with its valve and lead."}
+  - {id: fittings, label: "Bends, tees and other fittings", type: integer, default: 0, min: 0, max: 5000, help: "Each water main fitting with its restraint: 11.25, 22.5, 45 and 90 degree bends, tees, reducers, plugs."}
+  - {id: water_services, more: true, label: "Water services and meters", type: integer, default: 0, min: 0, max: 5000, help: "Each service tap with its line and meter box."}
+  - {id: tie_ins, label: "Tie-ins to existing mains", type: integer, default: 0, min: 0, max: 5000, help: "Each connection to an existing pipe, manhole or main (storm, sewer or water)."}
+  # ---- the trench
+  - {id: depth_ft, label: "Average trench depth", type: number, unit: ft, default: 6, min: 1, max: 40,
+     help: "From the ground to the bottom of the trench. The profiles show it: ground line less flow line, plus about 1 ft. Deeper trenches take longer."}
+  - {id: rock_pct, label: "Trench in rock (percent)", type: number, default: 0, min: 0, max: 100,
+     help: "How much of the trench is in rock that needs a hammer or a rock saw. The soil report says; limestone is common in central Texas."}
+  - {id: haul_spoil, label: "Haul the extra dirt away?", type: boolean, default: true, help: "The dirt the pipe and bedding push out of the trench, swollen 25%."}
+  - {id: select_backfill, more: true, label: "Bring in the backfill (flowable or select)?", type: boolean, default: false, help: "Under roads the plans often ask for select material instead of the dug dirt."}
+  - {id: shoring_lf, more: true, label: "Trench safety, length", type: number, unit: lf, default: 0, min: 0, max: 500000, help: "Leave 0: when the average depth is 5 ft or more, all the pipe is counted."}
+  # ---- around it
+  - {id: pave_sy, more: true, label: "Pavement to cut and put back", type: number, unit: sy, default: 0, min: 0, max: 200000,
+     help: "Saw cut, remove and replace road or parking pavement over the trench."}
+  - {id: silt_lf, label: "Silt fence", type: number, unit: lf, default: 0, min: 0, max: 200000,
+     help: "Erosion control fence around the work."}
+  - {id: inlet_protect, more: true, label: "Inlet protection", type: integer, default: 0, min: 0, max: 5000, help: "Each inlet kept clear of mud while you work."}
+  - {id: entrances, more: true, label: "Construction entrances", type: integer, default: 0, min: 0, max: 50, help: "Rock pads that keep mud off the road."}
+  - {id: traffic_days, more: true, label: "Traffic control days", type: integer, default: 0, min: 0, max: 1000, help: "Days with signs, cones or flaggers on a public road."}
+  - {id: staking, more: true, label: "Survey and staking?", type: boolean, default: true, help: "A surveyor stakes the lines and grades, and shoots them after (as-builts)."}
+  - {id: permit, more: true, label: "Pull a permit?", type: boolean, default: false, help: "Site, utility or right-of-way permit. Adds the permit fee."}
+  - {id: inspections, more: true, label: "Inspections to schedule", type: integer, default: 0, min: 0, max: 100, help: "Inspection fees not already in the permit."}
+  - id: equipment
+    label: "Equipment: excavator and loader"
+    type: choice
+    default: own
+    help: "The machines for the pipe crew. Moving them to the site is its own line."
+    choices:
+      - {value: own, label: "I own it", factor: "1"}
+      - {value: rent, label: "I rent it", factor: "2"}
+      - {value: operated, label: "Hired with operators", factor: "3"}
+      - {value: none, label: "Not needed / already in my prices", factor: "0"}
+  - {id: crew_days, more: true, label: "Pipe crew days", type: number, unit: day, default: 0, min: 0, max: 2000, help: "Leave 0 and the days are figured from the pipe, its size and the depth, and the structures; type a number to use your own."}
+
+lines:
+  - {id: mobilize, description: "Move the crew and machines to the site and back", kind: equipment, unit: ea, quantity: "1",
+     price_key: cv_mobilize_ea, when: "storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf + inlets + storm_mh + headwalls + ww_mh + valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4 > 0"}
+  - {id: storm_10_rcp, description: "Storm drain, 8 or 10 in RCP", kind: material, unit: lf, quantity: "storm_10_lf",
+     price_key: cv_rcp_10_lf, when: "storm_material == 1 and storm_10_lf > 0"}
+  - {id: storm_10_hdpe, description: "Storm drain, 8 or 10 in HDPE or PP", kind: material, unit: lf, quantity: "storm_10_pl_lf + (storm_10_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_10_lf, when: "storm_10_pl_lf > 0 or (storm_material == 2 and storm_10_lf > 0)"}
+  - {id: storm_12_rcp, description: "Storm drain, 12 or 15 in RCP", kind: material, unit: lf, quantity: "storm_12_lf",
+     price_key: cv_rcp_12_lf, when: "storm_material == 1 and storm_12_lf > 0"}
+  - {id: storm_12_hdpe, description: "Storm drain, 12 or 15 in HDPE or PP", kind: material, unit: lf, quantity: "storm_12_pl_lf + (storm_12_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_12_lf, when: "storm_12_pl_lf > 0 or (storm_material == 2 and storm_12_lf > 0)"}
+  - {id: storm_18_rcp, description: "Storm drain, 18 in RCP", kind: material, unit: lf, quantity: "storm_18_lf",
+     price_key: cv_rcp_18_lf, when: "storm_material == 1 and storm_18_lf > 0"}
+  - {id: storm_18_hdpe, description: "Storm drain, 18 in HDPE or PP", kind: material, unit: lf, quantity: "storm_18_pl_lf + (storm_18_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_18_lf, when: "storm_18_pl_lf > 0 or (storm_material == 2 and storm_18_lf > 0)"}
+  - {id: storm_24_rcp, description: "Storm drain, 24 in RCP", kind: material, unit: lf, quantity: "storm_24_lf",
+     price_key: cv_rcp_24_lf, when: "storm_material == 1 and storm_24_lf > 0"}
+  - {id: storm_24_hdpe, description: "Storm drain, 24 in HDPE or PP", kind: material, unit: lf, quantity: "storm_24_pl_lf + (storm_24_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_24_lf, when: "storm_24_pl_lf > 0 or (storm_material == 2 and storm_24_lf > 0)"}
+  - {id: storm_30_rcp, description: "Storm drain, 30 in RCP", kind: material, unit: lf, quantity: "storm_30_lf",
+     price_key: cv_rcp_30_lf, when: "storm_material == 1 and storm_30_lf > 0"}
+  - {id: storm_30_hdpe, description: "Storm drain, 30 in HDPE or PP", kind: material, unit: lf, quantity: "storm_30_pl_lf + (storm_30_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_30_lf, when: "storm_30_pl_lf > 0 or (storm_material == 2 and storm_30_lf > 0)"}
+  - {id: storm_36_rcp, description: "Storm drain, 36 in RCP", kind: material, unit: lf, quantity: "storm_36_lf",
+     price_key: cv_rcp_36_lf, when: "storm_material == 1 and storm_36_lf > 0"}
+  - {id: storm_36_hdpe, description: "Storm drain, 36 in HDPE or PP", kind: material, unit: lf, quantity: "storm_36_pl_lf + (storm_36_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_36_lf, when: "storm_36_pl_lf > 0 or (storm_material == 2 and storm_36_lf > 0)"}
+  - {id: storm_42_rcp, description: "Storm drain, 42 in RCP", kind: material, unit: lf, quantity: "storm_42_lf",
+     price_key: cv_rcp_42_lf, when: "storm_material == 1 and storm_42_lf > 0"}
+  - {id: storm_42_hdpe, description: "Storm drain, 42 in HDPE or PP", kind: material, unit: lf, quantity: "storm_42_pl_lf + (storm_42_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_42_lf, when: "storm_42_pl_lf > 0 or (storm_material == 2 and storm_42_lf > 0)"}
+  - {id: storm_48_rcp, description: "Storm drain, 48 in RCP", kind: material, unit: lf, quantity: "storm_48_lf",
+     price_key: cv_rcp_48_lf, when: "storm_material == 1 and storm_48_lf > 0"}
+  - {id: storm_48_hdpe, description: "Storm drain, 48 in HDPE or PP", kind: material, unit: lf, quantity: "storm_48_pl_lf + (storm_48_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_48_lf, when: "storm_48_pl_lf > 0 or (storm_material == 2 and storm_48_lf > 0)"}
+  - {id: storm_60_rcp, description: "Storm drain, 54 or 60 in RCP", kind: material, unit: lf, quantity: "storm_60_lf",
+     price_key: cv_rcp_60_lf, when: "storm_material == 1 and storm_60_lf > 0"}
+  - {id: storm_60_hdpe, description: "Storm drain, 54 or 60 in HDPE or PP", kind: material, unit: lf, quantity: "storm_60_pl_lf + (storm_60_lf if storm_material == 2 else 0)",
+     price_key: cv_hdpe_60_lf, when: "storm_60_pl_lf > 0 or (storm_material == 2 and storm_60_lf > 0)"}
+  - {id: box, description: "Precast box culvert", kind: material, unit: lf, quantity: "box_lf",
+     price_key: cv_box_lf, when: "box_lf > 0"}
+  - {id: ww_6, description: "Wastewater pipe, 6 in SDR-26 PVC", kind: material, unit: lf, quantity: "ww_6_lf",
+     price_key: cv_ww_6_lf, when: "ww_6_lf > 0"}
+  - {id: ww_8, description: "Wastewater pipe, 8 in SDR-26 PVC", kind: material, unit: lf, quantity: "ww_8_lf",
+     price_key: cv_ww_8_lf, when: "ww_8_lf > 0"}
+  - {id: ww_10, description: "Wastewater pipe, 10 in SDR-26 PVC", kind: material, unit: lf, quantity: "ww_10_lf",
+     price_key: cv_ww_10_lf, when: "ww_10_lf > 0"}
+  - {id: ww_12, description: "Wastewater pipe, 12 in SDR-26 PVC", kind: material, unit: lf, quantity: "ww_12_lf",
+     price_key: cv_ww_12_lf, when: "ww_12_lf > 0"}
+  - {id: water_4, description: "Water main, 4 in C900 or ductile iron", kind: material, unit: lf, quantity: "water_4_lf",
+     price_key: cv_water_4_lf, when: "water_4_lf > 0"}
+  - {id: water_6, description: "Water main, 6 in C900 or ductile iron", kind: material, unit: lf, quantity: "water_6_lf",
+     price_key: cv_water_6_lf, when: "water_6_lf > 0"}
+  - {id: water_8, description: "Water main, 8 in C900 or ductile iron", kind: material, unit: lf, quantity: "water_8_lf",
+     price_key: cv_water_8_lf, when: "water_8_lf > 0"}
+  - {id: water_10, description: "Water main, 10 in C900 or ductile iron", kind: material, unit: lf, quantity: "water_10_lf",
+     price_key: cv_water_10_lf, when: "water_10_lf > 0"}
+  - {id: water_12, description: "Water main, 12 in C900 or ductile iron", kind: material, unit: lf, quantity: "water_12_lf",
+     price_key: cv_water_12_lf, when: "water_12_lf > 0"}
+  - {id: water_16, description: "Water main, 16 in C900 or ductile iron", kind: material, unit: lf, quantity: "water_16_lf",
+     price_key: cv_water_16_lf, when: "water_16_lf > 0"}
+  - {id: inlets, description: "Curb and area inlets, precast", kind: material, unit: ea, quantity: "inlets",
+     price_key: cv_inlet_ea, when: "inlets > 0"}
+  - {id: storm_mh, description: "Storm manholes and junction boxes, precast", kind: material, unit: ea, quantity: "storm_mh",
+     price_key: cv_storm_mh_ea, when: "storm_mh > 0"}
+  - {id: headwalls, description: "Headwalls and end treatments", kind: material, unit: ea, quantity: "headwalls",
+     price_key: cv_headwall_ea, when: "headwalls > 0"}
+  - {id: storm_fittings, description: "Storm drain wyes and bends", kind: material, unit: ea, quantity: "storm_fittings",
+     price_key: cv_storm_fitting_ea, when: "storm_fittings > 0"}
+  - {id: drain_basins, description: "Plastic drain basins", kind: material, unit: ea, quantity: "drain_basins",
+     price_key: cv_basin_ea, when: "drain_basins > 0"}
+  - {id: riprap, description: "Rock riprap", kind: material, unit: sy, quantity: "riprap_sy",
+     price_key: cv_riprap_sy, when: "riprap_sy > 0"}
+  - {id: ww_mh, description: "Wastewater manholes, precast and sealed", kind: material, unit: ea, quantity: "ww_mh",
+     price_key: cv_ww_mh_ea, when: "ww_mh > 0"}
+  - {id: ww_services, description: "Sewer services and cleanouts", kind: material, unit: ea, quantity: "ww_services",
+     price_key: cv_ww_service_ea, when: "ww_services > 0"}
+  - {id: valves, description: "Gate valves with boxes", kind: material, unit: ea, quantity: "valves",
+     price_key: cv_valve_ea, when: "valves > 0"}
+  - {id: hydrants, description: "Fire hydrants with valve and lead", kind: material, unit: ea, quantity: "hydrants",
+     price_key: cv_hydrant_ea, when: "hydrants > 0"}
+  - {id: fittings, description: "Water main fittings with restraint", kind: material, unit: ea, quantity: "fittings",
+     price_key: cv_fitting_ea, when: "fittings > 0"}
+  - {id: water_services, description: "Water services with meter box", kind: material, unit: ea, quantity: "water_services",
+     price_key: cv_water_service_ea, when: "water_services > 0"}
+  - {id: tie_ins, description: "Tie-ins to existing mains", kind: other, unit: ea, quantity: "tie_ins",
+     price_key: cv_tie_in_ea, when: "tie_ins > 0"}
+  - {id: crew, description: "Pipe crew: dig, bed, lay, backfill and compact", kind: labor, unit: day, quantity: "crew_days if crew_days > 0 else max(ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf) / 120 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) / 80 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) / 50 + (ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf) / 150 + (water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf) / 180) * max(depth_ft / 6, 1) + (inlets + storm_mh + headwalls + ww_mh) / 2 + (valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4) / 6), 1)",
+     price_key: cv_crew_day, when: "storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf + inlets + storm_mh + headwalls + ww_mh + valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4 > 0"}
+  - {id: rock, description: "Break out rock in the trench", kind: labor, unit: cy, quantity: "ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf) * 3.0 + (storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + water_16_lf) * 4.1 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) * 5.3 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) * 7.4) * depth_ft / 27 * rock_pct / 100)",
+     price_key: cv_rock_cy, when: "rock_pct > 0 and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0"}
+  - {id: bedding, description: "Pipe bedding, 6 in under the pipe to its middle", kind: material, unit: cy, quantity: "ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf) * 2.6 + (storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + water_16_lf) * 4.6 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) * 7.1 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) * 12.2) / 27)",
+     price_key: cv_bedding_cy, when: "storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0"}
+  - {id: backfill, description: "Select backfill brought in", kind: material, unit: cy, quantity: "ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf) * max(3.0 * depth_ft - 3.4, 0) + (storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + water_16_lf) * max(4.1 * depth_ft - 8.1, 0) + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) * max(5.3 * depth_ft - 15.7, 0) + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) * max(7.4 * depth_ft - 35.1, 0)) / 27)",
+     price_key: cv_select_cy, when: "select_backfill and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0"}
+  - {id: haul, description: "Haul off the dirt the pipe and bedding replace (loose yards, 25% swell)", kind: other, unit: cy, quantity: "ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf) * 3.4 + (storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + water_16_lf) * 8.1 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) * 15.7 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) * 35.1) / 27 * 1.25)",
+     price_key: cv_haul_cy, when: "haul_spoil and not select_backfill and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0"}
+  - {id: haul_all, description: "Haul off all the trench dirt (loose yards, 25% swell)", kind: other, unit: cy, quantity: "ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf) * 3.0 + (storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + water_16_lf) * 4.1 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) * 5.3 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) * 7.4) * depth_ft / 27 * 1.25)",
+     price_key: cv_haul_cy, when: "haul_spoil and select_backfill and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0"}
+  - {id: shoring, description: "Trench safety (box, shoring or sloping)", kind: other, unit: lf, quantity: "shoring_lf if shoring_lf > 0 else storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf",
+     price_key: cv_shoring_lf, when: "shoring_lf > 0 or (depth_ft >= 5 and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0)"}
+  - {id: test_storm, description: "Clean and video the storm drain", kind: other, unit: lf, quantity: "storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf",
+     price_key: cv_video_lf, when: "storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf > 0"}
+  - {id: test_pipe, description: "Test the pipe (sewer air and deflection, water pressure and disinfection)", kind: other, unit: lf, quantity: "ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf",
+     price_key: cv_test_lf, when: "ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf > 0"}
+  - {id: pavement, description: "Cut and put back pavement", kind: other, unit: sy, quantity: "pave_sy",
+     price_key: cv_pave_sy, when: "pave_sy > 0"}
+  - {id: silt, description: "Silt fence", kind: material, unit: lf, quantity: "silt_lf",
+     price_key: cv_silt_lf, when: "silt_lf > 0"}
+  - {id: inlet_protect, description: "Inlet protection", kind: material, unit: ea, quantity: "inlet_protect",
+     price_key: cv_inlet_protect_ea, when: "inlet_protect > 0"}
+  - {id: entrances, description: "Stabilized construction entrance", kind: material, unit: ea, quantity: "entrances",
+     price_key: cv_entrance_ea, when: "entrances > 0"}
+  - {id: traffic, description: "Traffic control", kind: other, unit: day, quantity: "traffic_days",
+     price_key: cv_traffic_day, when: "traffic_days > 0"}
+  - {id: staking, description: "Survey, staking and as-builts", kind: sub, unit: ea, quantity: "1",
+     price_key: cv_staking_ea, when: "staking and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf + inlets + storm_mh + headwalls + ww_mh + valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4 > 0"}
+  - {id: permit, description: "Site, utility or right-of-way permit", kind: other, unit: ea, quantity: "1",
+     price_key: cv_permit_ea, when: "permit"}
+  - {id: inspections, description: "Inspections", kind: other, unit: ea, quantity: "inspections",
+     price_key: cv_inspect_ea, when: "inspections > 0"}
+  - {id: equip_own, description: "Excavator and loader - your own (wear, teeth, fuel)", kind: other, unit: day, quantity: "crew_days if crew_days > 0 else max(ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf) / 120 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) / 80 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) / 50 + (ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf) / 150 + (water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf) / 180) * max(depth_ft / 6, 1) + (inlets + storm_mh + headwalls + ww_mh) / 2 + (valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4) / 6), 1)",
+     price_key: cv_equip_own_day, when: "equipment == 1 and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf + inlets + storm_mh + headwalls + ww_mh + valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4 > 0"}
+  - {id: equip_rent, description: "Excavator and loader - rental", kind: equipment, unit: day, quantity: "crew_days if crew_days > 0 else max(ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf) / 120 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) / 80 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) / 50 + (ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf) / 150 + (water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf) / 180) * max(depth_ft / 6, 1) + (inlets + storm_mh + headwalls + ww_mh) / 2 + (valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4) / 6), 1)",
+     price_key: cv_equip_rent_day, when: "equipment == 2 and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf + inlets + storm_mh + headwalls + ww_mh + valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4 > 0"}
+  - {id: equip_operated, description: "Excavator and loader - with operators (hired)", kind: sub, unit: day, quantity: "crew_days if crew_days > 0 else max(ceil(((storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf) / 120 + (storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf) / 80 + (storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf) / 50 + (ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf) / 150 + (water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf) / 180) * max(depth_ft / 6, 1) + (inlets + storm_mh + headwalls + ww_mh) / 2 + (valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4) / 6), 1)",
+     price_key: cv_equip_operated_day, when: "equipment == 3 and storm_10_lf + storm_10_pl_lf + storm_12_lf + storm_12_pl_lf + storm_18_lf + storm_18_pl_lf + storm_24_lf + storm_24_pl_lf + storm_30_lf + storm_30_pl_lf + storm_36_lf + storm_36_pl_lf + storm_42_lf + storm_42_pl_lf + storm_48_lf + storm_48_pl_lf + storm_60_lf + storm_60_pl_lf + box_lf + ww_6_lf + ww_8_lf + ww_10_lf + ww_12_lf + water_4_lf + water_6_lf + water_8_lf + water_10_lf + water_12_lf + water_16_lf + inlets + storm_mh + headwalls + ww_mh + valves + hydrants * 2 + fittings * 0.5 + water_services + ww_services + tie_ins * 4 > 0"}

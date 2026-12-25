@@ -3,6 +3,7 @@
   "short_name": "AI-Remote",
   "description": "AI-Prowler Remote Control — browse files, manage permissions, monitor status",
   "start_url": "/remote/",
+  "scope": "/remote/",
   "display": "standalone",
   "background_color": "#07080f",
   "theme_color": "#9b5de5",

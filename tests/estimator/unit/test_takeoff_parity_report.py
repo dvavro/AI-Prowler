@@ -88,7 +88,10 @@ def test_export_formats(db, job, fmt):
     if fmt == "xlsx":
         import openpyxl
         wb = openpyxl.load_workbook(p)
-        assert wb.sheetnames == ["Summary", "Measurements"] and wb["Measurements"].max_row == 4
+        assert wb.sheetnames == ["Summary", "Check", "Measurements"] and wb["Measurements"].max_row == 4      # what to check before relying on it (2026-12-24)
+        assert wb["Check"].max_row > 1
+        wb = openpyxl.load_workbook(tr.export(db, CTX, job["est"], fmt, summary="Slab.", include_checks=False)["path"])
+        assert wb.sheetnames == ["Summary", "Measurements"]
 
 
 def test_pdf_falls_back_to_html_without_a_browser(db, job, monkeypatch):

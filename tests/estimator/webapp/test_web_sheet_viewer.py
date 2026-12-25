@@ -85,7 +85,7 @@ def test_sheet_page_has_the_zoom_viewer_and_hides_changes_from_view_only_roles()
         assert part in js, part
     # The change controls on the plan set and sheet pages only appear with can_edit.
     assert "r.can_edit && paper ? el(\"td\", {}, scaleControls(" in js
-    assert "if (r.can_edit && ps.status !== \"processing\")" in js
+    assert "if (r.can_edit && !planBusy(ps))" in js
     assert "if (!r.can_edit) return el(\"td\", {});" in js
     css = (router.WEB_DIR / "app.css").read_text(encoding="utf-8")
     assert ".sheet-viewer" in css and "transform-origin: 0 0" in css

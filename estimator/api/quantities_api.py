@@ -4,6 +4,8 @@
       sets (plan_get_rooms_walls) and every plan-read trade's answers from it (plan_trade_answers). Read only.
       height: ceiling height in feet for rooms the finish schedule doesn't give (4-40; default 8).
       proposed=1 also counts electrical and plumbing symbols still waiting to be checked.
+      project_trades: the trades this project quotes (picked for it, or already priced), [] when none is picked yet. The
+      page shows only those (2026-12-23, David: "it should only show the selected trade in that project").
 Owner, manager and staff (the Measure roles); the service checks the company again.
 """
 from __future__ import annotations
@@ -22,6 +24,15 @@ def handles(sub: str) -> bool:
 def _refuse(message: str, status: int = 400, error: str = "invalid_input"):
     from estimator.api.router import _Refuse
     return _Refuse(status, error, message)
+
+
+def _project_trades(conn, ctx, estimate_id: int) -> list[dict]:
+    from estimator.estimating import service
+    from estimator.modules import get_registry
+    from estimator.takeoff import trade_board
+    mods = get_registry().modules
+    return [{"id": t, "name": mods[t].name if t in mods else t.replace("_", " ")}
+            for t in trade_board._project_trades(conn, ctx, service.get_estimate(conn, ctx, estimate_id))]
 
 
 def route(m: str, sub: str, req, ctx, conn):
@@ -45,5 +56,5 @@ def route(m: str, sub: str, req, ctx, conn):
     got = trades.all_answers(conn, ctx, estimate_id=estimate_id, height_ft=height, include_proposed=proposed)
     row = conn.execute("SELECT title FROM estimates WHERE id = ? AND company_id = ?",          # checked by the model
                        (estimate_id, ctx.company_id)).fetchone()
-    return _ok(estimate_id=estimate_id, estimate_title=row["title"] if row else "", model=got["model"],
+    return _ok(project_trades=_project_trades(conn, ctx, estimate_id), estimate_id=estimate_id, estimate_title=row["title"] if row else "", model=got["model"],
                trades=got["trades"], include_proposed=proposed)

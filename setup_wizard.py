@@ -431,7 +431,7 @@ def http_wanted() -> bool:
 def normalize_choices(chosen) -> list:
     """David 2026-11-06: crew routes are part of the Jobs app. An older saved "routes" choice reads as the Jobs app."""
     chosen = {"business" if s == "routes" else s for s in chosen}
-    return [s for s in SERVICE_IDS if s in chosen]
+    return [s[0] for s in services() if s[0] in chosen]
 
 
 GATE_MS = 2000
@@ -493,7 +493,8 @@ def show_qr_window(master, title: str, url: str, caption: str = "") -> bool:
     import tkinter as tk
     from tkinter import messagebox, ttk
     if not url:
-        messagebox.showwarning("No link yet", "Set up phone access first — on the Settings tab, activate "
+        messagebox.showwarning("No link yet", no_link_words("this app") if on_server() else
+                               "Set up phone access first — on the Settings tab, activate "
                                "your subscription and click ⚡ Configure Mobile Access.", parent=master)
         return False
     png = qr_png(url, scale=7)
@@ -530,7 +531,7 @@ def show_qr_window(master, title: str, url: str, caption: str = "") -> bool:
     ttk.Button(row, text="📋 Copy", command=copy).pack(side="left", padx=(6, 0))
     note.pack()
     ttk.Label(body, text=(caption + "\n" if caption else "") + PHONE_INSTALL_STEPS +
-              "\nSign in with your Bearer Token — it is never in this code.",
+              f"\nSign in with {sign_in_words()} — it is never in this code.",
               justify="left", foreground="#555").pack(anchor="w", pady=(6, 0))
     ttk.Button(body, text="Close", command=win.destroy).pack(pady=(10, 0))
     return True
@@ -885,6 +886,11 @@ def route_origin_ok(s: dict | None = None) -> tuple[bool, str]:
                           ", ".join(p for p in (s["Start/End Street Address"], s["Start/End City"],
                                                 f"{s['Start/End State']} {s['Start/End ZIP']}".strip()) if p))
         return False, "Company Location needs a Start/End street address and city."
+    if on_server():
+        n = sum(1 for u in server_users() if str(u.get("home_address") or "").strip())
+        return ((True, f"Jobs Only: each crew's jobs in order; mileage counts from each person's home address ({n} on file).")
+                if n else (False, "Jobs Only needs each crew member's home address (👥 Admin tab) for mileage. Or use "
+                                  "Company Location."))
     home = home_address()
     if home:
         return True, f"Jobs Only: your jobs in order; mileage counts from your home address ({home})."
@@ -1069,13 +1075,32 @@ def claude_desktop_connected(path: Optional[Path] = None) -> bool:
 
 def muse_message(url: str) -> str:
     return (f"Please connect to my AI-Prowler MCP server at {url} and name the connection "
-            f"\"{CONNECTOR_NAME}\". It uses a Bearer Token for sign-in — ask me for it.")
+            f"\"{connector_name()}\". It uses a Bearer Token for sign-in — ask me for it.")
+
+
+def connector_name() -> str:
+    return SERVER_CONNECTOR_NAME if on_server() else CONNECTOR_NAME
+
+
+def ai_steps(a: dict) -> list:
+    """An AI's connect steps, in this install's words (a server: its own name, and each person's own token)."""
+    if not on_server():
+        return list(a["steps"])
+    return [s.replace(CONNECTOR_NAME, SERVER_CONNECTOR_NAME).replace("your Bearer Token", "your own AI-Prowler token")
+            for s in a["steps"]]
 
 
 def email_link(url: str, to: str = "") -> str:
     """mailto: link that opens the user's own mail app with the connector URL,
     so they can send it to themselves (or their phone). No token, ever."""
     from urllib.parse import quote
+    if on_server():
+        subject = "Connect your AI to our AI-Prowler Server"
+        body = (f"Our AI-Prowler Server's connector URL:\n\n{url}\n\n"
+                f"In Claude, Grok or Muse, add it as a custom connector and name it \"{SERVER_CONNECTOR_NAME}\".\n"
+                "Sign in with your own AI-Prowler token when asked. It is NOT in this email; if you don't have one yet, "
+                "ask the person who runs our AI-Prowler.\n")
+        return f"mailto:{quote(to)}?subject={quote(subject)}&body={quote(body)}"
     subject = "My AI-Prowler connector link"
     body = (f"My AI-Prowler connector URL:\n\n{url}\n\n"
             f"Add it as a custom connector in Claude, Grok or Muse and name it \"{CONNECTOR_NAME}\".\n"
@@ -1109,6 +1134,9 @@ def open_ai_connector(root, ai_id: str, domain: str | None = None) -> bool:
     from tkinter import messagebox
     a = AI_BY_ID[ai_id]
     url = mcp_url(domain)
+    if not url and on_server():
+        messagebox.showwarning("No server link yet", no_link_words(a["name"]), parent=root)
+        return False
     if not url:
         messagebox.showwarning(
             "Set up phone access first",
@@ -1126,8 +1154,8 @@ def open_ai_connector(root, ai_id: str, domain: str | None = None) -> bool:
     except Exception:
         pass
     what = "A ready-made message (with your URL)" if a.get("message") else "Your connector URL"
-    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(a["steps"], 1))
-    caution = f"\n\n⚠️ {a['caution']}" if a.get("caution") else ""
+    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(ai_steps(a), 1))
+    caution = f"\n\n⚠️ {a['caution']}" if a.get("caution") and not on_server() else ""
     messagebox.showinfo(
         f"Connect {a['name']} to AI-Prowler",
         f"{what} has been copied to the clipboard:\n\n  {to_copy}\n\n"
@@ -1187,6 +1215,19 @@ cpText(t);var o=b.textContent;b.textContent='✅ Copied';setTimeout(function(){{
 </script></body></html>"""
 
 
+# "Connect your AI" (2026-12-23, David): the server program notes the first time a signed-in Claude, Grok or Muse uses
+# AI-Prowler (ai_prowler_mcp._note_ai_connected). An API key isn't enough, and neither is AI-Prowler calling itself.
+AI_SEEN_PATH = Path.home() / ".ai-prowler" / "ai_connected.json"
+
+
+def detect_connect_ai() -> Optional[bool]:
+    """True once an AI has used AI-Prowler; None (can't tell) before that, so an "I've connected it" is kept."""
+    try:
+        return True if json.loads(AI_SEEN_PATH.read_text(encoding="utf-8")).get("first_at") else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def detect_estimator() -> Optional[bool]:
     """2026-11-07 (Jamie): green once the Estimator's company basics and markups are in (estimator/ui/model.py)."""
     try:
@@ -1207,6 +1248,7 @@ class Module:
     requires: tuple = ()
     info_only: bool = False               # M12: nothing to set up
     detect: Optional[Callable[[], Optional[bool]]] = None   # None / returns None = can't tell yet
+    confirmable: bool = False             # the person may also say it's done (the check can only ever say yes)
 
 
 MODULES: list[Module] = [
@@ -1220,8 +1262,8 @@ MODULES: list[Module] = [
            "AI-Prowler is the memory; your AI app is the brain that reads it. "
            "Claude Desktop on this PC is free (a free Claude account, no subscription). "
            "Claude on the web or phone, Grok and Muse need an AI-Prowler subscription "
-           "($10/month) for their connector URL.",
-           tab="⚙️ Settings"),
+           "($10/month) for their connector URL. This turns green by itself the first time your AI uses AI-Prowler.",
+           tab="⚙️ Settings", detect=detect_connect_ai, confirmable=True),
     Module("auto_index", "Keep your index up to date", 1,
            "New and changed files are picked up automatically — right away while AI-Prowler runs "
            "(File Watchdog), and with a nightly catch-up that runs even when it's closed.",
@@ -1298,26 +1340,203 @@ NEEDS_REMOTE_NOTE = ("\U0001F517 Needs Remote Access: the Jobs app, the Service 
 DEFAULT_SERVICES = ["files"]
 
 
-def modules_for(services) -> list[Module]:
+# ══════════════════════════════════════════════════════════════════════════════
+# AI-Prowler SERVER (2026-12-23, David): the same "Set up AI-Prowler" and "Add a service", on the Server tab, with only
+# what a server has. Not offered: Remote Access subscription, the Remote app, Claude Desktop on this PC. Added: the
+# server's link, the team's users, the HR apps. Personal installs keep the lists above.
+# ══════════════════════════════════════════════════════════════════════════════
+SERVER_CONNECTOR_NAME = "AI-Prowler Server"
+
+
+def install_mode() -> str:
+    """'server' only for edition=business AND mode=server - the same test the server program and the window use."""
+    try:
+        cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+        ok = str(cfg.get("edition", "")).strip().lower() == "business" and str(cfg.get("mode", "")).strip().lower() == "server"
+    except (OSError, ValueError, AttributeError):
+        ok = False
+    return "server" if ok else "personal"
+
+
+def on_server() -> bool:
+    return install_mode() == "server"
+
+
+def server_users() -> list:
+    """The active people on this server, without their tokens."""
+    try:
+        users = json.loads((CONFIG_PATH.parent / "users.json").read_text(encoding="utf-8-sig")).get("users") or {}
+        return [u for u in users.values() if isinstance(u, dict) and u.get("status", "active") == "active"]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def detect_users() -> Optional[bool]:
+    return bool(server_users())
+
+
+def detect_server_link() -> Optional[bool]:
+    return bool(tunnel_domain())
+
+
+def hr_switched_on() -> bool:
+    try:
+        import tool_config_store as tcs
+        return bool(tcs.hr_apps_enabled())
+    except Exception:
+        return False
+
+
+def set_hr_switch(on: bool) -> tuple[bool, str]:
+    try:
+        import tool_config_store as tcs
+        tcs.set_hr_apps_enabled(bool(on))
+    except Exception as e:
+        return False, f"Couldn't change the HR switch: {e}"
+    return True, ("The HR apps are ON" if on else "The HR apps are OFF") + " — restart AI-Prowler to apply it."
+
+
+def detect_hr() -> Optional[bool]:
+    return hr_switched_on()
+
+
+def detect_server_jobs() -> Optional[bool]:
+    """A server with its business name and customers in is running the Jobs app, whoever's phone was seen."""
+    return (customer_count() > 0 and _jobs_biz_ok()) or detect_jobs()
+
+
+def services_in_use() -> list:
+    """What this server already does, from its real settings, whether or not anyone ever answered "What should this
+    server do?" (David 2026-12-23: Email was set up long ago and "Add more" still offered it)."""
+    def yes(check) -> bool:
+        try:
+            return bool(check())
+        except Exception:
+            return False
+    checks = {"analyses": lambda: feature_switched_on("analyses") and detect_links(),
+              "email": lambda: feature_switched_on("email") and email_configured(),
+              "business": lambda: jobs_switched_on() and customer_count() > 0,
+              "desk": desk_switched_on, "crm": crm_switched_on,
+              "estimator": lambda: feature_switched_on("estimator") and detect_estimator(),
+              "hr": hr_switched_on}
+    return [sid for sid, check in checks.items() if yes(check)]
+
+
+SERVER_MODULES: list[Module] = [
+    Module("index", "Index your company documents", 3,
+           "Indexing lets your team's AI read and answer questions about company documents. A folder is shared with "
+           "everyone unless the 👥 Admin tab gives it to a group or one person. We'll check OCR (reading text in "
+           "scanned PDFs and photos) and index the AI-Prowler User Guide as the first document.",
+           tab="📚 Index Docs", detect=detect_indexed),
+    Module("server_link", "Server link (the address your team uses)", 1,
+           "Your team's apps and AI reach this server at its own secure web address. The AI-Prowler IT team sets it up "
+           "with your server license; there's nothing to buy or install here.",
+           tab="⚙️ Settings", detect=detect_server_link),
+    Module("users", "Add your team", 5,
+           "Everyone signs in with their own name and token, and their role (owner, manager, staff or field crew) "
+           "decides what they can see and do. Add people and assign their seats on the 👥 Admin tab.",
+           tab="👥 Admin", detect=detect_users),
+    Module("connect_ai", "Connect your team's AI (Claude, Grok, Muse)", 5,
+           "AI-Prowler is the memory; each person's AI app is the brain that reads it. Everyone connects from their own "
+           "computer or phone with this server's connector URL and their own token.",
+           tab="⚙️ Settings", requires=("server_link", "users"), info_only=True),   # 2026-12-23 (David): not graded
+    Module("auto_index", "Keep the index up to date", 1,
+           "New and changed files are picked up automatically — right away while AI-Prowler runs (File Watchdog), and "
+           "with a nightly catch-up.",
+           tab="⏰ Schedule", requires=("index",), detect=detect_auto_index),
+    Module("links", "Scheduled AI analyses (Links & Analysis)", 5,
+           "The server can review things on a schedule — overdue invoices, a weekly summary — and email the result to "
+           "the owner and managers. It runs on the server's Agent API Key (Claude, Grok or Muse, pay-as-you-go) — "
+           "you can skip this step.", tab="🔗 Links & Analysis", requires=("index",), detect=detect_links),
+    Module("learnings", "Teach AI-Prowler (Learnings)", 2,
+           "Learnings are facts and preferences your team's AI should always remember.",
+           tab="🧠 Learnings", detect=detect_learnings),
+    Module("email", "Email", 3,
+           "Lets the server send reports, invoices and alerts from your company's address.", tab="⚙️ Settings",
+           detect=detect_email),
+    Module("jobs", "Jobs app (customers, jobs, invoices)", 10,
+           "Track customers, jobs, quotes and invoices; each crew sees its own jobs in the Jobs app on their phones.",
+           tab="🏢 Small Business", requires=("server_link", "users"), detect=detect_server_jobs),
+    Module("payments", "Payment links", 5,
+           "Customers pay invoices by card from a link in the email or text.",
+           tab="🏢 Small Business", requires=("jobs", "email"), detect=detect_payments),
+    Module("routes", "Crew routes", 5,
+           "Plan each crew's day — free and instant, or with any AI chat that respects fixed appointment times — and "
+           "send the crew a tap-to-navigate link.", tab="🏢 Small Business", requires=("jobs",), detect=detect_routes),
+    Module("desk", "Service Desk (tickets)", 3,
+           "Customers request service from their phone and every request, to-do and problem is tracked from Open to "
+           "Closed — one owner, a history, photos, alerts. Your team works tickets in the Service Desk app.",
+           tab="🏢 Small Business", requires=("server_link", "users"), detect=detect_desk),
+    Module("crm", "CRM (customers, sales, marketing)", 5,
+           "Every customer's history in one place, follow-ups that don't get forgotten, leads and deals, marketing "
+           "messages, and public bids found for you. For owners, managers and staff.",
+           tab="🏢 Small Business", requires=("server_link", "users"), detect=detect_crm),
+    Module("estimator", "Estimator (estimates and bids)", 5,
+           "Your team asks for an estimate and the Estimating Director asks the questions, prices it from your price "
+           "book and writes the bid for you to approve. Start with your company basics: name, sales tax, overhead "
+           "and profit.", tab="🏗 Estimator", detect=detect_estimator),
+    Module("hr", "HR apps (HR Admin and the employee portal)", 5,
+           "Employee records, forms, onboarding tasks and time-off requests. Owners and managers use HR Admin; "
+           "employees use the HR Portal on their phones.",
+           tab="🏢 Small Business", requires=("server_link", "users"), detect=detect_hr),
+]
+SERVER_BY_ID = {m.id: m for m in SERVER_MODULES}
+SERVER_SERVICES: list[tuple[str, str, tuple]] = [
+    ("files",    "🔎 Answer questions from our company documents", ("connect_ai", "index", "auto_index", "learnings")),
+    ("analyses", "🤖 Have AI review things for us on a schedule  (needs an API key)", ("links",)),
+    ("email",    "✉️ Send emails and reports",                     ("email",)),
+    ("business", "🧰 Run our service business (jobs, invoices, crew routes)", ("jobs", "payments", "routes")),
+    ("desk",     "🎫 File and track tickets (customer requests, to-dos)", ("desk",)),
+    ("crm",      "🤝 Keep in touch with customers and find new work (CRM)", ("crm",)),
+    ("estimator", "📐 Estimate and bid jobs (construction trades, service quotes)", ("estimator",)),
+    ("hr",       "🧑‍💼 Employee records, forms and time off (HR apps)", ("hr",)),
+]
+
+
+def modules() -> list[Module]:
+    """This install's steps, in order."""
+    return SERVER_MODULES if on_server() else MODULES
+
+
+def services() -> list:
+    """This install's choices for "Add a service"."""
+    return SERVER_SERVICES if on_server() else SERVICES
+
+
+def module_by_id(mid: str) -> Module:
+    return (SERVER_BY_ID if on_server() else BY_ID).get(mid) or BY_ID.get(mid) or SERVER_BY_ID[mid]
+
+
+def sign_in_words() -> str:
+    return "your AI-Prowler name and token" if on_server() else "your Bearer Token"
+
+
+def no_link_words(app: str) -> str:
+    return (f"This server has no web address yet, and {app} needs one. The AI-Prowler IT team sets it up." if on_server()
+            else f"Set up Remote Access first — {app} reaches your PC through your secure link.")
+
+
+def modules_for(chosen) -> list[Module]:
     """Modules for the chosen services + everything they require, in the
     spec's order (MODULES order)."""
-    wanted: set[str] = set()
-    for sid, _label, mods in SERVICES:
-        if sid in services:
+    mods_, wanted = modules(), set()
+    by = {m.id: m for m in mods_}
+    for sid, _label, mods in services():
+        if sid in chosen:
             wanted.update(mods)
     stack = list(wanted)
     while stack:                                   # pull in requirements
-        for req in BY_ID[stack.pop()].requires:
+        for req in by[stack.pop()].requires:
             if req not in wanted:
                 wanted.add(req)
                 stack.append(req)
-    return [m for m in MODULES if m.id in wanted]
+    return [m for m in mods_ if m.id in wanted]
 
 
-def added_by_requirement(services) -> list[str]:
+def added_by_requirement(chosen) -> list[str]:
     """Module ids that are in the plan only because another needs them."""
-    direct = {mid for sid, _l, mods in SERVICES if sid in services for mid in mods}
-    return [m.id for m in modules_for(services) if m.id not in direct]
+    direct = {mid for sid, _l, mods in services() if sid in chosen for mid in mods}
+    return [m.id for m in modules_for(chosen) if m.id not in direct]
 
 
 # ── progress (~/.ai-prowler/setup_progress.json) ────────────────────────────
@@ -1357,10 +1576,10 @@ LIGHT_WORD = {GREEN: "done", YELLOW: "partly done", RED: "not done", GREY: "skip
 CORE_IDS = frozenset(next(mods for _sid, _label, mods in SERVICES if _sid == "files"))
 
 
-def chosen_module_ids(services) -> set[str]:
+def chosen_module_ids(chosen) -> set[str]:
     """Module ids the user's choices name directly, before requirements are
     pulled in on top (see modules_for)."""
-    return {mid for sid, _label, mods in SERVICES if sid in services for mid in mods}
+    return {mid for sid, _label, mods in services() if sid in chosen for mid in mods}
 
 
 @dataclass
@@ -1384,7 +1603,7 @@ class Progress:
             return cls(path=Path(path))
         services = normalize_choices(d.get("services", []))
         states = {k: v for k, v in (d.get("states") or {}).items()
-                  if k in BY_ID and v in (NOT_STARTED, IN_PROGRESS, DONE, SKIPPED)}
+                  if (k in BY_ID or k in SERVER_BY_ID) and v in (NOT_STARTED, IN_PROGRESS, DONE, SKIPPED)}
         col = d.get("collapsed")
         ob = d.get("onboarding")
         return cls(services=services, states=states, picked=bool(d.get("picked")),
@@ -1466,11 +1685,17 @@ class Progress:
             return DONE
         return NOT_STARTED if found is not None and saved == DONE else saved
 
-    def sync_switches(self) -> None:
-        """The list follows the two switches shared with Settings → MCP Tool Configuration, wherever they were changed."""
-        if not SYNC_SWITCHES or not self.picked:
+    def sync_switches(self, save: bool = True) -> None:
+        """The list follows the two switches shared with Settings → MCP Tool Configuration, wherever they were changed.
+        On a server it also has everything the server already does."""
+        if not SYNC_SWITCHES:
             return
-        now = list(self.services)
+        server = on_server()
+        if not self.picked:
+            if server:                                 # nobody has chosen yet: show what's there, save nothing
+                self.services = normalize_choices(DEFAULT_SERVICES + services_in_use())
+            return
+        now = list(self.services) + (services_in_use() if server else [])
         if desk_switched_on():
             if "desk" not in now:
                 now.append("desk")
@@ -1486,9 +1711,14 @@ class Progress:
         elif "business" not in now:
             now.append("business")
         now = [s for s in now if s not in FEATURE_SERVICES or feature_switched_on(s)]
+        if on_server():
+            now = [s for s in now if s != "hr"] + (["hr"] if hr_switched_on() else [])
         now = normalize_choices(now)
         if now != self.services:
-            self.choose(now)
+            if save:
+                self.choose(now)
+            else:
+                self.services = now
 
     def set_state(self, mid: str, state: str) -> None:
         self.states[mid] = state
@@ -1541,9 +1771,13 @@ STARTUP_RECHECK_MS = 10000
 
 # Where each step is set up on its tab: the start of a heading or button there, the first one showing wins.
 SCROLL_DELAY_MS = 80
+SCROLL_TRIES = 40                # a slow PC can take longer to lay a page out: look again until the section stops moving
 SECTIONS = {
     "index": ("Directory Queue",),
-    "connect_ai": ("📖 Connect Claude.ai", "📡 Remote Access"),
+    "connect_ai": ("📖 Connect Claude.ai", "Server Connection Test", "📡 Remote Access"),
+    "server_link": ("Server Connection Test", "📡 Remote Access"),
+    "users": ("👥 User & Seat Management",),
+    "hr": ("👥 HR Admin",),
     "auto_index": ("🐾  File Watchdog",),
     "links": ("🧠  AI Analysis Tasks",),
     "learnings": ("📚 All Learnings",),
@@ -1603,8 +1837,41 @@ def scroll_to_section(page, module_id: str) -> bool:
     return True
 
 
+def scroll_when_drawn(page, module_id: str, done=None, tries: int = SCROLL_TRIES, last=None, top=None) -> None:
+    """scroll_to_section, looked at again until the section stays where it is (2026-12-24). A page opened for the first time on a
+    busy PC wasn't laid out yet after SCROLL_DELAY_MS, so it was left at the top. Stops as soon as the person scrolls."""
+    finish = done or (lambda: None)
+    try:
+        w = find_section(page, module_id)
+        box = inner = w
+        while box is not None and box.winfo_class() != "Canvas":
+            inner, box = box, box.master
+        if w is not None and box is None:
+            return finish()                                # the page doesn't scroll: it's already showing
+        at = None
+        if w is not None:
+            box.update_idletasks()
+            height = inner.winfo_height()
+            now = box.yview()[0] * height
+            if top is not None and height == last[1] and abs(now - top) > 2:
+                return finish()                            # the person scrolled
+            y = w.winfo_rooty() - inner.winfo_rooty()
+            if box.winfo_height() > 1 and height > 1 and y >= 0:   # else the page has no size yet
+                at = (y, height)
+                if at == last:
+                    return finish()
+                box.yview_moveto(max(0.0, (y - 12) / height))
+                top = box.yview()[0] * height
+        if tries <= 1:
+            return finish()
+        page.after(SCROLL_DELAY_MS, lambda: scroll_when_drawn(page, module_id, done, tries - 1, at, top if at else None))
+    except Exception:                                      # the page was closed meanwhile
+        finish()
+
+
 class SetupCenterPanel:
     """🧭 Set up AI-Prowler — lives on the Home tab (SETUP_CENTER_SPEC §4)."""
+    scrolling = False            # open_tab is still taking the page to its section
 
     def __init__(self, parent, app, progress: Progress | None = None):
         import tkinter as tk
@@ -1714,13 +1981,16 @@ class SetupCenterPanel:
         for m in self.progress.plan():
             self._row(rows, m)
 
-        more = [s for s in SERVICES if s[0] not in self.progress.services]
+        more = [s for s in services() if s[0] not in (self.progress.services or DEFAULT_SERVICES)]
         if more:
             bar = ttk.Frame(self.frame)
             bar.pack(fill="x", pady=(8, 0))
             ttk.Label(bar, text="➕ Add more:", font=("Arial", 9, "bold")).pack(side="left", padx=(0, 6))
-            for sid, label, _mods in more:
-                ttk.Button(bar, text=label, command=lambda s=sid: self._add(s)).pack(side="left", padx=2)
+            box = ttk.Frame(bar)                       # 2026-12-23: two to a row; the last ones ran off the window
+            box.pack(side="left", fill="x")
+            for i, (sid, label, _mods) in enumerate(more):
+                ttk.Button(box, text=label, command=lambda s=sid: self._add(s)
+                           ).grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)
 
     def _row(self, parent, m: Module):
         ttk = self.ttk
@@ -1735,6 +2005,10 @@ class SetupCenterPanel:
             dot.pack(side="left", padx=(2, 8))
             r.light = lt                                   # for tests / screen readers
         ttk.Label(r, text=m.title, font=("Arial", 10)).pack(side="left")
+        if m.info_only and guided(m.id):               # a server's "Connect your team's AI": help, never graded
+            ttk.Button(r, text="Show how", command=lambda: guided(m.id)(self)).pack(side="right")
+            self._leader(r)
+            return
         ttk.Label(r, text=f"≈ {m.minutes} min", foreground="#888").pack(side="left", padx=8)
         if not m.info_only and self.progress.light(m) == YELLOW:
             ttk.Label(r, text="partly done", foreground=LIGHT_COLOR[YELLOW]).pack(side="left")
@@ -1744,7 +2018,7 @@ class SetupCenterPanel:
             return
         if st == DONE:
             ttk.Button(r, text="Open this tab", command=lambda: self.open_tab(m)).pack(side="right")
-            if m.id in GUIDED:
+            if guided(m.id):
                 ttk.Button(r, text="Check again", command=lambda: self.start(m)
                            ).pack(side="right", padx=(0, 4))
         elif st == SKIPPED:
@@ -1835,6 +2109,8 @@ class SetupCenterPanel:
             changed = set_crm_switch(True)[0]
         elif sid in JOBS_SERVICES and not jobs_switched_on():
             changed = set_jobs_switch(True)[0]
+        elif sid == "hr" and not hr_switched_on():
+            changed = set_hr_switch(True)[0]
         self.progress.add_service(sid)
         self.progress.set_collapsed(False)
         self.render()
@@ -1847,7 +2123,7 @@ class SetupCenterPanel:
         if self.progress.state(m) == NOT_STARTED:
             self.progress.set_state(m.id, IN_PROGRESS)
         self.render()
-        flow = GUIDED.get(m.id)
+        flow = guided(m.id)
         if flow is not None:
             flow(self)
             return
@@ -1871,7 +2147,8 @@ class SetupCenterPanel:
             nb.select(target)
             # 2026-11-04 (David): the right place on the page too, not just the tab.
             page = self.frame.nametowidget(target)     # it has to be drawn before it can be measured
-            self.frame.after(SCROLL_DELAY_MS, lambda: scroll_to_section(page, m.id))
+            self.scrolling = True
+            self.frame.after(SCROLL_DELAY_MS, lambda: scroll_when_drawn(page, m.id, lambda: setattr(self, "scrolling", False)))
         elif nb is not None and m.tab:
             messagebox.showinfo(m.title, f"The {m.tab} tab isn't available on this AI-Prowler.", parent=self.frame)
 
@@ -1906,12 +2183,15 @@ class SetupCenterPanel:
     def open_picker(self):
         tk, ttk = self.tk, self.ttk
         win = tk.Toplevel(self.frame)
-        win.title("What do you want AI-Prowler to do?")
+        server = on_server()
+        choices = services()
+        ask = "What should this server do for your team?" if server else "What do you want AI-Prowler to do?"
+        win.title(ask)
         win.transient(self.frame.winfo_toplevel())
         win.resizable(False, False)
         body = ttk.Frame(win, padding=18)
         body.pack(fill="both", expand=True)
-        ttk.Label(body, text="What do you want AI-Prowler to do?", font=("Arial", 12, "bold")).pack(anchor="w")
+        ttk.Label(body, text=ask, font=("Arial", 12, "bold")).pack(anchor="w")
         ttk.Label(body, text="Tick everything you're interested in — you can change this any time.",
                   foreground="#666").pack(anchor="w", pady=(2, 10))
         current = set(self.progress.services or DEFAULT_SERVICES)
@@ -1931,22 +2211,26 @@ class SetupCenterPanel:
         else:
             current.add("business")
         current -= {s for s in FEATURE_SERVICES if not feature_switched_on(s)}
+        hr_was_on = server and hr_switched_on()     # server only (2026-12-23)
+        current = (current | {"hr"}) if hr_was_on else (current - {"hr"})
         vars_ = {}
         boxes = {}
-        for sid, label, _mods in SERVICES:
+        for sid, label, _mods in choices:
             v = tk.BooleanVar(master=win, value=sid in current)
             vars_[sid] = v
-            boxes[sid] = ttk.Checkbutton(body, text=label + (NEEDS_REMOTE_MARK if sid in NEEDS_REMOTE else ""), variable=v)
+            boxes[sid] = ttk.Checkbutton(body, text=label + (NEEDS_REMOTE_MARK if sid in NEEDS_REMOTE and not server else ""), variable=v)
             boxes[sid].pack(anchor="w", pady=2)
-        ttk.Label(body, text=NEEDS_REMOTE_NOTE, foreground="#666", wraplength=460, justify="left").pack(anchor="w", pady=(8, 0))
+        ttk.Label(body, text=("Your team reaches these at this server's own web address. Personal-only features "
+                              "(the Remote app, Claude Desktop on this PC) aren't listed." if server else NEEDS_REMOTE_NOTE),
+                  foreground="#666", wraplength=460, justify="left").pack(anchor="w", pady=(8, 0))
         note = ttk.Label(body, text="", foreground="#666", wraplength=420, justify="left")
         note.pack(anchor="w", pady=(10, 0))
 
-        tie = {"busy": False, "phone": vars_["phone"].get()}
+        tie = {"busy": False, "phone": server or vars_["phone"].get()}
 
         def tie_to_remote(*_):
             """No Remote Access, no apps: unticking it unticks them, and ticking an app ticks it."""
-            if tie["busy"]:
+            if tie["busy"] or server:
                 return
             tie["busy"] = True
             try:
@@ -1965,8 +2249,8 @@ class SetupCenterPanel:
         def refresh_note(*_):
             chosen = [s for s, v in vars_.items() if v.get()]
             extra = added_by_requirement(chosen)
-            lines = (["Also added because they're needed: " + ", ".join(BY_ID[x].title for x in extra)] if extra else [])
-            if not vars_["phone"].get():
+            lines = (["Also added because they're needed: " + ", ".join(module_by_id(x).title for x in extra)] if extra else [])
+            if not server and not vars_["phone"].get():
                 lines.append("Without Remote Access the Jobs app, the Service Desk app and the Remote app can't work, so "
                              "they're off too.")
             note.config(text="\n".join(lines))
@@ -1992,7 +2276,7 @@ class SetupCenterPanel:
             listed = going_off + (apps_off if together else [])
             if listed and not messagebox.askyesno(
                     "Turn these off?",
-                    "Turn these off?\n\n" + "\n".join(next(l for i, l, _m in SERVICES if i == s) for s in listed) +
+                    "Turn these off?\n\n" + "\n".join(next(l for i, l, _m in choices if i == s) for s in listed) +
                     ("\n\nThe HTTP server stops too. Claude Desktop keeps working." if together else "") +
                     "\n\nTheir tools and screens stop after the restart. Nothing you've set up is lost: tick them "
                     "again any time and everything's as you left it.", parent=win):
@@ -2027,6 +2311,18 @@ class SetupCenterPanel:
                 if not ok:
                     messagebox.showerror("CRM", msg, parent=win)
                     chosen = [s for s in chosen if s != "crm"] if want_crm else chosen + ["crm"]
+            want_hr = "hr" in chosen
+            if server and want_hr != hr_was_on:
+                if not want_hr and not messagebox.askyesno(
+                        "Turn the HR apps off?",
+                        "Turn the HR apps off?\n\nHR Admin, the HR Portal and the hr_ tools stop after the restart. Employee "
+                        "records are kept — tick it again any time to turn them back on.", parent=win):
+                    return
+                ok, msg = set_hr_switch(want_hr)
+                tools_changed = tools_changed or ok
+                if not ok:
+                    messagebox.showerror("HR apps", msg, parent=win)
+                    chosen = [s for s in chosen if s != "hr"] if want_hr else chosen + ["hr"]
             if want_jobs != jobs_was_on:
                 ok, msg = set_jobs_switch(want_jobs)
                 tools_changed = tools_changed or ok
@@ -2085,7 +2381,7 @@ class IndexFirstFolderFlow:
         body = ttk.Frame(self.win, padding=18)
         body.pack(fill="both", expand=True)
         ttk.Label(body, text="Index your first folder", font=("Arial", 12, "bold")).pack(anchor="w")
-        ttk.Label(body, text=BY_ID["index"].why, wraplength=460, justify="left",
+        ttk.Label(body, text=module_by_id("index").why, wraplength=460, justify="left",
                   foreground="#555").pack(anchor="w", pady=(4, 12))
         self.rows = {}
         for key, label in (("ocr", "1. Check OCR (reads text in scanned PDFs and photos)"),
@@ -2216,7 +2512,7 @@ class IndexFirstFolderFlow:
             # Don't start the user's own queued folders without asking.
             self._set("guide", "🟡", f"Added {guide.name} to the Index Docs queue (it already had "
                                      "other items) — press ▶ Start there when you're ready.")
-            self.panel.open_tab(BY_ID["index"])
+            self.panel.open_tab(module_by_id("index"))
             return self._offer_more()
         self._set("guide", "🔄", f"Indexing {guide} … (progress on the Index Docs tab)")
         self.panel.open_tab(BY_ID["index"])
@@ -2664,7 +2960,7 @@ class _SimpleFlow:
         self.body = ttk.Frame(self.win, padding=18)
         self.body.pack(fill="both", expand=True)
         ttk.Label(self.body, text=title, font=("Arial", 12, "bold")).pack(anchor="w")
-        ttk.Label(self.body, text=BY_ID[module_id].why, wraplength=500, justify="left",
+        ttk.Label(self.body, text=module_by_id(module_id).why, wraplength=500, justify="left",
                   foreground="#555").pack(anchor="w", pady=(4, 10))
 
     def _footer(self, action_text: str, action):
@@ -2681,7 +2977,7 @@ class _SimpleFlow:
 
     def _go_to_tab(self):
         """To the section on the page; this window closes, or it would sit on top of it. Check again reopens it."""
-        self.panel.open_tab(BY_ID[self.module_id])
+        self.panel.open_tab(module_by_id(self.module_id))
         self.win.destroy()
 
     def _say(self, text: str, ok: bool = True):
@@ -3155,7 +3451,7 @@ class JobsFlow(_SimpleFlow):
             left = ttk.Frame(row)
             left.pack(side="left", fill="x", expand=True)
             ttk.Label(left, text="Scan the code with your phone (or a crew member's), then:\n" +
-                      PHONE_INSTALL_STEPS + "\nSign in with your Bearer Token.", justify="left").pack(anchor="w")
+                      PHONE_INSTALL_STEPS + f"\nSign in with {sign_in_words()}.", justify="left").pack(anchor="w")
             b = ttk.Frame(left)
             b.pack(anchor="w", pady=(6, 0))
             ttk.Button(b, text="📋 Copy link", command=self._copy).pack(side="left")
@@ -3169,8 +3465,7 @@ class JobsFlow(_SimpleFlow):
             self.phone_lbl.pack(anchor="w", pady=(6, 0))
         else:
             self.phone_lbl = None
-            ttk.Label(app, text="Set up Remote Access first — the Jobs app reaches your PC through your "
-                      "secure link.", wraplength=480).pack(anchor="w")
+            ttk.Label(app, text=no_link_words("the Jobs app"), wraplength=480).pack(anchor="w")
         self._footer("", None)
         self._refresh()
         if self.phone_lbl is not None:
@@ -3281,7 +3576,7 @@ class JobsFlow(_SimpleFlow):
         import webbrowser
         from urllib.parse import quote
         body = (f"Open this on your phone to install the AI-Prowler Jobs app:\n\n{self.url}\n\n"
-                "Sign in with the Bearer Token (it is NOT in this email).\n")
+                f"Sign in with {sign_in_words() if on_server() else 'the Bearer Token'} (it is NOT in this email).\n")
         webbrowser.open(f"mailto:?subject={quote('AI-Prowler Jobs app link')}&body={quote(body)}")
         self._say("📧 Your mail app opened with the link.")
 
@@ -3413,7 +3708,8 @@ class RoutesFlow(_SimpleFlow):
         self.mode = tk.StringVar(master=self.body,
                                  value=s["Route Origin Mode"] if s["Route Origin Mode"] in ROUTE_MODES
                                  else "Jobs Only")
-        ttk.Radiobutton(box, text="Jobs Only — the route is my jobs in order; mileage counts from my home "
+        ttk.Radiobutton(box, text="Jobs Only — each crew's jobs in order; mileage counts from each person's home address"
+                        if on_server() else "Jobs Only — the route is my jobs in order; mileage counts from my home "
                         "address", variable=self.mode, value="Jobs Only", command=self._mode_changed
                         ).pack(anchor="w")
         ttk.Radiobutton(box, text="Company Location — start and end every route at a shop / yard address",
@@ -3473,7 +3769,10 @@ class RoutesFlow(_SimpleFlow):
                 pass
         for w in self.home_row.winfo_children():
             w.destroy()
-        if not company:
+        if not company and on_server():
+            self.ttk.Button(self.home_row, text="Open the 👥 Admin tab",
+                            command=lambda: self.panel.open_tab(SERVER_BY_ID["users"])).pack(side="left")
+        elif not company:
             home = home_address()
             self.ttk.Label(self.home_row, text=f"Home address: {home}" if home else
                            "Home address: not set yet").pack(side="left")
@@ -3549,8 +3848,7 @@ class DeskFlow(_SimpleFlow):
         box2 = ttk.LabelFrame(self.body, text=" 2. The Service Desk app on your phone ", padding=8)
         box2.pack(fill="x", pady=(8, 0))
         if not self.app_url:
-            ttk.Label(box2, text="Set up Remote Access first — the Service Desk app reaches your PC through "
-                      "your secure link.", wraplength=500, justify="left").pack(anchor="w")
+            ttk.Label(box2, text=no_link_words("the Service Desk app"), wraplength=500, justify="left").pack(anchor="w")
         else:
             row = ttk.Frame(box2)
             row.pack(fill="x")
@@ -3644,7 +3942,8 @@ class CrmFlow(DeskFlow):
         box2 = ttk.LabelFrame(self.body, text=" 2. The CRM app on your phone ", padding=8)
         box2.pack(fill="x", pady=(8, 0))
         if not self.app_url:
-            ttk.Label(box2, text="The CRM app reaches your PC through Remote Access — set that up to use it on your "
+            ttk.Label(box2, text=no_link_words("the CRM app") if on_server() else
+                      "The CRM app reaches your PC through Remote Access — set that up to use it on your "
                       "phone. Claude, Muse or Grok can use the CRM without it.", wraplength=500,
                       justify="left").pack(anchor="w")
         else:
@@ -3735,6 +4034,161 @@ GUIDED: dict = {"index": IndexFirstFolderFlow,
                 "crm": CrmFlow,
                 "estimator": lambda panel: __import__("estimator.ui.setup_flow",
                                                       fromlist=["make_flow"]).make_flow(panel)}
+
+
+# ── the server's own steps (2026-12-23) ─────────────────────────────────────
+class ServerConnectFlow(_SimpleFlow):
+    """"Connect your team's AI": the connector URL and how each person signs in. No subscription, no Claude Desktop on
+    this PC, and no token on this window: everyone uses their own. Information only: setup doesn't check or count it."""
+
+    def __init__(self, panel: "SetupCenterPanel"):
+        super().__init__(panel, "Connect your team's AI", "connect_ai")
+        ttk = self.ttk
+        self.domain = tunnel_domain()
+        self.url = mcp_url(self.domain)
+        if not self.url:
+            ttk.Label(self.body, text=no_link_words("your team's AI"), wraplength=500, justify="left").pack(anchor="w")
+            self._footer("", None)
+            return
+        box = ttk.LabelFrame(self.body, text=f" This server's connector URL — name it “{SERVER_CONNECTOR_NAME}” ", padding=10)
+        box.pack(fill="x")
+        ent = ttk.Entry(box, width=58)
+        ent.insert(0, self.url)
+        ent.configure(state="readonly")
+        ent.pack(anchor="w", fill="x")
+        b = ttk.Frame(box)
+        b.pack(anchor="w", pady=(6, 0))
+        ttk.Button(b, text="📋 Copy URL", command=self._copy).pack(side="left")
+        ttk.Button(b, text="📧 Email it to my team", command=self._email).pack(side="left", padx=6)
+        ttk.Label(self.body, justify="left", wraplength=520, text=(
+            "Each person does this once, on their own computer or phone:\n"
+            "1. In Claude, Grok or Muse, add a custom connector and paste the URL.\n"
+            f"2. Name it “{SERVER_CONNECTOR_NAME}”.\n"
+            "3. Sign in with their own AI-Prowler token (you give it to them when you add them on the 👥 Admin tab).\n"
+            "Claude Team: the Claude owner adds it once for everyone, then each person signs in.")).pack(anchor="w", pady=(10, 0))
+        row = ttk.Frame(self.body)
+        row.pack(anchor="w", pady=(8, 0))
+        ttk.Label(row, text="Try it with your own AI:").pack(side="left", padx=(0, 6))
+        for a in AI_APPS:
+            ttk.Button(row, text=f"Connect {a['name']}",
+                       command=lambda x=a["id"]: open_ai_connector(self.win, x, self.domain)).pack(side="left", padx=2)
+        self._footer("", None)
+
+    def _copy(self):
+        self.win.clipboard_clear()
+        self.win.clipboard_append(self.url)
+        self._say("✅ URL copied.")
+
+    def _email(self):
+        _open_web(email_link(self.url))
+        self._say("📧 Your mail app opened with the link. It has no tokens in it.")
+
+
+class ServerLinkFlow(_SimpleFlow):
+    """The server's web address: shown and checked, never set up here."""
+
+    def __init__(self, panel: "SetupCenterPanel"):
+        super().__init__(panel, "Server link", "server_link")
+        self.state_lbl = self.ttk.Label(self.body, text="", wraplength=500, justify="left")
+        self.state_lbl.pack(anchor="w")
+        self._footer("🔄 Check again", self.check)
+        self.check()
+
+    def check(self):
+        import threading
+        d = tunnel_domain()
+        if not d:
+            self.state_lbl.config(text="This server has no web address yet. Contact the AI-Prowler IT team.", foreground="#b00020")
+            return
+        self.state_lbl.config(text=f"Checking https://{d} …", foreground="#666")
+        box = {}
+        threading.Thread(target=lambda: box.setdefault("ok", link_reachable(d)), daemon=True).start()
+
+        def collect():
+            try:
+                if not self.win.winfo_exists():
+                    return
+            except self.tk.TclError:
+                return
+            if "ok" not in box:
+                return self.win.after(200, collect)
+            if box["ok"]:
+                self.state_lbl.config(text=f"✅ https://{d} answers from the internet.", foreground="#2e7d32")
+                self._done()
+            else:
+                self.state_lbl.config(text=f"❌ https://{d} isn't answering. Use Server Connection Test on the Settings "
+                                      "tab, or contact the AI-Prowler IT team.", foreground="#b00020")
+        self.win.after(200, collect)
+
+
+class UsersFlow(_SimpleFlow):
+    """Who is on this server; people are added on the Admin tab, which owns users.json."""
+
+    def __init__(self, panel: "SetupCenterPanel"):
+        super().__init__(panel, "Add your team", "users")
+        self.state_lbl = self.ttk.Label(self.body, text="", wraplength=500, justify="left")
+        self.state_lbl.pack(anchor="w")
+        self.ttk.Label(self.body, wraplength=500, justify="left", foreground="#555", text=(
+            "• Owner — everything, including settings and this setup\n• Manager — all work, HR and most tools\n"
+            "• Staff — all jobs, customers, tickets and estimates; no HR\n• Field crew — only their own jobs, time and tickets"
+        )).pack(anchor="w", pady=(8, 0))
+        self._footer("🔄 Check again", self.check)
+        self.check()
+
+    def check(self):
+        roles = {}
+        for u in server_users():
+            r = str(u.get("role") or "field_crew").replace("_", " ")
+            roles[r] = roles.get(r, 0) + 1
+        n = sum(roles.values())
+        self.state_lbl.config(
+            text=(f"✅ {n} active {'person' if n == 1 else 'people'}: " + ", ".join(f"{v} {k}" for k, v in sorted(roles.items())) + ".")
+            if n else "Nobody yet — click Open this tab, then ➕ Add User. Start with yourself as Owner.",
+            foreground="#2e7d32" if n else "#333")
+        if n:
+            self._done()
+
+
+class HrFlow(_SimpleFlow):
+    """The HR apps: on / off, and where their links are."""
+
+    def __init__(self, panel: "SetupCenterPanel"):
+        super().__init__(panel, "HR apps", "hr")
+        ttk = self.ttk
+        self.state_lbl = ttk.Label(self.body, text="", wraplength=500, justify="left")
+        self.state_lbl.pack(anchor="w")
+        self.on_btn = ttk.Button(self.body, text="✅ Turn the HR apps on", command=self._turn_on)
+        self.on_btn.pack(anchor="w", pady=(6, 0))
+        ttk.Label(self.body, wraplength=500, justify="left", foreground="#555", text=(
+            "The links for HR Admin (owners and managers) and the HR Portal (employees) are on the Small Business tab, "
+            "with 📋 Copy, 📧 Email and 📱 QR.")).pack(anchor="w", pady=(8, 0))
+        self._footer("", None)
+        self._tools_changed = False
+        self.win.bind("<Destroy>", self._on_closed)
+        self._show_state()
+
+    _on_closed = DeskFlow._on_closed
+
+    def _show_state(self):
+        on = hr_switched_on()
+        self.state_lbl.config(text="✅ The HR apps are ON for this server." if on else "The HR apps are OFF for this server.",
+                              foreground="#2e7d32" if on else "#333")
+        if on:
+            self.on_btn.pack_forget()
+            self._done()
+
+    def _turn_on(self):
+        ok, msg = set_hr_switch(True)
+        self._tools_changed = self._tools_changed or ok
+        self._say(("✅ " if ok else "❌ ") + msg, ok=ok)
+        self._show_state()
+
+
+SERVER_GUIDED: dict = {"connect_ai": ServerConnectFlow, "server_link": ServerLinkFlow, "users": UsersFlow, "hr": HrFlow}
+
+
+def guided(mid: str):
+    return (SERVER_GUIDED.get(mid) if on_server() else None) or GUIDED.get(mid)
 
 
 def build_setup_center(parent, app) -> Optional[SetupCenterPanel]:

@@ -47,6 +47,7 @@ def test_quantities_for_a_project(call, house, session_for):                    
                                 "fencing", "landscaping",                         # + the Sprint 15 site trades
                                 "asphalt"}                                        # + paving from the site plan (2026-12-04)
     assert b["trades"]["drywall"]["answers"]["ceiling_sqft"] == b["trades"]["flooring"]["answers"]["area_sqft"]
+    assert b["project_trades"] == []                                              # none picked: the page shows them all
     tall = call("GET", f"{API}/estimates/{house}/quantities?height=10&proposed=1").json()
     assert tall["model"]["totals"]["height_ft"] == 10.0 and tall["include_proposed"] is True
     assert tall["trades"]["framing"]["answers"]["wall_height"] == "10"

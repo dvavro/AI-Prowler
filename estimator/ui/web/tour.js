@@ -272,7 +272,7 @@ let tourPop = null;              // the pop-up element
 const TOUR_SCREEN = { quick: "quick", jobs: "jobs", dashboard: "dashboard", projects: "projects", plans: "plans", takeoffs: "takeoffs",
   reviews: "reviews", estimates: "estimates", bids: "bids", price_book: "price_book",
   symbol_library: "symbol_library", agents: "agents", reports: "reports", settings: "settings", help: "help" };
-const TOUR_PAGE = { project: "project", quick: "quick", jobs: "jobs", job: "job", bid: "bid",
+const TOUR_PAGE = { project_plans: "plans", project_symbols: "reviews", project_quotes: "bids", project: "project", quick: "quick", jobs: "jobs", job: "job", bid: "bid",
   plan_set: "plan_set", sheet: "sheet", takeoff: "takeoff", estimate: "estimate",
   symbol_review: "symbol_review", quantities: "quantities", revision: "revision", mobile_reviews: "mobile",
   assemblies: "assemblies" };
