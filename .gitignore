@@ -181,3 +181,13 @@ update_install_shared_dir.bat
 # 2026-12-16 (Vicki): a stray empty jobs.db at the top of the work folder and the test runners' logs
 /jobs.db
 /test_logs/
+
+# Leftovers (2026-12-24): edit backups, Lexi's master videos, and her voice sample.
+# The voice sample stays on David's PC: the repo is public and the installer packs it from there.
+*.bak[0-9]*
+/backup/
+.wrangler/
+.lexiA_checkpoint*/
+/Lexi avatar/
+/lexi/voice/lexi_ref.wav
+*.out.txt
