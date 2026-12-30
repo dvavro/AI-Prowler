@@ -8,9 +8,8 @@ of your subscription status.
 
 If you want remote access to your AI-Prowler knowledge base from
 a phone, tablet, or other computer, you'll need an AI-Prowler
-Remote Access subscription. You will also need a Claude Pro
-subscription (separate, from Anthropic) to use HTTP MCP support
-with Claude.
+Remote Access subscription. A free Claude account is enough: it can
+have one custom connector, which is all a personal AI-Prowler needs.
 
 This popup only appears when you click ▶ Start HTTP Server in
 Settings → 📡 Remote Access — if you only use AI-Prowler with Claude
@@ -38,11 +37,17 @@ SUBSCRIPTION PLANS
     - 1 active connection per user
     - Cancel anytime, no penalty
 
-  AI-Prowler Business  —  $20 / month per user
+  AI-Prowler Business  —  $10 / month per seat
 
-  Includes:
-    - AI-Prowler Personal with Remote Access from any mobile device
-    - Server has Remote Access from any mobile device
+  Each seat includes both:
+    - A personal AI-Prowler for that person's own PC, with Remote
+      Access from any mobile device
+    - The company's shared AI-Prowler Server, with Remote Access from
+      any mobile device
+
+  Also:
+    - The crew can share one company AI key through Lexi, so they
+      don't each need a Claude Pro account
     - 1 registered domain from Cloudflare with up to 50 tunnel
       connections
     - Per-user role and scope control, with email support for
@@ -96,9 +101,9 @@ regardless of your remote access subscription status. Indexing,
 searching, OCR, and local Claude Desktop integration all remain
 free.
 
-Note: Claude (the LLM itself) requires a separate Claude Pro
-subscription (~$20/month from Anthropic) to support remote
-HTTP MCP port operation.
+Note: Claude itself is a separate account from Anthropic. A free
+account can have one custom connector. A paid plan is needed only to
+add more, for example your own AI-Prowler and a company server.
 
 
 QUESTIONS OR ISSUES?

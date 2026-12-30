@@ -160,7 +160,7 @@ A complete contractor workflow that Claude, Muse, or Grok reads and writes in pl
 |---|---|---|
 | Desktop | Free | AI-Prowler with Claude Desktop on your own PC |
 | Personal | $10/month | One user — adds Claude.ai on phone/web and the phone apps |
-| Business | $20/month | Teams — a company server plus a personal setup for each employee (up to 50 seats) |
+| Business | $10/month per seat | Teams — each seat comes with a personal AI-Prowler and the company's AI-Prowler Server (up to 50 seats). Crew can share one AI key through Lexi, with no Claude Pro account each |
 
 A lapsed subscription gets a 30-day grace period before remote access is suspended.
 
@@ -176,7 +176,7 @@ A lapsed subscription gets a 30-day grace period before remote access is suspend
 | CPU | Any modern 64-bit | Quad-core or better |
 | GPU | Not required | NVIDIA (any) for faster indexing |
 | Internet | Install only for Claude Desktop | Always on for remote access and phone apps |
-| Claude account | Required | Claude Pro (or Team) for Claude.ai connectors |
+| Claude account | Free account, for Claude Desktop or one Claude.ai connector | Claude Pro (or Team) for more than one custom connector |
 
 > **RAM note:** Claude, Muse, or Grok does the reasoning, so AI-Prowler only runs a small embedding model (~400 MB) and its database locally. No large local AI model is needed.
 

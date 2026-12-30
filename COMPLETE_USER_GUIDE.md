@@ -1293,7 +1293,11 @@ You: [drag-drop your file into the artifact — it POSTs directly to AI-Prowler]
 | Plan | Price | Users | Use Case |
 |---|---|---|---|
 | Personal | $10/month | 1 | Single user, one Windows PC + Claude.ai mobile |
-| Business | $20/month | Up to 50 seats | Team deployment — server + personal PC per employee |
+| Business | $10/month per seat | Up to 50 seats | Team — each seat comes with a **personal AI-Prowler** and the company's **AI-Prowler Server** |
+
+**What a Business seat includes:** a personal AI-Prowler for that person's own PC, with its own files, activation code and phone access, **and** use of the company's shared AI-Prowler Server, in the role the owner gives them. The whole company shares one server.
+
+**One AI key for the crew:** crew members don't each need a Claude Pro account. They ask Lexi, who answers through one company API key (Claude, Grok or Muse) that the owner saves on the server. The AI company bills the business for what the team uses; the owner can set a monthly budget and a limit per person. See **On an AI-Prowler Server** in the Lexi chapter.
 
 ### Personal Plan — How to Subscribe
 

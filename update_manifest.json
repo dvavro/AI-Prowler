@@ -1,11 +1,11 @@
 {
   "version": "10.0.0",
-  "generated": "2026-12-30T13:22:27",
+  "generated": "2026-12-30T18:19:39",
   "files": [
     {
       "path": "rag_gui.py",
-      "sha256": "882d5652561348bcc99f78ad99cd1dd9d8a4d08acb1c00838feaca032f508a64",
-      "bytes": 1357790
+      "sha256": "aab47b783a74983e376c767514cdd1966b7e24a5595ec12fac52111e867d21ad",
+      "bytes": 1358524
     },
     {
       "path": "rag_preprocessor.py",
@@ -69,13 +69,13 @@
     },
     {
       "path": "subscription_instructions.txt",
-      "sha256": "83117d5892b15d3eb68f3547df995939f76622eebfe523ee01e625a25ea44bbf",
-      "bytes": 3830
+      "sha256": "0b87c04f3bea1e46b1bd1f123b19dfe9ac0e82c7e0d76f4e966138ff12b49459",
+      "bytes": 4090
     },
     {
       "path": "COMPLETE_USER_GUIDE.md",
-      "sha256": "3d84c0b695704ae5121cbabcc285ba9f2d6761ef2095400c2515f9f698e6eed1",
-      "bytes": 564714
+      "sha256": "2fe4adb913f9f3a7aa6d8810e8f67650c07a3633f348b5b2a7aff5e0947ba3e7",
+      "bytes": 565394
     },
     {
       "path": "VERSION",

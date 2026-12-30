@@ -1602,7 +1602,8 @@ class RAGGui:
                       "• Auto-purge deleted files from ChromaDB on every update"),
 
             ("head",  "REMOTE ACCESS"),
-            ("body",  "• One-click subscription — Personal ($10/mo) or Business ($20/mo)\n"
+            ("body",  "• One-click subscription — Personal ($10/mo) or Business ($10/mo per seat)\n"
+                      "• Each Business seat comes with a personal AI-Prowler and the company's AI-Prowler Server\n"
                       "• One-click Configure Mobile Access — tunnel auto-provisioned\n"
                       "• Auto Connect Claude.ai button — opens connector form with URL copied\n"
                       "• Bearer-token authentication\n"
@@ -2331,13 +2332,13 @@ class RAGGui:
 
             ("Step 1 — Open Claude.ai settings", [
                 "1. Click 'Open Claude.ai' below — it takes you to the right page.",
-                "2. Sign in with your Claude Pro account.",
+                "2. Sign in with your Claude account. A free one is fine.",
                 "3. Look for 'Connectors' in the left sidebar of Settings.",
                 "   OR: click your Name Initials at the bottom-left of Claude.ai",
                 "   → Settings → Connectors → Customize → + (Add custom connector)",
                 "",
-                "NOTE: Claude Pro ($20/month) is required for MCP connectors.",
-                "      Free Claude accounts cannot use custom connectors.",
+                "NOTE: A free Claude account can have one custom connector.",
+                "      A paid Claude plan is needed only to add more than one.",
             ]),
 
             ("Step 2 — Add a custom connector", [
@@ -2407,8 +2408,8 @@ class RAGGui:
                 "    or typo in hostname. Check Settings → Remote Access.",
                 "",
                 "Claude, Muse, or Grok doesn't see the connector:",
-                "  → MCP connectors require Claude Pro. Free accounts don't",
-                "    have this feature.",
+                "  → A free Claude account can have only one custom connector.",
+                "    Remove another one, or use a paid Claude plan.",
             ]),
         ]
 
@@ -3367,6 +3368,11 @@ fits your situation:
       Requires an AI-Prowler Personal subscription ($10/month).
       Also unlocks the phone apps: Lexi, Jobs, Estimator, CRM,
       Service Desk and Remote.
+
+  👥  For a team — AI-Prowler Business ($10/month per seat)
+      Each seat comes with a personal AI-Prowler and the
+      company's AI-Prowler Server. The crew can share one AI
+      key through Lexi: no Claude Pro account each.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -12703,7 +12709,9 @@ or from the Help menu."""
                            side='left', padx=(0, 0))
 
             ttk.Label(sub_outer, font=('Arial', 8), foreground='gray',
-                      text="Business does not include server HW or install "
+                      text="$10/month per seat. Each seat comes with a personal AI-Prowler and "
+                           "the company's AI-Prowler Server.\n"
+                           "Business does not include server HW or install "
                            "support — visit www.ai-prowler.com for additional info."
                       ).pack(anchor='w', pady=(2, 0))
 
@@ -13059,7 +13067,9 @@ or from the Help menu."""
                            side='left', padx=(12, 0))
 
             ttk.Label(srv_sub_outer, font=('Arial', 8), foreground='gray',
-                      text="Business does not include server HW or install "
+                      text="$10/month per seat. Each seat comes with a personal AI-Prowler and "
+                           "the company's AI-Prowler Server.\n"
+                           "Business does not include server HW or install "
                            "support — visit www.ai-prowler.com for additional info."
                       ).pack(anchor='w', pady=(2, 0))
 
