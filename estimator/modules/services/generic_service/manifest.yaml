@@ -28,7 +28,7 @@ questions:
 
 lines:
   - {id: labor, description: "Service labor", kind: labor, unit: hr,
-     quantity: "hours * crew_size * urgency", price_key: gs_labor_hr}
+     quantity: "hours * crew_size * urgency", show: "hours * crew_size", show_unit: hour, price_key: gs_labor_hr}
   - {id: materials, description: "Materials (at cost)", kind: material, unit: ea,
      quantity: "materials_dollars", price_key: gs_material_dollar, when: "materials_dollars > 0"}
   - {id: trip, description: "Trip fee", kind: other, unit: ea, quantity: "1", price_key: gs_trip_ea, when: "trip_fee"}

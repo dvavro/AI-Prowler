@@ -630,6 +630,7 @@ def test_mcp_tool_runs_a_review(db, elec, fake):
     _on(db)
     fake.replies["claude_api"] = [_reply(AFCI_ITEM)]
     out = json.loads(t.est_inspection_review(elec["id"]))
+    assert "AI can make mistakes" in out["ai_warning"] and "building department" in out["ai_warning"]
     assert out["reviews"][0]["checklist"][0]["id"] == "afci" and out["reviews"][0]["zip_code"] == "32168"
 
 

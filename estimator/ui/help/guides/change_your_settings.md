@@ -7,10 +7,10 @@ Settings is where the owner changes the company details and the rules every esti
 3. **💲 Tax, markups and labor**: the sales tax rate and what it's charged on; overhead, profit and labor burden (as percents); the minimum charge and rounding; and your labor rates.
 4. **📨 Bid template**: how long a quote is valid, whether each line or one price per trade is shown, the terms, and what's always included or never included.
 5. **✅ Approval rules**: the amount over which a reviewer must sign off, the quick-quote limit that sends with one tap, and the follow-up and reminder days.
-6. **👥 Users and roles**, **💾 Data and backups** (with **Back up now…**) and **📜 Audit log** (every change, newest first).
+6. **👥 Users and roles**, **💾 Data and backups** (the last automatic backup, and **Back up now…**) and **📜 Audit log** (every change, newest first).
 7. Each **Save…** lists every change (old → new) and saves when you click **Yes**.
 
 ## Good to know
 - New settings apply to new and re-priced estimates; bids already made keep their numbers.
 - People and roles come from AI-Prowler's own accounts (Admin, Users and Manage Scopes).
-- Restoring a backup and moving the data folder are done on the PC, in the Estimator tab.
+- Automatic backups (daily unless you change it) are set, and a backup is restored, on the PC: Estimator tab → **💾 Data and backups**.

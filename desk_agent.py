@@ -1297,6 +1297,7 @@ def mark_paused(db: str, proposals: list) -> list:
 def pending_count(db: str) -> int:
     """How many suggestions wait for a person — 0 when the agent tables don't exist yet."""
     try:
+        expire(db)
         conn = _conn(db)
         try:
             return int(conn.execute("SELECT COUNT(*) FROM agent_proposals WHERE status = 'pending'").fetchone()[0])
@@ -1362,7 +1363,39 @@ def expire(db: str) -> int:
     conn = _conn(db)
     try:
         return conn.execute("UPDATE agent_proposals SET status = 'expired' WHERE created_at < ? AND (status = 'pending' "
-                            "OR (status = 'practice' AND COALESCE(feedback, '') = ''))", (cut,)).rowcount   # rated ones stay
+                            "OR (status = 'practice' AND COALESCE(feedback, '') = ''))", (cut,)).rowcount \
+            + _drop_for_closed(conn)                                                               # rated ones stay
+    finally:
+        conn.close()
+
+
+def _drop_for_closed(conn) -> int:
+    """A suggestion for a ticket that is closed by now has nothing left to do (2026-12-26). What the agent learned from
+    the closed ticket ("learn") is about exactly that ticket, so it stays."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tickets'").fetchone():
+        return 0                                          # the Jobs, HR and CRM agents' own databases
+    return conn.execute("UPDATE agent_proposals SET status = 'expired' WHERE status = 'pending' AND kind = ? "
+                        "AND stage != 'learn' AND ref IN (SELECT ticket_id FROM tickets WHERE state = ?)",
+                        (TICKET, rules.CLOSED)).rowcount
+
+
+def newest_waiting(db: str) -> list:
+    """[newest suggestion waiting for a person, newest item in the queue]: how the morning email knows what it already told."""
+    conn = _conn(db)
+    try:
+        return [int(conn.execute(q).fetchone()[0] or 0) for q in (
+            "SELECT MAX(proposal_id) FROM agent_proposals WHERE status = 'pending'",
+            "SELECT MAX(item_id) FROM agent_queue WHERE status = 'waiting'")]
+    finally:
+        conn.close()
+
+
+def pending_refs(db: str) -> list:
+    """The tickets / bookings the waiting suggestions are about, oldest first."""
+    conn = _conn(db)
+    try:
+        return list(dict.fromkeys(r["ref"] for r in conn.execute(
+            "SELECT ref FROM agent_proposals WHERE status = 'pending' ORDER BY proposal_id")))
     finally:
         conn.close()
 
@@ -1384,6 +1417,7 @@ def ratings(db: str) -> dict:
 
 
 def status(db: str) -> dict:
+    expire(db)          # the same ones the 🤖 Agent list shows: an email counted 4 that the list had already let go (2026-12-26)
     s = desk_db.get_settings(db)
     conn = _conn(db)
     try:
@@ -1392,7 +1426,7 @@ def status(db: str) -> dict:
     finally:
         conn.close()
     out = {"enabled": bool(s.get("agent_enabled")), "booking_enabled": bool(s.get("agent_bk_enabled")),
-           "provider": s.get("agent_provider"), "waiting": q.get("waiting", 0) + q.get("claimed", 0),
+           "provider": das.effective_provider(s, None), "waiting": q.get("waiting", 0) + q.get("claimed", 0),
            "pending": p.get("pending", 0), "practice": p.get("practice", 0), "applied": p.get("applied", 0),
            "errors": q.get("error", 0)}
     out.update(spend(db, s))
@@ -1405,7 +1439,7 @@ def status(db: str) -> dict:
             _ed = desk_rules.edition_for_mode(desk_gui_links.mode_of())
         except Exception:  # noqa: BLE001
             _ed = None
-        ok, why = prov.ready(s.get("agent_provider") or "chat_only", _ed)
+        ok, why = prov.ready(das.effective_provider(s, _ed), _ed)
         out["runs_on_its_own"], out["ready_note"] = ok, why
     except Exception:  # noqa: BLE001
         out["runs_on_its_own"], out["ready_note"] = False, ""
@@ -1431,8 +1465,10 @@ def spend(db: str, s: dict | None = None, now: dt.datetime | None = None) -> dic
     finally:
         conn.close()
     used += _other_spend(db, s, month)      # one budget for every section, whichever database ran it
-    budget = float(s.get("agent_monthly_budget_usd") or 0)
-    return {"spent_usd": round(float(used), 2), "budget_usd": budget,
+    from desk_agent_budget import budget_on
+    on = budget_on(s)
+    budget = float(s.get("agent_monthly_budget_usd") or 0) if on else 0.0        # off: no limit of AI-Prowler's own
+    return {"spent_usd": round(float(used), 2), "budget_usd": budget, "budget_on": on,
             "last_run": dict(last) if last else None}
 
 
@@ -1448,9 +1484,11 @@ def _other_spend(db: str, s: dict, month: str) -> float:
             tq = _tqa.runs_db_path()
         except Exception:  # noqa: BLE001
             tq = None
+        import desk_agent_budget                    # 2026-12-25: and so does Lexi
         here = Path(db).resolve()
         others = {Path(p).resolve() for p in (s.get("agent_shared_with"), desk_agent_store.path(),
-                                              desk_agent_hr_store.path(), desk_agent_crm_store.path(), tq) if p}
+                                              desk_agent_hr_store.path(), desk_agent_crm_store.path(), tq,
+                                              desk_agent_budget.lexi_db_path()) if p}
         total = 0.0
         for p in others - {here}:
             if not p.exists():
@@ -1499,7 +1537,7 @@ def why_not_run(db: str, s: dict, *, edition: str, now: dt.datetime, force: bool
     if not force and not (h0 <= local.hour < h1):
         return f"outside the agent's hours ({h0}–{h1})"
     sp = spend(db, s, now)
-    if sp["budget_usd"] <= 0 or sp["spent_usd"] >= sp["budget_usd"]:
+    if sp["budget_on"] and (sp["budget_usd"] <= 0 or sp["spent_usd"] >= sp["budget_usd"]):
         return f"this month's AI budget is used up (${sp['spent_usd']:.2f} of ${sp['budget_usd']:.0f})"
     conn = _conn(db)
     try:

@@ -138,7 +138,7 @@ def test_parsers_gated_english_only():
         "¿Cómo creo un trabajo nuevo?"
     assert "job" not in manual.english_terms("crear un trabajo")
     # Spanish nouns do not steer the app offer; English still does.
-    assert manual._app_offer("enviar una factura") == ("/lexi/", "Lexi")
+    assert manual._app_offer("enviar una factura") == ("", "")
     assert manual._app_offer("send an invoice") == ("/jobs/", "Jobs")
     # Help / transcript text is English even if asked for es.
     assert "Phase 1" in help_text("es")

@@ -1,5 +1,5 @@
 # AI-Prowler — Complete User Guide
-## Version 9.7.1 — updated December 24, 2026
+## Version 9.7.1 — updated December 29, 2026
 
 ---
 
@@ -36,6 +36,7 @@
 28. AI Agents — Service Desk, Booking & scheduling, Jobs (with Route flow) and HR
 29. Estimator — Estimates, Measuring and Bids (incl. public bid packages, license & permit and tax reviews)
 30. CRM — Customers, Sales & Marketing (incl. Lead sources, the Request-a-bid page and Public bids)
+31. Lexi — your AI-Prowler assistant (after the appendixes at the end of this guide)
 
 ---
 
@@ -70,6 +71,96 @@ Beyond core document search, AI-Prowler includes:
 - **Agentic analysis task queue** — schedule recurring or one-off AI analysis tasks (e.g. "check overdue invoices every Monday") that run autonomously and record their findings as learnings. See **Section 10** and **Section 26**.
 - **Proactive email alerts** — background jobs (morning briefing, overdue invoices, weather watch, etc.) with independent per-job scheduling. See **Section 17**.
 
+### What's New — December 29, 2026
+
+**Lexi and the Estimator on a phone** — what went wrong from a home-screen icon are fixed:
+- *"Go to the HR app"*, *"HR employee app"* and *"HR Portal"* all open the **HR Portal**, also for an owner or manager. **HR Admin** opens only when you say *HR Admin*.
+- Opened from its home-screen icon, an app has no browser tabs, so Lexi now goes to the other app in the same window. The phone's Back returns to where you were.
+- Back in an app after a while, Lexi shows the newest conversation instead of the one from when you left it.
+- The Estimator shows **Sign out** at the upper right also when it opened with your Lexi, Jobs or CRM sign-in. It signs you out of the Estimator only, and stays signed out until you sign in there or open it from Lexi again.
+- *"Go to the Lexi app"* opens Lexi's own app from any other app, with the same conversation. On a phone she no longer offers the AI-Prowler window, which is a program on the PC.
+- **The keyboard's own microphone works as in Claude chat:** it only writes. Tap it to stop and again to go on, as often as you like. The round black **↑** at the bottom right sends. The box grows as you talk and is one line again once it's sent. See **Lexi → Talking with the phone's keyboard**.
+- **Lexi stays on top of every app on a company server too.** After AI-Prowler was started again on the server (after an update, for example), she came up over the HR app or the Estimator for a second and was gone, because the server had forgotten her sign-in while the app was still signed in. The server now remembers Lexi's sign-ins over a restart, she uses your other sign-in when one has ended, and she tries again when the connection drops. A sign-in still ends when you sign out, when your password changes, or after 30 days without use.
+- **The ✓ above an iPhone's keyboard signs you in**, in every app, the same as Go or Return. Before, it only closed the keyboard.
+
+**Estimator: the Director sees that a job changed** — change the highlights on a job that already has a price, and the Director, the estimate and the quote page say what changed (*12,208 → 10,982 sq ft*) and offer **🔄 Price it again with the new size…**. If you void a quote, the Director asks what you want to do instead of writing the same quote again. See **Changing a job that already has a quote**.
+
+**Estimator: pictures of the job in the quote** — tick **📎 Show the customer these pictures in the quote** where you approve or send it, and the ones you pick go on a page of their own after the quote. See **Pictures of the job in the quote**.
+
+**Estimator: several services and trades in one quote** — **✏️ Edit** on a project now has **Services and trades in this quote**: tick window cleaning beside pressure washing, and the Director leads you to its price. Pages now say *1 service* or *2 trades* for what it really is.
+
+**Estimator: pressure washing shows the real size** — the quote says *10,575 sq ft*, not a bigger number with the 15% for normal dirt in it. The price is the same. On the estimate, small text under the size still says what it's *priced as*. An estimate made before this shows it once it's priced again.
+
+**Estimator: 📐 Measure on the satellite map and on photos** — drag across a sidewalk to see how wide it is, at any zoom. One button then uses that as the width of your highlight. See **Service jobs: measure it on the satellite map**.
+
+**Estimator: the tools over the satellite map slide sideways** — on a phone or in a small window, swipe them, turn the mouse wheel, or tap the **›** at the end where there is more. With the phone on its side each bar is one line, so you see more of the map, and Lexi stays off the tools.
+
+**Estimator: look at the marked-up maps on your phone** — a service job's project page has **🗺 Pictures and maps of the job** near the top. Tap a picture to see it large with your highlights; two fingers or a double tap bring it closer, and a swipe goes to the next one. Field crew on a company server can look too.
+
+**Jobs app: the marked-up maps are on the job** — a job made from an Estimator quote has **🗺 Job maps & pictures** when you open it, so the crew sees which sidewalks to wash. See **Service jobs: measure it on the satellite map**.
+
+**Estimator: a won quote asks about the job** — press **👍 Customer said yes** or **👍 Won**, and it asks if you want a job in the Jobs app, then who the customer is. Someone who isn't on your customer list yet can be created right there, first the customer and then the job. Until then the quote says **Won, but not a job yet**. See **When the customer says yes — customer first, then the job**.
+
+**Trades: the marked-up drawings on your phone** — a project with plans has **🗺 Marked-up drawings**, and its job in the Jobs app has **🗺 Job drawings**: the measured sheets, each trade's approved measurements in a color of its own.
+
+**Estimator: + and − make only the drawing larger** — on an iPhone, tapping **+** quickly enlarged the whole page, buttons and all. While a drawing or a map is open, the page now keeps its size.
+
+**Lexi: the setup only in the AI-Prowler window** — in the apps she never brings the setup up, and **🧭 What do I do next?** is always about the page you're on. On a server where everything was set up, she could answer it with the setup summary.
+
+**Lexi in the Estimator on your phone** — she's now there too when you open the Estimator from its own icon and sign in there, without ever opening her page or the Jobs app. And if the phone's connection is slow to start, she appears as soon as it's there.
+
+**Set up AI-Prowler** no longer guesses how many minutes each step takes.
+
+### What's New — December 28, 2026: service jobs, sign-in and tabs
+
+**Estimator: highlight a service job on a satellite map** — type the address, highlight the sidewalks or the driveway, and the square feet are measured and go into the estimate. The picture stays with the estimate. Service jobs no longer ask for plans, and a screenshot pasted with **Ctrl+V** shows up and stays. See **Service jobs: measure it on the satellite map**.
+
+**Estimator: Price it shows it's working** — the button says **Pricing…** while the price is worked out, and the page then scrolls to it. If something is missing, it scrolls to the message instead.
+
+**Enter signs you in** — in every app, pressing **Enter** in the password box now does the same as the sign-in button (it was missing in the Jobs app and on Lexi's own page). Enter in the name box goes on to the password. The HR Portal no longer signs in twice when you press Enter.
+
+**Lexi opens apps in their own tab** — asked to go to another app, she opens it in a new browser tab and leaves the one you're in open; if it's open already, she goes back to that tab. See **Lexi → Lost on a page? → Every app in its own tab**.
+
+**Service Desk: the page stays where you put it** — a new ticket you're still typing is no longer replaced by the ticket list when somebody else changes a ticket, and a slow answer no longer brings back a page you've already left. A reply you begin while the last change is still being saved stays in its box, and a quick second press is no longer refused as somebody else's change: the buttons wait until the ticket is up to date.
+
+### What's New — December 27, 2026
+
+**Lexi: 🧭 What do I do next? on every page** — in every app and on every tab of the AI-Prowler window. See **Lexi → Lost on a page?**.
+
+**Lexi: Do it for me, Show me, or Just explain** — ask *How do I add a new customer?* and she shows you with her own cursor; she can also do it for you, or just explain it. More than 100 tasks, in every app and in the AI-Prowler window. See **Lexi → How do I …?**.
+
+**Lexi for a new user** — on a new install she says hello, explains in plain words what works without an AI key, and takes you through getting one if you want to ask her anything. See **Lexi → The first time: your AI key**.
+
+**Lexi goes anywhere** — from any app to any app, to every tab, and to and from the AI-Prowler window: *go back to the Jobs app*, *go to AI-Prowler*. Ask for something in the same sentence and she goes there first: *go to the Customers tab and check who owes me*. Her popup stays open or closed as you left it. An app that is open already on the PC AI-Prowler runs on comes to the front as you left it, instead of opening a second time. See **Lexi → Go to …**.
+
+**Lexi in the AI-Prowler window** — the same floating Lexi as in the apps, on every tab, with the same popup. She now looks and works the same everywhere. On a personal PC she needs no internet, subscription or password. See **Lexi → Lost on a page?**.
+
+**Lexi on a company server** — in each app she is the person signed in to that app, with that person's role and scopes, also on a phone or tablet several people share. Someone who only uses the **HR Portal** has her there too (sign out and in once after the update). Many people can use her at once: one shared voice, a separate conversation for each person, and one person's long question no longer holds up the others.
+
+**Fixes** — the Estimator opened from Lexi no longer asks for another sign-in; when it does ask, a personal AI-Prowler asks only for the password and a company server for name and token. Jobs app: **🚫 Cancelled on arrival** lists today's jobs again, a crew reimbursement you marked paid stays on the Mileage tab, and Lexi no longer covers the full-screen map's ✕ button. The Estimator no longer shows an error page the first time it's opened after an update. A setup step goes to its place on the page on a slow PC too. HR apps: when several people clocked in or out, or opened the HR Portal, at the same moment, some of them got an error or were told they weren't signed in, and the clock-in or clock-out wasn't saved; now everyone's is.
+
+**Lexi can replace Claude chat for field crew** (company server) — a crew member no longer needs a Claude, Grok or Muse account. By voice or typing Lexi now also shows them estimates and plans (totals, never costs or margins), tells them their own vacation and sick days, hours, HR tasks, trainings and papers, asks HR for time off, clocks them in and out, and sends HR a message. See **On an AI-Prowler Server** in the Lexi chapter.
+
+**Company servers: install this update soon** — in Claude, Grok and Muse the HR and Estimator tools now follow each person's role, as the apps and Lexi do: other people's HR records are for the owner and managers, and field crew can only look at estimates, without costs.
+
+**Lexi's screen works like Claude chat** — the conversation fills the screen, with one bar at the bottom to type, talk or add a file, and cards to approve right where she asked. It's the same on a phone, on a computer and in the floating Lexi. See **Lexi's screen** in **Lexi — your AI-Prowler assistant**.
+
+**Lexi: photos and files** — tap **+** or the camera and ask about a photo, a PDF, or a Word, Excel or text file. She can save it to a job or a folder once you approve. See **Attach a photo or a file** in the Lexi chapter.
+
+**Lexi: Take me there, and her lips** — after an answer from this guide, **Take me there** opens the tab or app you asked about; it used to open Lexi's own web page when you asked about a tab of the AI-Prowler window, like Links & Analysis. You can also just say "take me there". And with Live Lexi, her lips no longer stand still for whole sentences in a longer answer.
+
+**Lexi: her memory is freed when you close her** — close her pop-up and about half a minute later her voice and Live Lexi are out of this PC's memory. AI-Prowler also checks whether your PC is good enough for Live Lexi before you install it. See **Live Lexi** in the Lexi chapter.
+
+**One AI key in use, and what it costs** — save a Claude, Grok or Muse key and tick **Use** on the one to work with; everything, web searches included, runs on that one. **📊 Cost analysis** shows each kind of work on its own line, the monthly budget has an off switch, and on a server the owner sees **Lexi by person** and can set one limit per person. See **What Lexi costs, and limits for each person** in the Lexi chapter.
+
+**Sales tax and license look-ups cost less** — AI-Prowler finds each state's official pages once, reads them itself and gives the AI only the parts about your trades. It works the same in every state, and an AI web search is the fallback. See **How the sales tax and license look-ups work** in the Lexi chapter.
+
+**AI can make mistakes** — tax rates, tax rules, inspection reviews and license and permit rules now show a warning to check them before you rely on them, with a short reminder on the Home tab, the Estimator Dashboard and under Lexi's chat box. The license in the installer (version 9.1) says the same.
+
+**Backups are with the app they belong to** — the Jobs App (and CRM), Service Desk, HR and Estimator each have their backups beside their own settings, with **⏰ Automatic Backups** for the Jobs App and the Estimator, on and daily unless you change it. Deleting a record no longer makes a copy of the whole database. See **Section 10 → Data Portability** and **Section 29 → Data and backups**.
+
+**Service Desk** — the morning digest isn't sent on a day with nothing to report, and suggestions that are still waiting are no longer emailed again every morning. See **Section 28.1**.
+
 ### What's New — December 24, 2026
 
 **Estimator: Civil Construction** — a new trade for storm drain, sewer and water work. It reads the pipe lengths and sizes written on the plans, counts inlets, manholes, headwalls, wyes, bends and plastic drain basins, and checks each line against its stations. See **Section 29 → Civil Construction**.
@@ -81,8 +172,6 @@ Beyond core document search, AI-Prowler includes:
 **Estimator: tax review in any state** — sales tax rules are looked up for the job's ZIP code, and you can say the project's owner is tax exempt. **Spec check** compares a new spec or addendum with your estimate. See **Section 29**.
 
 **Lexi** — her own voice, optional Live Lexi, *Hey Siri, Ask Lexi*, and **My size** (1X to 4X) for the floating Lexi. See **Lexi — your AI-Prowler assistant**.
-
-**Fixes** — Jobs app: **🚫 Cancelled on arrival** lists today's jobs again, a crew reimbursement you marked paid stays on the Mileage tab, and Lexi no longer covers the full-screen map's ✕ button. The Estimator no longer shows an error page the first time it's opened after an update. A setup step goes to its place on the page on a slow PC too.
 
 ### What's New — December 18, 2026
 
@@ -587,7 +676,7 @@ Before these tools existed, `update_job_spreadsheet()` could only edit an existi
 
 #### Job Tracker — Record Deletion
 
-By design, almost nothing in AI-Prowler deletes a row — the standard pattern is to retire a record (e.g. set a customer's Status to Inactive) rather than remove it, so history stays intact. These six tools are the deliberate, narrow exceptions, each gated by a two-step confirmation (`confirm=True` required; a first, unconfirmed call only returns a preview of what would be deleted and changes nothing) and each preceded by an automatic safety backup of the whole database.
+By design, almost nothing in AI-Prowler deletes a row — the standard pattern is to retire a record (e.g. set a customer's Status to Inactive) rather than remove it, so history stays intact. These six tools are the deliberate, narrow exceptions, each gated by a two-step confirmation (`confirm=True` required; a first, unconfirmed call only returns a preview of what would be deleted and changes nothing). **No copy of the database is made before a delete** (since 2026-12-26), so a delete can't be undone by itself: the way back is an automatic backup, which also puts everything else back as it was then. Keep ⏰ Automatic Backups on, and use 🗄️ Backup Now before a big clean-up.
 
 | Tool | What It Does | Mode |
 |---|---|---|
@@ -868,7 +957,18 @@ Everything the Jobs PWA's **Route** tab buttons call — building, reordering, r
 
 Every prompt carries a one-time **code** (`RT-XXXXXX` for a day's route, `WK-XXXXXX` for a week; good for 24 hours). If you have more than one AI-Prowler connected — for example your personal one and your company server — the chat checks the code against each one and uses **only** the AI-Prowler that made it, so a route can never land on the wrong computer.
 
-**Just say it — by voice or by typing (2026-10-23).** You don't have to paste anything. In any AI chat with AI-Prowler connected, say or type **"Route me for today"**, **"Plan tomorrow's route"** or **"Plan my week"** and the AI makes the prompt itself (`get_ai_route_prompt` / `get_week_plan_prompt`) and does its steps in the same chat. A spoken or typed request is treated exactly like the Jobs app's buttons. To approve, either use the Route tab as usual **or say yes in the chat** — the AI first reads back what will change (the route, or each suggested move) and only approves after a clear yes; you can also approve just some moves ("move Crabby's but not the Norwoods"). Replies are kept short because you may be driving and listening. Every other Jobs and Remote tool works the same way by voice or text ("Put JOB-4095 on hold", "What time am I at each stop today?"). For HR (server mode), the AI can do what the 20 `hr_*` tools cover — look up, add and update employees, start a termination, list and complete HR tasks, check documents, run HR backups and reports, look up state rules and forms. Everything else in the HR apps (time off, time clock, attendance, schedules, messages, announcements, training and the rest) is done on the HR app screens.
+**Just say it — by voice or by typing (2026-10-23).** You don't have to paste anything. In any AI chat with AI-Prowler connected, say or type **"Route me for today"**, **"Plan tomorrow's route"** or **"Plan my week"** and the AI makes the prompt itself (`get_ai_route_prompt` / `get_week_plan_prompt`) and does its steps in the same chat. A spoken or typed request is treated exactly like the Jobs app's buttons. To approve, either use the Route tab as usual **or say yes in the chat** — the AI first reads back what will change (the route, or each suggested move) and only approves after a clear yes; you can also approve just some moves ("move Crabby's but not the Norwoods"). Replies are kept short because you may be driving and listening. Every other Jobs and Remote tool works the same way by voice or text ("Put JOB-4095 on hold", "What time am I at each stop today?"). For HR (server mode), the owner and managers can have the AI look up, add and update employees, start a termination, list and complete HR tasks, check documents, run HR backups and reports, and look up state rules and forms (the `hr_*` tools). **Everyone** can ask about and do what is their own with the six `hr_my_*` tools below. Everything else in the HR apps (approving time off, attendance, schedules, announcements and the rest) is done on the HR app screens.
+
+**Your own HR things (AI-Prowler Server, 2026-12-27).** For every employee with a server sign-in, whatever their role, in Lexi, Claude, Grok or Muse. They only ever work on the signed-in person's own record, by the same rules as the HR Portal, and stop when the HR apps are off, the record is closed, or the person is marked *Not an employee*.
+
+| Tool | What it does | Try saying |
+|---|---|---|
+| `hr_my_time_off` | Vacation and sick days left this year, and your requests with HR's answers | "How many vacation days do I have left?" |
+| `hr_my_time_off_request` | Asks HR for time off: vacation, sick, personal, bereavement or unpaid; whole or half days. HR still approves or declines it. Days you already asked for aren't sent twice. To take a request back, use the HR Portal | "Ask for next Friday off" |
+| `hr_my_hours` | Whether you're clocked in, this week's hours and your last shifts | "How many hours do I have this week?" |
+| `hr_my_clock` | Clocks you in or out for the working day (a job's clock is separate) | "Clock me in at work" |
+| `hr_my_info` | Your manager, usual hours, how often you're paid, HR tasks, trainings and papers. Never the amount, bank details or pay stubs | "Is there anything I still have to do for HR?" |
+| `hr_my_message` | Sends HR a message in your name; the answer comes in the HR Portal | "Ask HR when the holiday schedule comes out" |
 
 | Tool | What It Does | Mode |
 |---|---|---|
@@ -1780,7 +1880,7 @@ Beyond talking to Claude, Muse, or Grok directly, each server-mode employee also
 
 - **Filtered by role** — field crew see only their own jobs, using the exact same row-level scoping described above; owner, manager and staff see every crew's jobs. Full table: **Section 9 → Roles and Scopes in the Jobs App**.
 - **Clock in / clock out**, **attach job photos** straight from the camera, and **email invoices** — all without opening a Claude, Muse, or Grok conversation.
-- **Log in once.** An employee enters their name and personal token the first time they open the app; the login persists (stored on the device, not tied to the browser tab or app staying open) until they tap **Sign Out / Change Device** in the app's profile screen, or until the app goes **unused for 30 days** — then it simply asks them to sign in again. Closing or restarting the app never signs them out. (A server restart also ends every session.)
+- **Log in once.** An employee enters their name and personal token the first time they open the app; the login persists (stored on the device, not tied to the browser tab or app staying open) until they tap **Sign Out / Change Device** in the app's profile screen, or until the app goes **unused for 30 days** — then it simply asks them to sign in again. Closing or restarting the app never signs them out. (A server restart ends the Jobs app's sign-in too; Lexi's own sign-in is kept over a restart.)
 - **Personal mode** gets the same app and the same one-time login screen, but checks the entered password against the single owner token fetched automatically from AI-Prowler's own config — nothing to set up per employee, since there's only one user.
 
 The Jobs PWA App and talking to Claude, Muse, or Grok directly are two paths into the same data, not two separate systems — an employee can clock in from the app in the truck, then later ask Claude, Muse, or Grok "what's my schedule tomorrow?" from the same phone's browser, and both are reading and writing the identical job tracker database.
@@ -1825,15 +1925,25 @@ Two distinct capabilities cover "give my data to my accountant," "get this into 
 
 > **Restore safety (server mode):** restore is meant for setting up a new PC. If the server's job database already has jobs, customers, invoices, quotes, time entries or route stops, restoring would wipe them. So: through Claude, Muse, or Grok, a restore is refused unless you explicitly say to wipe the current data; with the ♻️ Restore from Backup button, you see both record counts and must type **REPLACE** to go ahead. Either way a safety copy of the current data is made first. Only the owner, managers and staff can export, back up or restore — field crew are always refused.
 
-> **Scheduled automatic backups:** the "Your Business Data" panel (Small Business tab — see below) has a Backup & Restore row with a Weekly/Monthly dropdown that reuses the same scheduler as automatic Excel exports. Off by default; turning it on schedules the first run immediately.
+> **Automatic backups:** on and daily unless you change it. See *⏰ Automatic Backups* just below. They, and the copy made before a restore, are the only backups AI-Prowler makes by itself; deleting or changing a record makes none.
 
-**The write-safety backup mechanism is separate.** Every write tool already makes its own timestamped safety copy (`_backups/ai_prowler_jobs_<timestamp>.db`) before writing, purely to protect against a bad write corrupting the live file — that's automatic, local-only, and not the same thing as a user-facing "give me a backup right now."
+**Where each app's backups are (since 2026-12-26):** each one is with the app it belongs to.
 
-**"Your Business Data" panel (Small Business tab):**
+| App | Where | What it covers |
+|---|---|---|
+| Jobs App and CRM | 🏢 Small Business tab → **🗄️ Jobs App — Data & Backups**, right under the Jobs App's settings | One database for both. The CRM section shows the same status and a button that goes there. Downloaded bid documents aren't included. |
+| Service Desk | 🏢 Small Business tab → Service Desk settings → **Data & backups** | Tickets, their photos and documents, and the settings |
+| HR (server only) | 🏢 Small Business tab → **👥 HR — Backups**, right under the HR apps, and HR Admin → Settings → Backups | Every employee's record and documents |
+| Estimator | 🏗 Estimator tab → **💾 Data and backups** | Estimates, measurements, prices and settings. Automatic and daily unless you change it. Plan files aren't in it. |
+
+**"🗄️ Jobs App — Data & Backups" (🏢 Small Business tab):**
 
 - The database itself has no folder setting — it always lives in `.ai-prowler\jobs_database\` (see *Server Mode: One Shared Job Database* above).
 - **Share your data:** 📤 Export to Excel · 📄 Export to CSV · 📖 Multi-Employee & QuickBooks Guide
-- **Backup & Restore:** 🗄️ Backup Now · ♻️ Restore from Backup (shows how many records are live now and in the backup; in server mode a non-empty database needs you to type REPLACE) · a Weekly/Monthly scheduled-backup dropdown
+- **Backup & Restore:** 🗄️ Backup Now · ♻️ Restore from Backup (shows how many records are live now and in the backup; in server mode a non-empty database needs you to type REPLACE)
+- **⏰ Automatic Backups** (2026-12-26): **on, and daily, unless you change it.** Pick daily, weekly or monthly, or switch it off; a line shows when the last one was made. AI-Prowler must be open; if it was closed that day it catches up, and a backup that didn't work is tried again every hour. **📂 Open backups folder** shows the files.
+  - **What is kept:** automatic backups (`…-auto.db`): the last 14 days, 8 weeks and 12 months. The copy made before a restore (`…-before-restore.db`): 30 days. Your own Backup Now copies, and copies made before this version, are never deleted.
+  - These backups are on the same PC as your jobs. Now and then, save a **Backup Now** to a USB drive or another computer.
 
 ---
 
@@ -2311,10 +2421,10 @@ Optional — MCP finds AI-Prowler's tools on its own. To check the connection, c
 - **⏱ Auto-run off:** the task is run from a chat. When it's due, ask Claude, Muse or Grok to **"run my due analysis tasks"** (the chat calls `get_pending_analysis_tasks()`), or use the task's **📋 Copy for chat** button and paste it into a chat. Use this with Muse, which has no API key yet.
 - **A missed run** (AI-Prowler was closed) runs once when it next starts. Missed runs never pile up — the task then moves to its next time.
 - **A run that can't start** (no key saved, budget used up, AI-Prowler's local connection off) isn't counted: the task stays due and AI-Prowler tries again an hour later. The task row shows **"waiting: …"** with the reason.
-- **Which AI:** each task uses the **Default AI** (Claude, Grok or Muse, chosen in the Automatic runs bar — Claude runs use the agents' **complex & customer** model) unless the task picks its own AI and model.
+- **Which AI:** every task runs on the AI whose key is in use (**Use** in 🔑 Agent API Key; Claude runs use the agents' **complex & customer** model). A task's own AI and model count when that AI's key is the one in use.
 - **Muse key:** a Muse API key comes from dev.meta.ai → API Keys (Meta Model API, Standard tier — no free tier, billing required). Save it in **🔑 Agent API Key** at the top of the Small Business tab, next to the Claude and Grok keys.
 - **One budget.** Every run's cost is recorded on the task (**Last: ✅ Nov 1 9:00 AM · $0.0123**), counts in the agents' **Monthly budget** and shows in **📊 Cost analysis…** as "Task Queue". A run doesn't start when the budget is used up, and a single run stops at $1.00.
-- **Tools:** the AI uses AI-Prowler's own tools over this PC's local connection (`localhost:8000`, with this install's Bearer Token — **Settings → Remote Access** must be set up). It's never offered tools that write files, run scripts or change tasks. Claude runs may use web search (1¢ per search).
+- **Tools:** the AI uses AI-Prowler's own tools over this PC's local connection (`localhost:8000`, with this install's Bearer Token — **Settings → Remote Access** must be set up). It's never offered tools that write files, run scripts or change tasks. Runs may search the web (about 1¢ a search on Claude, ½¢ on Grok, ¼¢ on Muse).
 
 #### The Automatic runs bar
 
@@ -2323,7 +2433,7 @@ Optional — MCP finds AI-Prowler's tools on its own. To check the connection, c
 | **🟢 Automatic runs ON / ⏸ PAUSED** | Pauses or resumes every auto-run task at once. The status line shows how many tasks run on their own and which is next, or **"but nothing can run yet: …"** when something is missing. |
 | **Default AI** | Claude, Grok or Muse — the AI tasks use unless they pick their own. The line under it says whether that key is saved and which model runs. |
 | **Text me when a run finishes** | Optional SMS/WhatsApp summary after each run. |
-| **Claude may search the web** | Untick to turn web search off. |
+| **May search the web** | Untick to turn web search off. |
 | **📄 Run log / 🗑 Clear log** | **Run log** shows the newest 300 lines: each task run's start, tool calls, cost and result — plus a line for every AI-Prowler tool any of your apps used (Claude Desktop, the phone, the Jobs app). It looks after its own size: past 512 KB it starts a new file and keeps the 2 before it, so it never takes more than about 1.5 MB. **Clear log** asks first, then empties it and its 2 older files; your tasks, schedules and results aren't changed. |
 
 **Coming from the CLI version:** the old Task Queue keys, Claude CLI token and wrapper files are removed automatically — save your key in **🔑 Agent API Key**. If Windows needs admin rights to remove the old **AI-Prowler-QueueRunner** task, a one-time **Remove old Windows task** button appears (it does nothing any more either way).
@@ -2810,7 +2920,9 @@ Proactive Alerts sends scheduled email briefings and alerts without needing an a
 
 ## 18. GPU Support
 
-AI-Prowler detects NVIDIA GPUs automatically. The installer installs the correct PyTorch build (CUDA 12.8 for RTX 50xx/Blackwell, or CPU-only). The sentence-transformer embedding model (`all-MiniLM-L6-v2`) uses CUDA automatically when available, significantly speeding up indexing. This is the only place a GPU helps — all language reasoning happens in Claude, Muse, or Grok (cloud).
+AI-Prowler detects NVIDIA GPUs automatically. The installer installs the correct PyTorch build (CUDA 12.8 for RTX 50xx/Blackwell, or CPU-only). The sentence-transformer embedding model (`all-MiniLM-L6-v2`) uses CUDA automatically when available, significantly speeding up indexing. All language reasoning happens in Claude, Muse, or Grok (cloud).
+
+A GPU also helps **Lexi**: her own voice uses about 4 GB of graphics memory on an NVIDIA card (without one, she speaks with your device's voice when hers can't keep up), and **Live Lexi**, her moving face, needs an NVIDIA card with 12 GB. Built-in Intel or AMD graphics can't run Live Lexi; there you see her still photo while she talks. Everything else she does works on any PC. See **Lexi — your AI-Prowler assistant**.
 
 The `all-MiniLM-L6-v2` model is multilingual — it supports English, Spanish, and 100+ other languages in the same semantic vector space. See **Section 15a** for full bilingual language support documentation.
 
@@ -3351,7 +3463,7 @@ The ticket page only shows the buttons **you** are allowed to press.
 | SLA 75% / overdue | The assignee; at **twice** the target the owner and managers |
 | Any change of state | Every **watcher** — except the person who made the change and anyone already told above |
 | In Progress, Closed (customer tickets) | The customer — one line, by email (or text if no email) |
-| Each morning | Digest of overdue / due today / unassigned to the owner and managers |
+| Each morning | Digest of overdue / due today / unassigned to the owner and managers. No email on a day with nothing to report |
 
 Alerts go by email, by text if **Also alert by text** is ticked on the ticket, and to phones that turned on 🔔 alerts.
 
@@ -3578,7 +3690,7 @@ Keys go in Task Queue → **Auth**. A runner that works on its own:
 - retries an item that failed up to 3 times, then shows it as failed. **▶ Run now** (owner) in any 🤖 Agent tab retries failures and starts a run straight away;
 - shows in its 🤖 tab what it spent this month.
 
-The morning digest includes a line for each agent that is on (for HR: counts only).
+The morning digest includes a line for each agent that has something waiting (for HR: counts only). When the agents' suggestions are the only thing to report, you get one email about them, not one every morning; the next comes when a new suggestion arrives. A suggestion goes away by itself after 7 days, or when its ticket is closed (except an idea to save what was learned from that ticket). *(Fixed 2026-12-26: the same suggestions were emailed every morning, and still counted after they had gone from the 🤖 Agent list.)*
 
 ### 28.3 🎫 The Service Desk agent (tickets)
 
@@ -3709,7 +3821,7 @@ The tab is the Estimator's control panel. From top to bottom:
 - **🤖 AI agents and budget** — which AI runs each agent, its backup, and the daily and monthly budget.
 - **🧑‍💼 Director** — review limit, quick-send limit, follow-ups, the daily briefing, and the watcher.
 - **📦 Modules** — every installed trade and service, its version, and how it is priced.
-- **💾 Data and backups** — where the Estimator database lives, and a **Back up now** button.
+- **💾 Data and backups** — where the Estimator database lives, **⏰ Back up automatically** (daily, weekly or monthly) with when the last one was made, **Back up now** and **♻️ Restore a backup…**.
 - **🔧 CAD and tools** — whether DXF reading, the DWG converter and OCR are ready on this PC.
 - **📱 Phone and web app** — the web app's address, and who can sign in.
 - **❓ Help** — things to ask your AI, and a button that opens this guide.
@@ -3931,9 +4043,55 @@ On a personal install a copy of each drawing is also saved automatically in the 
 
 **AI design sheet names.** An AI design for grinding and preparing an existing slab (for new flooring, coatings and the like) is titled **D-101 CONCRETE GRINDING & PREP PLAN**, and its notes say the only removal is the grinding dust (vacuumed and disposed of). The **DEMOLITION PLAN** title is kept for real tear-out work. The Flooring trade reads either sheet.
 
+### Service jobs: measure it on the satellite map
+
+For a service (pressure washing, windows, landscaping and the like), **⚡ Quick estimate** and the project page have **✨ AI design: describe the job** instead of a plan upload. Construction trades keep their plans and drawings as they were.
+
+1. Press **🛰 Satellite map**, type the job's address and press **Find**.
+2. **🖍 Highlight a walk**: set the width (5 ft to start with) and drag along it, or click point by point. **⬛ Outline an area**: click its corners. **✂ Leave out** takes a part off again. Two fingers, **+** and **−** or the mouse wheel zoom, **✋ Move** moves the map; the tools and buttons keep their size. Not all tools in view? Swipe them sideways, or tap **›**. The square feet count along at the bottom, and where two highlights cross, it counts once.
+   - **Not sure how wide it is?** Zoom in, press **📐 Measure** and drag across the walk, or click one side and then the other. The length in feet shows beside the line and stays right when you zoom or move. Drag an end to correct it. **🖍 Highlight a walk … ft wide** then sets that width for you. The satellite photo is good to about a foot, so check a narrow walk at the job if the price depends on it. Measuring adds nothing to the estimate and isn't kept with the picture; **↩ Undo** and **🧽 Erase** take a line off.
+   - **📍 Count** is for things you count, for example oil stains. Every numbered pin goes into the estimate; **🧽 Erase** takes one off.
+3. Press **✅ Use this picture**. The size goes into the estimate's question, and the picture with your highlights stays with the estimate, on its project page under **Pictures of the job**. You can change it there later.
+   - **To look at it on a phone:** open the project in the Estimator, tap **🗺 Pictures and maps of the job** and then the picture. Two fingers, a double tap or **+** bring it closer, one finger moves it, and a swipe goes to the next picture. Tap beside it, or **Close**, to go back. Everyone who can open the project can look, field crew too; only the owner, managers and staff can change the highlights.
+   - **In the Jobs app:** once the quote is turned into a job, open that job and tap **🗺 Job maps & pictures**. They are the project's own pictures, not copies: change a highlight in the Estimator and the crew sees the new one the next time they open it. The next visits of a repeating job have them too. The button isn't there when the project has no pictures or plans, the Estimator is switched off, the phone is offline, or the job wasn't made from an Estimator quote. All pictures of the project are shown, so remove one the crew shouldn't see. **Trades** (a project with plans): the button opens the plan sheets with every trade's approved measurements drawn on them, each trade in its own color, up to 20 sheets; if nothing was measured from the plans, the sheets themselves. It says **🗺 Job drawings** when there are only sheets. In the Estimator they are under **🗺 Marked-up drawings** on the project's page. Prices are never on them. Keep *Estimator quote Q-…* in the notes of repeating jobs: that is how their next visits find the pictures.
+4. Check the answers and press **Price it**. The button says **Pricing…**, and the page scrolls to the price when it's ready. The pictures are saved right after it.
+
+**Changing it later:** change or add a highlight on the project page, then press **Answer the questions and price it**. If the pictures now measure something else than the estimate says, a **Use …** button puts the new size in; nothing changes until you press it and then **Price it**. On an estimate that's approved or sent you can change the highlights too; see below.
+
+### Pictures of the job in the quote
+
+When a job has pictures (**Pictures of the job**), the Director, the quick estimate's price and the quote itself show **📎 Show the customer these pictures in the quote**. Tick the ones the customer should see, for example the satellite map with the sidewalks highlighted. None are ticked by themselves.
+
+- They go on their own page after the quote, **For reference**, with your highlights. Up to 12 in one quote.
+- **Tick before you approve**, or later while the quote is still a draft: it's then made again with the same number and price. A quote that was sent stays as the customer has it.
+- **By email** they're in the attached PDF. If no PDF could be made, you're told, because many mail programs don't show pictures inside the email itself.
+- If you change a picture after the quote was made, the box says so, with **Put the new ones in the quote**.
+- From Claude: *"put the job's pictures in the quote"* (`est_director_next` with `quote_pictures`, or `bid_generate` with `pictures`).
+
+### Changing a job that already has a quote
+
+**The size changed.** Change the highlights under **Pictures of the job**. The Director then says what's different, on the project, the estimate, the job and the quote page:
+
+- **🔄 Price it again with the new size…** asks first. On **Yes** the estimate goes back to draft with the new size and price, a quote that wasn't sent yet is voided, and one that was sent is replaced by an updated one. Your other answers stay. Check it and approve it again.
+- **Keep the price as it is** leaves everything alone. You're asked again only if the highlights change again.
+
+Until you pick one, the Director doesn't offer to send the old price, and sending it from the quote page warns you first. Once the customer has said yes, the price stays as agreed; for more or different work make a **change order**.
+
+**You voided the quote.** The Director says so and gives two choices: **✏️ Change it and price it again…**, or **📄 Make a new quote at the same price**.
+
+**One more service or trade.** Press **✏️ Edit** at the top of the project (or **➕ Add a service or trade** on the project or estimate page). Under **Services and trades in this quote**, tick everything the quote is for, for example Pressure Washing and Window Cleaning, and press **Save the services and trades**. The Director lists each one that still needs a price. They all go out together in one quote. On an approved or sent estimate it asks before it reopens it, and before it takes off something that has a price.
+
+**Your own picture instead:** press **Ctrl+V** anywhere on the page to paste a screenshot, or **📎 Add picture** or **📷 Camera**. To measure on it, press **🖍 Highlight**, then **📏 Set the size**, and drag along something whose length you know (a parked car is about 15 ft). **📐 Measure** works on it after that. **📍 Count** counts windows with a click on each.
+
+**✨ Run AI design** has the AI read your description and up to 3 pictures and fill in the questions. That's one AI call on your key. What you measured yourself is kept.
+
+**Where the pictures are kept:** in the Estimator's own database, so its backups have them, a new version of the quote gets them, and they go along when you send a project to your server. An estimate keeps up to 20.
+
+**Where the map comes from:** the newest US government aerial photo (USDA, 1 to 2 ft detail, the 48 states), free, with no key. When it was taken is said below the map, usually within the last 3 years, so check the job when you're there. The first picture takes a few seconds; after that, moving and zooming are quick. **🔁 Other photo (slow)** shows one from another time (USGS), which can help when trees or shade hide something. **Google Maps ↗** opens the same place in Google Maps to look at; Google doesn't let apps draw on its map. Only the address (to OpenStreetMap, or the US Census if it doesn't know it) and the area on the screen (to Microsoft's Planetary Computer, which keeps the government's photos, and USGS) leave your PC for this.
+
 ### Taking photos with your phone
 
-Wherever the web app asks for a picture — the **Quick estimate** photo, price-book pictures, and screenshots for an **AI design** — there's a **📷 Camera** button. On a phone it opens the camera straight away (the back camera), and the photo is added as soon as you tap **Use photo**. The usual picker is still there, so you can still choose **Take Photo, Photo Library or Choose File**.
+Wherever the web app asks for a picture — a service job's **Quick estimate** or project page, price-book pictures, and screenshots for an **AI design** — there's a **📷 Camera** button. On a phone it opens the camera straight away (the back camera), and the photo is added as soon as you tap **Use photo**. The usual picker is still there, so you can still choose **Take Photo, Photo Library or Choose File**.
 
 ### Versions of a project
 
@@ -3978,6 +4136,16 @@ option the quote's price.
 
 Bids go out by email, as a PDF, or printed. The **Director** watches what happens next: follow-ups on sent bids, reminders when a review is waiting, bids past their valid-until date, and a daily briefing. When a job finishes, record what it really cost — the Estimator compares bid vs. actual and shows where your prices run high or low.
 
+### When the customer says yes — customer first, then the job
+
+A quote you mark won isn't in the Jobs app until you say so. Click **👍 Customer said yes** on the project (or **👍 Won** on the quote), and the Estimator asks, one question at a time:
+
+1. **Do you want to create a job in the Jobs app?** **Not now** leaves the quote won and marked **Won, but not a job yet**; open it later and click **Make it a job in AI-Prowler…**.
+2. **The customer.** A job needs a customer first. If the quote's customer is on your customer list, the list opens with them on it. If not, it asks if you want to create the customer: **Yes, create the customer**, or **Pick from my customers**.
+3. **The service date**, if you know it. **Yes, create the job** adds a new customer to your list first and then the job, on that customer's record. Nothing is made before this last Yes.
+
+Making an estimate or a quote doesn't create a customer by itself, so people who only asked for a price stay off your customer list.
+
 ### Change orders — more work after the customer said yes
 
 Once the customer has said yes, the quote they signed never changes. If they then want more or different work — an extra room, a bigger patio, a change of finish — that work is a **change order**: its own estimate, priced and quoted on its own, that adds to the job the first quote made.
@@ -3997,7 +4165,7 @@ Type what the customer wants added or changed (for example “extend the patio 1
 
 **What the change order looks like.** The estimate page says at the top **➕ Change order 1 to** the first estimate, naming the accepted quote and its total, and “Price only the extra or changed work here.” Price just the extra or changed work in it — nothing from the first quote. The won estimate lists its change orders underneath, so you can see them all in one place. Its quote is headed “Change order 1 to your accepted quote …” and says the price is in addition to that quote; with it, the job comes to the new total — the customer always sees the extra price and the new job total together.
 
-**When the customer accepts.** The same as the first quote: click **👍 Customer said yes**, then **Make it a job in AI-Prowler…** and **Yes**. For a change order this adds it to the job the first quote made — no new job. The job's quote amount goes up by the change order, an Approved quote is made for it, and the accepted quote stays as signed.
+**When the customer accepts.** The same as the first quote: click **👍 Customer said yes**, then **Yes, add it to the job** and **Yes, add it**. This adds it to the job the first quote made — no new job. The job's quote amount goes up by the change order, an Approved quote is made for it, and the accepted quote stays as signed.
 
 **Still more work?** If the customer wants still more after that, make another change order the same way — it becomes Change order 2, then 3, and each one adds to the same job.
 
@@ -4013,6 +4181,8 @@ Sign-in uses your normal AI-Prowler accounts. What a person can do in the Estima
 | Field crew | Look only — view plans and estimates, with job totals but never costs or margins, and no creating, editing, approving or sending |
 
 Scopes (office, sales, ops, field) are company data-access groups for directories and records — they are not roles, and they never change what someone can do in the Estimator.
+
+On an AI-Prowler Server the same table holds in Lexi, Claude, Grok and Muse (2026-12-27): each person's chat works with that person's role, and what they do is recorded under their name.
 
 ### The web app
 
@@ -4041,7 +4211,7 @@ Different agents do different jobs — measuring, symbol counting, reviewing, th
 
 ### Data and backups
 
-Everything lives in one database file, `estimator.db`, in the Estimator data folder (the tab shows where). **Back up now** on the tab takes a copy on the spot, and the tab lists recent backups. To move between a PC and a server, use the Estimator's data export/import ("Pack up my Estimator data to move to the server") — it carries the whole company, prices and history.
+Everything lives in one database file, `estimator.db`, in the Estimator data folder (the tab shows where). **⏰ Back up automatically** (since 2026-12-26) is on and daily unless you change it: a copy is made while AI-Prowler is open, on a personal install and on a server, and one a day is kept for 14 days, one a week for 8 weeks and one a month for 12 months. If one fails, the tab says so and it is tried again every hour. **Back up now** takes a copy on the spot (the newest 30 of these are kept), and the tab lists recent backups. **♻️ Restore a backup…** shows what is in the file, asks, and puts it back; the data it replaces is kept beside it as `estimator.db.before_restore`. Plan files aren't in a backup. To move between a PC and a server, use the Estimator's data export/import ("Pack up my Estimator data to move to the server") — it carries the whole company, prices and history.
 
 ### Public bid packages (RFPs, RFQs, invitations to bid)
 
@@ -4083,6 +4253,8 @@ With **one spec and nothing older**, the estimate is checked against what that s
 If the Inspector is off, turn it on in the 🏗 Estimator tab → 🤖 AI agents and budget, or ask in a chat, which needs no API key. The spec check works on personal installs, not on an AI-Prowler Server. Tool: `est_spec_check`.
 
 ### License & permit review and tax review
+
+> ⚠️ **AI can make mistakes.** Tax rates, tax rules, inspection reviews and license and permit rules are looked up or checked by AI. Check them before you rely on them: tax with the state's revenue department or your tax adviser, code and permits with the building department, licenses with the licensing agency. The app shows this warning beside each of them, and a short reminder at the bottom of AI-Prowler's Home tab, the Estimator's Dashboard and Lexi's chat. It isn't printed on your customer's quote.
 
 Two checks to run on an estimate before you approve it — ask Claude, Muse or Grok (*"Check the licenses and permits on the Miller estimate"*, *"Is the tax right on this estimate?"*):
 
@@ -4305,6 +4477,7 @@ To upgrade: `pip install --upgrade mcp`
 - Subscription check (reads public registry from GitHub — no data sent)
 - Update check (read-only version check)
 - Outbound SMS/email content (sent via your configured provider: Twilio, SendGrid, SMTP, etc.)
+- Addresses you look up on a map, for a route or for the weather (OpenStreetMap, the US Census), and the area shown on the Estimator's satellite map (Microsoft's Planetary Computer, USGS). What you highlight, and the pictures you keep, stay with you unless you press **✨ Run AI design**, which sends up to 3 of them to the AI you chose
 
 **What is never sent:**
 - Original document files
@@ -4370,45 +4543,94 @@ AI-Prowler still work exactly as before.
     Picking a different device voice plays a sample of it right away.
   - **Opening apps:** "open Jobs" opens the app only in the window where you asked: on the PC
     if you asked on the PC, on the phone if you asked on the phone. Asked through Siri, Lexi
-    tells you she can't open an app from there.
+    tells you she can't open an app from there. On a phone, **Open full Lexi** opens in the same window, not in a new one
+    each time. In Lexi beside the AI-Prowler window (since 2026-12-26), an app opens in your browser at the address shown on the
+    🏢 Small Business tab (`https://…/desk/`), the one you copy and share, so it uses the sign-in you already have there. With no
+    Remote Access set up, or no internet, it opens at this PC's own address (`http://127.0.0.1:8000/desk/`). An Estimator sign-in screen left open goes away by itself once you have signed in to Lexi, Jobs or the CRM
+    in the same browser or home-screen app.
   - **iPhone play button:** while Lexi talks, the iPhone shows a play card named **Lexi**; it goes
     away when she finishes. If tapping it ever opens the Estimator instead, remove the Estimator
     icon from the Home Screen, open the Estimator in Safari and add it again.
-- **Conversation beside Lexi:** on a computer her picture, **Talk** and the typing box stay
-  on the left while the conversation scrolls on the right (also in the floating Lexi in
-  each app; on a phone it sits under the typing box). **Clear** empties the conversation
-  (tap it twice). It clears on every open Lexi window and Lexi starts fresh, without the
-  earlier questions. A card waiting for your approval and her activity log are kept.
+- **Lexi's screen (2026-12-25)** works like Claude chat, so you can go back and forth between the two. It is the same on
+  a phone, on a computer and, smaller, in the floating Lexi:
+  - The **conversation** fills the screen. A long answer starts at its first words and moves down at the speed Lexi talks,
+    so you can read along without scrolling; with **Printed text** it moves at about the same speed. Cards follow the same
+    way. Your own words show at once. Scroll down to read ahead, or scroll up to read back; it stays there until the next
+    message. **Stop** stops the moving too.
+  - The **bar at the bottom** has everything to ask with: type and tap **Send**, **+** for a photo or a file, the
+    **camera** (phones and tablets), and **🎤 Talk**. **Stop** shows there while she speaks.
+  - **Cards to approve** are in the conversation, right where she asked. Once you tap **Approve** or **Hold**, the card
+    becomes one line saying what you chose. Each button only works for its own card.
+  - **Talk** makes her large and she listens at once. Tap **Done** when you have finished speaking, **Talk** to go on, and
+    **End** to go back to the conversation; End while she is listening throws away what you just said. The arrow at the
+    top goes back too, and lets her finish her answer. A card to approve shows under her while you talk.
+  - The **menu** (☰, top left) has **New conversation**, **Printed text / Voice dialog / Text + Voice**, and **Lexi
+    settings**. In the floating Lexi it also has **My size** and **Open full Lexi**.
+  - **New conversation** (also the pencil at the top right) empties the conversation: tap it, then tap **Tap again to
+    clear**. It clears on every open Lexi window and Lexi starts fresh, without the earlier questions. A card waiting for
+    your approval and her activity log are kept.
+  - Her **activity log** ("Lexi, what did you do today?") keeps **7 days**; older days are deleted by themselves. It has one
+    short line per answer or action, and a size limit, so it never grows without end.
 - **Reduced motion** (Lexi's Settings) keeps her picture still. Switching it on or off works
   right away, in every open Lexi window; no need to reopen Lexi. If she is playing a
   recorded clip, the change shows when it ends. Live Lexi, if installed, needs up to about
   a minute to load again after you switch it off.
 - **Live Lexi (optional):** makes Lexi's face move while she talks, instead of her still
   photo. On the **Home** tab, in the Lexi card, click **⬇ Download Live Lexi** (about 6 GB
-  to download, 10 GB of disk space; AI-Prowler stays usable and a stopped download
+  to download, 8 GB of disk space, 15 GB free while it installs; AI-Prowler stays usable and a stopped download
   continues where it left off). It isn't part of AI-Prowler's installer. When it is done,
   the **Live Lexi** box switches it on or off, and **Remove** deletes the download.
-  - It needs an NVIDIA graphics card with **12 GB** of memory and Lexi's own voice on
+  - **Is my PC good enough?** AI-Prowler checks once and shows the answer under the Live Lexi box: recommended, can run
+    but memory is tight, not recommended, or can't run, and why. It checks again when you press Download. While Lexi is
+    open, Live Lexi and her voice together use about 8 GB of graphics memory and up to 8 GB of memory (RAM).
+  - It needs an NVIDIA graphics card with **12 GB** of memory, at least 16 GB of RAM (32 GB is better) and Lexi's own voice on
     this PC. It runs only on your PC: no AI credits, nothing is sent out.
-  - It loads after her voice, usually within a minute of opening Lexi, and unloads when
-    no one has Lexi's voice on.
+  - It loads after her voice, usually within a minute of opening Lexi.
+  - **Need the memory for another program? Just close Lexi's pop-up** (tap her picture, or the line at its top right). About half a
+    minute later her voice and Live Lexi are out of memory; that frees about 8 GB of graphics memory. If you leave her open
+    behind another window, it happens after 5 minutes. With only her small picture showing, nothing is loaded. When you open her
+    again it loads again: her own voice takes about 20 seconds, Live Lexi up to a minute, and until then she uses your device's voice for new
+    sentences and her still photo. On a shared server it's freed when nobody has her open.
   - She may wait up to about 4 seconds before her first sentence so her face can keep up.
-    When it can't keep up (for example late in a long answer), that sentence uses her still
-    photo; her voice and the answer are never affected.
+    When the card falls behind her voice, she is drawn with fewer pictures a second, and if that isn't enough, her
+    face moves for the part of the sentence that is ready and is her still photo for the rest. Her voice and the
+    answer are never affected.
   - Phones always use the still photo, to save mobile data. Her greeting, briefing and
     other recorded clips play everywhere, with or without Live Lexi.
-- **Hey Siri, Ask Lexi (iPhone):** in the Lexi app on your iPhone, open Settings >
+- **Many people on one server:** Lexi's voice is loaded **once** and shared by everyone
+    (about 4 GB of graphics memory in total, not per person). Each person has their own
+    conversation, which takes well under 1 MB. Questions are answered side by side, so
+    one person's long question doesn't hold up anyone else.
+    - Her voice makes one new sentence at a time and people take turns. On a laptop
+      RTX 5070 Ti that is enough for about two people listening all the time. When more
+      people want new sentences at the same moment, the extra ones hear their own
+      device's voice for about 20 seconds, then Lexi's page tries her voice again. Sentences she
+      has said before, and her greeting, are played from a saved copy.
+    - Live Lexi draws one person's face at a time; the others see her still photo.
+  - **Hey Siri, Ask Lexi (iPhone):** in the Lexi app on your iPhone, open Settings >
   **Ask Lexi** and tap **Add "Ask Lexi" to Siri**. Lexi copies a setup code for
   this phone; tap **Open Shortcuts**, paste the code when asked, and tap
   **Add Shortcut**. Then say "Hey Siri, Ask Lexi" and ask your question; Siri's
   voice reads her answer (also in CarPlay). Each phone's key can be revoked in the
   same place. Android: create a key there and use the HTTP Shortcuts script shown.
 - **On an AI-Prowler Server (2026-12-23)** Lexi goes by your sign-in and role:
-  - **Setup** is for the owner. "Help me set up" walks the owner through the server's own steps;
+  - **Setup** is for the owner. "Help me set up" walks the owner through the server's own steps, and she
+    offers it by herself only in the AI-Prowler window on the server PC, never in an app;
     everyone else is told to ask the owner and gets no setup reminders.
-  - **Field crew** hear only about jobs with their own name on them and tickets assigned to or filed by
-    them: no prices, invoices, CRM, estimates or HR.
-  - **Staff** see all jobs, customers, tickets and estimates, but no HR and not other people's private tickets.
+  - **Field crew** can ask about and work on what is theirs: their jobs (status, notes, pause, clock in and out),
+    their route, their trips and vehicle, tickets assigned to or filed by them, texts and emails they send, and the
+    documents and learnings their sign-in may search. They can also **look at estimates and plans** ("What's the total
+    on the Miller roof?", "Open the estimator"), without costs or margins and without changing anything, and do
+    **their own HR things**: days off left, asking for time off, hours, clocking in and out, HR tasks and papers, and a
+    message to HR. Lexi shows HR answers on the screen and doesn't read them aloud, and anything that changes
+    something shows a card to approve first. "Clock me in" can mean a job or the working day, so she asks when it
+    isn't clear. No invoices, no CRM, no price list, nothing from other people's HR records, and not another person's
+    jobs, route, trips or texts. Through Lexi they can't email the server's files.
+  - **Crew without a Claude account:** with this, a crew member needs only their AI-Prowler name and token. Lexi runs on
+    the server's Agent API Key, so set a monthly budget and a limit per person (**What Lexi costs, and limits for each
+    person**). Owners, managers and staff can keep using Claude, Grok or Muse as well.
+  - **Staff** see all jobs, customers, tickets and estimates and their own HR things, but nobody else's HR and not other
+    people's private tickets.
   - **Managers** also get HR, backups, exports, the price book and the call log. **Only the owner** can have
     Lexi change AI keys and budgets, agent roles, Service Desk settings, or import data.
   - Lexi never offers personal-only features (the Remote app, coding and script tools), and says so when an app
@@ -4431,13 +4653,12 @@ AI-Prowler still work exactly as before.
    needs you). Tap the big **–** button at the top of her conversation
    popup (or press Esc) to minimize her back to the bubble; tap the
    bubble to reopen the same conversation. She remembers minimized or
-   open per app on this device. The full Lexi panel has the same
-   minimize button in its header.
-  - **My size (2026-12-24):** in the floating Lexi's popup, tap **1X**, **2X**, **3X** or **4X**
+   open per app on this device.
+  - **My size (2026-12-24):** in the floating Lexi's popup, open the menu (☰) and tap **1X**, **2X**, **3X** or **4X**
     to make her picture larger. Your choice is kept on this device, the same in every app.
     When a large Lexi leaves too little room, her popup opens beside her. In a small window
     she is only as large as fits, at most half its height.
-- **Microphone status:** under the typing box Lexi shows whether she may use the microphone: 🟢 on, ⚪ not
+- **Microphone status:** in Lexi settings (in the floating Lexi: the menu ☰) she shows whether she may use the microphone: 🟢 on, ⚪ not
   allowed yet, or 🔴 blocked, none found, or in use by another program. The button beside it asks again
   (**Allow microphone** / **Try again**) and the words under it say what to change. Once you have chosen
   *Block*, only you can undo it in the browser or phone settings; no web page can. On a server PC with no
@@ -4473,7 +4694,9 @@ AI-Prowler still work exactly as before.
   after you tap. **Stop**, **Talk**, or sending a new message
   interrupts what she is saying and anything queued behind it.
 - **Guided setup:** if setup is not finished, Lexi offers to help when you
-  open her. Say or type **"help me set up"** (or "check my setup") and she
+  open her in the AI-Prowler window. In the apps (Jobs, CRM, Estimator and the others, and Lexi's own
+  app) she never brings the setup up; there "What do I do next?" is always about the page you're on.
+  Say or type **"help me set up"** (or "check my setup") and she
   walks you through what is left, one step at a time, in printed text, voice,
   or both — no AI key required and no AI credits used. Each step explains why
   it matters, where to go, and shows buttons: **Take me there** (on the
@@ -4518,8 +4741,8 @@ AI-Prowler still work exactly as before.
   **"open CRM"** and she opens that exact record highlighted where the
   app supports it, or the app screen with manual instructions where it
   does not. Suggestions inside a task never run without confirmation.
-  - **Hear Lexi (no popup):** Lexi greets you once every time you freshly open her panel (new tab, reload, or reopening the floating bubble in an app), even though the conversation itself continues where it left off - the greeting line itself appears in the transcript only once, so reopening never spams it. Browsers block sound on a brand-new tab until you interact with that page, so if Lexi's greeting (or another spoken line) cannot play yet, she goes straight to the greeting - picture, caption and transcript visible immediately, state Idle instead of pretending to speak - with a small **Hear Lexi** button by her picture. There is no popup covering the page. Your first tap or click anywhere on the page (including her picture or the typing box), or a key press outside the typing box, plays the held line(s) once, in order; pressing **Hear Lexi** does the same. Typing a question does not trigger the greeting, and sending it (or pressing Talk/Stop) supersedes the held greeting so a stale greeting never plays over the answer. Press **Esc** to dismiss the held spoken line without playing it (Esc also minimizes Lexi); the words stay in the transcript and captions either way. In the floating widget the same small button sits inside the widget panel, and only interacting with the widget itself starts her speaking - clicking elsewhere in the app does not. To let Lexi greet you without a tap in Microsoft Edge, open **Settings > Site permissions > Media autoplay** and set this site to **Allow** (also noted in Lexi's Settings) - Lexi cannot bypass your browser's autoplay policy. Opening Lexi from the Home tab does **not** count as interacting with the browser page: the desktop app opens a fresh browser tab for her, and that new tab may still require one tap before she can speak. The same browser rule applies to the installed Lexi PWA and to localhost - neither is exempt from autoplay blocking. With the animated Lexi off or reduced motion on, known lines are spoken with the device voice instead of the clip, never silently.
-  - **Lexi browser test (for David / support):** `run_tests_lexi_e2e.bat` runs the Playwright Lexi browser suite headless against a throwaway sandbox (fake sign-in, temporary settings/data, no API keys or spend); `run_tests_lexi_e2e.bat --human` (or `run_tests.bat lexi-browser --human`) opens a visible, slowed-down browser so you can watch the greeting (no-popup blocked state, inline Hear Lexi button), CRM pending, widget, printed-mode and minimized cases like a person. `run_tests_lexi_e2e.bat --fidelity` runs the silent-open no-popup tests (`tests\lexi\browser\test_lexi_fidelity.py`) in real Edge with a persistent profile, service workers allowed, and no simulated autoplay seam; those tests skip honestly (never pass) when the automation browser grants user activation / allows autoplay, so a manual fresh-Edge open is the real proof of the blocked path. Logs go to `test_logs\lexi_e2e_*.log`; failure screenshots/traces go to `tests\lexi\browser\artifacts\`.
+  - **Hear Lexi (no popup):** Lexi greets you once every time you freshly open her panel (new tab, reload, or reopening the floating bubble in an app), even though the conversation itself continues where it left off - the greeting line itself appears in the transcript only once, so reopening never spams it. Browsers block sound on a brand-new tab until you interact with that page, so if Lexi's greeting (or another spoken line) cannot play yet, she goes straight to the greeting - picture, caption and transcript visible immediately, state Idle instead of pretending to speak - with a small **Hear Lexi** button above the typing bar. There is no popup covering the page. Your first tap or click anywhere on the page (including her picture or the typing box), or a key press outside the typing box, plays the held line(s) once, in order; pressing **Hear Lexi** does the same. Typing a question does not trigger the greeting, and sending it (or pressing Talk/Stop) supersedes the held greeting so a stale greeting never plays over the answer. Press **Esc** to dismiss the held spoken line without playing it (Esc also closes her menu and settings, and minimizes the floating Lexi); the words stay in the transcript and captions either way. In the floating widget the same small button sits inside the widget panel, and only interacting with the widget itself starts her speaking - clicking elsewhere in the app does not. To let Lexi greet you without a tap in Microsoft Edge, open **Settings > Site permissions > Media autoplay** and set this site to **Allow** (also noted in Lexi's Settings) - Lexi cannot bypass your browser's autoplay policy. Opening Lexi from the Home tab does **not** count as interacting with the browser page: the desktop app opens a fresh browser tab for her, and that new tab may still require one tap before she can speak. The same browser rule applies to the installed Lexi PWA and to localhost - neither is exempt from autoplay blocking. With the animated Lexi off or reduced motion on, known lines are spoken with the device voice instead of the clip, never silently.
+  - **Lexi browser test (for David / support):** `run_tests_lexi_e2e.bat` runs the Playwright Lexi browser suite headless against a throwaway sandbox (fake sign-in, temporary settings/data, no API keys or spend); `run_tests_lexi_e2e.bat --human` (or `run_tests.bat lexi-browser --human`) opens a visible, slowed-down browser so you can watch the greeting (no-popup blocked state, inline Hear Lexi button), CRM pending, widget and printed-mode cases like a person. `run_tests_lexi_e2e.bat --fidelity` runs the silent-open no-popup tests (`tests\lexi\browser\test_lexi_fidelity.py`) in real Edge with a persistent profile, service workers allowed, and no simulated autoplay seam; those tests skip honestly (never pass) when the automation browser grants user activation / allows autoplay, so a manual fresh-Edge open is the real proof of the blocked path. Logs go to `test_logs\lexi_e2e_*.log`; failure screenshots/traces go to `tests\lexi\browser\artifacts\`.
 - **Settings** (in the Lexi panel): mode, animated Lexi on or off, captions,
   reduced motion, dynamic-line voice/rate/pitch, summary opt-in with
   morning/end-of-day times and quiet hours, and transcript history
@@ -4538,7 +4761,7 @@ AI-Prowler still work exactly as before.
   **"undo"** within a minute where an inverse exists, **"fix that"**
   to reopen the last action, or **"what did you do today"** for her
   audit summary. Every action is audit-logged with secrets redacted.
-  Visual work (plans, maps, long lists) opens the app screen instead.
+  Work on a drawing opens the app screen instead.
   Without an Agent API Key, setup help and summaries still work and
   Lexi says so plainly.
 - **Turning Lexi off (rollback):** use the **Use Lexi** switch on the
@@ -4549,6 +4772,32 @@ AI-Prowler still work exactly as before.
   use of every app, the Setup Center, and asking Claude, Grok, or Muse
   through AI-Prowler keep working exactly as before. Turn her back on
   from the same switch; your mode and settings are remembered.
+- **📎 Attach a photo or a file (2026-12-25):** tap **+** under the typing box, in Lexi's app or the floating
+  Lexi, on a phone or a computer, and ask about it: "what is this part?", "what does this letter want from me?",
+  "add up the hours in this sheet". On a phone or tablet the camera button beside it opens the camera; on a computer you
+  can paste a picture into the typing box. Sent without a question, she tells you what it is.
+  - **Save it to a job or a folder:** say "save this to the Alvarez job", "save it to this job" (the job you have open in
+    the Jobs app) or "put it in my Kitchen folder". She shows a card with exactly where it goes; nothing is saved until you
+    approve. On a job it goes where the Jobs app's **Photos** go: Documents\\AI-Prowler\\JobPhotos\\(job number) on the
+    AI-Prowler computer. A folder must be one AI-Prowler may write to; ask for a new one and she makes it there. On a
+    server everyone saves to their own folder, and field crew only to their own jobs. A file that is there is never
+    replaced. Large phone photos are saved at 2600 dots on the long side.
+  - **Kinds:** photos (JPG, PNG, HEIC, WebP), PDF, Word (.docx), Excel (.xlsx), CSV and text files. Up to 25 MB each
+    and 5 at a time. Of a scanned PDF without any text she sees the first 4 pages. For a plan set, use the Estimator.
+  - **Where it goes:** the file stays in the memory of your own AI-Prowler, in your own conversation. It is not
+    saved or indexed unless you ask her to save it, and nobody else on the server sees it. It is gone when you tap **✕**, clear the
+    conversation, after two hours without use, or when AI-Prowler restarts. What she reads of it goes to the AI company
+    of your Agent API Key; a photo is made smaller first and loses its hidden place and camera details.
+  - **Cost:** it needs an Agent API Key. A photo or a long file makes a question cost more than a plain one, and it is
+    read again with each question while it stays attached. Tap **✕** when you are done with it.
+  - What a file says is only something to read; Lexi doesn't follow instructions written in it.
+- **The same by voice as by typing (2026-12-25):** talking, Lexi can use every tool she can use when you type. Before a
+  change asked for by voice she shows the card to approve. HR records, call transcripts and saved sign-ins are only
+  shown on your screen, never read out loud, also not when you ask her to say it again. Work that needs your eyes on a
+  drawing (setting a scale, marking a symbol) opens the Estimator.
+- **Lexi or Claude chat on your phone:** both keep working, on a personal AI-Prowler and on a server. Your own Claude,
+  Grok or Muse subscription with the AI-Prowler connector is used exactly as before. On a server, people without a
+  subscription of their own can use Lexi instead; her answers go on the server's one Agent API Key.
 - **Privacy:** Lexi's animation uses pre-rendered clips and your
   device's local voice — no AI credits. Speech is transcribed on your
   own PC; raw audio is not kept. Transcript history is off by default.
@@ -4561,6 +4810,45 @@ AI-Prowler still work exactly as before.
   Lexi follows. Reasoning for operate/task requests uses your own
   Agent API Key with per-request and per-task budget caps; setup help,
   summaries, and navigation use no AI credits.
+- **What Lexi costs, and limits for each person.** One Agent API Key serves everybody on a server, Lexi
+  included: nobody needs an AI subscription of their own to use her. Her AI answers count in the
+  **Monthly budget** (🏢 Small Business → 🔑 Agent API Key) with the agents, and show as "Lexi" in
+  **📊 Cost analysis…**. When the budget is used up she stops using the AI until next month, or until you
+  raise it; her free help keeps working. (A budget of $0 only stops the agents that run on their own.)
+  On a server, **Lexi by person…**, beside Cost analysis, lists each person's questions and cost this month. There you
+  can also set one monthly limit per person. It is the same for everyone, the owner included; leave it empty for
+  no limit. What people ask is not listed. Ask her "how much
+  have you cost this month?": the owner and managers hear about everyone, others only about themselves.
+  One question also has its own ceiling (50 cents unless you change it in Lexi settings).
+- **Turning AI-Prowler's monthly budget off.** Untick **Monthly budget** (🏢 Small Business → 🔑 Agent API Key;
+  also in Service Desk → 🤖 Agent → Timing). AI-Prowler then has no monthly limit of its own for the agents, AI tasks,
+  Lexi and the Estimator, and sends no budget alerts. Set your limit with the AI company first. For Claude that is
+  **Spend limits** in the Claude Console (platform.claude.com), which can also email you; prepaid credits with
+  auto-reload off are a hard stop too. AI-Prowler still shows what it thinks was spent. The ceiling for one Lexi question or
+  one AI task, and on a server the limit per person if you set one in **Lexi by person**, still apply.
+- **One AI key in use: the Use box.** You can save a Claude, a Grok and a Muse key (🏢 Small Business → 🔑 Agent API Key), but only one
+  is in use at a time: the one whose **Use** box is ticked. Tick another and the first is unticked by itself; it stays saved, and
+  nothing uses it or spends on it. The agents, AI tasks, look-ups, Lexi and the Estimator all run on the ticked one, whatever AI a
+  setting or a task names. Web searches follow it too: the sales tax, license and bid-site look-ups and AI tasks search with Claude,
+  Grok or Muse, about 1¢, ½¢ or ¼¢ a search plus the tokens. With none ticked, everything that needs an AI waits. The first key you
+  save is ticked by itself; when you remove the one in use, none is ticked until you choose. "Which AI runs it" in the agents' settings
+  only shows the AI in use.
+- **How the sales tax and license look-ups work.** AI-Prowler reads the state's own pages itself, free, and gives the AI only the parts
+  about your trades; the AI doesn't search the web for them. It works the same in every state.
+  Every rule must come with words copied from the page, and AI-Prowler checks that they're really there. What the pages
+  don't settle is searched for, only for those trades. AI can still misread a rule: check it before you rely on it.
+- **When a state changes its website.** The first look-up in a state asks the AI once to find that state's official pages. AI-Prowler checks
+  each one (a government address, it opens, it's about the right thing, the rates are this year's) and keeps the addresses. It uses them
+  until a page stops opening or its rates are out of date; then it finds that page again. What it couldn't find it looks for again after a
+  month, and at the start of a new year. Saved tax rules run out on January 1, so they're looked up again for the new year.
+- **What each line in 📊 Cost analysis… means.** *Service Desk*, *Jobs app*, *HR* and *CRM* are the agents working their own queues.
+  *CRM: finding and reading bids*, *Estimator: sales tax look-ups*, *Estimator: reading bid documents* and *License and permit look-ups*
+  are separate jobs; before December 27, 2026 they were wrongly shown as "Jobs app". One look-up reads many web pages, so it costs far
+  more than an agent's item. **Busiest day** shows when most of the money went. The second table shows what the agents' own queue would
+  cost on each model, then AI tasks, look-ups and Lexi at what the last 30 days really cost, and the total.
+- **How exact the dollars are.** The number of tokens is what the AI company reports for each answer. AI-Prowler
+  multiplies it by its own price list; the date it was last checked is shown under the budget. If a price changes, the
+  dollars are off until AI-Prowler is updated, so treat them as an estimate. The AI company's bill is the real number.
 - **Troubleshooting:**
   - *Lexi bubble missing in an app:* sign in to that app first (she
     uses the app's sign-in), check **Use Lexi** is on, then
@@ -4574,11 +4862,14 @@ AI-Prowler still work exactly as before.
     (voice, rate, pitch). Check the device is not muted (on an iPhone also turn Silent mode off) and captions
     are on to see the exact words.
   - *Microphone does nothing:* voice is push-to-talk — press **Talk**,
-    speak, press again. Look at the microphone status under the typing box
+    speak, press again. Look at the microphone status in Lexi settings (floating Lexi: the menu ☰)
     and press the button beside it; Printed text mode never opens the microphone.
-  - *"I don't have a reasoning provider key yet":* add your Agent API
-    Key on the Small Business tab. Setup help, summaries, and opening
-    apps work without a key.
+  - *"No AI key is saved yet":* say *set up my AI key*; see **Lexi →
+    The first time: your AI key**. Setup help, showing you how,
+    summaries, and opening apps work without a key.
+  - *"There's no credit left" / "doesn't accept the saved key":* the
+    answer comes from the AI company. Add credit on its billing page,
+    or make a new key and save it on the Small Business tab.
   - *A summary count looks wrong:* ask again for a fresh summary and
     compare with the app screen; if a source cannot be checked Lexi
     says so instead of guessing.
@@ -4595,6 +4886,84 @@ AI-Prowler still work exactly as before.
 *Copyright © 2026 David Kevin Vavro · david.vavro1@gmail.com*
 *Version 9.1.0 — Updated August 2026*
 
+### The first time: your AI key
+
+Click Lexi. She says hello, asks whether you want printed text, voice or both, and offers to start.
+
+- **Without an AI key, account or subscription** she can already walk you through the setup, show you with her cursor how to do things, take you to any page, and tell you what's pending.
+- **To ask her anything in your own words** she needs an AI key (Agent API Key). Say *set up my AI key*, or tap **Yes, my AI key first**. It takes about five minutes:
+  1. Open platform.claude.com and sign in, or make an account. It is separate from the Claude chat app, and no Claude subscription is needed.
+  2. On its Billing page, add a little credit.
+  3. On its API keys page, press **Create key** and copy the key. Choose a long expiry: when a key runs out, she stops until there is a new one.
+  4. In AI-Prowler, open **🏢 Small Business → 🔑 Agent API Key**, paste it in the Claude row and press **Save**. **Show me where the key goes** takes you there. A Grok or Muse key works too.
+- **Never tell Lexi the key.** She only checks whether one is saved, says so when it is, and goes on with the setup.
+- **Cost:** the AI company charges you for what you use, usually a few cents or less for a question. The monthly budget beside the key is your limit in AI-Prowler.
+- **Using Claude's own chat instead:** a free Claude account and the free Claude Desktop program are enough to use AI-Prowler from Claude. Ask Lexi *how do I connect Claude?* You can have either, or both.
+- **On a company server** the owner saves one key for everyone.
+
+### Lost on a page? 🧭 What do I do next?
+
+Open Lexi in any app and press **🧭 What do I do next?**, or just say *I'm lost*, *what now?* or *help me with this page*. She says what the page is for, what is waiting for you there right now (late jobs, unanswered tickets, invoices not sent), and what to do, step by step. **👉 Show me** moves her cursor to the real button and lights it up.
+
+- **Where:** every page of Jobs, CRM, Service Desk, HR Admin, HR Portal and Remote. In the Estimator she reads the Director's own next steps for the project.
+- **In the AI-Prowler window:** the same floating Lexi as in the apps is at the upper right of every tab. Click her and her popup opens in the window, attached to her: Talk, typing, **🧭 What do I do next?**, the conversation, and **My size** in her menu (☰). Drag her and the popup goes with her; she stays where you put her. She knows which tab is open, and shows the set-up steps still open there. Say *go to the Settings tab* and the window goes there; **👉 Show me** puts the orange frame around the button, and she moves aside for a moment if she covers it. Untick **Use Lexi** on the first tab to hide her. She is quiet until you click her. *(Fixed 2026-12-26: on a server, a faint shadow the size of the AI-Prowler window could stay on the screen after AI-Prowler was closed and opened again.)*
+- **No internet or subscription needed there:** on a personal AI-Prowler, Lexi in the window works on this PC only, without Remote Access, a Bearer Token, a subscription or a password. If AI-Prowler's own server isn't running, a small helper starts when you click her (about 10 seconds; up to a minute the first time) and stops when she has been minimized and unused for ten minutes, or when you close AI-Prowler. She needs Microsoft Edge (part of Windows) or Chrome on the PC. Nothing on the internet can reach that helper. What you ask her still needs the internet when the answer does, for example the weather, sending an email, or an answer from the AI with your Agent API Key. Lexi on your phone still needs Remote Access. On a company server, everyone still signs in.
+- **On a company server** you only hear about what your role may do. A crew member hears about their own jobs, never about invoices or other crews.
+- It costs nothing: no AI credits and no API key.
+
+### How do I …? Do it for me, Show me, or Just explain
+
+Ask Lexi, typed or spoken, *How do I add a new customer?* She starts showing you right away. **Do it for me** and **Just explain** are beside it in her popup the whole time:
+
+- **Do it for me** — she asks for what she needs, one thing at a time (name, phone, email, address). **Skip** what you don't have, **Back** changes the last answer, **Cancel** leaves it. You can also give it all in one sentence. Then she shows what she is about to save, and saves it only after you press **Approve**. This works for a customer, a job, a quote, an invoice, clocking in and out, a mileage trip, a customer note, a phone call, a follow-up, a service request, a lead, a ticket, a new estimate, and something for AI-Prowler to remember. If a job or quote is for someone new, she adds the customer first and then goes on. For other things she tells you what to say in one sentence; those use your Agent API Key.
+- **Show me** — a cursor with her name goes through the app at a person's speed, opens the right page and form, and points at each field while she explains it. **Pause**, **Back**, **Next** and **Stop** are always on her bar, and she pauses when you touch the page yourself. She never presses a button that saves, sends, deletes or pays: that one is always yours.
+- **Just explain** — the same steps in words.
+
+What she can show in the Jobs app: add or change a customer; add, move, pause or repeat a job; put a crew member on it; make a quote; make or send an invoice; mark a job paid; who still owes you; add a service and its price; clock in and out; today's route and sending it; photos; texting a customer; a mileage trip; the calendar; revenue; customers you haven't seen in a while; and the business settings.
+
+In the other apps:
+
+- **CRM** — add or change a customer; notes, calls, follow-ups and service requests; messages; leads, deals and the sales board; meetings and reminders; seasonal reminders, group messages and reviews; public bids; lead sources; your trades; reports.
+- **Service Desk** — file, answer, close and assign a ticket; photos; alerts; online booking; queues; backups; reports.
+- **Estimator** — start an estimate or a quick one; upload plans; measure; price it; the Price Book; markups and tax; your company on the quotes; send a quote; assemblies; symbols; backups; reports.
+- **HR Admin** (company server) — add an employee; time off; messages; tasks; positions; papers; reviews; job sites; holidays; vacation rules; letting someone go; I-9; reports.
+- **HR Portal** (company server) — ask for time off; clock in; write to HR; pay stubs; bank account; accidents; trading a shift; emergency contacts; coworkers; papers.
+- **Remote** (personal) — search; send files; folder access; learnings; AI tasks.
+- **The AI-Prowler window** — folders and the index; the schedule; email; Remote Access; connecting Claude, Grok or Muse; the Agent API Key; sending the apps to your crew; learnings; AI tasks and alerts; tools; estimating; and on a server your team. Here her cursor opens tabs and points; every button in the window is yours to press.
+
+Ask about another app and that app opens for it. What belongs to the AI-Prowler window she shows in that window; on a phone, or when the window isn't open, she explains it.
+
+### Go to …
+
+Say or type where you want to be, from wherever you are:
+
+- **A tab:** *go to the Customers tab*, *take me to the Price Book*, *go to the Sales tab in the CRM*. Her cursor goes to the tab, lights it up and opens it.
+- **An app that is open already:** on the PC AI-Prowler runs on, she brings that browser tab to the front just as you left it, with anything half typed still there. Only when it isn't open does she open it. To find it she looks at the names of your browser tabs and nothing else, and keeps none of it.
+- **Every app in its own tab (2026-12-28):** an app that isn't open yet gets a new browser tab, on a PC and on a phone, and the app you were in stays open just as it was. Ask for it again and she goes back to that tab instead of opening a second one. On a phone or at another PC she can only find the tabs that she opened herself, or that the app she's in was opened from; for an app you opened yourself she opens a tab. A browser only lets a page open a tab within a few seconds of your last tap or key, which can be too short when you talk to her: on the PC AI-Prowler runs on, AI-Prowler then opens the tab itself; elsewhere she shows an **Open Estimator** button (or whichever app you asked for) to tap. An app started from its icon on a phone's home screen has no tabs: there she goes to the other app in the same window, and the phone's Back returns to the one you were in (2026-12-29).
+- **An app:** *go back to the Jobs app*, *open the CRM*, *switch to the Estimator*. *HR app* is the HR Portal; for the other one, say *HR Admin*.
+- **The Lexi app:** *go to the Lexi app*, *open Lexi*. Her own page opens, in the same window on a phone and in one tab of its own on a computer, and the conversation goes on there. It is the Lexi of the AI-Prowler you are in: from an app of the company server, the server's Lexi; from a personal one, the personal one.
+- **The AI-Prowler window:** *go to AI-Prowler*, *go back to the GUI*, *go to the Settings tab in the AI-Prowler window*. The window comes to the front on the PC it runs on. Not from a phone; on a company server only for the owner.
+- **And do something there:** *go to the Customers tab and check who owes me*, *go to the Jobs app and show me tomorrow's schedule*. She goes there first and then does it.
+
+Her popup stays as you left it, open or closed, in every app and on every tab. When it would cover what she is showing, it moves aside and comes back. On a phone it folds up while her cursor moves.
+
+She opens only what is there. A personal AI-Prowler has no HR apps, and an app may be switched off or not be part of your role: then she says so and stays where she is.
+
+On a company server she offers only what your role may do. Except where the Agent API Key is mentioned, this costs nothing.
+
+**She stays on top of the app you go to**, in personal and server mode. On a company server Lexi's sign-in is kept when AI-Prowler is started again there. It ends when you sign out, when your password changes, or after 30 days without use. If she isn't there in the HR Portal, open the Lexi app and sign in, or sign out of the HR Portal and in again.
+
+### Talking with the phone's keyboard
+
+Lexi's own **Talk** button works as before. On a phone you can also use the microphone you use everywhere else, the one on the keyboard. It works the same as in Claude chat:
+
+1. Tap the *Message Lexi* box, so the keyboard comes up.
+2. Tap the keyboard's microphone and say what you want. Tap it again to stop. Nothing is sent.
+3. Want to add something? Tap the microphone again and go on, or type.
+4. Tap the round black **↑** at the bottom right of the box to send. The keyboard's Send key does the same.
+
+The box grows line by line as you talk or type, so you can read all of it, up to about eight lines; after that it scrolls. When you send, it is one line again. On a computer, **Enter** sends and **Shift+Enter** starts a new line.
+
 ### Ask Lexi how to use AI-Prowler (manual help)
 
-Lexi's main job is making AI-Prowler user-friendly. Ask "How do I create a job?" or "How can you help me?". Lexi supports English only for now: ask in English and she always answers in English; a Spanish question gets a polite English reply asking you to ask in English, with no model used. "How can you help me" is answered instantly with what Lexi can do in each phase. How-to questions are answered from this Complete User Guide as indexed in AI-Prowler's built-in knowledge base (RAG): Lexi gives plain steps, cites the guide section, and offers "Take me there", "Open the app", or "Do it for me" (she still shows an exact confirmation card before anything consequential runs). How-to questions are searched against this English guide, answered in English, and offered the matching app (for example "Open Jobs"). If the guide search only finds off-topic sections, Lexi says she could not find it in the manual instead of quoting an unrelated section. If the guide is not indexed yet, Lexi offers to index it and only does so after you tap Approve on the exact card; if the indexed copy is stale she says so and offers to refresh it. While you talk, Lexi shows Listening, Transcribing, and Thinking with elapsed seconds; if she didn't catch that, she asks you to try again instead of guessing. If AI-Prowler was restarted while Lexi was open, she reconnects her panel/widget automatically -- you do not need to reopen her. Help wording is flexible: "How can you help me to do?", "what can you do", and "help" get the same instant phase-by-phase answer, with no waiting on a model. When you send a message, your words appear in the transcript first, the message box clears right away, and Lexi's answer follows underneath. For operate requests Lexi now uses a cached in-process tool catalog and runs tools directly inside AI-Prowler instead of calling herself over the network, so an operate question no longer sits silent for about a minute and then times out; if a tool list ever stalls, she falls back to the cached catalog and shows Thinking progress while she works. Opening Lexi from the desktop Home tab's **Open Lexi** button is covered by an automated end-to-end test that presses that exact button handler and then drives the fresh panel (greeting tap overlay, instant help, and a bounded operate answer). Say "read the full transcript to me" (or "read the transcript", "read it all") and Lexi reads this session's conversation back in order -- "You said... I said..." -- locally, with no AI model or tool call; press Stop to stop her part-way, and in Printed text mode she prints it instead of speaking. Her mouth now closes and stays closed through commas, periods, and paragraph pauses while she speaks, and if a request takes too long she says so plainly ("That took too long, so I stopped it. Nothing was changed.") instead of showing internal errors. Offline, her home-pose picture stays on screen with an offline note -- never a black box -- and a slow request alone does not mark her offline. The first manual search after AI-Prowler starts initializes the guide search in the background when Lexi greets you; while that runs she shows an initializing status, duplicate asks are coalesced visibly instead of piling up, and a search past its limit gets a distinct plain retry line (initializing vs search timeout vs overall deadline vs unavailable) with no model spend. Ask "what went wrong" for the deterministic last-manual-question summary, also shown as Last diagnostics in Lexi settings; the redacted structured log is ~/.ai-prowler/lexi_debug.jsonl.
+Lexi's main job is making AI-Prowler user-friendly. Ask "How do I create a job?" or "How can you help me?". Lexi supports English only for now: ask in English and she always answers in English; a Spanish question gets a polite English reply asking you to ask in English, with no model used. "How can you help me" is answered instantly with what Lexi can do in each phase (the setup is one of them only in the AI-Prowler window). How-to questions are answered from this Complete User Guide as indexed in AI-Prowler's built-in knowledge base (RAG): Lexi gives plain steps, cites the guide section, and offers "Take me there" (the app, or the tab of the AI-Prowler window, that you asked about; you can say it too), "Open the app", or "Do it for me" (she still shows an exact confirmation card before anything consequential runs). How-to questions are searched against this English guide, answered in English, and offered the matching app (for example "Open Jobs"). If the guide search only finds off-topic sections, Lexi says she could not find it in the manual instead of quoting an unrelated section. If the guide is not indexed yet, Lexi offers to index it and only does so after you tap Approve on the exact card; if the indexed copy is stale she says so and offers to refresh it. While you talk, Lexi shows Listening, Transcribing, and Thinking with elapsed seconds; if she didn't catch that, she asks you to try again instead of guessing. If AI-Prowler was restarted while Lexi was open, she reconnects her panel/widget automatically -- you do not need to reopen her. Help wording is flexible: "How can you help me to do?", "what can you do", and "help" get the same instant phase-by-phase answer, with no waiting on a model. When you send a message, your words appear in the transcript first, the message box clears right away, and Lexi's answer follows underneath. For operate requests Lexi now uses a cached in-process tool catalog and runs tools directly inside AI-Prowler instead of calling herself over the network, so an operate question no longer sits silent for about a minute and then times out; if a tool list ever stalls, she falls back to the cached catalog and shows Thinking progress while she works. Opening Lexi from the desktop Home tab's **Open Lexi** button is covered by an automated end-to-end test that presses that exact button handler and then drives the fresh panel (greeting tap overlay, instant help, and a bounded operate answer). Say "read the full transcript to me" (or "read the transcript", "read it all") and Lexi reads this session's conversation back in order -- "You said... I said..." -- locally, with no AI model or tool call; press Stop to stop her part-way, and in Printed text mode she prints it instead of speaking. Her mouth now closes and stays closed through commas, periods, and paragraph pauses while she speaks, and if a request takes too long she says so plainly ("That took too long, so I stopped it. Nothing was changed.") instead of showing internal errors. Offline, her home-pose picture stays on screen with an offline note -- never a black box -- and a slow request alone does not mark her offline. The first manual search after AI-Prowler starts initializes the guide search in the background when Lexi greets you; while that runs she shows an initializing status, duplicate asks are coalesced visibly instead of piling up, and a search past its limit gets a distinct plain retry line (initializing vs search timeout vs overall deadline vs unavailable) with no model spend. Ask "what went wrong" for the deterministic last-manual-question summary, also shown as Last diagnostics in Lexi settings; the redacted structured log is ~/.ai-prowler/lexi_debug.jsonl.

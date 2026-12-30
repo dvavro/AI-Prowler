@@ -179,7 +179,7 @@ def test_v3_atlas_manifest_and_version():
     assert v3["proof_metrics"]["v3"]["chin"]["framediff_mean"] < 0.5
     assert v3["proof_metrics"]["v2"]["nose"]["framediff_mean"] > 4
     for rel in ("lexi/web/index.html", "lexi/web/widget.js"):
-        assert "stage.js?v=live5" in (REPO / rel).read_text(
+        assert "stage.js?v=grow1" in (REPO / rel).read_text(
             encoding="utf-8"), rel
     panel = (REPO / "lexi" / "panel.py").read_text(encoding="utf-8")
     assert "media/lexi-keyshapes-v3.jpg" in panel

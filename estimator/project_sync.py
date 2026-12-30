@@ -63,6 +63,7 @@ TABLES = (
     ("line_items", {"trade_section_id": "trade_sections", "assembly_use_id": "assembly_uses"}),
     ("estimate_scenarios", {"estimate_id": "estimates"}),
     ("bids", {"estimate_id": "estimates"}),
+    ("job_pictures", {"estimate_id": "estimates"}),
 )
 # JSON columns holding lists of ids: (table, column, table the ids point to)
 ID_LISTS = (("schedule_rows", "linked_object_ids", "drawing_objects"),
@@ -136,6 +137,9 @@ def gather(conn, ctx: RequestContext, estimate_id: int) -> tuple[dict, dict, lis
                              ts) if ts else [])
     t["estimate_scenarios"] = _rows(conn, "SELECT * FROM estimate_scenarios WHERE estimate_id = ? ORDER BY id", (eid,))
     t["bids"] = _rows(conn, "SELECT * FROM bids WHERE estimate_id = ? AND company_id = ? ORDER BY id", (eid, company))
+    from estimator.estimating import job_pictures
+    t["job_pictures"] = job_pictures.packed(_rows(conn, "SELECT * FROM job_pictures WHERE estimate_id = ? AND company_id = ? ORDER BY id",
+                                                  (eid, company)))
     t["sheet_trade_active"] = (_rows(conn, f"SELECT * FROM sheet_trade_active WHERE company_id = ? AND sheet_id IN "
                                            f"({_marks(sh)})", [company, *sh]) if sh else [])
     files: list[tuple[Path, str]] = []
@@ -274,6 +278,7 @@ def _clear_old(conn, ctx: RequestContext, estimate_id: int) -> tuple[list, list]
     conn.execute("DELETE FROM measurements WHERE estimate_id = ?", (estimate_id,))
     conn.execute("DELETE FROM estimate_scenarios WHERE estimate_id = ?", (estimate_id,))
     conn.execute("DELETE FROM bids WHERE estimate_id = ?", (estimate_id,))
+    conn.execute("DELETE FROM job_pictures WHERE estimate_id = ?", (estimate_id,))
     conn.execute("DELETE FROM trade_sections WHERE estimate_id = ?", (estimate_id,))   # lines + assemblies cascade
     return files, folders
 
@@ -305,7 +310,7 @@ def receive_bundle(conn, ctx: RequestContext, zip_path, *, replace_anyway: bool 
     """Take a project bundle into this company's Estimator (see the module notes for the rules)."""
     from estimator.database.migrations import current_version
     from estimator.drawing_model import uploads
-    from estimator.estimating import service
+    from estimator.estimating import job_pictures, service
     from estimator.takeoff import plan_delete
     if ctx.role not in RECEIVE_ROLES:
         raise PermissionDenied("only the owner, a manager or a staff member can receive projects", role=ctx.role)
@@ -348,7 +353,7 @@ def receive_bundle(conn, ctx: RequestContext, zip_path, *, replace_anyway: bool 
                 for t, refs in TABLES:
                     cols = [c for c in _columns(conn, t) if c != "id"]
                     for row in tables.get(t) or []:
-                        v = {c: row.get(c) for c in cols if c in row}
+                        v = {c: job_pictures.unpacked(row.get(c)) if t == "job_pictures" else row.get(c) for c in cols if c in row}
                         if "company_id" in cols:
                             v["company_id"] = target
                         for c in CLEAR.get(t, ()):

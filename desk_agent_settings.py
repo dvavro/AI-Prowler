@@ -134,6 +134,7 @@ DEFAULTS = {
     "agent_photo": "",                    # set by set_photo(); "" = no photo
     "agent_hours": [0, 24],               # local hours the automatic runners work (default: always)
     "agent_monthly_budget_usd": 20,
+    "agent_budget_on": True,              # off: AI-Prowler never stops at a dollar amount of its own (2026-12-25)
     "agent_budget_alert_pct": 80,         # warn the owner at this % of the monthly budget (0 = no budget alerts)
     "agent_batch_seconds": 90,
     "agent_max_items": 10,
@@ -425,6 +426,13 @@ def runner_for_removed() -> str:
 
 
 def effective_provider(settings: dict, edition: str | None) -> str:
+    """The AI that does the work now: the one whose key is in use, whichever one the setting names (2026-12-27)."""
+    import desk_agent_providers as prov
+    return prov.in_use(chosen_provider(settings, edition))
+
+
+def chosen_provider(settings: dict, edition: str | None) -> str:
+    """The AI the setting names; it only counts while no key is in use."""
     p = settings.get("agent_provider") or "chat_only"
     if p in REMOVED_PROVIDERS or p == "chat_only":      # an old saved value, or none: the saved key decides
         p = runner_for_removed()

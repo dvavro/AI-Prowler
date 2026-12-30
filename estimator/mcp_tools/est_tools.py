@@ -14,6 +14,7 @@ once after the FastMCP server is created.
 """
 from __future__ import annotations
 
+import functools
 import json
 from contextlib import closing
 
@@ -56,6 +57,49 @@ def set_context_provider(fn) -> None:
 
 def _ctx() -> RequestContext:
     return _context_provider()
+
+
+def context_for(caller):
+    """A context provider for a company server (2026-12-27; before, everybody's chat worked here as the owner).
+    caller() is the AI-Prowler user behind this call, {} when there's a caller nobody knows, or None when it is the server itself."""
+    def provide() -> RequestContext:
+        who = caller()
+        if who is None:
+            return personal_context()
+        from estimator.api.prowler_link import estimator_role
+        role = estimator_role(who)
+        if not role or not who.get("id"):
+            raise PermissionDenied("you don't have access to the Estimator; ask the owner", role=str(who.get("role") or ""))
+        return RequestContext(company_id=str(who.get("company_id") or personal_context().company_id), user_id=str(who["id"]), role=role, mode="server")
+    return provide
+
+
+# Field crew look at estimates and plans, without costs or margins, and change nothing: what the app's own pages show them (api/nav.py).
+FIELD_TOOLS = frozenset({
+    "est_list_estimates", "est_get_estimate", "est_project_status", "est_jobs_board", "est_job_status", "est_list_change_orders",
+    "est_get_change_order", "est_list_modules", "how_to_estimate", "plan_status", "plan_get_sheets", "plan_get_viewports", "plan_get_schedules",
+    "plan_get_legends", "symbol_detections_list"})
+
+
+def _for_caller(fn):
+    """The tool as the person calling may use it."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        try:
+            role = _ctx().role
+            if role == "field" and fn.__name__ not in FIELD_TOOLS:
+                raise PermissionDenied("field crew can look at estimates and plans, but not use this; ask the office", role=role)
+        except EstimatorError as exc:
+            return json.dumps(exc.as_dict(), default=str)
+        out = fn(*args, **kwargs)
+        if role != "field":
+            return out
+        from estimator.api import router
+        try:
+            return json.dumps(router._no_paths(router.redact(json.loads(out), False)), default=str)
+        except (TypeError, ValueError):
+            return json.dumps({"ok": False, "error": "not_available", "message": "this can't be shown to field crew"})
+    return run
 
 
 def _run(fn, *args, **kwargs) -> str:
@@ -282,7 +326,8 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
                       reviewed: bool = False, scenarios: bool = False, choose_scenario: str = "",
                       scenario_module: str = "", checklist_done: bool = False,
                       trades: list | str | None = None, confirm: bool = False, ready: bool = False,
-                      without_scope: bool = False, skip_audit: bool = False) -> str:
+                      without_scope: bool = False, skip_audit: bool = False, new_quote: bool = False,
+                      quote_pictures: str = "") -> str:
     """Continue a Director job with what it asked for:
     (ready=true runs the measurement audit first; if counts are priced twice or out of step with the drawing it stops
     and says so - send skip_audit=true with ready=true only when the user chose to move on anyway.)
@@ -304,9 +349,14 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
     measure-from-plans job (full_takeoff lane). ready=true on a project job (project lane: every project gets one) when the
     person says the estimate they built on the screens is complete: the Director then checks, approves and quotes it.
     without_scope=true makes the quote without waiting for the Bid Writer's scope and Included / Not included lists
-    (only when the user says so). Returns the next step.
+    (only when the user says so). new_quote=true makes a new quote at the same price after one was voided. quote_pictures="all", "none" or picture
+    numbers: which of the job's pictures the customer sees in the quote (not sent yet); it can go with approve=true. If the answer has
+    pictures_changed, tell the user the highlighted sizes differ from the priced ones before anything is sent. Returns the next step.
     """
     def go(c):
+        if quote_pictures.strip():
+            from estimator.director import jobs as jobstore
+            bids.set_quote_pictures(c, _ctx(), jobstore.load_job(c, _ctx(), int(job_id))["estimate_id"], quote_pictures)
         return director.next_step(c, _ctx(), int(job_id), answers=_opt_obj(answers, "answers"),
                                   module_id=module_id or None, approve=bool(approve),
                                   confirm_sample_prices=bool(confirm_sample_prices), rev=rev,
@@ -319,7 +369,7 @@ def est_director_next(job_id: int, answers: dict | str | None = None, module_id:
                                   choose_scenario=choose_scenario or None, scenario_module=scenario_module or None,
                                   checklist_done=bool(checklist_done), trades=_list(trades, "trades"),
                                   confirm=bool(confirm), ready=bool(ready), without_scope=bool(without_scope),
-                                  skip_audit=bool(skip_audit))
+                                  skip_audit=bool(skip_audit), new_quote=bool(new_quote))
     return _run(go)
 
 
@@ -435,8 +485,8 @@ def est_inspection_review(estimate_id: int, zip_code: str = "", module_id: str =
     against that trade's code checklist for the job's zip code and returns the checklists (what passes, what's
     flagged, what's missing, and items to add). module_id reviews one trade only; without it, every construction
     trade on the estimate with a checklist is reviewed. The Inspector role must be on (an API provider); the zip
-    defaults to the one in the estimate's address."""
-    return _run(lambda c: inspection_review.run_review(c, _ctx(), int(estimate_id), zip_code or None, module_id or None))
+    defaults to the one in the estimate's address. Always give the user its ai_warning."""
+    return _run(lambda c: {**inspection_review.run_review(c, _ctx(), int(estimate_id), zip_code or None, module_id or None), "ai_warning": inspection_review.CAUTION})
 
 
 def est_compliance_review(estimate_id: int, zip_code: str = "", module_id: str = "", property_type: str = "unknown",
@@ -447,11 +497,12 @@ def est_compliance_review(estimate_id: int, zip_code: str = "", module_id: str =
     bid screen uses); places with no rules researched yet show unknown. property_type: single_family, residential,
     commercial or unknown. flood_zone: "yes", "no" or "" (unknown). zip_code defaults to the estimate's address.
     No AI cost and no change to the estimate; the result is kept for est_validate (a missing license blocks approval),
-    each trade lists suggested permit_lines, and places not researched yet go on the License Research list."""
+    each trade lists suggested permit_lines, and places not researched yet go on the License Research list. Always give
+    the user its ai_warning."""
     from estimator.estimating import compliance_review
     flood = {"yes": True, "true": True, "no": False, "false": False}.get(str(flood_zone or "").strip().lower())
-    return _run(lambda c: compliance_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
-                                                       module_id or None, property_type or "unknown", flood))
+    return _run(lambda c: {**compliance_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
+                                                          module_id or None, property_type or "unknown", flood), "ai_warning": compliance_review.CAUTION})
 
 
 def est_compliance_action(estimate_id: int, action: str, module_id: str = "", name: str = "", license_number: str = "",
@@ -489,9 +540,10 @@ def est_tax_review(estimate_id: int, zip_code: str = "", building_type: str = ""
     rules are looked up for the job's zip in any state (AI credits, then kept until January 1st). owner_type "exempt" (a public school, city or
     church) or "private" sets whether materials can be bought tax free. The
     Tax Collection role must be on (an API provider); the zip defaults to the one in the estimate's address. Read-only:
-    it never changes tax settings or line prices."""
-    return _run(lambda c: tax_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
-                                               building_type or None, owner_type or "unknown"))
+    it never changes tax settings or line prices. Always give the user its ai_warning."""
+    from estimator.estimating import tax_guide
+    return _run(lambda c: {**tax_review.run_review(c, _ctx(), int(estimate_id), zip_code or None,
+                                                  building_type or None, owner_type or "unknown"), "ai_warning": tax_guide.CAUTION})
 
 
 async def est_spec_check(estimate_id: int, action: str = "status", spec: str = "", older: str = "", addenda: str = "",
@@ -642,14 +694,17 @@ def est_setup_step(step: str, data: dict | str | None = None, status: str = "don
 # ---------------------------------------------------------------- Bids
 
 def bid_generate(estimate_id: int, customer: dict | str | None = None, scope_text: str = "", inclusions: str = "",
-                 exclusions: str = "", terms: str = "", valid_days: int = 0, price_detail: str = "") -> str:
+                 exclusions: str = "", terms: str = "", valid_days: int = 0, price_detail: str = "",
+                 pictures: str = "") -> str:
     """Make a bid (HTML, plus PDF when Edge/Chrome is available) from an APPROVED estimate. Freezes the prices.
     Doesn't send anything. Customers see line prices and the total, never costs or margins. price_detail: "lines"
-    (every line priced) or "trade_totals" (one price per trade, scope listed); the default is the bid template's."""
+    (every line priced) or "trade_totals" (one price per trade, scope listed); the default is the bid template's.
+    pictures: the job's pictures to show the customer: "all", "none" or their numbers; left out, the ones ticked before."""
     return _run(lambda c: bids.generate(c, _ctx(), int(estimate_id), customer=_opt_obj(customer, "customer"),
                                         scope_text=scope_text or None, inclusions=inclusions or None,
                                         exclusions=exclusions or None, terms=terms or None,
-                                        valid_days=int(valid_days) or None, price_detail=price_detail or None))
+                                        valid_days=int(valid_days) or None, price_detail=price_detail or None,
+                                         pictures_of_job=pictures.strip() or None))
 
 
 def bid_preview(bid_id: int) -> str:
@@ -665,8 +720,15 @@ def bid_send(bid_id: int, to: str = "", confirm: bool = False, message: str = ""
 
 
 def bid_set_status(bid_id: int, status: str) -> str:
-    """Mark a bid viewed, won, lost, expired or void. The estimate's status follows."""
-    return _run(lambda c: bids.set_status(c, _ctx(), int(bid_id), status))
+    """Mark a bid viewed, won, lost, expired or void. The estimate's status follows. Won does not make a job: ask the
+    user if they want one in the Jobs app, then bid_convert_to_job."""
+    def go(c):
+        out = bids.set_status(c, _ctx(), int(bid_id), status)
+        if out.get("status") == "won" and not out.get("job_id"):
+            out["say"] = (f"Quote {out['number']} is marked won, but it isn't in the Jobs app yet. Ask the user: do you want to "
+                          "create a job for it? If yes: who is the customer and what's the service date, then bid_convert_to_job.")
+        return out
+    return _run(go)
 
 
 def bid_convert_to_job(bid_id: int, confirm: bool = False, customer: dict | str | None = None,
@@ -1739,6 +1801,6 @@ def register(mcp) -> list[str]:
     if not is_on():
         return []
     for fn in TOOLS:
-        mcp.tool()(fn)
+        mcp.tool()(_for_caller(fn))
     director_watch.start_background()      # the Director checks jobs on its own (ESTIMATOR_WATCHER=off stops it)
     return [fn.__name__ for fn in TOOLS]

@@ -27,7 +27,8 @@ def _hide(p, hidden):
 
 def test_reduced_motion_on_then_off_in_the_open_page(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     moving(page)
     for _ in range(2):
         page.check("#setReduced")
@@ -43,6 +44,7 @@ def test_reduced_motion_on_then_off_in_the_open_page(page):
 def test_turning_it_on_lets_a_playing_clip_finish(autoplay_page):
     page = autoplay_page
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     _assert_clip_playing(page)
     page.check("#setReduced")
     page.wait_for_timeout(1200)
@@ -58,7 +60,8 @@ def test_turning_it_on_lets_a_playing_clip_finish(autoplay_page):
 
 def test_other_windows_follow_even_from_the_background(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     other = page.context.new_page()
     other.goto(page.base + "/crm/")
     other.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
@@ -82,7 +85,7 @@ def test_a_background_window_catches_up_quietly(page):
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     page.click("#lexiWidget .lx-bubble")
     page.wait_for_selector("#lexiWidget .lx-panel", state="visible")
-    page.click("#lexiWidget .lx-stop")
+    page.evaluate("() => document.querySelector('#lexiWidget .lx-stop').click()")
     _hide(page, True)
     page.wait_for_timeout(300)
     sess = page.server.session

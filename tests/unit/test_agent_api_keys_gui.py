@@ -270,6 +270,43 @@ def test_key_and_budget_buttons(keys, shared, monkeypatch):
         root.destroy()
 
 
+def test_lexi_by_person_shows_the_costs_and_one_limit_for_everyone(shared):
+    """2026-12-25 (David): what each person's questions to Lexi cost, and one monthly limit per person, the same for everyone."""
+    from lexi import spending
+    sam = {"id": "sam", "name": "Sam", "role": "field_crew"}
+    spending.record(sam, "claude_api", "claude-sonnet-5-5", {"input": 10}, 0.25)
+    tk, root = _tk()
+    try:
+        panel = dga.build_agent_key_section(tk.Frame(root), "business")
+        assert "Lexi by person…" in _texts(panel["frame"])
+        ui = panel["budget"]["people"]()
+        ui["win"].withdraw()
+        assert ui["table"].item("sam", "values")[2:] == ("1", "$0.25") and ui["limit"].get() == ""
+        shown = " | ".join(_texts(ui["win"]))
+        assert "the same for everyone" in shown and "own limit" not in shown and shown.count("Save") == 1
+        ui["limit"].set("lots")
+        ui["save"]()
+        assert "from 0 to 10000" in ui["status"].get() and spending.limit() is None
+        ui["limit"].set("$7.50")
+        ui["save"]()
+        assert spending.limit() == 7.5 and "$7.50 a month for each person" in ui["status"].get()
+        ui["limit"].set("")
+        ui["save"]()
+        assert spending.limit() is None
+    finally:
+        root.destroy()
+
+
+def test_lexi_by_person_is_only_on_a_server(shared):
+    """2026-12-25 (David): not needed in personal mode."""
+    tk, root = _tk()
+    try:
+        texts = _texts(dga.build_agent_key_section(tk.Frame(root), "solo")["frame"])
+        assert "Lexi by person…" not in texts and "📊 Cost analysis…" in texts
+    finally:
+        root.destroy()
+
+
 def test_spent_this_month_line_refreshes_itself(shared, monkeypatch):
     """2026-11-03 (David: "I dont see these cost added to the number"): spend recorded after the tab was built
     shows up on its own — the line re-reads the run records every FORECAST_REFRESH_MS, no button needed."""

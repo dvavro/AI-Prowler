@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lexi for AI-Prowler</title>
+<!-- Lexi inside the AI-Prowler window (lexi/gui_lexi.py, 2026-12-25, David: "treat Lexi in the AI-Prowler GUI just like in the
+     estimator App ... keep the popup inside the window and connected to the floating Lexi"). This page lies over the whole
+     AI-Prowler window and holds nothing but the SAME floating Lexi as the apps (widget.js). AI-Prowler cuts away everything
+     that isn't her picture or her popup, so the rest of its window stays in sight and can be clicked. Where those two are
+     goes back through the page's title. -->
+<style>
+html,body{margin:0;height:100%;overflow:hidden}
+#signin{position:fixed;box-sizing:border-box;width:330px;background:#fff;border:1px solid #d7e2e6;border-radius:14px;padding:12px;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#16262c;font-size:14px;line-height:1.4}
+#signin b{font-size:15px}
+#signin label{display:block;margin:8px 0 2px}
+#signin input{box-sizing:border-box;width:100%;min-height:44px;border:1px solid #d7e2e6;border-radius:9px;padding:8px;font-size:15px}
+#signin button{min-height:44px;border-radius:9px;border:1px solid #0e7c86;background:#0e7c86;color:#fff;padding:7px 14px;font-size:14px;margin-top:10px;cursor:pointer}
+#signin p{margin:6px 0;color:#5a6d74}
+#signin #wrong{color:#b3261e}
+#face{position:fixed;box-sizing:border-box;width:64px;height:64px;border-radius:50%;border:3px solid #0e7c86;background:#123c4a;padding:0;overflow:hidden}
+#face img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block}
+</style>
+</head>
+<body>
+<script>
+"use strict";
+(function(){
+  var q = new URLSearchParams(location.search), OWN = q.get("own") === "1" && location.hostname === "127.0.0.1";
+  var NAME = "Lexi for AI-Prowler|" + (q.get("w") || "").replace(/\W/g, "") + "|";
+  var POS = "lexi_widget_pos_desktop_gui_me_v2", SIZE = "lexi_widget_size", gone = false;
+  document.title = NAME + "wait|";
+  function put(k, v){ try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch(e){} }
+  function get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+  /* AI-Prowler remembers where she was left and how large she is: this page may have another address next time */
+  var x = parseFloat(q.get("x")), y = parseFloat(q.get("y")), size = /^[1-4]$/.test(q.get("size") || "") ? q.get("size") : "1";
+  put(POS, x >= 0 && y >= 0 ? JSON.stringify({x: x, y: y}) : null);
+  put(SIZE, size);
+  put("lexi_widget_expanded", "1");                     /* she was just clicked */
+  if (/^[0-9a-f]{6}$/i.test(q.get("bg") || "")) document.documentElement.style.background = "#" + q.get("bg");
+
+  /* ---- what may be seen, for AI-Prowler: picture and popup, in this page's own units ---- */
+  function box(e, round){
+    if (!e || !e.getClientRects().length) return "";
+    var r = e.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height, round ? r.width / 2 : 14].map(function(v){ return Math.round(v * 10) / 10; }).join(",");
+  }
+  function report(){
+    var w = document.getElementById("lexiWidget"), face = w ? w.querySelector(".lx-bubble") : document.getElementById("face");
+    var pop = w ? w.querySelector(".lx-panel") : document.getElementById("signin"), at = "-";
+    try { var p = JSON.parse(get(POS) || "null"); if (p) at = Math.round(p.x) + "," + Math.round(p.y); } catch(e){}
+    var parts = [box(face, true), box(pop)].filter(Boolean).join(";");
+    var t = NAME + [gone ? "gone" : !parts ? "wait" : pop && pop.getClientRects().length ? "open" : "small",
+      window.devicePixelRatio, window.innerWidth, window.innerHeight, at, get(SIZE) || "1", parts].join("|") + "|";
+    if (document.title !== t) document.title = t;
+  }
+  (function each(){ report(); requestAnimationFrame(each); })();
+  setInterval(report, 500);
+
+  /* ---- signed in: on a personal AI-Prowler with the window's one-time code, on a company server with name and password ---- */
+  function key(){
+    try { return OWN ? sessionStorage.getItem("lexi_local") || "" : (JSON.parse(localStorage.getItem("lexi_auth") || "{}").token || ""); }
+    catch(e){ return ""; }
+  }
+  function good(){
+    return fetch("/lexi-api/status", {headers: {"Authorization": "Bearer " + key()}}).then(function(r){ return r.status !== 401; });
+  }
+  function lexi(){
+    var s = document.createElement("script");
+    s.src = "/lexi/widget.js";
+    s.setAttribute("data-lexi-app", "desktop_gui");
+    document.body.appendChild(s);
+  }
+  function over(){ gone = true; report(); window.close(); }               /* AI-Prowler shows her still picture again */
+  function watch(){
+    var lost = 0;
+    setInterval(function(){
+      good().then(function(ok){ lost = 0; if (!ok){ if (OWN) over(); else location.reload(); } })
+            .catch(function(){ if (++lost >= 3) over(); });
+    }, 5000);
+  }
+  function askName(){
+    /* where widget.js puts her: 2 pixels are the rim around her button */
+    var side = 64, px = (x >= 0 ? x : window.innerWidth - side - 12) + 2, py = (y >= 0 ? y : 60) + 2;
+    px = Math.max(6, Math.min(px, window.innerWidth - side - 6)); py = Math.max(6, Math.min(py, window.innerHeight - side - 6));
+    var face = document.createElement("button"), f = document.createElement("form");
+    face.id = "face"; face.type = "button"; face.setAttribute("aria-label", "Close");
+    face.innerHTML = '<img alt="Lexi" src="/lexi/media/lexi-home-pose.jpg">';
+    face.style.left = px + "px"; face.style.top = py + "px";
+    face.addEventListener("click", over);
+    f.id = "signin";
+    f.innerHTML = '<b>Lexi</b><p>Sign in with your AI-Prowler name and password, the same as in the Jobs and CRM apps.</p>' +
+      '<label for="who">Your name</label><input id="who" autocomplete="username" required>' +
+      '<label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" required>' +
+      '<p id="wrong" role="alert"></p><button>Sign in</button>';
+    f.style.left = Math.max(8, px + side - 330) + "px";
+    if (py + side / 2 < window.innerHeight / 2) f.style.top = py + side + 8 + "px"; else f.style.bottom = window.innerHeight - py + 8 + "px";
+    document.body.appendChild(face); document.body.appendChild(f);
+    f.elements[0].focus();
+    f.addEventListener("submit", function(e){
+      e.preventDefault();
+      var wrong = document.getElementById("wrong"); wrong.textContent = "";
+      fetch("/lexi-login", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({name: f.elements[0].value.trim(), token: f.elements[1].value.trim()})})
+        .then(function(r){ return r.json(); }).then(function(r){
+          if (!r.ok){ wrong.textContent = r.error || "Name or password not recognized."; return; }
+          put("lexi_auth", JSON.stringify({token: r.access_token, name: r.name, role: r.role, mode: "server"}));
+          face.remove(); f.remove(); lexi(); watch();
+        }).catch(function(){ wrong.textContent = "I can't reach AI-Prowler right now."; });
+    });
+  }
+  var code = (location.hash.match(/k=([\w-]+)/) || [])[1];
+  history.replaceState(null, "", location.pathname + location.search);
+  (OWN && code ? fetch("/lexi-local", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code: code})})
+      .then(function(r){ return r.json(); }).then(function(r){ if (r.ok) sessionStorage.setItem("lexi_local", r.key); }).catch(function(){})
+    : Promise.resolve()).then(function(){ return key() ? good() : false; }).then(function(ok){
+      if (ok){ lexi(); watch(); } else if (OWN) over(); else askName();
+    }).catch(over);
+})();
+</script>
+</body>
+</html>

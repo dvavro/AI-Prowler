@@ -92,24 +92,103 @@ def landing(app: str, record_type: str = "", record_id: str = "",
                          "exact record yet.")}
 
 
+# ---- "go to ...", "go back to ...", "take me to ...": one way of hearing it for every app, every tab and the AI-Prowler window (2026-12-26)
+POLITE = r"^(?:(?:hey|hi|ok|okay|please|lexi|alright|now|then|just|first|lets|let's|let us|can you|could you|will you|would you|can we|could we|i want to|i need to|i'd like to|i would like to|id like to)\s+)*"
+SURE = (r"(?:(?:go|get|head|jump|move|switch|return|navigate|change|hop)(?: me| us| over| back| across)*(?: to| into| in(?= the))|(?:over |back )to|"
+        r"(?:take|bring|get|send|move|switch) (?:me|us)(?: over| back| across)*(?: to| into)|how (?:do|can) i get(?: back)? to)")
+_TAB_SAID = re.compile(POLITE + r"(?:" + SURE + r"|open(?: up)?|show me|show|bring up|pull up|click(?: on)?)\s+"
+                       r"(?:the\s+|my\s+)?(.+?)(\s+(?:tab|page|screen))?(?:\s+(?:please|for me|now|again))*$")
+
+
+def parse_tab_command(text: str, server: bool = False) -> str:
+    """'go to settings' / 'open the Estimator tab' -> the tab of the AI-Prowler window, or ''. The name of an app needs "tab"."""
+    from . import app_pages
+    m = _TAB_SAID.match(app_pages.tab_key(re.sub(r"[^\w\s&]", " ", str(text or "")).replace(" and ", " & ")))
+    if not m:
+        return ""
+    said = {"links": "links & analysis", "business": "small business", "indexing": "index docs", "index": "index docs"}.get(m.group(1), m.group(1))
+    if said not in app_pages.DESKTOP or said in (("home",) if server else ("server", "admin")):
+        return ""
+    return said if m.group(2) or said not in ("estimator",) else ""
+
+
+_HR = r"(?:hr|human resources)"
+_HR_OWN = rf"{_HR} (?:for )?(?:the )?employee(?:'?s)?(?: portal)?|employee(?:'?s)? {_HR}(?: portal)?|{_HR}(?: app| portal)? for (?:the )?(?:employees|staff)|{_HR} employees'? portal"
+_HR_OWN_APP = rf"{_HR} (?:employees'?|staff)|(?:employees'?|staff) {_HR}|staff"
+_APPS_SAID = {                                             # (always, only with "app" or "program" after it)
+    "jobs": (r"jobs(?: tracker)?|job tracker", r"job|schedule|scheduling"),
+    "crm": (r"crm", r"customers?|sales"),
+    "desk": (r"service desk|help desk|desk", r"support|tickets?"),
+    "estimator": (r"estimator|estimating", r"estimates?|estimation"),
+    "hr_admin": (r"hr admin(?:istration|istrator)?", r"admin hr"),
+    # "the HR employee app" is the employees' own one, never HR Admin (2026-12-29, the owner on his phone)
+    "hr_portal": (r"(?:hr|human resources|employees?(?:'?s)?|staff) portal|" + _HR_OWN, r"employees?(?:'?s)?|portal|" + _HR_OWN_APP),
+    # "AR app": how a phone may hear "HR app"; "AR" alone stays accounts receivable
+    "hr": (r"hr|human resources", r"hr|human resources|ar|a r"),
+    "remote": (r"remote(?: control)?", r"files?"),
+    # her own page, an app of its own on a phone (2026-12-29, the owner: "it did not recognize that app exist"); "lexie", "lexy": as a phone may write it down
+    "lexi": (r"(?:the )?(?:full |big )?(?:lexi|lexie|lexy)(?:'?s)?(?: (?:own|full|main|home|big))?(?: (?:page|screen|app|assistant))?", r"assistant|voice assistant"),
+    "desktop_gui": (r"ai ?prowler(?:'s)?(?: (?:main|home))?|(?:main|ai ?prowler) (?:window|program|screen)|gui|ai ?prowler desktop|desktop(?: app| program| window| gui)?|(?:ai ?prowler )?gui|home base", r"main|desktop"),
+}
+_APP_TAIL = r"(?: (?:app|apps|application|program|gui|window|software|website|site|main window|main screen))"
+_LATER = r"(?: (?:please|now|again|for me|instead|on (?:my|the|this) (?:pc|computer|phone|cell|cell phone|cellphone|iphone)))*$"
+
+
+def said_app(name: str, tail: bool = False) -> str:
+    """'service desk' -> 'desk'; tail: "app" or "program" stood after it. '' when it is no app."""
+    name = re.sub(r"^(?:the|my|our|your) ", "", name.strip())
+    for app, (always, with_tail) in _APPS_SAID.items():
+        if re.fullmatch(always, name) or (tail and re.fullmatch(with_tail, name)):
+            return app
+    return ""
+
+
+def parse_app(text: str) -> str:
+    """The app this asks to be taken to ('hr': "the HR app", which is the HR Portal, 'desktop_gui': the AI-Prowler window), or ''. Pure."""
+    low = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]", " ", str(text or "").lower().replace("’", "'"))).strip()
+    low = re.sub(r"\bh r\b", "hr", low)                      # "H.R.", as the phone writes it down
+    m = re.match(POLITE + r"(?:" + SURE + r"|open(?: up)?|launch|start|show me|bring up|pull up)\s+(?P<name>[a-z' ]{2,40}?)(?P<tail>" + _APP_TAIL + r")?" + _LATER, low)
+    if not m:
+        return ""
+    return said_app(m["name"], bool(m["tail"])) or said_app(m["name"] + (m["tail"] or ""))
+
+
+_JOIN = re.compile(r"\s*[,;.]\s*(?:and\s+|then\s+)*|\s+(?:and then|and|then)\s+|\s+to\s+(?=(?:check|see|find|look|show|add|ask|get|make|create|request|tell|count|read|send|search|set|change|review|list)\b)", re.I)
+
+
+def split_go(text: str):
+    """'go to the Customers tab and check who owes me' -> [('go to the Customers tab', 'check who owes me'), ...]: every place it can be cut
+    in "where" and "what to do there"; also 'on the Customers tab, check ...'. The caller takes the first whose start is a place. Pure."""
+    text = str(text or "").strip()
+    out = [(text[:m.start()].strip(), text[m.end():].strip()) for m in _JOIN.finditer(text)]
+    m = re.match(r"(?i)^(?:(?:please|lexi|ok|now)[ ,]+)*(?:on|in|from) (the .{2,40}? (?:tab|page|app|screen|window))\b[ ,]+(.+)$", text)
+    if m:
+        out.append(("go to " + m[1], m[2].strip()))
+    return [(a, b) for a, b in out if a and len(b) > 2]
+
+
 def parse_open_command(text: str):
     """'open job 42' / 'show me estimate 18' / 'open CRM' -> landing
     request dict, or None. Deterministic; no model spend."""
     low = " " + re.sub(r"\s+", " ", str(text or "").strip().lower()) + " "
-    if not re.search(r"\b(open|show me|take me to|go to)\b", low):
+    if not re.search(r"\b(open|show me|take me (?:back )?to|(?:go|return|switch)(?: back)? to|(?:how|what) about (?:opening|going to))\b", low):
         return None
     type_app = {"job": "jobs", "customer": "crm", "invoice": "jobs",
                 "ticket": "desk", "estimate": "estimator",
                 "deal": "crm", "employee": "hr_admin"}
     m = re.search(r"\b(job|customer|invoice|ticket|estimate|deal|"
                   r"employee)\s+#?([A-Za-z0-9][A-Za-z0-9_-]*)", low)
-    if m:
+    if m and any(c.isdigit() for c in m.group(2)):       # "the employee app", "the customer page" are no records (2026-12-26)
         return {"app": type_app[m.group(1)], "record_type": m.group(1),
                 "record_id": m.group(2)}
     app_words = {"jobs": "jobs", "crm": "crm", "service desk": "desk",
                  "desk": "desk", "estimator": "estimator",
                  "hr admin": "hr_admin", "hr portal": "hr_portal",
                  "remote": "remote"}
+    if not re.search(r"\b(open|take me|go|return|switch|opening|going)\b", low) and not parse_app(text):
+        return None                                      # "show me jobs for Smith" asks for jobs, not for the app
+    if re.search(rf"\b(?:{_HR_OWN}|{_HR_OWN_APP}|{_HR}) (?:app|portal|page|site)\b|\b(?:{_HR_OWN})[ .!?]*$", re.sub(r"\bh\.? ?r\b\.?", "hr", low)):
+        return {"app": "hr_portal", "record_type": "", "record_id": ""}
     for word, app in app_words.items():
         if f" {word} " in low or f" {word}." in low:
             return {"app": app, "record_type": "", "record_id": ""}

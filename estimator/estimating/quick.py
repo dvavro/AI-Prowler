@@ -500,6 +500,30 @@ def answer(conn, ctx: RequestContext, estimate_id: int, module_id: str, answers:
                       "seeded_sample_prices": seeded, "swaps_kept": carried})
         service._recalculate(conn, ctx, estimate_id, reg)
         service._bump(conn, ctx, estimate_id)
+    _tell_director(conn, ctx, estimate_id, mod, stored)
     result = service.get_estimate(conn, ctx, estimate_id)
     result["warnings"] = warnings
     return result
+
+
+def _tell_director(conn, ctx, estimate_id: int, mod, stored: dict) -> None:
+    """A quick quote's Director job keeps the answers too and prices from them after a reopen. Priced on the project or estimate page, they stayed
+    as they were: a second reopen quietly put the old size and price back (2026-12-29)."""
+    from estimator.director import engine
+    from estimator.director import jobs as jobstore
+    job = engine.project_job_for(conn, ctx, estimate_id)
+    if not job or job["lane"] not in ("quick_quote", "standard_estimate") or not job["module_id"] or job["state"] in ("done", "cancelled"):
+        return
+    main = job["module_id"] == mod.id
+    has = job["answers"] if main else job["trades"].get(mod.id)
+    try:
+        if has is not None and resolve_answers(mod, has)[0] == stored:
+            return
+    except InvalidInput:
+        pass
+    if main:
+        job["answers"] = dict(stored)
+    else:
+        job["trades"][mod.id] = dict(stored)
+    with service.transaction(conn):
+        jobstore.save_job(conn, ctx, job)

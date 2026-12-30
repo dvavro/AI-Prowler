@@ -117,7 +117,7 @@ def test_deletes_cancelled_job_with_no_linked_records(db_path):
     job_id = _make_job(db_path)
     result = db_delete_job(db_path, job_id, confirm=True)
     assert result.startswith("✅")
-    assert "Safety backup saved first" in result
+    assert "ackup" not in result
     conn = get_connection(db_path)
     row = conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
     conn.close()
@@ -159,13 +159,12 @@ def test_cascade_deletes_invoices_time_entries_route_stops(db_path):
     conn.close()
 
 
-def test_safety_backup_file_actually_created(db_path):
+def test_no_copy_of_the_database_is_made(db_path):
     job_id = _make_job(db_path)
     result = db_delete_job(db_path, job_id, confirm=True)
     assert result.startswith("✅")
-    backup_line = [l for l in result.splitlines() if "Safety backup saved first" in l][0]
-    backup_path = backup_line.split(":", 1)[1].strip()
-    assert os.path.exists(backup_path)
+    assert result.startswith("✅")
+    assert not os.path.exists(os.path.join(os.path.dirname(db_path), "backup"))
 
 
 def test_completed_job_status_changed_after_check_refused_even_with_confirm(db_path):

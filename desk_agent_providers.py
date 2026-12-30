@@ -38,6 +38,8 @@ DEFAULT_PRICES = {                       # USD per 1M tokens [input, output]; ov
     "claude-haiku-5-5": [0.10, 0.50],
     "claude-sonnet-5-5": [2.0, 10.0],
     "claude-opus-5-5": [4.0, 20.0],
+    "claude-sonnet-5-6": [2.0, 10.0],
+    "claude-opus-5-6": [4.0, 20.0],
     "grok-4.3": [1.25, 2.50],
     "grok": [1.25, 2.50],                # any other grok-* model
     "muse-spark-1.3": [1.25, 4.25],
@@ -50,7 +52,17 @@ DEFAULT_PRICES = {                       # USD per 1M tokens [input, output]; ov
 # Sonnet 5.5, whose cache reads were cut to $0.10 per 1M (0.05x) in Oct 2026. Haiku 5.5 charges 5x on everything
 # when one prompt is over 100,000 tokens (counting cache reads and writes).
 CACHE_WRITE_X = 1.25
-CACHE_READ_X = {"claude-sonnet-5-5": 0.05}
+CACHE_READ_X = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05,     # Opus: $0.20 per 1M, checked 2026-12-25
+                "claude-sonnet-5-6": 0.05, "claude-opus-5-6": 0.05,
+                "grok-4.3": 0.16, "muse-spark-1.3": 0.12}      # $0.20 and $0.15 per 1M, checked 2026-12-27
+# One web search, on top of the tokens (checked 2026-12-27): Anthropic $10, xAI $5, Meta $2.50 per 1,000.
+SEARCH_USD = {"claude": 0.01, "grok": 0.005, "muse": 0.0025}
+
+
+def search_usd(model: str) -> float:
+    return SEARCH_USD.get(str(model or "").split("-")[0], SEARCH_USD["claude"])
+
+PRICES_CHECKED = "Claude Dec 25, 2026; Grok Nov 1, 2026; Muse Nov 17, 2026"      # say so on screen; update with the list
 DEFAULT_CACHE_READ_X = 0.10
 LONG_PROMPT = {"claude-haiku-5-5": (100_000, 5.0)}
 # 2026-11-20 (David: "let's don't put limits on AI for tokens, that is done with the day limit"): the spend is capped
@@ -121,7 +133,23 @@ def agent_key_path(provider: str) -> Path:
     return Path(AGENT_KEY_DIR) / AGENT_KEY_FILES[p]
 
 
-def load_agent_key(provider: str) -> str:
+# 2026-12-27 (the owner: "I only want one API key to be in use and selected at any time or none"): several keys can be
+# saved, but only the one whose Use box is ticked is used, by everything: the agents, AI tasks, look-ups with their web
+# searches, Lexi and the Estimator. The choice is in a small file beside the key files, so the window, the server and
+# every app obey it at once.
+USE_FILE = "agent_key_in_use.json"
+RUNNER_ORDER = ("claude_api", "grok_api", "muse_api")
+RUNNER_NAMES = {"claude_api": "Claude", "grok_api": "Grok", "muse_api": "Muse"}
+_RUNNER_OF = {"anthropic": "claude_api", "grok": "grok_api", "muse": "muse_api"}
+
+
+def _name_of(provider: str) -> str:
+    """'anthropic' | 'grok' | 'muse' for any spelling; ValueError for anything else ("chat_only", "off")."""
+    path = agent_key_path(provider)
+    return next(n for n, f in AGENT_KEY_FILES.items() if f == path.name)
+
+
+def _read_key(provider: str) -> str:
     path = agent_key_path(provider)
     try:
         return path.read_text(encoding="utf-8").strip() if path.exists() else ""
@@ -129,12 +157,88 @@ def load_agent_key(provider: str) -> str:
         return ""
 
 
+def key_in_use() -> str:
+    """'anthropic' | 'grok' | 'muse': the one saved key that is used, or "" when none is."""
+    saved = [n for n in AGENT_KEY_FILES if _read_key(n)]
+    if not saved:
+        return ""
+    try:
+        got = json.loads((Path(AGENT_KEY_DIR) / USE_FILE).read_text(encoding="utf-8")).get("use")
+        if isinstance(got, str):
+            return got if got in saved else ""
+    except (OSError, ValueError, AttributeError):
+        pass
+    if len(saved) == 1:
+        return saved[0]
+    try:                               # keys saved before this choice existed: the default AI's, else the first
+        chosen = _name_of(_cfg().get("provider") or "claude")
+    except ValueError:
+        chosen = ""
+    return chosen if chosen in saved else saved[0]
+
+
+def _write_use(name: str) -> None:
+    path, text = Path(AGENT_KEY_DIR) / USE_FILE, json.dumps({"use": name})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from safe_save import atomic_write_text
+        atomic_write_text(path, text)
+    except ImportError:
+        path.write_text(text, encoding="utf-8")
+
+
+def set_agent_key_use(provider: str, on: bool) -> None:
+    """Tick (every other one is then unticked) or untick (none is in use then)."""
+    name = _name_of(provider)
+    if on:
+        _write_use(name)
+    elif key_in_use() == name:
+        _write_use("")
+
+
+def has_saved_key(provider: str) -> bool:
+    """A key is saved, in use or not."""
+    return bool(_read_key(provider))
+
+
+def agent_key_off(provider: str) -> bool:
+    """Saved, but not the one in use."""
+    return has_saved_key(provider) and key_in_use() != _name_of(provider)
+
+
+def in_use(runner: str) -> str:
+    """The AI that does the work, whichever one a setting names: the one whose key is in use. With none in use, the one
+    named, and ready() says why it can't run. "chat_only", "off" and "" stay as they are."""
+    if runner not in RUNNER_ORDER:
+        return runner
+    return _RUNNER_OF.get(key_in_use(), runner)
+
+
+def keys_note() -> tuple:
+    """(what the Use boxes mean right now, all well?) for the line under the keys; ("", True) when there's nothing to say."""
+    saved = [n for n in AGENT_KEY_FILES if _read_key(n)]
+    now = key_in_use()
+    if not saved or (now and len(saved) == 1):
+        return "", True
+    if not now:
+        return "No key is in use: the agents, AI tasks, look-ups and Lexi's own answers wait until you tick Use on one.", False
+    return f"Everything that uses AI runs on {RUNNER_NAMES[_RUNNER_OF[now]]}, web searches included.", True
+
+
+def load_agent_key(provider: str) -> str:
+    """The key to work with: "" when none is saved, or when it isn't the one in use."""
+    key = _read_key(provider)
+    return key if key and key_in_use() == _name_of(provider) else ""
+
+
 def has_agent_key(provider: str) -> bool:
-    """Presence only — never returns or logs the key."""
+    """A key that can be used now. Presence only — never returns or logs the key."""
     return bool(load_agent_key(provider))
 
 
 def store_agent_key(key: str, provider: str) -> None:
+    """Save it. It's put in use when no other one is; the one in use stays until the owner ticks another."""
+    before = key_in_use()
     path = agent_key_path(provider)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -142,12 +246,19 @@ def store_agent_key(key: str, provider: str) -> None:
         atomic_write_text(path, key.strip())
     except ImportError:
         path.write_text(key.strip(), encoding="utf-8")
+    _write_use(before or _name_of(provider))
 
 
 def delete_agent_key(provider: str) -> None:
+    """Remove it. When it was the one in use, none is: another AI never starts to cost money by itself."""
+    before = key_in_use()
     path = agent_key_path(provider)
     if path.exists():
         path.unlink()
+    if any(_read_key(n) for n in AGENT_KEY_FILES):
+        _write_use("" if before == _name_of(provider) else before)
+    else:
+        (Path(AGENT_KEY_DIR) / USE_FILE).unlink(missing_ok=True)
 
 
 def _key(provider: str) -> str:
@@ -179,12 +290,17 @@ def model_for(provider: str, cfg: dict | None = None) -> str:
 def ready(provider: str, edition: str | None = None) -> tuple:
     """(True, '') when this runner can work now, else (False, what's missing in plain words)."""
     if provider == "chat_only":
+        if any(agent_key_off(r) for r in RUNNER_ORDER):
+            return False, ("the saved API key isn't in use, so the agents don't run. Tick Use beside it in 🔑 Agent API Key "
+                           "at the top of the Small Business tab")
         return False, ("no API key is saved, so the agents don't run — the apps and your chat work as usual. To turn "
                        "them on, save a Claude, Grok or Muse key in 🔑 Agent API Key at the top of the Small Business tab")
     if provider in ("claude_api", "grok_api", "muse_api"):
         if not _key(provider):
             where = "🔑 Agent API Key at the top of the Small Business tab"
             label = {"claude_api": "Claude", "grok_api": "Grok", "muse_api": "Muse"}[provider]
+            if agent_key_off(provider):
+                return False, f"the {label} API key is saved but not in use - tick Use beside it ({where})"
             return False, f"no {label} API key saved ({where})"
         return True, ""
     return False, f"unknown runner {provider}"
@@ -377,7 +493,109 @@ def ask_vision(provider: str, system: str, user: str, images, *, model: str = ""
     raise ProviderError(f"{provider} doesn't run on its own")
 
 
+# ── answers with web searches on Grok and Muse (2026-12-27, the owner: "I want searches for the web for tax license and bid
+# sites to follow the API key and not be stuck to just Claude searches") ──
+# Both have a web_search tool on their Responses address only (docs.x.ai "Web Search", dev.meta.ai "Search grounding").
+# Claude's is in compliance/ai.py and the Task Queue, on its own Messages address.
+RESPONSES_URL = {"grok_api": "https://api.x.ai/v1/responses", "muse_api": "https://api.meta.ai/v1/responses"}
+_MARKS = re.compile(r"\[\[\d+\]\]\([^)\s]*\)|\u3010[^\u3011]{0,80}\u3011")      # source marks put inside the answer's words
+
+
+def ask_web(provider: str, system: str, user: str, *, model: str = "", searches: int = 6, post=None) -> tuple:
+    """(text, usage{input, cache_read, output, web_searches}) from Grok or Muse, which may search the web first."""
+    if provider not in RESPONSES_URL:
+        raise ProviderError(f"{provider} has no web search here")
+    key = _key(provider)
+    if not key:
+        raise ProviderError(ready(provider)[1])
+    body = {"model": model or model_for(provider), "tools": [{"type": "web_search"}],
+            "input": [{"role": "system", "content": f"{system}\n\nMake at most {searches} web searches."}, {"role": "user", "content": user}]}
+    extra = {"store": False, **({"max_turns": searches + 2} if provider == "grok_api" else {})}
+    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
+    send = post or _post
+    try:
+        data = send(RESPONSES_URL[provider], {**body, **extra}, headers)
+    except Exception as e:  # noqa: BLE001 - ProviderError, or the Task Queue's own
+        if "HTTP 400" not in str(e):
+            raise ProviderError(str(e)) from None
+        try:
+            data = send(RESPONSES_URL[provider], body, headers)      # without the optional fields
+        except Exception as e2:  # noqa: BLE001
+            raise ProviderError(str(e2)) from None
+    return _read_response(data)
+
+
+def _read_response(data: dict) -> tuple:
+    out = [x for x in data.get("output") or [] if isinstance(x, dict)]
+    parts = [str(c.get("text") or "") for x in out if x.get("type") == "message"
+             for c in x.get("content") or [] if isinstance(c, dict) and c.get("type") == "output_text"]
+    u = data.get("usage") or {}
+    told = (u.get("server_side_tool_usage_details") or {}).get("web_search_calls")
+    seen = sum(x.get("type") == "web_search_call" for x in out)
+    usage = {"input": int(u.get("input_tokens") or 0), "output": int(u.get("output_tokens") or 0),
+             "cache_read": int((u.get("input_tokens_details") or {}).get("cached_tokens") or 0),
+             "web_searches": max(seen, int(told or 0))}
+    if data.get("status") in ("failed", "cancelled") or data.get("error"):
+        err = data.get("error") or {}
+        raise ProviderError("the AI stopped with an error: " + str(err.get("message", "") if isinstance(err, dict) else err), usage=usage)
+    if data.get("status") == "incomplete":
+        raise ProviderError("the AI's answer was cut off before it was finished", usage=usage)
+    whole = _MARKS.sub("", "".join(parts))
+    last = _MARKS.sub("", parts[-1]) if parts else ""
+    try:                                             # notes between searches come first: the last piece alone when it reads by itself
+        json.loads(last[last.index("{"):last.rindex("}") + 1])
+        return last, usage
+    except ValueError:
+        return whole, usage
+
+
+def _read_responses_stream(lines) -> dict:
+    """The finished answer of a streamed Responses call: its last event carries all of it."""
+    prog = _Progress()
+    for raw in lines:
+        line = raw.rstrip("\r\n")
+        if not line.startswith("data:"):
+            continue
+        try:
+            data = json.loads(line[5:].strip())
+        except ValueError:
+            continue
+        kind = str(data.get("type") or "")
+        if kind == "response.output_text.delta":
+            prog.add(answer=str(data.get("delta") or ""))
+        elif kind in ("response.completed", "response.incomplete", "response.failed"):
+            return data.get("response") or {}
+        elif kind == "error" or (not kind and data.get("error")):
+            err = data.get("error") if isinstance(data.get("error"), dict) else data
+            raise ProviderError(f"the AI stopped with an error: {err.get('message', '')}")
+        else:
+            prog.add()                               # searching or thinking: still at work
+    raise ProviderError("request failed: the connection dropped before the AI finished answering")
+
+
+def _post_responses_stream(url, body, headers) -> dict:
+    import urllib.error as ue
+    import urllib.request as ur
+    req = ur.Request(url, data=json.dumps({**body, "stream": True}).encode("utf-8"),
+                     headers={**headers, "Accept": "text/event-stream"}, method="POST")
+    try:
+        with ur.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+            return _read_responses_stream(line.decode("utf-8", errors="replace") for line in r)
+    except ue.HTTPError as e:
+        try:
+            detail = e.read().decode("utf-8", errors="replace")[:400]
+        except Exception:  # noqa: BLE001
+            detail = str(e)
+        raise ProviderError(f"HTTP {e.code}: {detail}") from None
+    except ProviderError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise ProviderError(f"request failed: {e}") from None
+
+
 def _post(url, body, headers):
+    if url in RESPONSES_URL.values() and "stream" not in body:
+        return _post_responses_stream(url, body, headers)
     # 2026-11-21 (David: AI Auto Measure/Count on the rev2 electrical plan "timed out"): a Claude call that reasons a long time
     # sent nothing back for 10 minutes and the read timed out (HTTP_TIMEOUT). Claude calls now stream: the answer
     # arrives in pieces (with keep-alive pings), so the timeout only trips when the connection goes quiet, not when

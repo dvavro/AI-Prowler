@@ -8,9 +8,11 @@ retention off, captions on.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -43,6 +45,18 @@ DEFAULTS = {
     "widget_collapsed": False,       # floating widget bubble vs expanded
 }
 _lock = threading.Lock()
+_read = {}     # path -> ((mtime_ns, size), data): 50 open Lexis ask for their settings all the time
+
+
+def replace_file(tmp, path, tries: int = 40):
+    """os.replace that waits while someone is reading the file: Windows refuses to replace an open file."""
+    for i in range(tries):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.025)
 
 
 def default_path() -> Path:
@@ -119,15 +133,31 @@ class SettingsStore:
     def __init__(self, path=None):
         self.path = Path(path) if path else default_path()
 
-    def _load(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+    def _load(self, for_update: bool = False) -> dict:
+        for i in range(20):
+            try:
+                st = self.path.stat()
+                stamp, hit = (st.st_mtime_ns, st.st_size), _read.get(str(self.path))
+                if hit and hit[0] == stamp:
+                    return copy.deepcopy(hit[1]) if for_update else hit[1]
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                break
+            except (FileNotFoundError, ValueError):
+                stamp, data = None, {}
+                break
+            except OSError:              # being replaced this very moment: never "no settings"
+                if i == 19:
+                    if for_update:
+                        raise            # saving over a file that can't be read would lose everyone else's
+                    stamp, data = None, {}
+                    break
+                time.sleep(0.025)
         if not isinstance(data, dict):
             data = {}
         data.setdefault("schema_version", SCHEMA_VERSION)
         data.setdefault("users", {})
+        if stamp and not for_update:
+            _read[str(self.path)] = (stamp, data)
         return data
 
     def get(self, user_id: str, device_class: str = "desktop") -> dict:
@@ -153,7 +183,7 @@ class SettingsStore:
             device_class = "browser"
         clean = validate(patch)
         with _lock:
-            data = self._load()          # merge: keep everyone else
+            data = self._load(for_update=True)    # merge: keep everyone else
             user = data["users"].setdefault(str(user_id), {})
             current = dict(user.get(device_class, {}))
             current.update(clean)
@@ -167,5 +197,6 @@ class SettingsStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            os.replace(tmp, self.path)
+            replace_file(tmp, self.path)
+            _read.pop(str(self.path), None)
         return self.get(user_id, device_class)

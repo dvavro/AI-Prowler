@@ -58,6 +58,13 @@ def _never_call_live_install(request, monkeypatch):
     # "no link"; test_lexi_siri_link checks the shipped value itself.
     from lexi import panel as _panel
     monkeypatch.setattr(_panel, "SIRI_SHORTCUT_LINK", "")
+    # 2026-12-28: nor the look every 5 seconds whether she is still open, left over from an earlier test: it unloaded the next
+    # test's stand-in voice or face, now and then. A test about it says how often itself.
+    monkeypatch.setattr(_panel, "WATCH_EVERY", 3600.0)
+    monkeypatch.setattr(_panel, "_watcher", None)
+    # 2026-12-26: nor this PC's own Remote Access address (a test about it says its own).
+    from lexi import app_address as _aa
+    monkeypatch.setattr(_aa, "domain", lambda: "")
     if "browser" in str(request.node.fspath).replace("\\", "/").split("/"):
         yield
         return
@@ -66,9 +73,15 @@ def _never_call_live_install(request, monkeypatch):
     # Unit tests wrote fake manual-search rows into the REAL
     # ~/.ai-prowler/lexi_debug.jsonl, which Lexi reads to answer
     # "what went wrong" (found 2026-12-20). Keep them in the test's tmp dir.
-    if not __import__("os").environ.get("LEXI_DEBUG_PATH"):
-        tmp = request.getfixturevalue("tmp_path")
-        monkeypatch.setenv("LEXI_DEBUG_PATH", str(tmp / "lexi_debug.jsonl"))
+    tmp = request.getfixturevalue("tmp_path")
+    monkeypatch.setenv("LEXI_DEBUG_PATH", str(tmp / "lexi_debug.jsonl"))
+    # ...nor in her activity log: the 50-person test wrote 90 MB of made-up people there (2026-12-26). Her
+    # session keeps one store for the whole program, so its own path is set too.
+    from lexi import session as _ls
+    monkeypatch.setenv("LEXI_AUDIT_PATH", str(tmp / "lexi_audit.jsonl"))
+    # ...nor in where the owner is in the setup: a test failed because he was in the middle of it, and wrote there (2026-12-28).
+    monkeypatch.setenv("LEXI_SETUP_FLOW_PATH", str(tmp / "lexi_setup_flow.json"))
+    monkeypatch.setattr(_ls._audit_store, "path", tmp / "lexi_audit.jsonl")
     # Speech: never look up or download a real Whisper model from a unit
     # test (2026-12-20 small.en change). Tests that care set these.
     from lexi import speech
@@ -76,3 +89,13 @@ def _never_call_live_install(request, monkeypatch):
     monkeypatch.setattr(speech, "_download_in_background",
                         lambda name: None)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _never_the_real_ai_budget(tmp_path, monkeypatch):
+    """2026-12-25: Lexi's costs count in the shared budget. No test may write in the real records, read this PC's
+    real budget (a used-up month would fail every test) or send the owner a budget message."""
+    from lexi import spending
+    monkeypatch.setattr(spending, "db_path", lambda: tmp_path / "lexi_costs" / "lexi.db")
+    monkeypatch.setattr(spending, "company_budget", lambda: (20.0, 20.0))
+    monkeypatch.setattr(spending, "alert_owner", lambda identity: None)

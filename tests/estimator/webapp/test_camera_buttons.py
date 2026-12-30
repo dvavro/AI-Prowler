@@ -7,11 +7,13 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web"
 APP = (WEB / "app.js").read_text(encoding="utf-8")
+PICTURES = (WEB / "job_pictures.js").read_text(encoding="utf-8")
 REVIEW = (WEB / "review.js").read_text(encoding="utf-8")
 
 
 def _helper() -> str:
-    return APP[APP.index("function cameraButton("):APP.index("function drawingBox(")]
+    at = APP.index("function cameraButton(")
+    return APP[at:APP.index("\n}\n", at)]
 
 
 def test_the_camera_button_opens_the_back_camera_and_feeds_the_existing_box():          # CAM-01
@@ -24,10 +26,10 @@ def test_the_camera_button_opens_the_back_camera_and_feeds_the_existing_box():  
 
 
 def test_camera_buttons_sit_beside_every_picture_box_and_the_choosers_stay():           # CAM-02
-    assert 'cameraButton(files, "quick-drawing-camera"' in APP                # Quick estimate drawing or photo
+    assert 'cameraButton(files, "quick-drawing-camera"' in PICTURES           # Quick estimate drawing or photo
     assert re.search(r'cameraButton\(file, "pic-camera-"', APP)               # price book item pictures
     assert 'cameraButton(input, "bp-design-camera-"' in REVIEW                # AI design screenshots
     # the ordinary choosers (Take Photo / Photo Library / Choose File on a phone) are still there, without capture
-    quick = re.search(r'el\("input", \{ type: "file", id: "quick-drawing"[^}]*\}', APP).group(0)
+    quick = re.search(r'el\("input", \{ type: "file", id: "quick-drawing"[^}]*\}', PICTURES).group(0)
     assert "capture" not in quick and "multiple: true" in quick
     assert '"📎 Add screenshot"' in REVIEW and "🖼 Add picture" in APP

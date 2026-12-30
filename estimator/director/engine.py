@@ -140,7 +140,7 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
               reviewed: bool = False, scenarios: bool = False, choose_scenario: str | None = None,
               scenario_module: str | None = None, checklist_done: bool = False, trades=None,
               confirm: bool = False, ready: bool = False, without_scope: bool = False, skip_audit: bool = False,
-              replace_answers: bool = False, registry=None) -> dict:
+              replace_answers: bool = False, new_quote: bool = False, registry=None) -> dict:
     """Give the Director what it asked for (answers, a module choice, the trades in a plan takeoff, an approval, a
     send, the customer's answer) and get the next step. send=true and convert=true reach outside the Estimator
     (an email to the customer; a customer, quote and job in AI-Prowler), so they ask first: without confirm=true
@@ -296,7 +296,7 @@ def next_step(conn, ctx: RequestContext, job_id: int, *, answers: dict | None = 
 
     inputs = {"approve": approve, "confirm_sample_prices": confirm_sample_prices, "send": send, "reviewed": reviewed,
               "checklist_done": checklist_done, "ready": ready, "without_scope": without_scope,
-              "skip_audit": skip_audit,
+              "skip_audit": skip_audit, "new_quote": new_quote,
               "send_to": send_to, "outcome": outcome, "convert": convert, "service_date": service_date}
     priced = None
     if scenarios:
@@ -359,8 +359,10 @@ def _ask_before_sending(conn, ctx, job, *, send, send_to, customer, convert, out
         if bid is not None and bid["status"] != "draft":
             return                   # already sent: the step does nothing
         if to:
+            from estimator.estimating import picture_prices
+            differs = picture_prices.pending(conn, ctx, est) if est else None
             raise ConfirmationRequired(
-                f"Email the {money} quote to {to}? Call again with confirm=true once the user says yes.",
+                (f"Careful: {differs['say']} " if differs else "") + f"Email the {money} quote to {to}? Call again with confirm=true once the user says yes.",
                 job_id=job["id"], action="send", to=to)
 
 
@@ -534,6 +536,11 @@ def book_site_visit(conn, ctx: RequestContext, job_id: int, date: str, *, start_
 def _run(conn, ctx, job_id: int, reg, inputs: dict | None = None, triage_info: dict | None = None) -> dict:
     notes: list[str] = []
     inputs = dict(inputs or {})
+    waiting = jobstore.load_job(conn, ctx, job_id)
+    if waiting["stage"] == "follow_up" and waiting["state"] not in ("done", "cancelled") and waiting["estimate_id"] \
+            and bids.voided_by_hand(conn, ctx, waiting["estimate_id"]):        # the quote the customer had was voided: there's none to follow up
+        waiting.update(stage="write_bid", state="active")
+        _tx(conn, lambda: jobstore.save_job(conn, ctx, waiting))
     for _ in range(20):   # a playbook has a handful of stages; this only guards against a loop
         job = jobstore.load_job(conn, ctx, job_id)
         if job["lane"] is None:
@@ -1061,11 +1068,26 @@ def _not_built(when: str):
 
 def _write_bid(conn, ctx, job, reg, stage, notes, inputs, **_):
     bid = bids.latest_for_estimate(conn, ctx, job["estimate_id"])
+    again = inputs.pop("new_quote", False)
     if ctx.role not in service.QUICK_ROLES:
         _wait(conn, ctx, job, "waiting_on_user", "staff", {
             "stage": stage.id, "agent": stage.agent,
             "say": "Approved. The owner, a manager or a staff member can now make and send the quote.",
             "tools": ["est_director_next(job_id, send=true, confirm=true)"]})
+        return False
+    voided = bids.voided_by_hand(conn, ctx, job["estimate_id"]) if bid is None else None
+    if voided and again:
+        _tx(conn, lambda: service._log(conn, ctx, job["estimate_id"], "quote_again", {"voided": voided}))
+    elif voided:
+        # 2026-12-29 (the owner voided it and "it still says send this quote"): it's the person's turn, not another copy of the same quote
+        total = format_cents((service.get_estimate(conn, ctx, job["estimate_id"])["totals"] or {}).get("total_cents", 0))
+        _wait(conn, ctx, job, "waiting_on_user", "user", {
+            "stage": stage.id, "agent": stage.agent, "voided": voided,
+            "say": f"Quote {voided} was voided, so there's no quote to send. Change the estimate and price it again (revise=true with a change_summary), "
+                   f"or make a new quote at the same {total} (new_quote=true).",
+            "show": f"Quote {voided} was voided, so there's nothing to send now. Change the job and price it again, or make a new quote at the same {total}.",
+            "tools": ["est_director_next(job_id, revise=true, change_summary='...')", "est_director_next(job_id, new_quote=true)"],
+            "why": "a quote is voided because something about it should be different"})
         return False
     if bid is None:
         from estimator.agents import queue as agent_queue
@@ -1278,6 +1300,76 @@ def project_trades(job: dict) -> list[str]:
     return want
 
 
+def service_trades(conn, ctx: RequestContext, estimate_id: int) -> list[dict]:
+    """The services of a service job, [{id, name}]; [] as soon as one trade in it is a construction trade, or none is picked yet.
+    A service job has pictures instead of plans (2026-12-28, the owner: "for service jobs there should be no plan upload to confuse the user")."""
+    from estimator.modules import get_registry
+    reg = get_registry()
+    ids = [r[0] for r in conn.execute("SELECT t.module_id FROM trade_sections t JOIN estimates e ON e.id = t.estimate_id WHERE e.id = ?"
+                                      " AND e.company_id = ? AND t.module_id <> 'custom' ORDER BY t.sort_order, t.id", (int(estimate_id), ctx.company_id))]
+    ids = list(dict.fromkeys([*planned_trades(conn, ctx, int(estimate_id)), *ids]))
+    mods = [reg.modules.get(t) for t in ids]
+    if not mods or any(m is None or m.category != "service" for m in mods):
+        return []
+    return [{"id": m.id, "name": m.name} for m in mods]
+
+
+def work_on(conn, ctx: RequestContext, estimate_id: int, registry=None) -> list[dict]:
+    """Every trade and service of a project, picked or priced: [{id, name, category, priced}]."""
+    mods = _registry(registry).modules
+    est = service.get_estimate(conn, ctx, int(estimate_id))
+    priced = [s["module_id"] for s in est["sections"] if s["module_id"] != service.CUSTOM_MODULE]
+    job = project_job_for(conn, ctx, est["id"])
+    picked = project_trades(job) if job else []
+    if job and job["lane"] != "project" and job["module_id"]:
+        picked = [job["module_id"], *job["trades"], *picked]
+    return [{"id": t, "name": mods[t].name, "category": mods[t].category, "priced": t in priced}
+            for t in dict.fromkeys([*picked, *priced]) if t in mods]
+
+
+def change_work(conn, ctx: RequestContext, estimate_id: int, ids, confirm: bool = False, registry=None) -> dict:
+    """Add services or trades to a project, or take some off, from its Edit box (2026-12-29, the owner: "what if the business does pressure washing and
+    window cleaning, we should allow multiple services/trades"). It asks first when a price goes with it, or when the estimate is approved or sent
+    and has to be reopened. Whatever was added is priced next: the Director says so."""
+    from estimator.estimating import reopen
+    reg = _registry(registry)
+    if ctx.role not in service.EDIT_ROLES:
+        raise PermissionDenied("only the owner, a manager or a staff member can change what a project is made of", role=ctx.role)
+    order = list(dict.fromkeys(str(t).strip() for t in ids if str(t).strip()))
+    if not order:
+        raise InvalidInput("a project needs at least one trade or service", field="trades")
+    bad = [t for t in order if t not in reg.modules or t == service.CUSTOM_MODULE]
+    if bad:
+        raise InvalidInput(f"unknown trades: {bad}", field="trades")
+    est = service.get_estimate(conn, ctx, int(estimate_id))
+    have = {w["id"]: w for w in work_on(conn, ctx, est["id"], reg)}
+    added, gone = [t for t in order if t not in have], [t for t in have if t not in order]
+    if not added and not gone:
+        return {**(adopt(conn, ctx, est["id"], registry=reg) or {}), "added": [], "removed": []}
+    from estimator.agent_manager.configs import trades_off
+    off = [reg.modules[t].name for t in added if t in trades_off(conn, ctx.company_id)]
+    if off:                                                    # before anything is reopened or taken off
+        raise InvalidInput(f"{', '.join(off)} is switched off - turn it on in AI-Prowler's \U0001f3d7 Estimator tab (Trades) first", field="trades")
+    locked = est["status"] not in service.EDITABLE_STATUSES
+    if locked and not reopen.can_reopen(conn, est):
+        raise NotEditable(f"this project is {est['status']}; for more or different work make a change order", estimate_id=est["id"], status=est["status"])
+    cents = {s["module_id"]: s["subtotal_cents"] for s in est["sections"]}
+    off_price = [t for t in gone if t in cents]
+    if (locked or off_price) and not confirm:
+        said = ([f"Add {', '.join(reg.modules[t].name for t in added)}?"] if added else []) + (
+            [f"Take off {', '.join(have[t]['name'] + (f' ({format_cents(cents[t])})' if t in cents else '') for t in gone)}?"] if gone else [])
+        if locked:
+            said.append(f"The estimate is {est['status']}, so it goes back to draft first: a quote that wasn't sent yet is voided, one that was sent is "
+                        "replaced by an updated one, and you approve it again.")
+        raise ConfirmationRequired(" ".join(said), estimate_id=est["id"], added=added, removed=gone, reopens=locked)
+    if locked:
+        names = [f"add {reg.modules[t].name}" for t in added] + [f"take off {have[t]['name']}" for t in gone]
+        reopen.reopen(conn, ctx, est["id"], est["rev"], reason=", ".join(names)[:480], confirm=True)
+    for t in off_price:
+        service.remove_trade(conn, ctx, est["id"], t, service.get_estimate(conn, ctx, est["id"])["rev"])
+    return {**set_project_trades(conn, ctx, est["id"], order, registry=reg), "added": added, "removed": gone}
+
+
 def planned_trades(conn, ctx: RequestContext, estimate_id: int) -> list[str]:
     """The trades picked for this project (its Director job's list), or [] when it has none. Read-only - it never
     makes a job (2026-11-15: Blueprint Review uses it, so a picked trade can be measured before it is priced)."""
@@ -1351,6 +1443,12 @@ def set_project_trades(conn, ctx: RequestContext, estimate_id: int, trades, regi
     if refused:
         raise InvalidInput(f"{', '.join(reg.modules[t].name for t in refused)} is switched off - turn it on in "
                            "AI-Prowler's 🏗 Estimator tab (Trades) first", field="trades", trades_off=refused)
+    if job["lane"] in ("quick_quote", "standard_estimate") and est["status"] in service.EDITABLE_STATUSES and order != [job["module_id"]]:
+        # A quick quote knows one service. With more, it's a project: a step for each one that has no price yet (2026-12-29). What's priced stays.
+        pb = playbook_for_lane("project")
+        job.update(lane=pb.lane, playbook_id=pb.id, playbook_version=pb.version, stage=pb.stages[0].id, state="active", module_id=None, trades={}, answers={})
+    elif job["lane"] in ("quick_quote", "standard_estimate"):
+        return _run(conn, ctx, job["id"], reg)
     job["answers"]["_trades"] = order
     if order:
         job["answers"]["_trade"] = order[0]
@@ -1487,10 +1585,11 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
     # Which trades the project quotes comes first (2026-11-14, David): one project can quote several trades.
     want = project_trades(job)
     name = lambda t: reg.modules[t].name if t in reg.modules else t.replace("_", " ")   # noqa: E731
+    from estimator.estimating import work_words as _words
     item("trades", want or trades,
-         ("Trades in this quote: " + ", ".join(name(t) for t in (want or trades)) if (want or trades) else
-          "Pick the trades this project needs (one or more)"),
-         "each trade is measured and priced on its own, then they go out together in one quote",
+         (f"{_words.heading(want or trades, reg)} in this quote: " + ", ".join(name(t) for t in (want or trades)) if (want or trades) else
+          "Pick the trades or services this project needs (one or more)"),
+         "each one is measured and priced on its own, then they go out together in one quote",
          f"#/projects/{eid}?go=trades")
     # Service-only projects (car detailing, pool, ...) have no plans to add (2026-11-15, Jamie).
     services_only = bool(want) and all(t in reg.modules and reg.modules[t].category == "service" for t in want)
@@ -1498,6 +1597,11 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
     # click that it takes me no where. We need all the steps from the director to be a link to take me to the next
     # page"): every step links to the place it's done - "?go=" jumps to that part of the project page.
     design_job = _ai_plans_job(eid)                       # a "plans from a description" AI design, if there is one
+    sized = services_only and any(q.unit in ("sqft", "lf") for t in want for q in reg.modules[t].questions)      # not car detailing
+    if sized and not have_plans and not trades:
+        # 2026-12-28: a service job is measured on a satellite picture or a photo, or its sizes are typed; never from plans
+        item("measure", False, "Show the job: highlight it on the \U0001f6f0 satellite map, paste a picture, or type the sizes",
+             "the highlighted area is measured for you, and the price comes from it", f"#/quick/{eid}?module={want[0]}")
     if not (services_only and not have_plans):
         # 2026-11-29 (David: "I don't know where to go to just enter by measurements ... make buttons ... for all 3
         # options (Add plans, Use AI Design, Price trade from typed measurements). This should be for all trades"):
@@ -1602,7 +1706,7 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
     if trades:
         item("price", not behind,
              ("Update the prices from the approved measurements: on the estimate, click 🔄 Update from the plans ("
-              + ", ".join(behind) + ")") if behind else "Trades priced: " + ", ".join(name(t) for t in trades),
+              + ", ".join(behind) + ")") if behind else f"{_words.heading(trades, reg)} priced: " + ", ".join(name(t) for t in trades),
              ("the approved measurements changed since the trades were priced" if behind else
               "nothing is priced yet, so there's no total to check"), f"#/estimates/{eid}")
     elif tk.get("approved"):
@@ -1681,7 +1785,7 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         say, why = first["text"] + ".", first["why"]
         choices = first.get("choices")                 # shown as buttons right under the next step
     else:
-        say = (f"The estimate is {format_cents(total)}" + (f" across {len(trades)} trade(s)" if trades else "")
+        say = (f"The estimate is {format_cents(total)}" + (f" across {_words.count(trades, reg)}" if trades else "")
                + (f" plus {len(st['hand_lines'])} line(s) added by hand" if st["hand_lines"] else "")
                + ". Look it over; when it's complete, tell me it's ready and I'll check it, get it approved and write "
                  "the quote.")
@@ -1703,7 +1807,7 @@ def _guide_build(conn, ctx, job, reg, stage, notes, inputs, **_):
         **({"choices": choices} if choices else {}),
         **({"next_key": first["key"]} if first is not None else {}),
         "total_cents": total, "ready_ok": total > 0 and not still, "needs_customer": not has_customer,
-        "trades_wanted": want, "trades_priced": trades, "pick_trades": not (want or trades),
+        "kinds": _words.kinds([*want, *trades], reg), "trades_wanted": want, "trades_priced": trades, "pick_trades": not (want or trades),
         # the measurement audit: what makes the price wrong, and whether it just stopped the estimate moving on
         "audit": {"problems": audit["count"], "summary": audit.get("summary", ""), "link": f"#/takeoffs/{eid}?audit=1",
                   "can_run": bool(have_plans or tk)},
@@ -1761,7 +1865,17 @@ def _result(conn, ctx, job, reg) -> dict:
         "estimate": {"id": est["id"], "rev": est["rev"], "status": est["status"],
                      "total_cents": (est["totals"] or {}).get("total_cents", 0)} if est else None,
         "assembly_offers": _assembly_offers(conn, ctx, job, est),
+        **_new_sizes(conn, ctx, job, est, reg),
     }
+
+
+def _new_sizes(conn, ctx, job, est, reg) -> dict:
+    """What's highlighted on the pictures isn't what the price says: every answer of the Director carries it, so nobody sends the old price."""
+    if not est or job["state"] in ("done", "cancelled"):
+        return {}
+    from estimator.estimating import picture_prices
+    found = picture_prices.pending(conn, ctx, est, reg)
+    return {"pictures_changed": found} if found else {}
 
 
 def _assembly_offers(conn, ctx, job, est) -> list[dict]:

@@ -1,5 +1,5 @@
 """Lexi browser E2E: greeting per fresh open, Hear Lexi, CRM answer,
-widget, printed mode, minimized regression (2026-12-19).
+widget, printed mode (2026-12-19).
 
 Real Chromium, real panel/widget/stage assets, real greeting clip
 (currentTime must advance, unmuted). speechSynthesis is stubbed by the
@@ -207,7 +207,7 @@ def test_e_widget_bubble_open_minimize_reopen_answer_once(page):
     page.wait_for_timeout(600)
     assert _greeting_count(page, "#lexiWidget .lx-turns") == 1
 
-    page.fill('#lexiWidget input[aria-label="Type to Lexi"]',
+    page.fill('#lexiWidget textarea[aria-label="Message Lexi"]',
               "CRM pending")
     page.click("#lexiWidget .lx-send")
     _wait(page, "() => document.querySelector('#lexiWidget .lx-turns')"
@@ -232,23 +232,6 @@ def test_f_printed_mode_no_speech_no_clip(page):
         " && !p.muted).length")
     assert greeting_plays == 0
     assert _state(page) == "Text only"
-
-
-def test_g_minimized_persisted_blocked_greeting_unminimizes(
-        minimized_page):
-    """Regression: Tap button inside #chatCard was hidden by the
-    persisted minimized state, so the blocked greeting was unreachable."""
-    page = minimized_page
-    page.goto(page.base + "/lexi/")
-    _wait(page, "() => !document.getElementById('hearBtn')"
-                ".classList.contains('hidden')")
-    assert _hear_visible(page), "hearBtn must be reachable, not minimized away"
-    assert not page.evaluate(
-        "() => document.body.classList.contains('minimized')")
-    assert _greeting_count(page) == 1
-    page.click("#hearBtn")
-    _assert_clip_playing(page)
-    _finish_clip(page)
 
 
 def test_h_avatar_off_greeting_uses_tts_fallback(page):
@@ -374,8 +357,8 @@ def test_l_any_key_unlocks(page):
     assert _greeting_count(page) == 1
 
 
-def test_m_esc_dismisses_minimizes_never_plays(page):
-    """Esc dismisses the held queue + minimizes, silently, with
+def test_m_esc_dismisses_never_plays(page):
+    """Esc dismisses the held queue silently, with
     the caption/transcript left in place (no popup involved)."""
     _open_panel(page)
     _wait(page, "() => !document.getElementById('hearBtn')"
@@ -385,8 +368,6 @@ def test_m_esc_dismisses_minimizes_never_plays(page):
     page.wait_for_timeout(600)
     H.assert_no_modal(page)
     assert not _hear_visible(page)
-    assert page.evaluate(
-        "() => document.body.classList.contains('minimized')")
     assert _state(page) == "Idle", _state(page)
     assert "dispatcher" in page.inner_text("#caption")
     assert _greeting_count(page) == 1
@@ -442,7 +423,7 @@ def _open_widget_expanded(page):
     load with no gesture, so it blocks behind the inline Hear
     Lexi button inside the widget panel (no covering overlay)."""
     page.add_init_script(
-        "localStorage.setItem('lexi_widget_expanded_crm_me', '1');")
+        "localStorage.setItem('lexi_widget_expanded', '1');")
     page.goto(page.base + "/crm/")
     page.wait_for_selector("#lexiWidget .lx-panel", state="visible")
     _wait(page, "() => { const b ="

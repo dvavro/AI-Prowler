@@ -227,3 +227,18 @@ def test_a_drawing_the_app_made_is_there_too(page, job):
     page.click("#dv-close")
     page.click("#nav a[data-step='plans']")
     page.wait_for_selector(".dg-group[data-group='made'] [data-drawing-key='dwiring'] img")
+
+
+@pytest.mark.parametrize("w, h", [(1280, 900), (390, 844)])
+def test_the_dashboard_ends_with_ai_can_make_mistakes(page, job, w, h):
+    """The owner, 2026-12-27: "on the homepage at the very bottom kinda like all the other AI"."""
+    page.set_viewport_size({"width": w, "height": h})
+    page.goto(page.base + "#/dashboard")
+    page.wait_for_selector("#ai-foot")
+    got = page.evaluate("""() => { const m = document.getElementById('main'), f = document.getElementById('ai-foot'); m.scrollTop = m.scrollHeight;
+        const a = f.getBoundingClientRect(), b = m.getBoundingClientRect(); return {gap: b.bottom - a.bottom, last: !f.nextElementSibling, wide: m.scrollWidth <= m.clientWidth + 1}; }""")
+    assert 0 <= got["gap"] <= 40 and got["last"] and got["wide"], got
+    assert page.inner_text("#ai-foot") == "AI can make mistakes. Please check important information."
+    page.goto(page.base + "#/projects")
+    page.wait_for_selector("#new-title")
+    assert page.locator("#ai-foot").count() == 0

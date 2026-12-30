@@ -103,7 +103,7 @@ def _template(conn, company_id: str) -> dict:
 def read_all(conn, ctx) -> dict:
     from estimator import config
     from estimator.bids import service as bids
-    from estimator.database import backup
+    from estimator.database import auto_backup, backup
     from estimator.director import settings as director
     from estimator.estimating import service, setup
     from estimator.modules import get_registry
@@ -145,7 +145,7 @@ def read_all(conn, ctx) -> dict:
                            "estimates, without costs or margins, and change nothing. Scopes are data-access groups, not roles."),
             "data_folder": str(config.data_dir()), "mode": ctx.mode,
             "backups": [{"file": f.name, "size": f.stat().st_size} for f in reversed(files[-10:])],
-            "backup_count": len(files), "samples_in_use": status["sample_prices_in_use"],
+            "backup_count": len(files), "auto_backup": auto_backup.status_line(), "samples_in_use": status["sample_prices_in_use"],
             "setup": {"done": status["done"], "total": status["total"]}, "kinds": list(KINDS)}
 
 
@@ -385,7 +385,7 @@ def _apply_or_ask(changes: list[dict], what: str, confirm: bool) -> None:
 
 
 def backup_now(conn, ctx, confirm: bool) -> dict:
-    from estimator.database import backup
+    from estimator.database import auto_backup, backup
     from estimator.errors import ConfirmationRequired
     from estimator.estimating import service
     if not confirm:

@@ -62,13 +62,13 @@ async function renderEstimate(main, id) {
       el("p", { class: "muted small" }, "Price only the extra or changed work here. Its quote tells the customer it's in addition to the accepted one; when they accept it, the job's amount goes up by it.")));
   } else if (est.change_summary) parts.push(el("p", { class: "muted" }, "What changed in this version: " + est.change_summary));
   // "Other lines" (lines added by hand) is a section but not a trade, so it isn't counted as one (2026-11-16, David).
-  const tradeCount = est.sections.filter(s => s.module_id !== "custom").length;
+  const work = (d.work || []).filter(w => w.priced), tradeCount = work.length, onlyServices = tradeCount > 0 && work.every(isService);
   const handLines = est.sections.filter(s => s.module_id === "custom").reduce((n, s) => n + s.lines.length, 0);
   parts.push(el("div", { class: "tiles" }, tile(money(t.total_cents || 0), "total"),
     d.see_margins && t.margin_pct !== undefined ? tile(Math.round(parseFloat(t.margin_pct) * 1000) / 10 + "%", "margin") : null,
-    Object.assign(tile(tradeCount, tradeCount === 1 ? "trade" : "trades"), { id: "tile-est-trades" }),
+    Object.assign(tile(tradeCount, workLabel(work)), { id: "tile-est-trades" }),
     handLines ? tile(handLines, handLines === 1 ? "line added by hand" : "lines added by hand") : null,
-    tile(links.measurements.filter(m => m.status === "approved").length, "approved measurements")));
+    onlyServices && !links.measurements.length ? null : tile(links.measurements.filter(m => m.status === "approved").length, "approved measurements")));
   // Reopened after approval: what changed since, so the next approval only checks that (2026-11-16, David).
   if (d.since_approval) parts.push(sinceApprovalCard(d.since_approval));
   if ((d.change_orders || []).length) {
@@ -177,7 +177,8 @@ function estimateActions(d, msg) {
       r => "Updated from the plans: " + (r.updated || []).map(t => t.name).join(", ") + " · total " + money((r.totals || {}).total_cents || 0), "update-plans"));
     row.append(upd);
   }
-  if (d.can_review) row.append(el("a", { class: "button", id: "estimate-review", href: "#/takeoffs/" + est.id }, "📏 Measure from plans (takeoff)"));
+  const services = (d.work || []).length > 0 && d.work.every(isService) && !d.links.measurements.length;         // nothing to measure on plans
+  if (d.can_review && !services) row.append(el("a", { class: "button", id: "estimate-review", href: "#/takeoffs/" + est.id }, "📏 Measure from plans (takeoff)"));
   if (d.can_edit) {
     const calc = el("button", { class: "button", type: "button", id: "estimate-calc" }, "Recalculate");
     calc.addEventListener("click", async () => {
@@ -219,6 +220,7 @@ function estimateActions(d, msg) {
     });
     row.append(ro);
   }
+  if (d.can_edit || d.can_reopen) row.append(el("a", { class: "button", id: "estimate-add-work", href: "#/projects/" + est.id + "?go=work" }, "➕ Add a service or trade"));
   // The customer accepted, then wants more or different work: a change order, priced and quoted on its own.
   if (d.can_change_order) {
     const cb = el("button", { class: "button", type: "button", id: "estimate-change-order" }, "➕ Change order…");
@@ -331,7 +333,9 @@ function sectionBlock(d, sec, tr, lineLinks, meas, focusLine, msg, book) {
       el("td", {}, ln.description, el("span", { class: "muted small" }, " · " + words(ln.kind)),
         changedByHand ? el("div", { class: "small warn", "data-line-override": ln.id },
           "✎ changed by hand" + (ln.override.by ? " by " + ln.override.by : "") + (ln.override.reason ? ": " + ln.override.reason : "")) : null),
-      el("td", {}, num2(ln.quantity) + " " + ln.unit),
+      el("td", {}, ...(shownQty(ln) ? [shownQty(ln), Number(ln.quantity) !== Number(ln.calc.show_quantity)
+        ? el("div", { class: "muted small", "data-priced-as": ln.id, title: "The answers (how dirty, stories, size...) make it more or less work, so it's priced as this much." }, "priced as " + num2(ln.quantity) + " " + ln.unit) : null]
+        : [num2(ln.quantity) + " " + ln.unit])),
       see ? el("td", { class: "money" }, ln.unit_cost_cents !== undefined ? money(ln.unit_cost_cents) : "—") : null,
       see ? el("td", {}, Math.round(parseFloat(ln.waste_pct || 0) * 1000) / 10 + "%") : null,
       see ? el("td", { class: "money", "data-line-cost": ln.id }, linePrice(ln) ? money(linePrice(ln).cost_cents || 0) : "—") : null,
@@ -426,6 +430,13 @@ function totalsCard(d, links) {
       el("tbody", {}, rows)), taxNotes(t, see));
 }
 
+// 2026-12-27 (the owner: "put a warning on inspections and tax rates that AI can make mistakes and should be checked")
+const AI_CAUTION = {
+  tax: "AI can make mistakes. Check the tax rate and who pays it with the revenue department of the state the job is in, or your tax adviser, before you rely on it.",
+  inspection: "AI can make mistakes and miss things. Local rules vary: check this list, the code edition and the permits with the building department before you rely on it. It doesn't replace an inspection.",
+};
+function aiCaution(kind) { return el("p", { class: "note warn small", "data-ai-caution": kind }, "⚠️ " + AI_CAUTION[kind]); }
+
 // Why the sales tax is what it is, per trade (2026-12-16, David: "when charging tax note why in the estimate"). Written
 // by the tax guide when the estimate was priced (estimating/tax_guide.py). People who see margins get the full note
 // (the tax paid on materials, the rule); others get the customer's line. Recalculate looks up anything missing.
@@ -438,7 +449,8 @@ function taxNotes(t, see) {
       see ? n.text : (n.customer_text || n.text),
       see && n.sources && n.sources.length ? el("span", { class: "muted small" }, " Sources: ",
         ...n.sources.slice(0, 3).flatMap((x, i) => [i ? ", " : "", el("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title)])) : null))),
-    t.tax_pending ? el("p", { class: "muted small" }, "Press Recalculate to have the tax agent look up what's missing.") : null);
+    t.tax_pending ? el("p", { class: "muted small" }, "Press Recalculate to have the tax agent look up what's missing.") : null,
+    aiCaution("tax"));
 }
 
 // What changed since the estimate was last approved (it was reopened): only these need checking again.
@@ -606,7 +618,7 @@ function inspectionReviewCard(d, sec, msg) {
   const est = d.estimate, insp = d.inspector || {},
     review = (d.inspection_reviews || []).find(r => r.module_id === sec.module_id) || null;
   const box = el("div", { class: "card section", id: "inspection-review-" + sec.module_id },
-    el("h3", {}, "🔍 Inspection review"));
+    el("h3", {}, "🔍 Inspection review"), aiCaution("inspection"));
   const zips = (est.address || "").match(/\b\d{5}\b/g) || [];
   const zipFromAddress = zips.length ? zips[zips.length - 1] : "";
   const zip = (review && review.zip_code) || zipFromAddress;
@@ -794,8 +806,6 @@ function inspectionReviewCard(d, sec, msg) {
       el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "Check"), el("th", {}, "Code"), el("th", {}, "Note"), el("th", {}, ""))),
       el("tbody", {}, rows)));
   }
-  box.append(el("p", { class: "muted small" },
-    "Local amendments vary — confirm with the building department before submitting."));
   return box;
 }
 
@@ -804,7 +814,7 @@ function taxReviewCard(d, msg) {
   const est = d.estimate, tax = d.tax_collector || {},
     review = d.tax_review || null;
   const box = el("div", { class: "card section", id: "tax-review" },
-    el("h3", {}, "🧾 Tax collection review"));
+    el("h3", {}, "🧾 Tax collection review"), aiCaution("tax"));
   const zips = (est.address || "").match(/\b\d{5}\b/g) || [];
   const zipFromAddress = zips.length ? zips[zips.length - 1] : "";
   const zip = (review && review.zip_code) || zipFromAddress;
@@ -926,7 +936,7 @@ function taxReviewCard(d, msg) {
       ((review.jurisdiction || {}).owner_type === "exempt" ? " The owner is tax exempt, so tax on materials may come out: get the exemption certificate first." : "")));
   }
   box.append(el("p", { class: "muted small" },
-    "Sales-tax rules vary by county and state — confirm with the revenue department of the state the job is in before changing what you collect. This review reports; it never changes tax settings or line prices."));
+    "This review reports; it never changes tax settings or line prices."));
   return box;
 }
 
@@ -1204,7 +1214,7 @@ function lineDeleteRow(d, sec, ln, cols, close) {
     askThen(ask, take, "/estimates/" + est.id + "/lines/" + ln.id, body, () => "Line taken off", "line");
   });
   return el("tr", { class: "line-edit" }, el("td", { colspan: cols },
-    el("p", {}, "Take off \u201c" + ln.description + "\u201d (" + num2(ln.quantity) + " " + ln.unit + ")?"),
+    el("p", {}, "Take off \u201c" + ln.description + "\u201d (" + (shownQty(ln) || num2(ln.quantity) + " " + ln.unit) + ")?"),
     el("div", { class: "qgrid" }, el("label", {}, "Reason", reason)),
     el("div", { class: "row" }, take, cancel), ask));
 }

@@ -45,8 +45,9 @@ def test_no_unclassified_tools_and_sensitive_classification():
     # HR employee records never spoken, manager+
     assert by["hr_get_employee"]["do_not_speak_by_default"] is True
     assert by["hr_get_employee"]["role_min"] == "manager"
-    assert not policy.is_offered("hr_get_employee", mode="voice",
-                                 role="owner", phase=4)
+    # by voice too since 2026-12-25, but shown on the screen, never read out
+    assert policy.is_offered("hr_get_employee", mode="voice", role="owner", phase=4)
+    assert "hr_get_employee" in policy.SCREEN_ONLY
     assert not policy.is_offered("send_sms", mode="voice",
                                  role="staff", phase=4)
     assert policy.is_offered("send_sms", mode="voice",

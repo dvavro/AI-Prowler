@@ -111,7 +111,7 @@ def test_a_page_with_no_project_offers_the_open_ones(lexi):
 def test_other_apps_say_what_is_waiting(lexi, monkeypatch):
     asked = []
     monkeypatch.setattr(LexiSession, "summary_action", lambda self, kind="pending", **k: asked.append(kind) or [])
-    for app in ("jobs", "crm", "desk", "hr", ""):
+    for app in ("jobs", "crm", "desk", "hr_admin", ""):       # which page isn't known; a known one: test_lexi_every_page.py
         lexi(app=app, route="/x").message("what do I do next?")
     assert asked == ["jobs", "crm", "desk", "hr", "pending"] and callable(summaries.parse_summary_request)
 
@@ -135,8 +135,63 @@ def test_a_setup_in_progress_keeps_its_steps(lexi, monkeypatch):
     s = lexi(app="", route="")
     monkeypatch.setattr(s.setup_engine, "flow", lambda uid: {"active": True})
     monkeypatch.setattr(page_help, "answer", lambda *a, **k: pytest.fail("setup is running"))
-    monkeypatch.setattr(LexiSession, "_operate", lambda self: type("O", (), {"run": lambda *a, **k: {"text": "ok"}})())
+    asked = []
+    monkeypatch.setattr(LexiSession, "setup_action", lambda self, action, **k: asked.append(action) or [])
     s.message("what now")
+    assert asked == ["repeat"]                         # its open step once more, no AI needed (2026-12-27)
+
+
+class _Setup:
+    def __init__(self, finished):
+        self.finished = finished
+
+    def all_finished(self):
+        return self.finished
+
+
+def _in_setup(s, tmp_path, finished, **flow):
+    from lexi.setup_engine import SetupEngine
+    s.setup_engine = SetupEngine(progress_loader=lambda: _Setup(finished), flow_path=tmp_path / "flow.json")
+    s.setup_engine._save_flow(s.user_id, {"active": True, "current_id": "agent_key", **flow})
+
+
+@pytest.fixture
+def went(monkeypatch):
+    out = []
+    monkeypatch.setattr(LexiSession, "setup_action", lambda self, action, **k: out.append("setup") or [])
+    monkeypatch.setattr(LexiSession, "next_steps", lambda self, **k: out.append("page") or [])
+    return out
+
+
+@pytest.mark.parametrize("app", ["jobs", "crm", "desk", "hr", "hr_admin", "lexi_panel", "desktop_gui", ""])
+@pytest.mark.parametrize("text", ["What do I do next on this page?", "what do I do next?"])
+def test_a_finished_setup_never_answers_for_a_page(lexi, tmp_path, went, app, text):
+    """The owner, 2026-12-29, on his server: everything was done, but her setup was still at the AI key, and in the Jobs app the button "What do I
+    do next?" gave the setup summary every time."""
+    s = lexi(app=app, route="/x")
+    _in_setup(s, tmp_path, finished=True)
+    s.message(text)
+    assert went == ["page"] and s.setup_engine.running(s.user_id) is False
+
+
+@pytest.mark.parametrize("app,text,to", [
+    ("jobs", "What do I do next on this page?", "page"), ("crm", "what is this page for", "page"), ("jobs", "what do I do next?", "page"),
+    ("desktop_gui", "What do I do next on this page?", "setup"), ("lexi_panel", "What do I do next on this page?", "page"), ("estimator", "what now", "page")])
+def test_in_the_middle_of_the_setup(lexi, tmp_path, went, app, text, to):
+    s = lexi(app=app, route="/x")
+    _in_setup(s, tmp_path, finished=False)
+    s.message(text)
+    assert went == [to] and s.setup_engine.flow(s.user_id)["active"] is True
+
+
+def test_looking_the_setup_over_again_ends_by_itself(lexi, tmp_path, went):
+    s = lexi(app="desktop_gui", route="/x")
+    _in_setup(s, tmp_path, finished=True, review=True)
+    s.message("what now")
+    assert went == ["setup"]
+    s.setup_engine._now = lambda: __import__("time").time() + 3700
+    s.message("what now")
+    assert went == ["setup", "page"]
 
 
 def test_both_lexi_windows_draw_the_card():

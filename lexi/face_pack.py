@@ -70,14 +70,18 @@ def load_config() -> dict:
         return {}
 
 
+_saving = threading.Lock()        # the check of this PC and the on/off switch can save at the same moment (2026-12-27)
+
+
 def save_config(**changes) -> dict:
-    cfg = {**load_config(), **changes}
-    p = config_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    os.replace(tmp, p)
-    return cfg
+    with _saving:
+        cfg = {**load_config(), **changes}
+        p = config_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        os.replace(tmp, p)
+        return cfg
 
 
 def default_root() -> Path:
@@ -138,6 +142,80 @@ def can_run(gpu: dict | None = None) -> tuple:
         return False, (f"Live Lexi needs a graphics card with 12 GB of memory. This PC has "
                        f"{g['total_mb'] / 1024:.0f} GB, so Lexi uses her still photo while she talks.")
     return True, ""
+
+
+# ---- is this PC good enough? (2026-12-27, the owner: "warn the user what live lexi take to install and run in terms of
+# memory and check system setting for recommendation ... its a one time check on install") -------
+# Measured on a 12 GB laptop RTX 5070 Ti, 2026-12-27: 7.6 GB on disk; her face 3.6 GB of graphics memory and 3.0 GB of RAM at
+# its highest, her voice about 4 GB and 4.9 GB.
+DISK_FREE_GB = 15                         # free while it installs; it keeps 8 (face/install_face.py DISK_NEEDED_GB)
+RAM_OK_GB, RAM_GOOD_GB = 15, 23           # Windows reports a little under 16 and 24
+RAM_SIZES = (4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128, 192, 256)
+
+
+def ram_gb() -> float:
+    """This PC's memory in GB, 0 when it can't be told."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in (
+                    "total", "free", "total_page", "free_page", "total_virtual", "free_virtual", "extended")]
+            s = Status(size=ctypes.sizeof(Status))
+            return s.total / 1024 ** 3 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else 0.0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def free_disk_gb() -> float:
+    """Free space on the drive the download goes to, -1 when it can't be told."""
+    p = root_dir()
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        return shutil.disk_usage(p).free / 1e9
+    except OSError:
+        return -1.0
+
+
+def judge(gpu: dict, ram: float, disk: float, voice: bool, have: bool = False) -> dict:
+    """{"verdict": good | ok | not_recommended | cannot, "text"}. Pure. have: already installed (its disk space is taken)."""
+    size = next((n for n in RAM_SIZES if 0 <= n - ram <= max(1.0, n * 0.08)), round(ram))
+    pc = ", ".join(x for x in (f"{gpu['name']} with {gpu['total_mb'] / 1024:.0f} GB of graphics memory" if gpu else "", f"{size} GB of memory (RAM)" if ram else "",
+                               f"{disk:.0f} GB of free disk space" if disk >= 0 and not have else "") if x)
+    fits, why = can_run(gpu)
+    if fits and not have and 0 <= disk < DISK_FREE_GB:
+        fits, why = False, f"Installing Live Lexi needs {DISK_FREE_GB} GB of free disk space. This PC has {disk:.0f} GB free."
+    if not fits:
+        return {"verdict": "cannot", "text": f"⛔ Live Lexi can't run on this PC. {why}"}
+    if not voice:
+        return {"verdict": "not_recommended", "text": f"⚠️ Not recommended yet: Live Lexi moves only with Lexi's own voice, and that isn't installed on this PC. ({pc}.)"}
+    if 0 < ram < RAM_OK_GB:
+        return {"verdict": "not_recommended", "text": f"⚠️ Not recommended: this PC has {size} GB of memory (RAM). Live Lexi needs at least 16 GB, and 32 GB is better. "
+                                                      "The whole PC could get slow."}
+    tip = " Close games and other AI programs while you use her: they share the graphics memory." if gpu["total_mb"] < 15000 else ""
+    if 0 < ram < RAM_GOOD_GB:
+        return {"verdict": "ok", "text": f"🟡 This PC can run Live Lexi, but memory is tight: {pc}. 32 GB of RAM is better. Expect it to slow down with many programs open.{tip}"}
+    return {"verdict": "good", "text": f"✅ Recommended: this PC can run Live Lexi. It has {pc}.{tip}"}
+
+
+def check_pc() -> dict:
+    """Look at this PC now and keep the answer: it's shown in the Live Lexi section from then on. A second or two."""
+    got = judge(gpu_info(fresh=True), ram_gb(), free_disk_gb(), voice_pack.installed(), installed())
+    got["on"] = time.strftime("%Y-%m-%d")
+    try:
+        save_config(pc_check=got)
+    except OSError:
+        pass
+    return got
+
+
+def pc_check() -> dict:
+    """The kept answer, {} before the first check."""
+    got = load_config().get("pc_check")
+    return got if isinstance(got, dict) and got.get("text") and got.get("verdict") else {}
 
 
 # ---- download (Home tab) -----------------------------------------------------
@@ -217,6 +295,23 @@ class FacePack:
         self._health = {"t": 0.0, "value": {}}
         self.last_error = ""
         self._retry_at = 0.0
+        self._drawing = {}            # a line being drawn -> (person, started)
+        self._drawing_lock = threading.Lock()
+
+    def _take(self, user: str):
+        """The card draws one face at a time. Someone else's line is being drawn: this page keeps
+        the still photo while she talks, rather than waiting (2026-12-25)."""
+        now, me = time.monotonic(), object()
+        with self._drawing_lock:
+            self._drawing = {k: v for k, v in self._drawing.items() if now - v[1] < 120}
+            if any(u != user for u, _t in self._drawing.values()):
+                raise FacePackUnavailable("Live Lexi is busy with someone else")
+            self._drawing[me] = (user, now)
+        return me
+
+    def _give_back(self, me):
+        with self._drawing_lock:
+            self._drawing.pop(me, None)
 
     def port(self) -> int:
         try:
@@ -338,6 +433,14 @@ class FacePack:
         if not self.health().get("ready"):
             self.ensure_started()
             raise FacePackUnavailable("Live Lexi is loading")
+        me = self._take(voice_pack.FOR_USER.get())
+        try:
+            return _Frames(self._ask(wav, saved), lambda: self._give_back(me))
+        except BaseException:
+            self._give_back(me)
+            raise
+
+    def _ask(self, wav: bytes, saved: Path):
         conn = http.client.HTTPConnection("127.0.0.1", self.port(), timeout=90)
         try:
             conn.request("POST", "/draw", wav, {"Content-Type": "audio/wav"})
@@ -375,6 +478,29 @@ class FacePack:
                 trim_cache(saved.parent)
             except OSError:
                 pass
+
+
+class _Frames:
+    """The frame stream; lets go of the card when it ends or is closed, even before its first frame."""
+
+    def __init__(self, frames, done):
+        self.frames, self.done = frames, done
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        try:
+            return next(self.frames)
+        except BaseException:
+            self.done()
+            raise
+
+    def close(self):
+        try:
+            self.frames.close()
+        finally:
+            self.done()
 
 
 _HEADER = struct.Struct("<4s7H")

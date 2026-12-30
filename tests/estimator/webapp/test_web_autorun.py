@@ -573,6 +573,9 @@ def test_start_run_picks_the_plumbing_sheet(call, db, two_sheets, agent_spawns, 
 
 @pytest.mark.parametrize("everything", [True, False])
 def test_civil_starts_without_ai_on_all_sheets_or_one(call, db, tmp_path, agent_spawns, everything):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plan_engine"))       # also when this file runs alone
     from pdfmaker import make_pdf
 
     from estimator.drawing_model import store

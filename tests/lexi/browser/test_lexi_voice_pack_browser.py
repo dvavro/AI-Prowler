@@ -174,7 +174,7 @@ def test_stop_drops_lines_not_yet_made(page):
     page.evaluate("""() => { for (let i = 1; i <= 4; i++)
       speak("Line number " + i + " is here.", null, null, {target: true}); }""")
     _wait(page, "() => window.__audios.some(a => !a.paused && a.currentTime > 0.1)", timeout=15000)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     n = len(calls)
     page.wait_for_timeout(4000)
     assert len(calls) <= n + 1, calls            # at most the one already in flight
@@ -238,7 +238,7 @@ def test_iphone_widget_tap_starts_sound_and_reuses_one_element(page):
     # started inside the tap: a moment of silence, or (same tap) her greeting clip's sound
     assert page.evaluate("""() => { const s = window.__audios[0].src || '';
         return s.startsWith('blob:') || s.includes('lexi-greeting.mp4'); }""")
-    page.fill("#lexiWidget .lx-row input", "CRM pending")
+    page.fill("#lexiWidget .lx-bar textarea", "CRM pending")
     page.click("#lexiWidget .lx-send")
     _wait(page, "() => window.__audios.length >= 2")
     _wait(page, "() => window.__audios.some(a => a.currentTime > 0.2 || a.ended)")
@@ -441,7 +441,7 @@ def test_settings_show_her_voice_and_its_memory(page):
     _wait(page, "() => document.getElementById('voicePackLine').textContent.length > 0")
     line = page.inner_text("#voicePackLine")
     assert "about 3.4 GB of GPU memory" in line and "1.8 GB of RAM" in line, line
-    assert "unloads by itself" in line, line
+    assert "Close Lexi and this memory is free again" in line, line
     assert page.is_checked("#setLexiVoice")
     # text only: the line says it uses no memory once her voice is unloaded
     page.evaluate("""() => { voicePack = {installed: true, ready: false, starting: false};
@@ -453,7 +453,7 @@ def test_stop_silences_her_voice(page):
     _setup(page, seconds=8.0)
     _greet_then_ask(page)
     _wait(page, "() => window.__audios.some(a => !a.paused && a.currentTime > 0.1)")
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     _wait(page, "() => window.__audios.every(a => a.paused)")
     page.wait_for_timeout(500)
     assert page.evaluate("() => window.__audios.every(a => a.paused)")

@@ -216,7 +216,9 @@ def test_a_server_already_in_use_is_all_set(server, monkeypatch):
     (sw.EMAIL_CONFIG_PATH).write_text('{"smtp_host": "smtp.example.com"}')
     monkeypatch.setattr(sw, "customer_count", lambda: 12)
     monkeypatch.setattr(sw, "read_settings", lambda keys: {k: "Acme" for k in keys})
-    monkeypatch.setattr(sw, "detect_learnings", lambda: True)
+    # the step holds the function itself (a frozen record), so change what it looks at
+    import self_learning
+    monkeypatch.setattr(self_learning, "get_learning_stats", lambda *a, **k: {"active": 3})
     panel.progress.set_collapsed(False)
     panel.render()
     gui.pump()

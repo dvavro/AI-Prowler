@@ -236,3 +236,53 @@ def test_scheduler_runs_once_a_day(db, agent, monkeypatch):
     schema.set_setting(db, "agents:research", "off")
     db.execute("DELETE FROM compliance_meta WHERE key LIKE 'last_run:%'")
     assert "research" not in scheduler.run_due(path)
+
+
+# -- the known official pages first (2026-12-27) ------------------------------------------------------
+
+STATE_RULE = {"work_type": "electrical", "license_needed": "required", "license_name": "Electrical contractor", "source_url": TX_URL,
+              "source_quote": "A person may not perform electrical work unless the person holds an appropriate license"}
+
+
+def _know(db, agent, monkeypatch):
+    db.execute("UPDATE compliance_agencies SET url=?, verified=1 WHERE agency_id=(SELECT MIN(agency_id) FROM compliance_agencies WHERE state_fips='48')", (TX_URL,))
+    agent.pages[TX_URL] = TX_PAGE + " About the department and its offices." * 20       # a page of a few words counts as an error page
+
+
+def test_a_known_page_that_answers_needs_no_search(db, agent, monkeypatch):
+    _know(db, agent, monkeypatch)
+    research.queue_research(db, ["48"], "electrical")
+    agent.answers.append({"license_rules": [STATE_RULE], "not_found": []})
+    assert research.run(db, 5)["places"][0]["added"] == 1
+    assert [c["web"] for c in agent.calls] == [False] and TX_PAGE[:60] in agent.calls[0]["user"]
+
+
+def test_only_the_trades_the_pages_leave_open_are_searched(db, agent, monkeypatch):
+    _know(db, agent, monkeypatch)
+    for t in ("electrical", "roofing"):
+        research.queue_research(db, ["48"], t)
+    agent.answers += [{"license_rules": [STATE_RULE], "not_found": ["roofing"]},
+                      {"license_rules": [{"work_type": "roofing", "license_needed": "none", "source_url": BLOG_URL, "source_quote": "Roofers in Texas do not need a license to do any work."},
+                                         {**STATE_RULE, "license_needed": "none"}], "not_found": []}]
+    research.run(db, 5)
+    assert [c["web"] for c in agent.calls] == [False, True] and "Trades: roofing" in agent.calls[1]["user"]
+    got = rules.list_rules(db, "license", jurisdiction_fips="48")
+    assert [(r["work_type"], r["license_needed"]) for r in got] == [("electrical", "required")]     # the search doesn't overrule the proven rule
+
+
+def test_words_that_are_not_on_the_known_page_do_not_count(db, agent, monkeypatch):
+    _know(db, agent, monkeypatch)
+    research.queue_research(db, ["48"], "electrical")
+    agent.answers += [{"license_rules": [{**STATE_RULE, "source_quote": "Nobody needs any license at all for electrical work here"}]}, {"not_found": ["electrical"]}]
+    research.run(db, 5)
+    assert [c["web"] for c in agent.calls] == [False, True] and rules.list_rules(db, "license", jurisdiction_fips="48") == []
+
+
+def test_a_draft_ordinance_waits_for_the_owner(db, agent):
+    agent.pages[HARRIS_URL] = "Commissioners Court agenda packet. Proposed ordinance. " + HARRIS_PAGE
+    research.queue_research(db, ["48201"], "roofing")
+    agent.answers.append({"permit_rules": [{"work_type": "roofing", "permit_needed": "required", "source_url": HARRIS_URL,
+                                            "source_quote": "A roofing permit is required for any re-roof of a residential structure"}]})
+    research.run(db, 5)
+    assert rules.list_rules(db, "permit", jurisdiction_fips="48201") == []
+    assert "draft or meeting paper" in proposals.list_proposals(db)[0]["reason"]

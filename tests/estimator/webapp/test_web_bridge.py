@@ -250,6 +250,6 @@ def test_jobs_app_has_the_estimates_tab():
 
 def test_estimator_page_uses_the_jobs_sign_in():
     js = (ROOT / "estimator" / "ui" / "web" / "app.js").read_text(encoding="utf-8")
-    assert 'localStorage.getItem("ap_auth")' in js and '"Bearer " + APP_TOKEN' in js
-    assert 'APP_TOKEN = "";' in js                                 # a stale token is dropped on 401
+    assert '"ap_auth"' in js and "localStorage.getItem(key)" in js and '"Bearer " + APP_TOKEN' in js
+    assert 'APP_TOKEN = APP_TOKENS.shift() || "";' in js                                 # a stale token is dropped on 401
     assert "window.EventSource && !APP_TOKEN" in js                # EventSource can't send the header

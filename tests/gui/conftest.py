@@ -249,7 +249,14 @@ def sandbox_state(tmp_path):
     sandboxed = g.PROTECTED + g.SANDBOX_ONLY
     for real in sandboxed:
         g.redirect(real, folder / real.name)
+    # Lexi in the window (2026-12-25) keeps the open tab, her place and "Show me" next to this file.
+    lexi_before = os.environ.get("LEXI_GUI_QUEUE_PATH")
+    os.environ["LEXI_GUI_QUEUE_PATH"] = str(folder / "lexi_gui_commands.json")
     yield state
+    if lexi_before is None:
+        os.environ.pop("LEXI_GUI_QUEUE_PATH", None)
+    else:
+        os.environ["LEXI_GUI_QUEUE_PATH"] = lexi_before
     for real in sandboxed:
         g.clear_redirect(real)
 

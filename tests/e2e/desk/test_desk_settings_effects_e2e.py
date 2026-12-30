@@ -183,6 +183,7 @@ def test_W2_services_and_products_online(solo, people):
         assert dgs.set_service(jobs, "PROD-SSD", price_display="none")[0]
         assert dgs.set_service(jobs, "WIN-EXT", online=False)[0]
         cust.page.goto(f"{solo.base}/support/new?path=new")
+        cust.page.locator("#fSvc option").first.wait_for(state="attached")
         opts = cust.page.locator("#fSvc option").all_inner_texts()
         assert opts == ["ZTEST Server 0.5 TB SSD", "Something else"], opts
     finally:

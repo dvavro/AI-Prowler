@@ -126,6 +126,21 @@ def test_creates_a_dated_job_within_the_lead_window(db_path):
     assert "🔁 Auto-generated" in (jobs[0]["service_details"] or "")
 
 
+def test_the_next_visit_keeps_the_estimator_quote(db_path):
+    """2026-12-29: the Jobs app finds the project's marked-up maps by the quote named in the notes, so the next visit names it too."""
+    _set_lead_days(db_path, 5)
+    last = (TODAY - datetime.timedelta(days=3)).isoformat()
+    _create_customer(db_path, "CUST-0001", "Riverside Grill", "Weekly")
+    _create_past_job(db_path, "CUST-0001", "Riverside Grill", last)
+    con = sqlite3.connect(db_path)
+    con.execute("UPDATE jobs SET service_details = 'Weekly service. From Estimator quote Q-0025-2 (Quote QTE-0003): sidewalks'")
+    con.commit()
+    con.close()
+    db_generate_upcoming_recurring_jobs(db_path)
+    job = _generated_jobs_for(db_path, "CUST-0001")[0]
+    assert job["service_details"].endswith("From Estimator quote Q-0025-2.") and "Auto-generated" in job["service_details"]
+
+
 def test_not_yet_within_the_lead_window_creates_nothing(db_path):
     _set_lead_days(db_path, 5)
     # Weekly, serviced yesterday -> next due in 6 days -> outside a 5-day lead window

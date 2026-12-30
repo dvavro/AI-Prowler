@@ -42,6 +42,7 @@ def test_owner_link_then_iphone_one_tap_siri_setup(page):
     except Exception:
         pass
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     page.click("#askLexiBox summary")
     _wait(page, "() => !document.getElementById('siriOwner').classList.contains('hidden')")
     # no link yet: no one-tap button, only the owner's link box
@@ -71,6 +72,7 @@ def test_owner_link_then_iphone_one_tap_siri_setup(page):
 
 def test_siri_one_tap_hidden_off_iphone(page):
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     page.click("#askLexiBox summary")
     _wait(page, "() => !document.getElementById('siriOwner').classList.contains('hidden')")
     page.fill("#siriLinkInput", SIRI_LINK)
@@ -82,6 +84,7 @@ def test_siri_one_tap_hidden_off_iphone(page):
 
 def test_create_list_revoke_key_and_android_script(page, tmp_path):
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     page.click("#askLexiBox summary")
     page.fill("#askKeyLabel", "Car phone")
     page.click("#askKeyCreate")

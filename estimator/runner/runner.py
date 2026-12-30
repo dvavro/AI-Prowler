@@ -464,15 +464,16 @@ def _task_result(conn, ctx, task_id: int) -> dict:
 
 def project_status(conn, ctx: RequestContext, estimate_id: int, registry=None) -> dict:
     """Project dashboard: totals, each trade's subtotal and headline quantities, and the takeoff tasks."""
+    from estimator.estimating import work_words
     reg = _registry(registry)
     est = service.get_estimate(conn, ctx, int(estimate_id))
     trades = []
     for s in est["sections"]:
         mod = reg.modules.get(s["module_id"])
         top = sorted(s["lines"], key=lambda ln: ln["total_cents"], reverse=True)[:3]
-        trades.append({"module_id": s["module_id"], "name": mod.name if mod else s["module_id"],
+        trades.append({"module_id": s["module_id"], "name": mod.name if mod else s["module_id"], "category": mod.category if mod else "",
                        "subtotal_cents": s["subtotal_cents"],
-                       "headline": [f"{ln['description']}: {ln['quantity']} {ln['unit']}" for ln in top]})
+                       "headline": [f"{ln['description']}: {' '.join(service.shown(ln))}" for ln in top]})
     run = latest_run(conn, ctx, estimate_id=est["id"])
     job = conn.execute("SELECT id, lane, stage, state, waiting_on FROM director_jobs WHERE company_id = ? AND"
                        " estimate_id = ? ORDER BY id DESC LIMIT 1", (ctx.company_id, est["id"])).fetchone()
@@ -487,7 +488,7 @@ def project_status(conn, ctx: RequestContext, estimate_id: int, registry=None) -
                                 for t in st["tasks"]]}
     waiting = [t for t in (out["run"] or {}).get("tasks", []) if t["state"] in ("running", "needs_review", "failed")]
     out["summary"] = (f"{est['title'] or 'Estimate ' + str(est['id'])}: {format_cents(out['estimate']['total_cents'])}"
-                      f" across {len(trades)} trade(s), {est['status']}."
+                      f" across {work_words.count([t['module_id'] for t in trades], reg)}, {est['status']}."
                       + (" Needs attention: " + "; ".join(f"{t['module_id']} {t['state'].replace('_', ' ')}"
                                                            for t in waiting) + "." if waiting else ""))
     return out

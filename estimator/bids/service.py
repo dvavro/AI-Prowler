@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from estimator import config
 from estimator.bids import render
@@ -112,17 +113,6 @@ def _template(conn, company_id: str) -> dict:
     return json.loads(row["data_json"]) if row and row["data_json"] else {}
 
 
-def _shown(ln: dict) -> tuple:
-    """The count and unit the customer sees for a line (2026-11-15, Jamie): the module's `show` count ("1 vehicle")
-    when it has one and nobody changed the line by hand, else the priced quantity and unit."""
-    calc = ln.get("calc") or {}
-    if calc.get("show_quantity") and calc.get("show_unit") and not calc.get("override"):
-        q = calc["show_quantity"]
-        word = calc["show_unit"]
-        return q, word if q in ("1", "1.0") else word + "s"
-    return ln["quantity"], ln["unit"]
-
-
 def _snapshot(est: dict, registry=None, picture_for=None) -> dict:
     from estimator.modules import get_registry
     reg = registry or get_registry()
@@ -135,7 +125,7 @@ def _snapshot(est: dict, registry=None, picture_for=None) -> dict:
             price = ln["calc"].get("price", {})
             ln_tax = int(price.get("tax_cents", 0))
             ln_total = int(ln["total_cents"] or 0)
-            qty, unit = _shown(ln)
+            qty, unit = service.shown(ln)
             lines.append({"description": ln["description"], "quantity": qty, "unit": unit,
                           "price_cents": ln_total - ln_tax,
                           # 2026-11-22: which module line made it and its own tax, so Make it a job can tell a
@@ -193,13 +183,31 @@ def _public(b: dict) -> dict:
             "status": b["status"], "total_cents": b["total_cents"], "total": format_cents(b["total_cents"]),
             "valid_until": b["valid_until"], "customer": b["customer"], "customer_id": b["customer_id"],
             "html_path": b["html_path"], "pdf_path": b["pdf_path"], "sent_at": b["sent_at"], "sent_to": b["sent_to"],
-            "quote_id": b["quote_id"], "job_id": b["job_id"], "rev": b["rev"]}
+            "quote_id": b["quote_id"], "job_id": b["job_id"], "rev": b["rev"],
+            "adds_to_job": ((b.get("snapshot") or {}).get("change_order") or {}).get("job_id")}      # a change order's job
 
 
 def latest_for_estimate(conn, ctx, estimate_id: int) -> dict | None:
     row = conn.execute("SELECT * FROM bids WHERE estimate_id = ? AND company_id = ? AND status != 'void'"
                        " ORDER BY version DESC LIMIT 1", (estimate_id, ctx.company_id)).fetchone()
     return _row_to_bid(row) if row else None
+
+
+def voided_by_hand(conn, ctx, estimate_id: int) -> str | None:
+    """The number of the quote a person voided, when nothing took its place: no other quote, and the estimate wasn't approved again since (2026-12-29:
+    the Director wrote the same quote again at once and said to send it)."""
+    est = conn.execute("SELECT status FROM estimates WHERE id = ? AND company_id = ?", (int(estimate_id), ctx.company_id)).fetchone()
+    if est is None or est["status"] in service.EDITABLE_STATUSES or latest_for_estimate(conn, ctx, estimate_id) is not None:
+        return None
+    for r in conn.execute("SELECT action, after_json FROM estimate_events WHERE estimate_id = ? AND company_id = ? AND action IN"
+                          " ('bid_status', 'status_changed', 'quote_again') ORDER BY id DESC", (int(estimate_id), ctx.company_id)):
+        after = json.loads(r["after_json"] or "{}")
+        if r["action"] == "quote_again" or (r["action"] == "status_changed" and after.get("status") == "approved"):
+            return None
+        if r["action"] == "bid_status" and after.get("status") == "void":
+            b = conn.execute("SELECT number FROM bids WHERE id = ?", (after.get("bid_id"),)).fetchone()
+            return b["number"] if b else "The quote"
+    return None
 
 
 _NOT_NAMES = {"the", "and", "for", "with", "unless", "added", "writing", "other", "than", "such", "including", "beyond",
@@ -259,8 +267,9 @@ def replaced_quote(conn, ctx, estimate_id: int, snap: dict) -> dict | None:
 def generate(conn, ctx: RequestContext, estimate_id: int, *, customer: dict | None = None,
              scope_text: str | None = None, inclusions: str | None = None, exclusions: str | None = None,
              terms: str | None = None, valid_days: int | None = None, price_detail: str | None = None,
-             registry=None) -> dict:
-    """Make a bid (PDF and HTML) from an approved estimate. Doesn't send anything."""
+             pictures_of_job=None, registry=None) -> dict:
+    """Make a bid (PDF and HTML) from an approved estimate. Doesn't send anything. pictures_of_job: the job's pictures to show the customer (ids, "all" or
+    "none"); left out, the ones ticked for this estimate."""
     service._require_edit_role(ctx, service.QUICK_ROLES)
     est = service.get_estimate(conn, ctx, int(estimate_id))
     if est["status"] in service.EDITABLE_STATUSES:
@@ -290,6 +299,10 @@ def generate(conn, ctx: RequestContext, estimate_id: int, *, customer: dict | No
             if ln.get("picture") and ln["picture"] not in snap["pictures"]:
                 ln.pop("picture")
     snap["price_detail"] = detail
+    from estimator.estimating import job_pictures
+    if pictures_of_job is not None:
+        job_pictures.choose(conn, ctx, est["id"], pictures_of_job)
+    snap["job_pictures"] = job_pictures.for_quote(conn, ctx, est["id"])
     from estimator.estimating import scenarios
     titles = {s["module_id"]: s["title"] for s in snap["sections"]}
     snap["options"] = [dict(o, title=titles.get(o["module_id"], o["module_id"]))
@@ -342,6 +355,48 @@ def generate(conn, ctx: RequestContext, estimate_id: int, *, customer: dict | No
     return out
 
 
+def quote_pictures(conn, ctx: RequestContext, estimate_id: int) -> dict:
+    """The job's pictures and which of them go in the quote, for the box where they're ticked. stale: the draft shows an older picture."""
+    from estimator.estimating import job_pictures
+    pics = job_pictures.listing(conn, ctx, estimate_id)
+    ids = job_pictures.chosen(conn, ctx, estimate_id)
+    bid = latest_for_estimate(conn, ctx, int(estimate_id))
+    shown = [(p["name"], p["version"]) for p in bid["snapshot"].get("job_pictures") or []] if bid else []
+    return {"pictures": [{k: p[k] for k in ("id", "name", "has_marked", "version")} for p in pics], "chosen": ids,
+            "bid": {"id": bid["id"], "number": bid["number"], "status": bid["status"]} if bid else None,
+            "stale": bool(bid and bid["status"] == "draft" and shown != [(p["name"], p["version"]) for p in pics if p["id"] in ids]),
+            "can_change": ctx.role in service.QUICK_ROLES, "most": job_pictures.MOST_IN_QUOTE}
+
+
+def set_quote_pictures(conn, ctx: RequestContext, estimate_id: int, which) -> dict:
+    """Which of the job's pictures the customer sees. A quote that wasn't sent yet is made again with them, under the same number and price; one that was
+    sent stays as the customer has it, and the next one gets them."""
+    from estimator.estimating import job_pictures
+    job_pictures.choose(conn, ctx, estimate_id, which)
+    warnings, state = [], quote_pictures(conn, ctx, estimate_id)
+    if state["stale"]:
+        b = _load(conn, ctx, state["bid"]["id"])
+        snap = dict(b["snapshot"], job_pictures=job_pictures.for_quote(conn, ctx, estimate_id))
+        view = dict(b, snapshot=snap, date=local_date_text(b["created_at"]))
+        html_path = Path(b["html_path"])
+        html_path.parent.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(render.bid_html(view, _company(conn, ctx.company_id), b["customer"]), encoding="utf-8")
+        pdf_path = html_path.with_suffix(".pdf")
+        try:
+            pdf_path.unlink(missing_ok=True)                       # an old one would be taken for the new one
+        except OSError:                                            # open in a viewer
+            pdf_path = html_path.with_name(f"{b['number']}-{b['rev'] + 1}.pdf")
+        problem = render.write_pdf(html_path, pdf_path)
+        warnings += [problem] if problem else []
+        now = _now()
+        with service.transaction(conn):
+            conn.execute("UPDATE bids SET snapshot_json = ?, pdf_path = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
+                         (json.dumps(snap), None if problem else str(pdf_path), ctx.actor, now, b["id"]))
+            service._log(conn, ctx, b["estimate_id"], "bid_pictures", {"bid_id": b["id"], "number": b["number"], "pictures": len(snap["job_pictures"])})
+        state = quote_pictures(conn, ctx, estimate_id)
+    return {**state, "warnings": warnings}
+
+
 def preview(conn, ctx: RequestContext, bid_id: int) -> dict:
     b = _load(conn, ctx, bid_id)
     company = _company(conn, ctx.company_id)
@@ -372,7 +427,9 @@ def send(conn, ctx: RequestContext, bid_id: int, *, to: str | None = None, confi
                                                                      if len(problems) > 10 else ""),
                               bid_id=b["id"], problems=problems)
     if not confirm:
-        raise ConfirmationRequired(f"Send quote {b['number']} ({format_cents(b['total_cents'])}) to {to}? "
+        from estimator.estimating import picture_prices
+        differs = picture_prices.pending(conn, ctx, b["estimate_id"])
+        raise ConfirmationRequired((f"Careful: {differs['say']} " if differs else "") + f"Send quote {b['number']} ({format_cents(b['total_cents'])}) to {to}? "
                                    "Call again with confirm=true once the user says yes.",
                                    bid_id=b["id"], to=to, total_cents=b["total_cents"])
     company = _company(conn, ctx.company_id)
@@ -383,17 +440,24 @@ def send(conn, ctx: RequestContext, bid_id: int, *, to: str | None = None, confi
             "updated quote" if b["snapshot"].get("replaces") else "quote")
     subject = f"Your {kind} from {company.get('name') or 'us'} — {b['number']} ({format_cents(b['total_cents'])})"
     warnings = []
+    photos = bool(b["snapshot"].get("job_pictures"))
     kwargs = dict(to=to, subject=subject, body=body, body_html=body_html)
     if b["pdf_path"]:
         kwargs["attachment_path"] = b["pdf_path"]
+        if photos:                                   # they're in the PDF; in the email itself most mail programs leave them out
+            kwargs["body_html"] = (f"<p>{render._e(message)}</p>" if message else "") + render.bid_html(view, company, b["customer"], photos_attached=True)
+    elif photos:
+        warnings.append("There's no PDF of this quote, so the pictures are only in the email itself, where many mail programs don't show them")
     try:
         result = host.call("send_email", **kwargs)
     except host.HostError as exc:
         if "attachment_path" not in kwargs:
             raise
+        kwargs["body_html"] = body_html
         kwargs.pop("attachment_path")            # e.g. the bids folder isn't in AI-Prowler's allowed folders
         result = host.call("send_email", **kwargs)
-        warnings.append(f"Sent without the PDF attachment (the quote is in the email body): {exc.message[:200]}")
+        warnings.append(f"Sent without the PDF attachment (the quote is in the email body): {exc.message[:200]}"
+                        + (". Many mail programs don't show the pictures that way" if photos else ""))
     now = _now()
     with service.transaction(conn):
         conn.execute("UPDATE bids SET status = 'sent', sent_at = ?, sent_to = ?, rev = rev + 1, updated_by = ?,"

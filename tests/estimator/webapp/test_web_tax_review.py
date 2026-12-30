@@ -270,3 +270,16 @@ def test_the_ai_is_given_each_trades_id(call, db, windows, fake):
 def test_the_card_does_not_send_a_texas_job_to_florida():
     src = (Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web" / "estimates.js").read_text(encoding="utf-8")
     assert "the revenue department of the state the job is in" in src and "Florida Department of Revenue" not in src
+
+
+def test_the_ai_caution_is_beside_every_tax_rate_and_inspection():
+    """The owner, 2026-12-27: a warning "on inspections and tax rates that AI can make mistakes and should be checked"."""
+    from pathlib import Path
+    from estimator.estimating import inspection_review, tax_guide
+    web = Path(tax_guide.__file__).parents[1] / "ui" / "web"
+    est, settings = (web / "estimates.js").read_text(encoding="utf-8"), (web / "settings.js").read_text(encoding="utf-8")
+    assert tax_guide.CAUTION in est and inspection_review.CAUTION in est             # the same words as the chat tools
+    for fn, kind in (("function taxNotes(", "tax"), ("function inspectionReviewCard(", "inspection"), ("function taxReviewCard(", "tax")):
+        body = est.split(fn, 1)[1].split("\n}\n", 1)[0]
+        assert f'aiCaution("{kind}")' in body, fn
+    assert 'aiCaution("tax")' in settings.split("function taxGuideCard(", 1)[1].split("\n}\n", 1)[0]

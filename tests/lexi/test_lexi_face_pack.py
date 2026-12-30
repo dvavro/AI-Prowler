@@ -34,6 +34,9 @@ def stream(n=3, body=b"\xff\xd8jpeg"):
 def fresh(monkeypatch):
     monkeypatch.setattr(face_pack, "PACK", face_pack.FacePack())
     monkeypatch.setattr(face_pack, "gpu_info", lambda fresh=False: dict(GPU12))
+    monkeypatch.setattr(face_pack, "ram_gb", lambda: 31.4)
+    monkeypatch.setattr(face_pack, "free_disk_gb", lambda: 500.0)
+    monkeypatch.setattr(voice_pack, "installed", lambda cfg=None: True)
     monkeypatch.setattr(face_pack.voice_pack, "_http",
                         lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
     panel.reset_rate_limits_for_tests()
@@ -88,7 +91,7 @@ def _face(drawn):
     f = object.__new__(face_server.Face)
     f.jobs, f._drawn = queue.Queue(), drawn
     f._paste = lambda img, a: img
-    f._middle = lambda a, b: (a + b) / 2
+    f._between = lambda a, b, gap: [a + (b - a) * i / gap for i in range(1, gap)]
     f._jpeg = lambda v: v
     threading.Thread(target=f._draw_loop, daemon=True).start()
     return f
@@ -127,6 +130,39 @@ def test_leaving_a_line_frees_the_next_and_errors_do_not_kill_the_thread():
         list(f.draw_audio([0] * 3))
     t = time.time()
     assert next(f.draw_audio([0] * 16000)) == 0.0 and time.time() - t < 2
+
+
+def test_behind_her_voice_every_third_frame_is_drawn():
+    """2026-12-28: a laptop card needs 0.84 s per second of talk, and 1.2 or more while her voice is being made too."""
+    step = face_server.next_step
+    assert step(0, 0.3, False) == 2 and step(25, 1.2, False) == 2                 # alone on that card: as always
+    assert step(25, 1.6, False) == 3 and step(0, 1.0, False) == 3                 # behind, or it had to wait for another line
+    assert step(25, 1.2, True) == 3 and step(50, 1.0, True) == 2                  # another line waits: hurry, unless the card is fast anyway
+
+
+@pytest.mark.parametrize("steps", [[2] * 30, [3] * 30, [2, 3, 3, 2, 3, 2, 2, 3] * 5])
+def test_every_frame_is_there_whatever_was_skipped(steps):
+    def drawn(audio, n, stop):
+        i, s = 0, iter(steps)
+        while i < n - 1:
+            yield i, float(i), 1
+            i += next(s)
+        yield n - 1, float(n - 1), 1
+    for samples in (16000, 16640, 17280, 1):
+        n = max(2, -(-samples * 25 // 16000))
+        assert list(_face(drawn).draw_audio([0] * samples)) == pytest.approx([float(i) for i in range(n)])
+
+
+def test_the_real_frames_between_two_drawn_ones():
+    """The picture between is a mix that goes from the first to the second, one for each frame left out."""
+    cv2, np = pytest.importorskip("cv2"), pytest.importorskip("numpy")
+    f = object.__new__(face_server.Face)
+    f.cv2 = cv2
+    f.gy, f.gx = np.mgrid[0:40, 0:40].astype(np.float32)
+    f.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+    a, b = np.full((40, 40, 3), 30, np.uint8), np.full((40, 40, 3), 120, np.uint8)
+    assert [round(float(p.mean())) for p in f._between(a, b, 3)] == [60, 90] and [round(float(p.mean())) for p in f._between(a, b, 2)] == [75]
+    assert list(f._between(a, b, 1)) == []
 
 
 def test_settings_file_may_hold_data_only():
@@ -442,7 +478,7 @@ def test_status_carries_live_lexi_and_phones_never_load_it(monkeypatch):
     install()
     monkeypatch.setattr(voice_pack.PACK, "status", lambda: {"installed": True, "ready": True})
     ran = []
-    monkeypatch.setattr(panel, "_warm_face_job", lambda: ran.append(1))
+    monkeypatch.setattr(panel, "_warm_face_job", lambda **k: ran.append(1))
     s = {"enabled": True, "mode": "both"}
     panel.warm_face(s, "phone")
     panel.warm_face({**s, "mode": "printed"}, "browser")
@@ -526,7 +562,8 @@ def test_download_button_asks_first(monkeypatch):
     _c, button, said, settle = _row(monkeypatch, yes=False)
     button.kw["command"]()
     settle()
-    assert started == [] and "GB" in said[0][1] and "12 GB" in said[0][1]
+    assert started == [] and len(said) == 1 and "Recommended: this PC can run" in said[0][1]
+    assert all(x in said[0][1] for x in ("6 GB", "8 GB", "12 GB", "16 GB", "Graphics memory", "Memory (RAM)")) and said[0][1].endswith("Download it now?")
     _c, button, said, settle = _row(monkeypatch, yes=True)
     button.kw["command"]()
     settle()
@@ -560,7 +597,7 @@ def test_page_and_widget_use_live_lexi_the_same_way():
     for rel in ("lexi/web/index.html", "lexi/web/widget.js"):
         t = (ROOT / rel).read_text(encoding="utf-8")
         for need in ("/lexi-api/face", "openLiveFace(text", "whenFaceReady(v, idx === 0", "startFace(v.face",
-                     "dropLiveFaces();", 'deviceClass() !== "phone"', "stage.js?v=live5"):
+                     "dropLiveFaces();", 'deviceClass() !== "phone"', "stage.js?v=grow1"):
             assert need in t, (rel, need)
 
 
@@ -569,3 +606,85 @@ def test_stream_header_matches_the_page_reader():
     assert face_server.HEADER.size == 18 and "buf.length < 18" in js and '"LXF1"' in js
     magic, fps, n, x, y, w, h, ch = struct.unpack("<4s7H", stream()[:18])
     assert (magic, fps, n, x, y, w, h, ch) == (b"LXF1", 25, 3, 0, 10, 540, 600, 960)
+
+
+# ---- what it takes, and is this PC good enough (2026-12-27) ----------------------------------------
+@pytest.mark.parametrize("gpu, ram, disk, voice, have, verdict, says", [
+    (12227, 31.4, 500, True, False, "good", ["RTX with 12 GB of graphics memory", "32 GB of memory", "500 GB of free disk", "Close games"]),
+    (24564, 63.7, 500, True, False, "good", ["24 GB of graphics memory", "64 GB of memory"]),
+    (12227, 15.7, 500, True, False, "ok", ["memory is tight", "16 GB of memory", "32 GB of RAM is better"]),
+    (12227, 7.8, 500, True, False, "not_recommended", ["8 GB of memory", "at least 16 GB"]),
+    (12227, 31.4, 500, False, False, "not_recommended", ["Lexi's own voice", "isn't installed"]),
+    (12227, 31.4, 9, True, False, "cannot", ["15 GB of free disk space", "9 GB free"]),
+    (12227, 31.4, 9, True, True, "good", ["Recommended"]),                                  # installed already: its space is taken
+    (6144, 31.4, 500, True, False, "cannot", ["This PC has 6 GB"]),
+    (0, 31.4, 500, True, False, "cannot", ["no NVIDIA graphics card"]),
+    (12227, 0, -1, True, False, "good", ["Recommended"])])                                    # couldn't be read: not held against it
+def test_the_recommendation_for_this_pc(gpu, ram, disk, voice, have, verdict, says):
+    got = face_pack.judge({"name": "RTX", "total_mb": gpu, "free_mb": gpu} if gpu else {}, ram, disk, voice, have)
+    assert got["verdict"] == verdict and all(s in got["text"] for s in says), got
+
+
+def test_this_pc_is_checked_once_and_the_answer_is_kept(monkeypatch):
+    looked = []
+    monkeypatch.setattr(face_pack, "gpu_info", lambda fresh=False: (looked.append(1), dict(GPU12))[1])
+    assert face_pack.pc_check() == {}
+    for _ in range(3):
+        _c, _b, said, settle = _row(monkeypatch)
+        settle()
+    assert looked == [1] and said == [] and face_pack.pc_check()["verdict"] == "good"
+    face_pack.PACK.set_enabled(False)
+    assert face_pack.pc_check()["verdict"] == "good"                                           # the switch doesn't lose it
+    _c, button, said, settle = _row(monkeypatch, yes=False)
+    button.kw["command"]()
+    settle()
+    assert looked == [1, 1]                                                                    # again before a download
+
+
+def test_not_recommended_can_still_be_chosen_but_cannot_is_never_offered(monkeypatch):
+    started = []
+    monkeypatch.setattr(face_pack, "start_download", lambda: (started.append(1), (True, ""))[1])
+    monkeypatch.setattr(face_pack, "ram_gb", lambda: 7.8)
+    _c, button, said, settle = _row(monkeypatch)
+    button.kw["command"]()
+    settle()
+    assert "Download it anyway?" in said[0][1] and started == [1]
+    monkeypatch.setattr(face_pack, "free_disk_gb", lambda: 3.0)
+    _c, button, said, settle = _row(monkeypatch)
+    button.kw["command"]()
+    settle()
+    assert "can't run on this PC" in said[-1][1] and started == [1]
+
+
+def test_what_it_takes_and_the_advice_are_in_the_section(monkeypatch):
+    made = []
+    real = gui_card.advice_line
+    monkeypatch.setattr(gui_card, "advice_line", lambda got: (made.append(real(got)), made[-1])[1])
+    _c, _b, _s, settle = _row(monkeypatch)
+    settle()
+    assert made[0] == "This PC: checking…" and made[-1].startswith("This PC: ✅ Recommended")
+    assert "8 GB of graphics memory" in gui_card.LIVE_TAKES and "RAM" in gui_card.LIVE_TAKES
+    assert face_pack.DISK_FREE_GB == install_face.DISK_NEEDED_GB
+
+
+def test_a_damaged_answer_is_checked_again():
+    for bad in ("x", 3, {}, {"text": "a"}, {"verdict": "good"}, None):
+        face_pack.save_config(pc_check=bad)
+        assert face_pack.pc_check() == {}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_this_pcs_memory_is_read():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("lexi.face_pack_real", face_pack.__file__)
+    real = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(real)
+    assert 2 < real.ram_gb() < 4096 and real.free_disk_gb() > 0
+
+
+def test_saving_at_the_same_moment_loses_nothing():
+    import threading
+    ts = [threading.Thread(target=face_pack.save_config, kwargs={f"k{n}": n}) for n in range(20)]
+    [x.start() for x in ts]
+    [x.join() for x in ts]
+    assert {k: v for k, v in face_pack.load_config().items() if k.startswith("k")} == {f"k{n}": n for n in range(20)}

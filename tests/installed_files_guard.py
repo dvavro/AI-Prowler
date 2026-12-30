@@ -29,6 +29,7 @@ Also, once per run, a timestamped copy of each protected file is kept in
 """
 from __future__ import annotations
 
+import json
 import builtins
 import datetime as _dt
 import io
@@ -251,6 +252,21 @@ def take_violations() -> list[str]:
     return v
 
 
+# 2026-12-29: written by the installed AI-Prowler itself while the tests run (its scheduled backup, at night). It was blamed on whatever test was
+# running, and put back - so AI-Prowler thought its backup was due again, every hour.
+APPS_OWN = {"db_backup_schedule_last_run"}
+
+
+def _the_apps_own(name: str, want, now) -> bool:
+    if name != "config.json" or not want or not now:
+        return False
+    try:
+        a, b = json.loads(want.decode("utf-8-sig")), json.loads(now.decode("utf-8-sig"))
+        return {k for k in set(a) | set(b) if a.get(k) != b.get(k)} <= APPS_OWN
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
 def check_and_restore() -> list[str]:
     """Compare every protected file with the start-of-run snapshot. Any file
     that changed (e.g. written by a subprocess) is put back; the changed
@@ -266,6 +282,9 @@ def check_and_restore() -> list[str]:
         except OSError:
             continue
         if now == want:
+            continue
+        if _the_apps_own(p.name, want, now):
+            _snapshot[str(p)] = now
             continue
         stamp = _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         try:

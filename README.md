@@ -1,5 +1,5 @@
 # 🐾 AI-Prowler — Agentic RAG Knowledge Base & Small Business Assistant
-**Version 9.2.0** · Windows 10/11 · Local-first · Agent-powered
+**Version 9.7.1** · Windows 10/11 · Local-first · Agent-powered
 
 **Connect your documents and your business to Claude, Muse, or Grok — and let AI actively research and run the day-to-day for you.**
 
@@ -119,6 +119,20 @@ A complete contractor workflow that Claude, Muse, or Grok reads and writes in pl
 - 📤 **Data portability** — export to Excel, CSV or QuickBooks-ready CSV; full backup and restore for moving to a new PC
 - 🌦️ **Free helpers** — weather (rain risk for outdoor jobs), geocoding, maps links
 
+### Lexi — the built-in assistant
+- 💬 **Talk or type** in every app and in the AI-Prowler window — printed text, voice, or both; she can also show you how with her own cursor, or do it for you once you approve
+- 🧭 **What do I do next?** on every page, and **Go to …** any app or tab
+- 🔑 Finding your way and the guided steps work without an AI key; asking her anything uses your own Claude, Grok or Muse API key, with a monthly budget you set
+
+### Estimator
+- 📐 **Construction takeoffs** from plans, and **service jobs** measured on a satellite map or photos
+- 💵 Price book, assemblies, sales tax review and quotes to send, with a Director that says what's next
+
+### CRM, Service Desk & HR
+- 🤝 **CRM** — customers, leads, deals, marketing and public bids
+- 🎫 **Service Desk** — customer tickets, online booking, web chat and phone calls
+- 👷 **HR Admin and HR Portal** — onboarding, time off, documents and time clock (company server only)
+
 ### Phone Apps (Mobile Subscription)
 - 📱 **Jobs App** — for owners and field crew: today's jobs, the Job Board, calendar, routes, clock in/out, photos, invoices and messages — installs to the home screen from the browser
 - 🛰️ **Remote App** — manage your AI-Prowler PC from your phone
@@ -196,6 +210,11 @@ AI-Prowler/
 ├── setup_wizard.py               ← 🧭 Set up AI-Prowler panel
 ├── jobs/                         ← Jobs App (phone)
 ├── remote/                       ← Remote App (phone)
+├── crm/                          ← CRM app
+├── desk/                         ← Service Desk app
+├── estimator/                    ← Estimator (web app, pricing, trades)
+├── hr_admin/ and hr_portal/      ← HR apps (company server)
+├── lexi/                         ← Lexi, the assistant
 ├── AI-Prowler-Setup.iss          ← Installer script (Inno Setup)
 ├── requirements.txt              ← Python package list
 ├── COMPLETE_USER_GUIDE.md        ← Full documentation
@@ -241,8 +260,12 @@ Found a bug? Open an **[Issue](https://github.com/dvavro/AI-Prowler/issues)** an
 ## 📝 Changelog
 
 ### v9.7.1 (current — December 2026 updates)
+- 📱 **Lexi on the phone** — goes to another app in the same window, stays on top of it (also after a company server was started again), and works with the keyboard's microphone; her text box grows as you talk
+- 🛰 **Estimator: service jobs** — highlight and measure on a satellite map or photos, several services and trades in one quote, pictures of the job in the quote
+- 🗺 **Marked-up maps and plan sheets on the phone** — in the Estimator and on the job in the Jobs app, for the crew too
+- 👍 **From a won quote to a job** — the Estimator asks if you want the job in the Jobs app, and creates the customer first when they're new
 - 🏗 **Estimator** — Civil Construction trade (storm, sewer, water) that reads and counts from the plans, a check list on the takeoff report, 📏 Distance, scales and sheet names read from the plans, spec check, and a tax review for any state
-- 💬 **Lexi** — her own voice, optional Live Lexi, "Hey Siri, Ask Lexi", and 1X to 4X size in the apps
+- 💬 **Lexi** — her own voice, optional Live Lexi, "Hey Siri, Ask Lexi", 1X to 4X size in the apps, and 🧭 What do I do next? on every page of every app and every tab of the AI-Prowler window
 - 🤝 **CRM app** — customers, leads, marketing and public bids in its own app
 - 🧑‍💻 **Coding Tools** for Personal installs
 

@@ -37,7 +37,7 @@ def ready(settings: dict, edition: str) -> tuple:
 
 def over_budget(db: str, settings: dict) -> bool:
     budget = float(settings.get("agent_monthly_budget_usd") or 0)
-    if budget <= 0:
+    if budget <= 0 or not settings.get("agent_budget_on", True):
         return False
     try:
         import desk_agent_budget as dab

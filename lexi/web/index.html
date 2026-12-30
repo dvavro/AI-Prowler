@@ -5,40 +5,68 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lexi — AI-Prowler</title>
 <link rel="manifest" href="/lexi/manifest.json">
-<meta name="theme-color" content="#123c4a">
+<meta name="theme-color" content="#f7fafa">
 <link rel="icon" href="/lexi/icon-192.png">
 <style>
-  :root{--bg:#f4f7f8;--card:#fff;--ink:#16262c;--muted:#5a6d74;--accent:#0e7c86;
-        --accent2:#123c4a;--warn:#b3261e;--line:#d7e2e6}
+  :root{--bg:#f7fafa;--card:#fff;--ink:#16262c;--muted:#4a5d64;--accent:#0b6871;
+        --accent2:#123c4a;--warn:#b3261e;--line:#cfdcdf;--mine:#dcecee;--deep:#0f2f3a}
   *{box-sizing:border-box}
+  html,body{height:100%}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
-       background:var(--bg);color:var(--ink)}
-  header{background:var(--accent2);color:#fff;padding:14px 16px;
-         display:flex;align-items:center;gap:12px}
-  header h1{font-size:20px;margin:0}
-  header .sub{color:#bcd6dc;font-size:13px}
-  main{max-width:820px;margin:0 auto;padding:14px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
-        padding:14px;margin-bottom:12px}
-  #avatarWrap{display:flex;gap:14px;align-items:center}
-  #avatarBox{width:104px;height:185px;border-radius:14px;overflow:hidden;
-             background:#dfe9ec;flex:0 0 auto;position:relative}
+       background:var(--bg);color:var(--ink);overflow:hidden}
+  /* Laid out like Claude chat, so going back and forth between the two feels the same (David, 2026-12-25): the conversation fills
+     the screen, everything to ask with is one bar at the bottom, settings are behind the menu. Talk makes her large.
+     There is one picture, one conversation and one bar; body.talking only moves them. --h is the height above a phone's keyboard. */
+  #app{height:var(--h,100dvh);display:grid;grid-template-columns:60px minmax(0,1fr) 60px;
+    grid-template-rows:auto minmax(0,1fr) auto auto auto;
+    grid-template-areas:"menu lexi new" "chat chat chat" "mode mode mode" "note note note" "bar bar bar";
+    padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+  .icoBtn{width:48px;height:48px;min-height:48px;padding:0;border:0;border-radius:50%;background:transparent;
+    color:var(--accent2);display:flex;align-items:center;justify-content:center}
+  .icoBtn svg,.barBtn svg,.menuRow svg{width:24px;height:24px;flex:none}
+  svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #menuBtn{grid-area:menu;align-self:center;justify-self:center}
+  #clearBtn{grid-area:new;align-self:center;justify-self:end;margin-right:6px}
+  #clearBtn[data-armed]{width:auto;border-radius:12px;padding:6px 12px;background:var(--warn);color:#fff;font-size:14px;
+    font-weight:600;white-space:nowrap;z-index:2}
+  #lexiCard{grid-area:lexi;display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;min-width:0}
+  #backBtn{display:none}
+  #avatarBox{width:44px!important;height:44px!important;border-radius:50%;overflow:hidden;background:#dfe9ec;flex:0 0 auto;position:relative;isolation:isolate}
   #avatarBox img,#avatarBox video{width:100%;height:100%;object-fit:cover;display:block}
-  #avatarBox.speaking{outline:4px solid var(--accent)}
-  #avatarBox.needs-you{outline:4px solid var(--warn)}
-  #stateLabel{font-weight:700}
-  #micIndicator{display:none;color:var(--warn);font-weight:700}
-  #micIndicator.on{display:inline}
-  #micState{font-weight:600;margin-right:10px}
-  #micHelp:empty{display:none}
-  #caption{font-size:17px;line-height:1.45;min-height:24px;
-    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
-    overflow:hidden}
-  #transcript{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto}
-  .turn{padding:9px 12px;border-radius:12px;white-space:pre-wrap;line-height:1.4}
-  .turn.user{background:#e2f0f2;align-self:flex-end;max-width:88%}
-  .turn.lexi{background:#eef3f4;align-self:flex-start;max-width:88%}
-  .turn .who{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase}
+  #avatarBox.speaking{outline:3px solid var(--accent)}
+  #avatarBox.needs-you{outline:3px solid var(--warn)}
+  .who1{min-width:0}
+  .who1 h1{font-size:18px;line-height:1.2;margin:0}
+  #stateLabel{font-size:14px;color:var(--muted);line-height:1.25}
+  body[data-state="Idle"]:not(.talking) #stateLabel,body[data-state="Text only"]:not(.talking) #stateLabel{display:none}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:0}
+  #loginCard{grid-area:chat;align-self:start;margin:16px;max-width:460px}
+  #modeCard{grid-area:mode;margin:0 max(12px,calc((100% - 760px)/2)) 10px}
+  #modeCard h2{font-size:18px;margin:0 0 10px}
+  /* the conversation: hers is plain text, yours is a bubble, a card sits where she asked */
+  #chatCard{grid-area:chat;min-height:0;display:flex;flex-direction:column;border-top:1px solid #dde7ea}
+  #transcript{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:16px;
+    padding:18px max(18px,calc((100% - 760px)/2));font-size:17px;line-height:1.5}
+  #transcript>:first-child{margin-top:auto}            /* a short conversation sits just above the bar */
+  #transcript>*{flex:none}
+  #transcript:empty::before{content:"Ask me about your jobs, customers, estimates or anything in AI-Prowler.";color:var(--muted);
+    margin:auto;text-align:center;max-width:280px}
+  .turn{white-space:pre-wrap;overflow-wrap:anywhere}
+  .turn.user{background:var(--mine);align-self:flex-end;max-width:82%;border-radius:20px;padding:10px 16px}
+  .turn.lexi{align-self:stretch}
+  .turn.pending{opacity:.7}
+  .turn .who,.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #transcript .card h3{margin:0 0 6px;font-size:18px;line-height:1.35}
+  #transcript .card p{margin:0 0 10px}
+  #transcript .card>:last-child{margin-bottom:0}
+  #transcript .confirm{border:1.5px solid var(--accent)}
+  .askBtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .askBtns button{min-height:50px;border-radius:14px;font-size:17px;font-weight:600}
+  #transcript .confirmation_resolved{background:#e8f0f1;border:0;border-radius:14px;padding:10px 16px;font-size:15px}
+  #transcript .answer,#transcript .manual_answer{background:transparent;border:0;border-radius:0;padding:0;font-size:14px;color:var(--muted)}
+  #transcript .answer h3,#transcript .manual_answer h3{font-size:14px;font-weight:600;margin:0 0 2px}
+  #transcript .answer p,#transcript .manual_answer p{margin:0 0 4px}
+  #transcript .answer button,#transcript .manual_answer button{margin:4px 6px 0 0}
   .modes{display:flex;gap:8px;flex-wrap:wrap}
   button{min-height:44px;border-radius:10px;border:1px solid var(--accent);
          background:#fff;color:var(--accent2);padding:9px 14px;font-size:15px;cursor:pointer}
@@ -46,58 +74,122 @@
   button[aria-pressed="true"]{background:var(--accent);color:#fff}
   button.highlight{box-shadow:0 0 0 3px #9fd3d9}
   button:disabled{opacity:.45;cursor:not-allowed}
-  #composer{display:flex;gap:8px}
-  #textInput{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;
-             padding:10px;font-size:16px}
-  #talkBtn{min-width:96px}
+  /* what she is doing, and a held greeting: between the conversation and the bar */
+  #noteArea{grid-area:note;padding:0 max(18px,calc((100% - 760px)/2))}
+  #noteArea p{margin:0 0 8px}
+  #noteArea p:empty{display:none}
+  #caption{font-size:15px;line-height:1.4;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  /* while she speaks the words are in the conversation already */
+  body:not(.talking) #caption.said{display:none}
+  #micIndicator{display:none;color:var(--warn);font-weight:700;margin-bottom:8px}
+  #micIndicator.on{display:block}
+  #micState{font-weight:600;margin-right:10px}
+  #micHelp:empty{display:none}
+  /* the bar */
+  #composerCard{grid-area:bar;padding:0 max(12px,calc((100% - 784px)/2)) 12px}
+  #composer{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:8px 10px;display:flex;flex-wrap:wrap;
+    align-items:center;gap:6px;box-shadow:0 2px 10px rgba(18,60,74,.08)}
+  #composer:focus-within{border-color:var(--accent)}
+  #composer #textInput{flex:1 0 100%;display:block;box-sizing:border-box;width:100%;min-width:0;height:44px;min-height:44px;margin:0;border:0;outline:0;background:transparent;
+    padding:10px 8px;font-family:inherit;font-size:17px;line-height:24px;resize:none;overflow:hidden;
+    color:var(--ink)}
+  #filesRow:not(.hidden){flex:1 0 100%;display:flex;flex-wrap:wrap;gap:6px;padding:4px 4px 0}
+  .barBtn{min-height:44px;border-radius:22px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;
+    padding:0 18px 0 14px;white-space:nowrap}
+  .barBtn svg{width:20px;height:20px}
+  #attachBtn,#composer .lexi-cam{width:44px;height:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:50%;color:var(--accent2);
+    background:var(--card);display:inline-flex;align-items:center;justify-content:center}
+  #attachBtn{order:1}#composer .lexi-cam{order:2}
+  #attachBtn svg,.lexi-cam svg{width:22px;height:22px}
+  .lexi-cam{position:relative}
+  .lexi-cam span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #barGap{order:3;flex:1 1 0}#stopBtn{order:4;padding:0 16px}#talkBtn{order:5;background:var(--accent);border-color:var(--accent);color:#fff}
+  /* as in Claude chat, so a phone's keyboard microphone works the same way: it writes, this sends (2026-12-29) */
+  #sendBtn{order:6;width:44px;height:44px;padding:0;border-radius:50%;background:#111;border-color:#111;color:#fff}
+  #sendBtn svg{width:24px;height:24px;stroke-width:2.6}
   #talkBtn.recording{background:var(--warn);color:#fff;border-color:var(--warn)}
+  #endBtn{display:none}
+  body:not([data-state="Speaking"]) #stopBtn{display:none}
+  @supports selector(:has(*)){                          /* typing: Send takes the place of Talk. A photo alone can be sent or talked about */
+    #composer:has(#textInput:not(:placeholder-shown)) #talkBtn:not(.recording){display:none}
+    #composer:has(#filesRow.hidden):has(#textInput:placeholder-shown):not(:has(#talkBtn.hidden)) #sendBtn{display:none}
+  }
+  .lexi-file{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 2px 2px 10px;border-radius:9px;background:#e2f3f4;color:#12343b;font-size:14px}
+  .lexi-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
+  .lexi-file-no{color:#9b1c1c;font-size:15px}
+  .lexi-file button{min-width:44px;min-height:40px;border:0;background:transparent;color:#12343b;flex:none}
   label{display:flex;gap:8px;align-items:center;padding:6px 0;font-size:15px}
   input[type="text"],input[type="password"]{width:100%;min-height:44px;margin:6px 0;
     border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px}
   .muted{color:var(--muted);font-size:13px;line-height:1.45}
   .hidden{display:none!important}
-  #minimizeBtn{margin-left:auto;min-width:52px;min-height:52px;
-    font-size:24px;line-height:1;background:#e2f0f2;font-weight:700}
-  body.minimized #chatCard,body.minimized #modeCard,body.minimized #composerCard,
-  body.minimized #settingsCard{display:none!important}
-  body.minimized #avatarBox{width:64px;height:64px;border-radius:50%}
-  .confirm{border:2px solid var(--warn)}
-  /* Conversation beside Lexi (David, 2026-12-22): her picture, Talk and the
-     typing box stay put on the left; the transcript and cards scroll inside
-     their own column on the right. On a phone they sit under the typing box. */
-  .chatHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-  .chatHead h2{font-size:16px;margin:0}
-  #clearBtn{min-height:40px;padding:6px 12px;font-size:14px}
-  #clearBtn[data-armed]{background:var(--warn);border-color:var(--warn);color:#fff}
-  #transcript:empty::before{content:"What you and Lexi say shows here.";color:var(--muted);font-size:14px}
-  #cards{max-height:46vh;overflow:auto}
-  #cards .card{margin:10px 0 0}
-  #composer{flex-wrap:wrap}
-  #textInput{flex:1 1 180px;min-width:0}
-  @media (min-width:860px){
-    main{max-width:1180px}
-    #talkLayout{display:grid;grid-template-columns:380px minmax(0,1fr);gap:12px;align-items:start}
-    #lexiSide{position:sticky;top:12px}
-    #avatarWrap{flex-direction:column;align-items:center}
-    #avatarWrap>div:last-child{width:100%}
-    #avatarBox{height:clamp(185px,calc(100vh - 500px),420px);width:auto;aspect-ratio:9/16}
-    #caption{min-height:74px;margin:8px 0}
-    #textInput{flex-basis:100%}
-    #composer button{flex:1}
-    #chatCard{display:flex;flex-direction:column;height:calc(100vh - 104px);min-height:420px}
-    #transcript{flex:1 1 auto;min-height:120px;max-height:none}
-    #cards{flex:0 1 auto;max-height:50%}
-    body.minimized #talkLayout{display:block}
-    body.minimized #avatarWrap{flex-direction:row}
-    body.minimized #caption{min-height:0}
+  /* Talking to Lexi: her picture large, her words under it, three big buttons. A card to approve brings the conversation back under her. */
+  body.talking{background:var(--deep);color:#fff}
+  body.talking #menuBtn,body.talking #clearBtn,body.talking .who1 h1,body.talking #chatCard,body.talking #modeCard{display:none}
+  body.talking #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"lexi" "note" "bar";padding-top:0}
+  body.talking #lexiCard{position:relative;flex-direction:column;align-items:stretch;gap:14px;min-height:0}
+  body.talking #avatarBox{width:100%!important;height:auto!important;flex:1 1 auto;min-height:0;border-radius:0;outline:0}
+  body.talking #backBtn{display:flex;position:absolute;z-index:3;left:14px;top:calc(env(safe-area-inset-top,0px) + 12px);background:var(--deep);color:#fff}
+  body.talking .who1{padding:0 22px}
+  body.talking #stateLabel{color:#a9d6db;font-size:16px;font-weight:600}
+  body.talking[data-state="Idle"] #stateLabel{font-size:0}
+  body.talking[data-state="Idle"] #stateLabel::after{content:"Tap Talk and ask me";font-size:16px}
+  body.talking #noteArea{padding:8px 22px 0;min-height:112px}
+  body.talking #caption{color:#fff;font-size:20px;-webkit-line-clamp:4}
+  body.talking #micIndicator{color:#ffb4ab}
+  body.talking #noteArea .muted{color:#c5dbe0}
+  #aiFoot{margin:6px 0 0;text-align:center;font-size:12px;line-height:1.4}
+  body.talking #aiFoot{color:#c5dbe0;margin-top:14px}
+  body.talking #composerCard{padding:10px 18px 26px}
+  body.talking #composer{background:transparent;border:0;box-shadow:none;justify-content:center;align-items:flex-start;gap:26px;padding:0}
+  body.talking #textInput,body.talking #attachBtn,body.talking #barGap,body.talking #stopBtn,body.talking #sendBtn{display:none!important}
+  body.talking #filesRow{justify-content:center}
+  body.talking #composer .lexi-cam,body.talking #talkBtn,body.talking #endBtn{display:flex!important;flex-direction:column;align-items:center;gap:8px;
+    width:76px;height:auto;min-height:92px;padding:0;border:0;border-radius:18px;background:transparent;color:#fff;font-size:15px;font-weight:500}
+  body.talking #composer .lexi-cam span,body.talking #talkBtn span{position:static;width:auto;height:auto;clip-path:none}
+  body.talking #composer button svg{width:64px;height:64px;padding:19px;border-radius:50%;background:#1f4a58}
+  body.talking #composer #talkBtn svg{background:#fff;color:var(--deep)}
+  body.talking #composer #talkBtn.recording svg{color:var(--warn);fill:currentColor}
+  body.talking #composer #endBtn svg{background:var(--warn);color:#fff}
+  body.talking #composer .lexi-cam{order:1}body.talking #talkBtn{order:2}body.talking #endBtn{order:3}
+  body.talking.asking #app{grid-template-rows:minmax(120px,30%) minmax(0,1fr) auto auto;grid-template-areas:"lexi" "chat" "note" "bar"}
+  body.talking.asking #chatCard{display:flex;background:var(--bg);color:var(--ink);border-radius:18px 18px 0 0;margin-top:10px}
+  body.talking.asking #caption{display:none}
+  body.talking.asking #noteArea{min-height:0}
+  body.talking.asking .who1{padding-bottom:0}
+  @media (min-width:860px){                             /* a wide window: she is large beside the conversation */
+    body.talking #app,body.talking.asking #app{grid-template-columns:minmax(300px,34%) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;
+      grid-template-areas:"lexi chat" "note chat" "bar chat"}
+    body.talking #chatCard,body.talking.asking #chatCard{display:flex;background:var(--bg);color:var(--ink);border:0;border-radius:0;margin:0}
+    body.talking.asking #caption{display:-webkit-box}
   }
+  /* the menu, and settings over the page */
+  #menu,#settingsCard{position:fixed;inset:0;z-index:50}
+  #menu{background:rgba(15,47,58,.6);display:flex}
+  #menu nav{width:min(326px,86vw);background:var(--bg);overflow-y:auto;display:flex;flex-direction:column;gap:6px;
+    padding:calc(env(safe-area-inset-top,0px) + 18px) 14px calc(env(safe-area-inset-bottom,0px) + 18px)}
+  #menu h2{font-size:26px;margin:0 0 6px;padding:0 8px}
+  #menu h3{font-size:14px;font-weight:600;color:var(--muted);margin:14px 8px 4px}
+  .menuRow{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;border:0;border-radius:14px;background:transparent;color:var(--ink);
+    font-size:17px;text-align:left;padding:0 12px}
+  .menuRow.primary{font-weight:600}
+  #menu .modes{flex-direction:column;gap:6px}
+  #menu .modeBtn{text-align:left;border-color:var(--line);min-height:48px;border-radius:14px;font-size:16px;color:var(--ink)}
+  #menu .modeBtn[aria-pressed="true"]{color:#fff}
+  #menu .gap{flex:1}
+  #menuClose{color:#fff;margin:calc(env(safe-area-inset-top,0px) + 14px) 0 0 6px}
+  #settingsCard{border:0;border-radius:0;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;
+    padding:0 max(18px,calc((100% - 720px)/2)) calc(env(safe-area-inset-bottom,0px) + 30px)}
+  #settingsCard .top{position:sticky;top:0;z-index:1;background:var(--bg);display:flex;align-items:center;gap:6px;margin-left:-10px;
+    padding:calc(env(safe-area-inset-top,0px) + 8px) 0 8px}
+  #settingsCard .top h2{font-size:20px;margin:0}
   /* Blocked-autoplay inline button (2026-12-20, David: remove the
      popup, go to the greeting): NO modal overlay, no dim, no
      blocking card. The greeting page/stage/transcript is visible
      immediately; a small speaker button sits in the stage area
      and the first genuine interaction with the page plays the
      held queue serially once. */
-  #hearBtn{margin-top:10px;min-height:48px;font-size:17px;
+  #hearBtn{margin:0 0 6px;min-height:48px;font-size:17px;
     font-weight:700;padding:10px 18px;border-radius:12px}
   #hearHint{margin:6px 0 0}
   @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
@@ -136,13 +228,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
     <button type="button" class="refresh" id="updateRefresh">Refresh Now</button>
   </span>
 </div>
-<header>
-  <img src="/lexi/icon-192.png" alt="" width="40" height="40" style="border-radius:10px">
-  <div><h1>Lexi</h1><div class="sub">Your AI-Prowler assistant — printed text, voice, or both</div></div>
-  <button id="minimizeBtn" aria-label="Minimize Lexi" aria-expanded="true"
-    title="Minimize Lexi">–</button>
-</header>
-<main>
+<main id="app">
+  <button type="button" id="menuBtn" class="icoBtn hidden" aria-label="Menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <button type="button" id="clearBtn" class="icoBtn hidden" aria-label="New conversation" title="New conversation"></button>
   <section id="loginCard" class="card hidden" aria-label="Sign in">
     <h2>Sign in to Lexi</h2>
     <p class="muted" id="loginHint">Use your AI-Prowler sign-in — the same one as the other apps.</p>
@@ -154,27 +242,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
     <p class="muted" id="loginError" role="alert"></p>
   </section>
 
-  <div id="talkLayout">
-  <div id="lexiSide">
-  <section id="lexiCard" class="card hidden" aria-label="Lexi">
-    <div id="avatarWrap">
-      <div id="avatarBox">
-        <img id="avatarImg" src="/lexi/media/lexi-home-pose.jpg" alt="Lexi"
-             onerror="this.onerror=null;this.src='/lexi/portrait.png'">
-      </div>
-      <div>
-        <div id="stateLabel" aria-live="polite">Idle</div>
-        <div id="micIndicator" aria-live="polite">● Microphone is ON</div>
-        <p id="caption" aria-live="polite"></p>
-        <p class="muted" id="statusLine"></p>
-        <button type="button" id="hearBtn" class="primary hidden"
-          aria-label="Hear Lexi speak">🔊 Hear Lexi</button>
-        <p class="muted hidden" id="hearHint">Your browser blocked
-          Lexi's voice until you interact with this page — tap or
-          click anywhere here, or press Hear Lexi, and she will say
-          it out loud.</p>
-      </div>
+  <section id="lexiCard" class="hidden" aria-label="Lexi">
+    <button type="button" id="backBtn" class="icoBtn" aria-label="Back to the conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div id="avatarBox">
+      <img id="avatarImg" src="/lexi/media/lexi-home-pose.jpg" alt="Lexi"
+           onerror="this.onerror=null;this.src='/lexi/portrait.png'">
     </div>
+    <div class="who1"><h1>Lexi</h1>
+      <div id="stateLabel" aria-live="polite">Idle</div></div>
+  </section>
+
+  <section id="chatCard" class="hidden" aria-label="Conversation">
+    <div id="transcript" aria-label="Transcript"></div>
   </section>
 
   <section id="modeCard" class="card hidden" aria-label="How would you like to work with Lexi">
@@ -186,40 +265,62 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
     </div>
     <p class="muted">Text + Voice is highlighted as the recommended choice — nothing is
       selected until you tap. Printed text never opens the microphone or speaks aloud.
-      You can change this any time.</p>
+      You can change this any time in the menu.</p>
   </section>
 
-  <section id="composerCard" class="card hidden" aria-label="Talk or type to Lexi">
-      <form id="composer">
-      <input id="textInput" type="text" placeholder="Type to Lexi…" autocomplete="off"
-             aria-label="Type to Lexi">
-      <button type="button" id="talkBtn" class="hidden">🎤 Talk</button>
-      <button type="submit" id="sendBtn" class="primary">Send</button>
-      <button type="button" id="stopBtn">Stop</button>
+  <div id="noteArea">
+    <div id="micIndicator" aria-live="polite">● Microphone is ON</div>
+    <p id="caption" aria-live="polite"></p>
+    <button type="button" id="hearBtn" class="primary hidden"
+      aria-label="Hear Lexi speak">🔊 Hear Lexi</button>
+    <p class="muted hidden" id="hearHint">Your browser blocked
+      Lexi's voice until you interact with this page — tap or
+      click anywhere here, or press Hear Lexi, and she will say
+      it out loud.</p>
+    <p class="muted" id="offlineNote"></p>
+  </div>
+
+  <section id="composerCard" class="hidden" aria-label="Talk or type to Lexi">
+    <form id="composer">
+      <div id="filesRow" class="hidden" aria-label="Attached files"></div>
+      <textarea id="textInput" rows="1" placeholder="Message Lexi" autocomplete="off" enterkeyhint="send"
+             aria-label="Message Lexi"></textarea>
+      <button type="button" id="attachBtn" title="Attach a photo or file" aria-label="Attach a photo or file"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <span id="barGap"></span>
+      <button type="button" id="stopBtn" class="barBtn">Stop</button>
+      <button type="button" id="talkBtn" class="barBtn hidden"></button>
+      <button type="submit" id="sendBtn" class="barBtn primary" aria-label="Send" title="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+      <button type="button" id="endBtn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>End</span></button>
     </form>
+    <p id="aiFoot" class="muted">Lexi is AI and can make mistakes. Please check important information.</p>
+  </section>
+</main>
+
+<div id="menu" class="hidden" role="dialog" aria-label="Menu">
+  <nav>
+    <h2>Lexi</h2>
+    <button type="button" id="menuNew" class="menuRow primary"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New conversation</button>
+    <h3>Voice and text</h3>
+    <div class="modes" role="group" aria-label="Mode">
+      <button data-mode="printed" class="modeBtn">Printed text</button>
+      <button data-mode="voice" class="modeBtn">Voice dialog</button>
+      <button data-mode="both" class="modeBtn">Text + Voice</button>
+    </div>
+    <span class="gap"></span>
+    <button type="button" id="menuSettings" class="menuRow"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Lexi settings</button>
+  </nav>
+  <button type="button" id="menuClose" class="icoBtn" aria-label="Close the menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+
+  <section id="settingsCard" class="card hidden" aria-label="Lexi settings">
+    <div class="top"><button type="button" id="settingsBack" class="icoBtn" aria-label="Back to Lexi"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2>Lexi settings</h2></div>
+    <p class="muted" id="statusLine"></p>
     <p class="muted" id="voiceHint"></p>
     <div id="micRow" class="hidden" role="group" aria-label="Microphone">
       <span id="micState" aria-live="polite">Microphone</span>
       <button type="button" id="micAllowBtn">Allow microphone</button>
       <p class="muted" id="micHelp" aria-live="polite"></p>
-    </div>
-  </section>
-  </div>
-
-  <section id="chatCard" class="card hidden" aria-label="Conversation">
-    <div class="chatHead"><h2>Conversation</h2>
-      <button type="button" id="clearBtn">Clear</button></div>
-    <div id="transcript" aria-label="Transcript"></div>
-    <div id="cards"></div>
-  </section>
-  </div>
-
-  <section id="settingsCard" class="card hidden" aria-label="Lexi settings">
-    <h2>Lexi settings</h2>
-    <div class="modes" role="group" aria-label="Mode">
-      <button data-mode="printed" class="modeBtn">Printed text</button>
-      <button data-mode="voice" class="modeBtn">Voice dialog</button>
-      <button data-mode="both" class="modeBtn">Text + Voice</button>
     </div>
     <label><input type="checkbox" id="setEnabled"> Use Lexi</label>
     <label><input type="checkbox" id="setAvatar"> Show Lexi (animated)</label>
@@ -320,7 +421,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
       Media autoplay and set this site to Allow. Lexi cannot bypass your
       browser's autoplay policy. If sound is blocked, she still
       shows her greeting right away with a small Hear Lexi button
-      by her picture; your first tap or click on the page plays it.</p>
+      above the typing bar; your first tap or click on the page plays it.</p>
     <div class="stepper" role="group" aria-labelledby="rateTitle">
       <span id="rateTitle" class="stepTitle">Speech speed</span>
       <button type="button" class="stepBtn" id="rateDown" aria-label="Slower">&minus;</button>
@@ -358,11 +459,180 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
       Share / menu → Add to Home Screen.</p>
     <button id="signOutBtn">Sign out</button>
   </section>
-  <p class="muted" id="offlineNote"></p>
-</main>
-<script src="/lexi/stage.js?v=live5"></script>
+<script src="/lexi/stage.js?v=grow1"></script>
 <script>
 "use strict";
+/* The check mark (or "Done") above an iPhone's keyboard only closes the keyboard: no Enter comes, so a typed password just stood there
+   (2026-12-29, the owner, in the Jobs app: "it did not auto login with the check"). In a sign-in's password box it now does what Enter does.
+   A tap somewhere else on the page is no check mark, and the same password isn't tried twice. */
+(function(){
+  var tapAt = 0, tried = "";
+  function pass(el){ return !!el && el.tagName === "INPUT" && el.getAttribute("autocomplete") === "current-password"; }
+  document.addEventListener("pointerdown", function(){ tapAt = Date.now(); }, true);
+  document.addEventListener("keydown", function(e){ if (e.key === "Enter" && pass(e.target)) tried = e.target.value; }, true);
+  document.addEventListener("focusout", function(e){
+    var el = e.target;
+    if (!pass(el) || e.relatedTarget || !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)) return;
+    setTimeout(function(){
+      if (!el.value || el.value === tried || Date.now() - tapAt < 900 || document.visibilityState !== "visible" || !el.getClientRects().length ||
+          document.activeElement && document.activeElement !== document.body) return;
+      tried = el.value;
+      if (el.form && el.form.requestSubmit) el.form.requestSubmit();
+      else el.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true}));
+    }, 250);
+  }, true);
+})();
+/* Her full page opened from the AI-Prowler window ("Open full Lexi" in her popup there, lexi/gui_lexi.py, 2026-12-25).
+   What she opens goes to another tab: she stays where she is. */
+var DESK = new URLSearchParams(location.search).get("desk") === "1";
+if (DESK){ document.title = "Lexi for AI-Prowler"; }
+/* Beside the AI-Prowler window she runs at 127.0.0.1; the apps open at the address the Small Business tab shows
+   (appsAt, from the server: '' = none set up, or no internet just now -> this PC's own). 2026-12-26. */
+var appsAt = "";
+function appUrl(route){
+  return DESK && appsAt && /^(127\.0\.0\.1|localhost)$/.test(location.hostname) &&
+    /^\/(jobs|crm|desk|estimator|hr_admin|hr_portal|remote)([\/?#]|$)/.test(route || "") ? appsAt + route : route;
+}
+/* An app this AI-Prowler hasn't got, or that isn't for this person, is never opened (as in widget.js). */
+var appsNotHere = {};
+function notHere(route){
+  var m = /^\/(jobs|crm|desk|estimator|hr_admin|hr_portal|remote)([\/?#]|$)/.exec(route || "");
+  return m && appsNotHere[m[1]] || "";
+}
+/* She was open here, so her popup is open there. On a phone it would lie over the whole app: there it stays as it was. */
+function withPopup(route){
+  if (deviceClass() === "phone" || !/^\/(jobs|crm|desk|estimator|hr_admin|hr_portal|remote)\/?([?#]|$)/.test(route || "")) return route;
+  var cut = route.indexOf("#"), r = cut < 0 ? route : route.slice(0, cut);
+  return r + (r.indexOf("?") < 0 ? "?" : "&") + "lexi_pop=1" + (cut < 0 ? "" : route.slice(cut));
+}
+/* A phone's home-screen app has no tabs: another window comes up over it, empty, or as the wrong app (2026-12-29, the owner, from Lexi's icon:
+   "I get the Lexi app that opens ... the HR app never opens"). There, and in the window such an app opened, she goes on in the same window; Back
+   returns. The address says it, as that window doesn't know who opened it. An ordinary browser tab on a phone keeps a tab for every app. */
+function oneWindow(){
+  if (deviceClass() !== "phone") return false;
+  try { if (sessionStorage.getItem("lexi_one_window")) return true; } catch(e) {}
+  return !!(window.navigator.standalone || (window.matchMedia && window.matchMedia("(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)").matches));
+}
+function inThisWindow(route){
+  var cut = route.indexOf("#"), r = cut < 0 ? route : route.slice(0, cut);
+  return r + (r.indexOf("?") < 0 ? "?" : "&") + "lexi_one=1" + (cut < 0 ? "" : route.slice(cut));
+}
+function go(route){
+  var why = notHere(route);
+  if (why){ showNotice(why); return; }
+  backTo(route).then(function(there){
+    if (there) return;
+    if (!DESK){
+      if (!appOf(route)){ window.location.href = route; return; }
+      if (oneWindow()){
+        try { sessionStorage.setItem("lexi_jump", String(Date.now())); sessionStorage.setItem("lexi_left", String(Date.now())); } catch(e){}
+        window.location.href = inThisWindow(route); return; }
+      if (!openTab(route)) openOnThisPc(route).then(function(ok){ if (!ok) offerTab(route); });
+      return; }
+    if (window.open(appUrl(withPopup(route)), "_blank") || !LOCAL) return;
+    api("/lexi-api/desktop", {surface_id: surfaceId, app: appOf(route), route: withPopup(route), here: true, open: true,
+      port: Number(location.port) || 0}).catch(function(){});            /* too long since the last click: AI-Prowler opens it */
+  });
+}
+/* Every app in its own tab, and back to an open one; she stays open here (as in widget.js, 2026-12-28). */
+var APP_NAMES = {jobs: "Jobs", crm: "CRM", desk: "Service Desk", estimator: "Estimator", hr_admin: "HR Admin", hr_portal: "HR Portal", remote: "Remote"};
+if (!DESK && window.top === window && /^(ap_|$)/.test(window.name)) window.name = "lexi_full";
+function openPages(app){
+  try {
+    var p = JSON.parse(localStorage.getItem("lexi_open_pages") || "{}") || {};
+    return Object.keys(p).some(function(id){ return p[id].app === app; });
+  } catch(e){ return false; }
+}
+function openTab(route){
+  var app = appOf(route), to = withPopup(route), known = openPages(app), mine = {}, w = null;
+  /* a new tab starts with a copy of what this one keeps: that she brought them there (no greeting again), and for whom
+     (the Estimator); not with the names this one goes by at the server */
+  try {
+    Object.keys(sessionStorage).forEach(function(k){
+      if (k.indexOf("lexi_surface_") === 0){ mine[k] = sessionStorage.getItem(k); sessionStorage.removeItem(k); } });
+    sessionStorage.setItem("lexi_jump", String(Date.now())); sessionStorage.setItem("lexi_left", String(Date.now()));
+  } catch(e){}
+  try { w = window.open(known ? "" : to, "ap_" + app); } catch(e){}
+  try { Object.keys(mine).forEach(function(k){ sessionStorage.setItem(k, mine[k]); }); sessionStorage.removeItem("lexi_jump"); } catch(e){}
+  if (!w) return false;
+  if (known) try {
+    if (w.location.href === "about:blank") w.location.replace(to);
+    else {
+      if (w.LexiWidget && w.LexiWidget.arrive) w.LexiWidget.arrive({route: route, popup: deviceClass() === "phone" ? null : true});
+      else if (route !== "/" + app + "/") w.location.href = to;
+      w.focus();
+    }
+  } catch(e){ w.location.href = to; }
+  return true;
+}
+function openOnThisPc(route){
+  var far = deviceClass() === "phone" || !surfaceId;
+  try { far = far || !!sessionStorage.getItem("lexi_other_pc"); } catch(e){}
+  if (far) return Promise.resolve(false);
+  var was = document.title, mark = document.title = "Lexi " + Math.random().toString(36).slice(2, 12) + "0000";
+  function done(ok){ if (document.title === mark) document.title = was; return ok; }
+  return api("/lexi-api/desktop", {surface_id: surfaceId, app: appOf(route), route: withPopup(route), mark: mark, open: true,
+    host: location.hostname, port: Number(location.port) || 0}).then(function(r){
+    if (r.error === "elsewhere") try { sessionStorage.setItem("lexi_other_pc", "1"); } catch(e){}
+    return done(!!r.ok);
+  }).catch(function(){ return done(false); });
+}
+function offerTab(route){
+  var old = document.querySelector(".openTab"), div = document.createElement("div"), p = document.createElement("p"), b = document.createElement("button");
+  if (old) old.remove();
+  div.className = "card openTab";
+  p.textContent = "Your browser needs a tap from you before it opens another tab.";
+  b.type = "button"; b.className = "primary"; b.textContent = "Open " + APP_NAMES[appOf(route)];
+  b.addEventListener("click", function(){ div.remove(); if (!openTab(route)) window.location.href = withPopup(route); });
+  div.appendChild(p); div.appendChild(b); $("transcript").appendChild(div); toEnd();
+}
+/* Is the app open in another tab already? Then back to that one, as it was left (as in widget.js, lexi/open_tab.py, 2026-12-27). */
+function appOf(route){
+  var m = /^\/(jobs|crm|desk|estimator|hr_admin|hr_portal|remote)([\/?#]|$)/.exec(route || "");
+  return m ? m[1] : "";
+}
+function outLinks(links, div){            /* pages of an AI company: another tab, never this one */
+  (links || []).forEach(function(l){
+    if (!/^https:\/\//.test(l.url || "")) return;
+    var p = document.createElement("p"), a = document.createElement("a");
+    a.href = l.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = l.label + " \u2197"; p.appendChild(a); div.appendChild(p);
+  });
+}
+function backTo(route){
+  var app = appOf(route), here = LOCAL, mark = "", was = document.title;
+  if (!app || !surfaceId || deviceClass() === "phone") return Promise.resolve(false);
+  if (!here){
+    var open = openPages(app);
+    try { open = open && !sessionStorage.getItem("lexi_other_pc"); } catch(e){}
+    if (!open) return Promise.resolve(false);
+    mark = "Lexi " + Math.random().toString(36).slice(2, 12) + "0000";
+    document.title = mark;                       /* seen on the PC AI-Prowler runs on: this browser is there */
+  }
+  function done(there){ if (mark && document.title === mark) document.title = was; return there; }
+  return api("/lexi-api/desktop", {surface_id: surfaceId, app: app, route: route, here: here, mark: mark, popup: true}).then(function(r){
+    if (r.error === "elsewhere") try { sessionStorage.setItem("lexi_other_pc", "1"); } catch(e){}
+    return done(!!r.ok);
+  }).catch(function(){ return done(false); });
+}
+document.addEventListener("click", function(e){
+  var l = e.target.closest && e.target.closest("a[href]"), no = l && notHere(l.getAttribute("data-route") || l.getAttribute("href"));
+  if (no){ e.preventDefault(); e.stopPropagation(); showNotice(no); return; }
+  var a = DESK && e.target.closest && e.target.closest("a[href]");
+  if (a && a.getAttribute("href").charAt(0) !== "#"){
+    a.target = "_blank";
+    var route = a.getAttribute("data-route") || a.getAttribute("href"), to = appUrl(route);
+    if (to !== a.getAttribute("href")){ a.setAttribute("data-route", route); a.href = to; }
+  }
+  if (l && appOf(l.getAttribute("data-route") || l.getAttribute("href")) && !e.ctrlKey && !e.metaKey){
+    e.preventDefault(); go(l.getAttribute("data-route") || l.getAttribute("href")); }      /* the same rules as go() */
+}, true);
+/* "Show me" in the AI-Prowler window itself: it opens the tab and frames the button. */
+function showInWindow(desk, note){
+  note.textContent = "";
+  api("/lexi-api/desktop", {tab: desk.tab, show: desk.show}).then(function(r){
+    note.textContent = r.ok ? "Look for the orange frame in the AI-Prowler window." : (r.message || "I couldn't show that just now.");
+  }).catch(function(){ note.textContent = "I couldn't show that just now."; });
+}
 var auth = null, sessionId = null, settings = null, installMode = "personal";
 var surfaceId = null, lastSeq = 0, canSpeak = false, pendingCard = null;
 /* (David, 2026-12-22) lastSeq moves only with events really handled: the
@@ -456,15 +726,40 @@ function captionOf(text){
 function deviceClass(){
   return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "phone" : "browser";
 }
-function saveAuth(){ localStorage.setItem("lexi_auth", JSON.stringify(auth)); }
+/* On this PC beside AI-Prowler: no internet and no password (lexi/local_sign_in.py). The key is this window's only,
+   never the other apps', and stops working when AI-Prowler closes. */
+var LOCAL = DESK && location.hostname === "127.0.0.1";
+function saveAuth(){
+  if (LOCAL) try { sessionStorage.setItem("lexi_local", auth ? auth.token : ""); } catch(e){}
+  else localStorage.setItem("lexi_auth", JSON.stringify(auth));
+}
+function localSignIn(){
+  var code = (location.hash.match(/k=([\w-]+)/) || [])[1], kept = "";
+  try { kept = sessionStorage.getItem("lexi_local") || ""; } catch(e){}
+  history.replaceState(null, "", location.pathname + location.search);
+  function use(key){ auth = key ? {token: key, name: "Owner", role: "owner", mode: "personal"} : null; if (key) saveAuth(); }
+  if (!code){ use(kept); return Promise.resolve(); }
+  return fetch("/lexi-local", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code: code})})
+    .then(function(r){ return r.json(); }).then(function(r){ use(r.ok ? r.key : kept); }).catch(function(){ use(kept); });
+}
 function loadAuth(){
   try { auth = JSON.parse(localStorage.getItem("lexi_auth") || "null"); }
   catch(e){ auth = null; }
 }
+/* Under the conversation only what isn't in it already is shown: what she is doing, or a problem. */
+function inConversation(t){
+  var said = $("transcript").querySelectorAll(".turn.lexi"), i = said.length;
+  t = String(t || "").replace(/\W+/g, " ").trim().slice(0, 60);
+  while (t && i-- > Math.max(0, said.length - 4))
+    if (speechClean(said[i].lastChild.textContent).replace(/\W+/g, " ").indexOf(t) >= 0) return true;
+  return !t;
+}
 function setState(state, caption){
   $("stateLabel").textContent = state;
+  document.body.dataset.state = state;
   if (caption !== undefined && settings && settings.captions_on !== false)
     $("caption").textContent = captionOf(caption);
+  $("caption").classList.toggle("said", state === "Speaking" || state === "Needs you" || inConversation($("caption").textContent));
   var box = $("avatarBox");
   box.className = state === "Speaking" ? "speaking" :
                   state === "Needs you" ? "needs-you" : "";
@@ -476,6 +771,22 @@ function setState(state, caption){
   if (st) st.setState(state);
   box.style.display = settings && settings.avatar_on === false ? "none" : "";
 }
+/* The conversation moves down at her speed (David, 2026-12-26): shared code in stage.js. toEnd: straight to the newest. */
+var follow = window.LexiStage && window.LexiStage.createFollow($("transcript"), {
+  blocks: function(){ return [].slice.call($("transcript").children); },
+  busy: function(){ return !!(speechQueue && speechQueue.isBusy() && !speechQueue.isBlocked()); },
+  rate: function(){ return settings && settings.speech_rate; },
+  still: function(){ return !!(settings && settings.reduced_motion); }});
+function toEnd(){ if (follow) follow.jump(); else $("transcript").scrollTop = $("transcript").scrollHeight; }
+(function(){
+  /* a phone's keyboard covers the bottom of the page unless the page is made shorter */
+  var v = window.visualViewport;
+  function room(){
+    if (v.scale > 1.01) return;                      /* zoomed in to read */
+    document.documentElement.style.setProperty("--h", Math.round(v.height) + "px"); window.scrollTo(0, 0);
+  }
+  if (v){ v.addEventListener("resize", room); room(); }
+})();
 function addTurn(role, text, seq){
   /* Transcript order is server seq order, always (2026-12-19: the
      timeout answer rendered before the "You" turn when the message
@@ -499,7 +810,10 @@ function addTurn(role, text, seq){
   }
   if (before) box.insertBefore(div, before);
   else box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
+  /* her new words from their start, at her speed; the person's own, and an earlier conversation, at once */
+  if (!follow || (role === "lexi" && !seq)) toEnd();
+  else if (role === "lexi") follow.hers(div);
+  else follow.mine(div);
   return div;
 }
 /* Instant echo (2026-12-20 live test): the asker's own question shows the
@@ -679,8 +993,8 @@ function useLexiVoice(){
 }
 /* ---- Live Lexi (David, 2026-12-22): her face moving while she talks ----
    With the Live Lexi download switched on (Home tab), each line's face is asked
-   for as soon as its sound is here. A line starts moving only if the pictures
-   will keep up; else that line shows her still photo. Never on phones. */
+   for as soon as its sound is here. Her face moves for as
+   much of a line as there are pictures in time for (stage.js); else her still photo. Never on phones. */
 var faceBackoffUntil = 0, openFaces = [];
 var FACE_WAIT_FIRST_MS = 4000, FACE_WAIT_NEXT_MS = 1500;
 function useLiveFace(){
@@ -706,7 +1020,7 @@ function dropLiveFaces(){
 function whenFaceReady(v, first, go){
   if (!v.face){ go(false); return; }
   v.face.ready(first ? FACE_WAIT_FIRST_MS : FACE_WAIT_NEXT_MS).then(function(ok){
-    if (!ok && v.face.failed) faceBackoffUntil = Date.now() + 10000;
+    if (!ok && v.face.failed) faceBackoffUntil = Date.now() + 3000;
     go(ok);
   });
 }
@@ -852,8 +1166,9 @@ function playLexiVoice(item, st, done){
       currentAudio = a;
       if (st && window.LexiStage) st.setExternalTrack(lexiVoiceTrack(text, v, rate));
       if (moving && st) st.startFace(v.face, function(){
-        return currentVoice === token && a.currentTime || 0; });
+        return currentVoice === token && a.src === v.url && a.currentTime || 0; });   /* until the new sound is in, a has the last line's time */
       a.onplay = function(){
+        if (follow) follow.saying(text, v.dur ? v.dur / rate : 0);
         if (st && st.utteranceStarted) st.utteranceStarted(); };
       a.onended = function(){
         URL.revokeObjectURL(v.url);
@@ -988,10 +1303,6 @@ function clearPendingSpeech(){
 }
 function queueBlockedSpeech(text, clip, seq){
   if (seq) delete spokenSeq[seq];  /* held line retries in place */
-  /* Un-minimize first so the stage, caption and inline Hear
-     Lexi button are in view (no popup covers the greeting). */
-  if (document.body.classList.contains("minimized"))
-    setMinimized(false);
   syncPendingSpeech();
   setHearButton(true);
   setState(isOffline ? "Offline" : "Idle", text);
@@ -1075,6 +1386,7 @@ function playSpeechItem(item, done){
        (video muted for her lips) - iOS blocks a late unmuted video. */
     var clipAud = isIOS() ? lexiAudio() : null;
     if (clipAud) currentAudio = clipAud;
+    if (follow) follow.saying(text);
     var clipDone = function(){ if (clipAud && currentAudio === clipAud) currentAudio = null; };
     st.playClip(window.LexiStage.CLIPS[clip],
       function(){ clipDone(); clientAudioLog("clip_ended", clip); done("ended"); },
@@ -1110,6 +1422,7 @@ function playSpeechItem(item, done){
   if (st) st.speakText(clean, u.rate);
   var speakStart = performance.now();
   u.onboundary = function(e){
+    if (follow && e.charIndex) follow.heard(e.charIndex / clean.length);
     if (st && e.charIndex != null)
       st.wordBoundary(e.charIndex, e.elapsedTime != null ?
         e.elapsedTime / 1000 : (performance.now() - speakStart) / 1000);
@@ -1134,6 +1447,7 @@ function playSpeechItem(item, done){
       done("blocked");
     else done("error");
   };
+  if (follow) follow.saying(clean);
   deviceVoice().say(u, {
     wanted: function(){ return currentUtterance === u; },
     started: function(){ return started; },
@@ -1174,6 +1488,8 @@ function api(path, body){
     }).then(function(j){
       if (j && j.snapshot && typeof j.snapshot === "object")
         j.snapshot._sentAt = sentAt;
+      if (j && typeof j.apps_at === "string") appsAt = j.apps_at;
+      if (j && j.apps_not_here) appsNotHere = j.apps_not_here;
       return j;
     });
 }
@@ -1237,8 +1553,7 @@ function reregister(){
     surface: {kind: deviceClass() === "phone" ? "phone_pwa" : "panel",
       app: "lexi_panel", client_surface_id: clientSurfaceId(),
       visible: true, focused: document.hasFocus(),
-      location: {app: "lexi_panel", route: "/lexi/",
-                 screen: "Lexi panel"}}}).then(function(r){
+      location: LEXI_PLACE}}).then(function(r){
     if (r && r.ok){ surfaceId = r.surface_id;
       if (r.voice_pack) voicePack = r.voice_pack;
       if (r.session_id && sessionId && r.session_id !== sessionId){
@@ -1298,7 +1613,7 @@ function applySettings(s){
     "Push-to-talk: press Talk, speak, press again to stop. The microphone " +
     "indicator is lit only while recording." :
     (s.mode === "printed" ? "Printed text mode: microphone off, no speech." : "");
-  if (!voice) stopRecording();
+  if (!voice){ stopRecording(); showTalking(false); }
   $("micRow").classList.toggle("hidden", !voice);
   if (voice) showMic();
   var st = ensureStage();
@@ -1333,7 +1648,7 @@ function voicePackText(vp, s){
     if (m.ram_mb) parts.push(fmtMB(m.ram_mb) + " of RAM");
     var where = vp.device === "cuda" ? "on the graphics card" : "on the processor";
     return "Loaded " + where + (parts.length ? ": using " + parts.join(" and ") : "") +
-      ". It unloads by itself when no one has Lexi's voice on.";
+      ". Close Lexi and this memory is free again in about half a minute; it loads again when you open her.";
   }
   if (vp.starting)
     return "Loading her voice (about 17 seconds); your device voice is used until then.";
@@ -1511,6 +1826,7 @@ function watchVoicePack(){
   }, 10000);
 }
 function applySnapshot(snap){
+  if (snap && snap.files && filesTray) filesTray.draw(snap.files);
   if (!snap) return;
   if (snap.session_id && sessionId &&
       snap.session_id !== sessionId){
@@ -1542,11 +1858,14 @@ function applySnapshot(snap){
     $("diagnosticsLine").textContent =
       "Last diagnostics: " + snap.diagnostics.summary;
   if (snap.pending_card) renderCard(snap.pending_card);
-  else if (snap.task_plan) renderCard(snap.task_plan);
+  else {
+    if (pendingCard && (snap.seq || 0) >= lastSeq) endAsk(pendingCard.action_id, "Not waiting any more:");   /* answered elsewhere, or ran out of time */
+    if (snap.task_plan) renderCard(snap.task_plan);
+  }
 }
 function handleEvent(ev, own){
   if (ev.seq){
-    if (seenSeq[ev.seq]) return;  /* render each seq exactly once */
+    if (seenSeq[ev.seq] && !(own && seenSeq[ev.seq] === "left")) return;  /* render each seq exactly once */
     seenSeq[ev.seq] = true;
     lastSeq = Math.max(lastSeq, ev.seq);
   }
@@ -1594,10 +1913,13 @@ function handleEvent(ev, own){
   } else if (ev.type === "transcript" && ev.role === "user"){
     takeEcho(ev.text);
     addTurn("user", ev.text, ev.seq);
+  } else if (ev.type === "files"){
+    filesTray.draw(ev.files || []);
   } else if (ev.type === "cleared"){
-    wipeTranscript();
+    wipeTranscript(); filesTray.draw([]);
   } else if (ev.type === "card" || ev.type === "confirmation_request"){
-    if (opensElsewhere(ev.card, own)) return;
+    /* the sync was faster than the answer: it still counts when the answer brings it (2026-12-29) */
+    if (opensElsewhere(ev.card, own)) { if (ev.seq) seenSeq[ev.seq] = "left"; return; }
     if (!catchUp || own) renderCard(ev.card);   /* one still waiting comes with the snapshot */
   } else if (ev.type === "state" && ev.settings){
     /* A setting changed in another Lexi window: follow it here too. */
@@ -1610,10 +1932,24 @@ function handleEvent(ev, own){
 /* "Open the Jobs app" opens it on the device where it was asked, nowhere else (David, 2026-12-23). The card
    reaches every Lexi window, and each one used to follow it: asked on the phone, the PC opened Jobs too. */
 function opensElsewhere(card, own){
+  if (card && (card.type === "howto_tour" || card.type === "then")) return !own;            /* only where it was asked for */
   if (!card || (card.type !== "navigation" && card.type !== "summary_open")) return false;
   var i = card.intent || (card.item && card.item.intent) || {};
   return !own && i.surface_id !== surfaceId;
 }
+/* Back from another app, or from Back on the phone: the conversation went on there. What was missed comes with the poll; when the last thing said
+   still isn't here (too much was missed, or AI-Prowler was started again), it is drawn afresh (2026-12-29, the owner: "an older transcript"). */
+function newestTurns(turns, all){
+  var last = (turns || [])[(turns || []).length - 1], box = $("transcript"), i, plain = function(t){ return stripMd(t).replace(/\s+/g, " ").trim(); };
+  if (!last || !box || busy) return;
+  for (i = box.children.length - 1; !all && i >= Math.max(0, box.children.length - 6); i--)
+    if (box.children[i].textContent.replace(/\s+/g, " ").indexOf(plain(last.text)) >= 0) return;
+  box.innerHTML = "";
+  turns.slice(-20).forEach(function(t){ addTurn(t.role, t.text); });
+  if (pendingCard) renderCard(pendingCard);              /* it is part of the conversation */
+  toEnd();
+}
+function backHere(){ catchUp = true; pollInFlight = false; pollEvents(); }        /* a question the phone put to sleep half way never ends */
 function pollEvents(){
   if (!surfaceId || pollInFlight ||
       document.visibilityState !== "visible") return;
@@ -1633,6 +1969,8 @@ function pollEvents(){
          event in the batch decides to speak. */
       if (r.snapshot) applySnapshot(r.snapshot);
       handleEvents(r.events, false);
+      if (catchUp && (r.events || []).length) toEnd();   /* missed while the phone was away: straight to the newest */
+      if (catchUp && r.snapshot) newestTurns(r.snapshot.turns, r.truncated);
       catchUp = document.visibilityState !== "visible";
     }).catch(function(){ pollInFlight = false; });
 }
@@ -1643,29 +1981,53 @@ function heartbeat(interaction, focusChanged){
     visible: document.visibilityState === "visible",
     focused: document.hasFocus(), interaction: !!interaction,
     focus_changed: !!focusChanged,
-    location: {app: "lexi_panel", route: "/lexi/", screen: "Lexi panel"}})
+    location: LEXI_PLACE})
     .then(function(r){
       if (r.ok && r.snapshot) applySnapshot(r.snapshot);
       else if (!r.ok) reregister();
     }).catch(function(){});
 }
+/* The snapshot repeats a waiting card every 1.5 seconds, so a card on the screen is never added again: David saw one
+   Approve card 31 times (2026-12-25). Only one can wait; an answered or older one becomes one line. */
+var askDone = {};
+/* The one line an answered card turns into, where it was. */
+function endAsk(id, text){
+  var was = id && onScreen("askId", id);
+  if (was){
+    var line = document.createElement("div");
+    line.className = "card confirmation_resolved"; line.askId = id; line.askText = was.askText; line.askOver = true;
+    line.textContent = text + " " + was.askText;
+    was.replaceWith(line);
+  }
+  if (!id || (pendingCard && pendingCard.action_id === id)) pendingCard = null;
+  document.body.classList.toggle("asking", !!pendingCard);
+}
+function onScreen(key, id){
+  return [].filter.call($("transcript").children, function(c){ return c[key] && c[key] === id; })[0];
+}
 function renderCard(card){
-  var div = document.createElement("div");
-  div.className = "card" + (card.type === "confirmation_card" ? " confirm" : "");
+  var div = document.createElement("div"), was = null;
+  div.className = "card " + card.type + (card.type === "confirmation_card" ? " confirm" : "");
   if (card.type === "confirmation_card"){
+    if (askDone[card.action_id]) return;             /* a late snapshot from before the answer */
+    var shown = onScreen("askId", card.action_id);
+    if (pendingCard && pendingCard.action_id !== card.action_id) endAsk(pendingCard.action_id, "Not waiting any more:");
     pendingCard = card;
     setState("Needs you", card.summary);
+    if (shown && !shown.askOver) return;
+    was = shown;
+    div.askId = card.action_id; div.askText = stripMd(card.summary);
+    document.body.classList.add("asking");
     div.innerHTML = "<h3>Please check this exact action</h3><p></p>" +
-      "<button class='primary'>Approve</button> <button>Hold</button>";
+      "<div class='askBtns'><button type='button' class='primary'>Approve</button><button type='button'>Hold</button></div>";
     div.querySelector("p").textContent = stripMd(card.summary);
     var btns = div.querySelectorAll("button");
-    btns[0].addEventListener("click", function(){ resolveCard("/lexi-api/approve"); });
-    btns[1].addEventListener("click", function(){ resolveCard("/lexi-api/decline"); });
+    btns[0].addEventListener("click", function(){ resolveCard("/lexi-api/approve", card); });
+    btns[1].addEventListener("click", function(){ resolveCard("/lexi-api/decline", card); });
   } else if (card.type === "confirmation_resolved"){
-    pendingCard = null;
-    div.innerHTML = "<p class='muted'></p>";
-    div.querySelector("p").textContent = card.outcome === "held" ?
-      "Held. Nothing sent." : "Approved.";
+    askDone[card.action_id] = true;
+    endAsk(card.action_id, card.outcome === "held" ? "Held. Nothing sent." : "Approved.");
+    return;
   } else if (card.type === "setup_status"){
     var st = card.setup;
     div.innerHTML = "<h3>Setup: " + st.done + " of " + st.total + " steps</h3>";
@@ -1691,7 +2053,8 @@ function renderCard(card){
       where.textContent = step.instruction + " Where: " + step.tab +
         " tab, '" + step.section + "' section. " + step.fallback +
         (step.desktop_required ? " This step needs the desktop window." : "");
-      div.appendChild(where);
+      if (card.type !== "setup_offer" || !step.links) div.appendChild(where);        /* the offer only asks; the steps come after */
+      if (card.type !== "setup_offer") outLinks(step.links, div);
       if (step.secret){
         var warn = document.createElement("p");
         warn.textContent = "Never speak or type a password, token, or API " +
@@ -1720,9 +2083,11 @@ function renderCard(card){
   } else if (card.type === "summary") {
     /* Sprint 3 pending summary: ranked items, tap opens the record;
        counts/freshness/partial warnings shown; outsider text fenced. */
-    var sh3 = document.createElement("h3");
-    sh3.textContent = card.headline || "What's pending";
-    div.appendChild(sh3);
+    if (!card.headline || !inConversation(card.headline)){          /* she just said it, right above */
+      var sh3 = document.createElement("h3");
+      sh3.textContent = card.headline || "What's pending";
+      div.appendChild(sh3);
+    }
     var meta = document.createElement("p"); meta.className = "muted";
     meta.textContent = "Generated " + (card.generated_at || "") + " - " +
       (card.freshness || "") + ". Nothing has been changed or sent.";
@@ -1754,6 +2119,24 @@ function renderCard(card){
       none.textContent = "Nothing pending in the sources I could check.";
       div.appendChild(none);
     }
+  } else if (card.type === "howto_choice" || card.type === "howto_form") {
+    /* "How do I ...?" (lexi/howto.py, 2026-12-26): a button says the same words a person would */
+    var form = card.type === "howto_form", ht = document.createElement("h3"), hb = document.createElement("div");
+    ht.textContent = card.title + (form ? " (" + card.at + " of " + card.of + ")" : ""); div.appendChild(ht);
+    outLinks(card.links, div);
+    (card.have || []).forEach(function(h){ var p = document.createElement("p"); p.className = "muted"; p.textContent = h[0] + ": " + h[1]; div.appendChild(p); });
+    if (form){ var hq = document.createElement("p"); hq.textContent = card.question; hq.style.fontWeight = "600"; div.appendChild(hq); }
+    var say = form ? (card.choices || []).concat(card.optional ? ["Skip"] : [], card.at > 1 ? ["Back"] : [], ["Cancel"])
+      : (card.options || []).map(function(o){ return o.label; });
+    say.forEach(function(w){ var b = document.createElement("button"); b.type = "button"; b.textContent = w;
+      b.addEventListener("click", function(){ hb.remove(); sendMessage(w); }); hb.appendChild(b); });
+    div.appendChild(hb);
+  } else if (card.type === "then") {
+    setTimeout(function(){ followUp(card.then); }, 1500);
+  } else if (card.type === "howto_tour") {
+    var tl = document.createElement("a");                /* her cursor needs the app itself */
+    tl.href = card.route; tl.textContent = "Show me: " + card.title; div.appendChild(tl);
+    go(card.route);
   } else if (card.type === "next_steps") {
     /* The Director's next steps for the page that was asked about (2026-12-23). */
     var nh3 = document.createElement("h3");
@@ -1768,19 +2151,24 @@ function renderCard(card){
       if (s.how){ var hp = document.createElement("p"); hp.className = "muted"; hp.textContent = s.how; div.appendChild(hp); }
       if (s.route){ var sb = document.createElement("button");
         sb.textContent = "Open " + (s.where || card.page);
-        sb.addEventListener("click", function(){ window.location.href = s.route; });
+        sb.addEventListener("click", function(){ go(s.route); });
         div.appendChild(sb); }
+      if (DESK && s.desk){
+        var db = document.createElement("button"), dn = document.createElement("p");
+        db.textContent = "\uD83D\uDC49 " + (s.here ? "Show me" : "Take me there"); dn.className = "muted";
+        db.addEventListener("click", function(){ showInWindow(s.desk, dn); });
+        div.appendChild(db); div.appendChild(dn); }
     });
     (card.projects || []).forEach(function(p){
       var pb = document.createElement("button"); pb.textContent = "Open " + p.title;
-      pb.addEventListener("click", function(){ window.location.href = p.route; });
+      pb.addEventListener("click", function(){ go(p.route); });
       div.appendChild(pb); });
   } else if (card.type === "summary_open") {
     var op = document.createElement("p");
     op.textContent = "Opening " + ((card.item || {}).title || "item") + "...";
     div.appendChild(op);
     var route = card.item && card.item.intent && card.item.intent.route;
-    if (route) window.location.href = route;
+    if (route) go(route);
   } else if (card.type === "action_result"){
     /* Sprint 4 operate result: executed/failed honestly, undo button. */
     var ah = document.createElement("h3");
@@ -1805,6 +2193,9 @@ function renderCard(card){
       div.appendChild(ub); }
   } else if (card.type === "task_plan"){
     /* Sprint 5 multi-step plan: progress, sources, pause/resume/cancel. */
+    div.planId = card.task_id; div.planNow = JSON.stringify(card);
+    was = onScreen("planId", card.task_id);
+    if (was && was.planNow === div.planNow) return;
     var th = document.createElement("h3");
     th.textContent = "Task plan (" + card.status + "): " + card.goal;
     div.appendChild(th);
@@ -1849,7 +2240,7 @@ function renderCard(card){
       ob.textContent = offer.label;
       ob.addEventListener("click", function(){
         if (offer.prompt) sendMessage(offer.prompt);
-        else if (offer.route) window.location.href = offer.route;
+        else if (offer.route) go(offer.route);
       });
       div.appendChild(ob);
     });
@@ -1863,24 +2254,24 @@ function renderCard(card){
     var nroute = card.intent && card.intent.route || card.route;
     if (nroute){ var nl = document.createElement("a");
       nl.href = nroute; nl.textContent = "Open now";
-      div.appendChild(nl); window.location.href = nroute; }
+      div.appendChild(nl); go(nroute); }
   } else if (card.type === "provider_status"){
     div.innerHTML = "<h3>AI provider</h3><p class='muted'></p>";
     div.querySelector("p").textContent = card.provider.note;
   } else if (card.type === "mode_choice"){
-    $("modeCard").classList.remove("hidden");
+    modeThen = card.then || modeThen;
+    if (card.chosen) chooseMode(card.chosen); else $("modeCard").classList.remove("hidden");
     return;
   } else { return; }
-  var box = $("cards");
-  box.appendChild(div);
-  box.scrollTop = div.offsetTop - box.offsetTop;   /* the new card's top, inside its own column */
+  if (was){ was.replaceWith(div); return; }          /* the same plan further along, or an answered card */
+  $("transcript").appendChild(div);
+  if (follow) follow.hers(div); else toEnd();
 }
 /* Clear the conversation (David, 2026-12-22): every Lexi window empties and
    Lexi starts fresh. Two taps, so a slip can't wipe it. */
 function wipeTranscript(){
   [].slice.call($("transcript").children).forEach(function(c){
     if (c.dataset.echo == null) c.remove(); });      /* a question on its way stays */
-  $("cards").innerHTML = "";
   if (!(speechQueue && speechQueue.isBusy())) $("caption").textContent = "";
   if (pendingCard) renderCard(pendingCard);          /* still waiting for an answer */
 }
@@ -1891,24 +2282,27 @@ function clearTranscript(){
   }).catch(function(){ showNotice("I couldn't clear that just now. Please try again."); });
 }
 (function(){
+  /* a new conversation wipes this one, so it takes two taps */
   var b = $("clearBtn"), timer = null;
-  function rest(){ clearTimeout(timer); delete b.dataset.armed; b.textContent = "Clear"; }
+  function rest(){ clearTimeout(timer); delete b.dataset.armed; b.setAttribute("aria-label", "New conversation");
+    b.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/>' +
+      '<path d="M18.5 3.5a2 2 0 0 1 2.8 2.8L13 14.5l-3.5 1 1-3.5z"/></svg>'; }
+  rest();
   b.addEventListener("click", function(){
     if (b.dataset.armed){ rest(); clearTranscript(); return; }
-    b.dataset.armed = "1"; b.textContent = "Tap again to clear";
+    b.dataset.armed = "1"; b.textContent = "Tap again to clear"; b.setAttribute("aria-label", "Tap again to clear this conversation");
     timer = setTimeout(rest, 4000);
   });
 })();
-function resolveCard(path){
-  if (!pendingCard) return;
-  apiRepair(path, {surface_id: surfaceId, action_id: pendingCard.action_id,
-    approval_token: pendingCard.approval_token, method: "tap"})
+function resolveCard(path, card){              /* the card that was tapped, never a newer one */
+  apiRepair(path, {surface_id: surfaceId, action_id: card.action_id,
+    approval_token: card.approval_token, method: "tap"})
     .then(function(r){
+      if (r.ok) renderCard({type: "confirmation_resolved", action_id: card.action_id, outcome: r.outcome});
       if (r.snapshot) applySnapshot(r.snapshot);
       (r.events || []).forEach(function(ev){ handleEvent(ev, true); });
       if (!r.ok) showNotice("That card could not be resolved. " +
         "Nothing was sent. Please try again.");
-      else pendingCard = null;
     });
 }
 function taskAction(action){
@@ -1934,9 +2328,9 @@ function openSummaryItem(idx, item){
     index: idx}).then(function(r){
     if (r.snapshot) applySnapshot(r.snapshot);
     (r.events || []).forEach(function(ev){ handleEvent(ev, true); });
-    if (!r.ok && item && item.route) window.location.href = item.route;
+    if (!r.ok && item && item.route) go(item.route);
   }).catch(function(){ if (item && item.route)
-    window.location.href = item.route; });
+    go(item.route); });
 }
 function setupAction(action, stepId){
   setState("Thinking");
@@ -1979,6 +2373,10 @@ function restoreInputOnFailure(text, msgId){
   var box = $("textInput");
   if (box && !box.value.trim()) box.value = text;
 }
+/* A photo or file to ask about (David, 2026-12-25): shared code in stage.js. */
+var filesTray = window.LexiStage.FILES.tray({button: $("attachBtn"), list: $("filesRow"), input: $("textInput"),
+  token: function(){ return auth ? auth.token : ""; }, surface: function(){ return surfaceId; },
+  state: function(t){ setState("Idle", t); }});
 function sendMessage(text){
   text = (text || "").trim();
   if (!text) return;
@@ -2006,7 +2404,7 @@ function sendMessage(text){
     if (queuedMessages.length) sendMessage(queuedMessages.shift());
   };
   apiRepair("/lexi-api/message", {session_id: sessionId,
-    surface_id: surfaceId, text: text,
+    surface_id: surfaceId, text: text, popup: true,
     client_msg_id: msgId}).then(function(r){
     done();
     if (!r.ok){
@@ -2029,6 +2427,36 @@ function sendMessage(text){
       "Your text is back in the box; please try again.");
   });
 }
+/* The second half of "go to the Settings tab and ...": see widget.js. */
+function followUp(token){
+  if (busy){ setTimeout(function(){ followUp(token); }, 700); return; }
+  busy = true; busyText = ""; setState("Thinking"); startElapsed("Thinking");
+  function done(){ busy = false; stopElapsed(); if (queuedMessages.length) sendMessage(queuedMessages.shift()); }
+  apiRepair("/lexi-api/message", {session_id: sessionId, surface_id: surfaceId, then: token, popup: true}).then(function(r){
+    done();
+    if (!r.ok){ showNotice("I couldn't do the rest just now. Please ask me again."); return; }
+    if (r.snapshot) applySnapshot(r.snapshot);
+    handleEvents(r.events, true);
+  }).catch(function(){ done(); markOfflineOrRecover("The rest took too long. Please ask me again."); });
+}
+/* Talk opens her large and listens at once; End throws away what is being recorded and goes back to the conversation. */
+var dropped = false;
+function showTalking(on){
+  document.body.classList.toggle("talking", !!on);
+  if (on) return;
+  if (follow && speechQueue && speechQueue.isBusy()) follow.kick(); else toEnd();
+}
+function endTalking(){
+  dropped = recording || recordStarting;
+  clearPendingSpeech(); stopRecording();
+  showTalking(false);
+  if (!busy) setState(isOffline ? "Offline" : "Idle", "");
+}
+function talkLabel(){
+  $("talkBtn").innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (recording ? '<rect x="6" y="6" width="12" height="12" rx="2"/>' :
+    '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>') + '</svg><span>' + (recording ? "Done" : "Talk") + '</span>';
+}
+talkLabel();
 function stopRecording(){
   if (recorder && recording) recorder.stop();
 }
@@ -2046,21 +2474,23 @@ function toggleTalk(){
   if (recording){ stopRecording(); return; }
   if (recordStarting) return;
   clearPendingSpeech();  /* talking supersedes queued speech */
-  recordStarting = true;
-  setState("Listening", "Listening -- press Stop when you're done.");
+  recordStarting = true; dropped = false;
+  showTalking(true);
+  setState("Listening", "I'm listening. Tap Done when you've finished.");
   startElapsed("Listening");
   heartbeat(true);
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     recordStarting = false; stopElapsed();
     $("micIndicator").classList.remove("on");
     addTurn("lexi", "This browser can't record. Printed text still works.");
-    showMic("unsupported");
+    showMic("unsupported"); showTalking(false);
     setState("Idle");
     return;
   }
   navigator.mediaDevices.getUserMedia({audio: true}).then(function(stream){
     recordStarting = false;
     window.LexiStage.MIC.worked(); showMic("on");
+    if (dropped){ stream.getTracks().forEach(function(t){ t.stop(); }); stopElapsed(); return; }   /* End, before it began */
     recordChunks = [];
     recorder = new MediaRecorder(stream);
     recorder.ondataavailable = function(e){ recordChunks.push(e.data); };
@@ -2068,8 +2498,9 @@ function toggleTalk(){
       recording = false;
       $("micIndicator").classList.remove("on");
       $("talkBtn").classList.remove("recording");
-      $("talkBtn").textContent = "🎤 Talk";
+      talkLabel();
       stream.getTracks().forEach(function(t){ t.stop(); });
+      if (dropped){ stopElapsed(); return; }
       setState("Transcribing", "Transcribing what you said...");
       startElapsed("Transcribing");
       var blob = new Blob(recordChunks, {type: recorder.mimeType || "audio/webm"});
@@ -2095,11 +2526,12 @@ function toggleTalk(){
     recording = true;
     $("micIndicator").classList.add("on");
     $("talkBtn").classList.add("recording");
-    $("talkBtn").textContent = "■ Stop";
+    talkLabel();
     setState("Listening");
   }).catch(function(err){
     recordStarting = false; stopElapsed();
     $("micIndicator").classList.remove("on");
+    showTalking(false);                              /* what to do about it is said in the conversation */
     setState("Idle");
     window.LexiStage.MIC.failed(err).then(function(state){
       showMic(state);
@@ -2109,8 +2541,15 @@ function toggleTalk(){
 }
 function showLogin(){
   $("loginCard").classList.remove("hidden");
-  ["lexiCard","modeCard","composerCard","chatCard","settingsCard"].forEach(function(id){
+  ["lexiCard","modeCard","composerCard","chatCard","settingsCard","menuBtn","clearBtn","menu"].forEach(function(id){
     $(id).classList.add("hidden"); });
+  showTalking(false);
+  if (LOCAL){
+    $("nameRow").style.display = "none"; $("tokenLabel").textContent = "";
+    $("loginToken").style.display = "none"; $("loginBtn").style.display = "none";
+    $("loginHint").textContent = "This window isn't connected to AI-Prowler any more. Close it, and click Lexi in the AI-Prowler window again.";
+    return;
+  }
   var server = installMode === "server";
   $("nameRow").style.display = server ? "" : "none";
   $("tokenLabel").textContent = server ? "Password" : "AI-Prowler token";
@@ -2118,12 +2557,19 @@ function showLogin(){
     "Sign in with your AI-Prowler name and password (same as the Jobs / CRM apps)." :
     "Sign in with your AI-Prowler token (same as the Jobs / Remote apps).";
 }
+/* Where Lexi is open. From the AI-Prowler window (lexi/gui_lexi.py) it's that window's tab (2026-12-25). */
+var LEXI_PLACE = (function(){
+  var tab = new URLSearchParams(location.search).get("tab");
+  return tab ? {app: "desktop_gui", route: "", screen: tab.slice(0, 60), follow: DESK}
+             : {app: "lexi_panel", route: "/lexi/", screen: "Lexi panel"}; })();
+/* The Estimator opened from here opens as this person, not as whoever used the Jobs app on this phone (2026-12-24). */
+window.addEventListener("pagehide", function(){ try { sessionStorage.setItem("lexi_left", String(Date.now())); } catch(e){} });
 function startSession(){
   api("/lexi-api/session", {device_class: deviceClass(),
     surface: {kind: deviceClass() === "phone" ? "phone_pwa" : "panel",
       app: "lexi_panel", client_surface_id: clientSurfaceId(),
       visible: true, focused: document.hasFocus(),
-      location: {app: "lexi_panel", route: "/lexi/", screen: "Lexi panel"}}})
+      location: LEXI_PLACE}})
   .then(function(r){
     if (!r.ok) return;
     sessionId = r.session_id;
@@ -2132,13 +2578,12 @@ function startSession(){
     renderVoicePackLine(); watchVoicePack(); loadAskKeys();
     if (r.snapshot) applySnapshot(r.snapshot);
     $("loginCard").classList.add("hidden");
-    ["lexiCard","composerCard","chatCard","settingsCard"].forEach(function(id){
+    ["lexiCard","composerCard","chatCard","menuBtn","clearBtn"].forEach(function(id){
       $(id).classList.remove("hidden"); });
     applySettings(r.settings);
-    var st = r.setup || {}, p = r.provider || {};
+    var p = r.provider || {};
     $("statusLine").textContent =
-      (st.available ? "Setup: " + st.done + " of " + st.total + " steps done. " : "") +
-      (p.ready ? "Provider: " + p.selected + "." : "No Agent API Key yet.");
+      (p.ready ? "Provider: " + p.selected + "." : "No AI key yet.");
     $("providerLine").textContent = p.note || "";
     if (r.diagnostics && r.diagnostics.summary)
       $("diagnosticsLine").textContent =
@@ -2147,20 +2592,30 @@ function startSession(){
       /* Reattach to the one Lexi: same conversation as every surface. */
       $("transcript").innerHTML = "";
       r.snapshot.turns.slice(-20).forEach(function(t){ addTurn(t.role, t.text); });
+      if (pendingCard) renderCard(pendingCard);      /* it is part of the conversation */
+      toEnd();
       if (r.snapshot.location_text)
         $("statusLine").textContent += " " + r.snapshot.location_text;
     }
     if (r.needs_mode_choice){
-      addTurn("lexi", "Hi, I'm Lexi — I'll be your dispatcher here at AI-Prowler. " +
-        "How would you like to work with me?");
+      greetOnOpen();                                   /* her first hello, with "printed, voice or both?" */
       setState("Idle", "How would you like to work with Lexi?");
     } else {
-      var intent = new URLSearchParams(location.search).get("intent");
+      var asked = new URLSearchParams(location.search), intent = asked.get("intent"), then = asked.get("lexi_then");
       if (intent === "setup") sendMessage("Help me set up");
+      else if (intent === "next") sendMessage("What do I do next on this page?");
+      else if (intent === "here"){                       /* she brought them here herself: no greeting again, and the rest of what was asked (2026-12-29) */
+        asked.delete("intent"); asked.delete("lexi_then");
+        history.replaceState(history.state, "", location.pathname + (String(asked) ? "?" + asked : "") + location.hash);
+        setState("Idle");
+        if (then) followUp(then);
+      }
       else greetOnOpen();
     }
   });
 }
+$("loginName").addEventListener("keydown", function(e){ if (e.key === "Enter") $("loginToken").focus(); });
+$("loginToken").addEventListener("keydown", function(e){ if (e.key === "Enter" && !e.repeat) $("loginBtn").click(); });
 $("loginBtn").addEventListener("click", function(){
   var token = $("loginToken").value.trim(), name = $("loginName").value.trim();
   $("loginError").textContent = "";
@@ -2168,7 +2623,7 @@ $("loginBtn").addEventListener("click", function(){
     fetch("/lexi-login", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({name: name, token: token})})
       .then(function(r){ return r.json(); }).then(function(r){
-        if (r.ok){ auth = {token: r.access_token, name: r.name, role: r.role};
+        if (r.ok){ auth = {token: r.access_token, name: r.name, role: r.role, mode: "server"};
                    saveAuth(); startSession(); }
         else $("loginError").textContent = r.error || "Name or password not recognized.";
       });
@@ -2176,21 +2631,28 @@ $("loginBtn").addEventListener("click", function(){
     fetch("/pwa-verify", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({token: token})})
       .then(function(r){ return r.json(); }).then(function(r){
-        if (r.ok){ auth = {token: token, name: "Owner", role: "owner"};
+        if (r.ok){ auth = {token: token, name: "Owner", role: "owner", mode: "personal"};
                    saveAuth(); startSession(); }
         else $("loginError").textContent = "Incorrect token.";
       });
   }
 });
-$("composer").addEventListener("submit", function(e){
-  e.preventDefault();
-  var text = $("textInput").value; $("textInput").value = "";
-  sendMessage(text);
+$("composer").addEventListener("submit", function(e){ e.preventDefault(); sendTyped(); });
+window.LexiStage.growBox($("textInput"));
+$("textInput").addEventListener("keydown", function(e){
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); if (!e.repeat) sendTyped(); }      /* Shift+Enter: a new line */
 });
+function sendTyped(){
+  var text = $("textInput").value; $("textInput").value = "";
+  sendMessage(text.trim() || (filesTray.count() ? "What is in this file?" : ""));
+}
 $("talkBtn").addEventListener("click", toggleTalk);
+$("endBtn").addEventListener("click", endTalking);
+$("backBtn").addEventListener("click", function(){ if (recording || recordStarting) endTalking(); else showTalking(false); });
 $("stopBtn").addEventListener("click", function(){
   clearPendingSpeech();  /* current line + queue, stale callbacks dead */
   stopRecording(); setState(isOffline ? "Offline" : "Idle");
+  if (follow) follow.stop();
 });
 $("hearBtn").addEventListener("click", unlockAudio);
 /* iPhone/iPad (2026-12-21): every real tap -- Send, Talk, Hear Lexi,
@@ -2202,48 +2664,34 @@ $("hearBtn").addEventListener("click", unlockAudio);
 /* First genuine interaction with the page plays the held queue
    serially once (2026-12-20, no popup): pointerdown anywhere -
    stage, caption, transcript, even the text box - unlocks.
-   Exceptions, by intent: Send/Talk/Stop supersede the held
-   greeting (never play a stale greeting over the answer), and
-   Minimize neither plays nor dismisses it (the inline button
-   stays in the stage area for when Lexi is restored). */
+   Exception, by intent: Send/Talk/Stop supersede the held
+   greeting (never play a stale greeting over the answer). */
 function tapUnlock(e){
   if (e.target && e.target.closest &&
-      e.target.closest("#sendBtn,#talkBtn,#stopBtn"))
+      e.target.closest("#sendBtn,#talkBtn,#stopBtn,#endBtn"))
     clearPendingSpeech();  /* user chose to send/talk/stop instead */
-  else if (e.target && e.target.closest &&
-           e.target.closest("#minimizeBtn"))
-    return;  /* minimizing must not start speech */
   else unlockAudio();
 }
-document.addEventListener("pointerdown", function(e){
-  /* iPhone/iPad: a finger going DOWN is not a tap to iOS, so sound
-     started here is refused; the completed tap (click) does it below. */
-  if (e.pointerType === "touch" && isIOS()) return;
-  tapUnlock(e);
-}, true);
+/* At the finished tap, not when the finger goes down: what this hides moves the page, and a tap on Approve then
+   missed its button (2026-12-25). On an iPhone only the finished tap may start sound anyway. */
 document.addEventListener("click", function(e){
-  if (isIOS() && !(e.target && e.target.closest &&
-                   e.target.closest("#hearBtn")))   /* Hear Lexi has its own */
+  if (!(e.target && e.target.closest && e.target.closest("#hearBtn")))   /* Hear Lexi has its own */
     tapUnlock(e);
 }, true);
 document.addEventListener("keydown", function(e){
   if (e.key === "Escape"){
-    /* Esc dismisses held speech + minimizes; it must NEVER play
-       the greeting. */
+    /* Esc dismisses held speech and closes what is open; it must
+       NEVER play the greeting. */
     dismissHeldSpeech();
-    setMinimized(true);
+    if (!closeOver() && document.body.classList.contains("talking")) endTalking();
     return;
   }
   if (e.target && e.target.closest &&
-      e.target.closest("#sendBtn,#talkBtn,#stopBtn") &&
+      e.target.closest("#sendBtn,#talkBtn,#stopBtn,#endBtn") &&
       (e.key === "Enter" || e.key === " ")){
     clearPendingSpeech();  /* keyboard Send/Talk/Stop supersedes */
     return;
   }
-  if (e.target && e.target.closest &&
-      e.target.closest("#minimizeBtn") &&
-      (e.key === "Enter" || e.key === " "))
-    return;  /* keyboard Minimize must not start speech */
   /* Typing in the text box does NOT trigger the greeting: the
      user is asking a question, and Send supersedes the held
      line. A key press anywhere else on the page unlocks. */
@@ -2316,17 +2764,24 @@ setInterval(function(){ heartbeat(false); }, 5000);
 window.addEventListener("focus", function(){ heartbeat(false, true); });
 document.addEventListener("visibilitychange", function(){
   if (document.visibilityState !== "visible"){ catchUp = true; nowPlaying().clear(); }
-  else pollEvents();
+  else backHere();
   heartbeat(false, document.visibilityState === "visible");
 });
-document.querySelectorAll(".modeBtn").forEach(function(b){
-  b.addEventListener("click", function(){
-    saveSettings({mode: b.dataset.mode, enabled: true}).then(function(){
-      addTurn("lexi", b.dataset.mode === "printed" ?
-        "Printed text it is — no microphone, no speech. Ask me about setup." :
-        "Voice is push-to-talk: press Talk when you're ready. Captions stay on.");
-    });
+window.addEventListener("pageshow", function(e){ if (e.persisted) backHere(); });
+/* The first time she then goes on with what was asked before, or with the setup (session.py mode_after, 2026-12-27). */
+var modeThen = "";
+function chooseMode(mode){
+  var first = !(settings && settings.mode);
+  saveSettings({mode: mode, enabled: true}).then(function(){
+    addTurn("lexi", mode === "printed" ?
+      "Printed text it is — no microphone, no speech." :
+      "Voice is push-to-talk: press Talk when you're ready. Captions stay on.");
+    if (first && modeThen) followUp(modeThen);
+    modeThen = "";
   });
+}
+document.querySelectorAll(".modeBtn").forEach(function(b){
+  b.addEventListener("click", function(){ chooseMode(b.dataset.mode); });
 });
 $("askKeyCreate").addEventListener("click", createAskKey);
 $("siriAddBtn").addEventListener("click", addAskLexiToSiri);
@@ -2371,6 +2826,7 @@ $("signOutBtn").addEventListener("click", function(){
     });
 });
 window.addEventListener("offline", function(){
+  if (LOCAL) return;                  /* the PC lost the internet; AI-Prowler is right here */
   isOffline = true;
   $("offlineNote").textContent = "You're offline. Lexi can't act offline — " +
     "nothing is queued to send, charge, or delete later.";
@@ -2423,33 +2879,31 @@ document.addEventListener("visibilitychange", function(){
 });
 window.addEventListener("focus", function(){ checkLexiBuild(false); });
 setInterval(function(){ checkLexiBuild(true); }, 5 * 60 * 1000);
-/* Minimize: collapse conversation/settings to the Lexi card;
-   persisted per device, Esc minimizes, button restores. */
-function setMinimized(min, save){
-  document.body.classList.toggle("minimized", !!min);
-  var b = $("minimizeBtn");
-  b.textContent = min ? "+" : "–";
-  b.setAttribute("aria-expanded", min ? "false" : "true");
-  b.setAttribute("aria-label", min ? "Restore Lexi" : "Minimize Lexi");
-  b.title = min ? "Restore Lexi" : "Minimize Lexi";
-  if (save !== false) {
-    try { localStorage.setItem("lexi_panel_minimized", min ? "1" : "0"); }
-    catch(e){}
-  }
+/* The menu, and settings: over the page, one at a time; Esc, Back and the X close them. */
+function openOver(id){
+  ["menu", "settingsCard"].forEach(function(x){ $(x).classList.toggle("hidden", x !== id); });
+  $("app").inert = !!id;
+  $("menuBtn").setAttribute("aria-expanded", id === "menu" ? "true" : "false");
+  var f = id && $(id).querySelector("button"); if (f) f.focus({preventScroll: true});
 }
-$("minimizeBtn").addEventListener("click", function(){
-  setMinimized(!document.body.classList.contains("minimized"));
-});
-document.addEventListener("keydown", function(e){
-  if (e.key === "Escape") setMinimized(true);
-});
-try { setMinimized(localStorage.getItem("lexi_panel_minimized") === "1", false); }
-catch(e){}
-loadAuth();
+function closeOver(){
+  var open = $("app").inert;
+  openOver(null);
+  if (open) $("menuBtn").focus({preventScroll: true});
+  return open;
+}
+$("menuBtn").addEventListener("click", function(){ openOver("menu"); });
+$("menuSettings").addEventListener("click", function(){ openOver("settingsCard"); $("settingsCard").scrollTop = 0; });
+["menuClose", "settingsBack"].forEach(function(id){ $(id).addEventListener("click", closeOver); });
+$("menu").addEventListener("click", function(e){ if (e.target === this) closeOver(); });
+$("menuNew").addEventListener("click", function(){ closeOver(); if (!$("clearBtn").dataset.armed) $("clearBtn").click(); });
+function begin(){
 fetch("/pwa-token").then(function(r){ return r.json(); }).then(function(r){
   installMode = r.mode === "server" ? "server" : "personal";
   if (auth && auth.token) startSession(); else showLogin();
 }).catch(function(){ if (auth && auth.token) startSession(); else showLogin(); });
+}
+if (LOCAL) localSignIn().then(begin); else { loadAuth(); begin(); }
 </script>
 </body>
 </html>

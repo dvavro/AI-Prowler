@@ -36,6 +36,27 @@ def get_tool(name: str, path=None):
     return tools_by_name(path).get(name)
 
 
+# People's private records and phone calls: shown on the screen, never read out loud.
+SCREEN_ONLY = frozenset({
+    "hr_get_employee", "hr_list_employees", "hr_list_tasks", "hr_get_task_digest", "hr_list_documents", "hr_verify_document",
+    "hr_get_form", "hr_get_report", "hr_create_employee", "hr_update_employee", "hr_initiate_termination", "hr_restore_employee",
+    "hr_agent", "get_call_transcript", "crm_credentials",
+    "hr_my_time_off", "hr_my_time_off_request", "hr_my_hours", "hr_my_info", "hr_my_message"})
+SCREEN_ONLY_WORDS = "That's private, so I'll show it on your screen and not read it out loud."
+SCREEN_ONLY_CARD = "Before I do that, please check the card on your screen."
+
+# These need eyes on a drawing, or a place picked on it: she opens the app there. Everything else she does herself.
+NEEDS_EYES = frozenset({
+    "plan_get_sheet_image", "plan_get_crop", "plan_upload", "plan_scale_from_dimension", "review_highlight", "symbol_define",
+    "symbol_find_similar", "takeoff_manual", "takeoff_import", "takeoff_edit"})
+
+
+def spoken_needs_card(meta: dict, mode: str) -> bool:
+    """Heard, not typed, a change to one of these is shown on a card before it runs: speech can be misheard."""
+    return mode in ("voice", "both") and (meta or {}).get("effect") != "read-only" and \
+        not ((meta or {}).get("lexi_offered") or {}).get("voice", True)
+
+
 def is_offered(name: str, *, mode: str = "printed", role: str = "staff",
                phase: int = 1, path=None, install_mode=None) -> bool:
     """Server-side offering check: class, role, and phase all gate.
@@ -44,8 +65,9 @@ def is_offered(name: str, *, mode: str = "printed", role: str = "staff",
     t = get_tool(name, path)
     if t is None:
         return False  # unknown tool: default deny
-    channel = "voice" if mode in ("voice", "both") else "printed"
-    if not t["lexi_offered"].get(channel):
+    # The same tools talking or typing (David, 2026-12-25: "one and two"). What a tool's voice flag still decides: a change
+    # asked for by voice gets a card first (spoken_needs_card), and private results are shown, not read out (SCREEN_ONLY).
+    if not any(t["lexi_offered"].values()):
         return False
     role_min = t["role_min"]
     if install_mode:
@@ -55,6 +77,8 @@ def is_offered(name: str, *, mode: str = "printed", role: str = "staff",
             from . import server_limits
             if name in server_limits.SERVER_NEVER:
                 return False
+            if role == "field_crew":
+                return name in server_limits.CREW_TOOLS and t["phase_available"] is not None and t["phase_available"] <= phase
             role_min = server_limits.tool_role_min(name, role_min)
     if ROLE_RANK.get(role, -1) < ROLE_RANK.get(role_min, 99):
         return False

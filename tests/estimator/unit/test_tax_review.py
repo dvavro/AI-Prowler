@@ -468,6 +468,7 @@ def test_mcp_tool_runs_the_review(db, windows, fake):
         _trade_item("window_cleaning", "under", 700, 1800, "fl_nonres_cleaning"),
         _rate_item("under", 700, 1800))]
     out = json.loads(t.est_tax_review(windows["id"], building_type="nonresidential"))
+    assert "AI can make mistakes" in out["ai_warning"]
     assert out["review"]["building_type"] == "nonresidential"
     assert out["review"]["checklist"][0]["status"] == "under"
     assert out["review"]["zip_code"] == "32168"

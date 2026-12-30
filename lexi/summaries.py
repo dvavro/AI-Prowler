@@ -24,6 +24,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from .contracts import Summary, SummaryItem, fence_outsider_text, redact
+from .settings import replace_file
 from . import language, navigation, server_limits
 
 KINDS = ("morning", "eod", "needs_you", "pending", "today",
@@ -561,7 +562,7 @@ class SummaryEngine:
             str(_home() / ".ai-prowler" / "lexi_briefing_state.json")))
 
     def build(self, *, kind="pending", role="owner", user_id="owner",
-              now=None, identity=None) -> dict:
+              now=None, identity=None, setup=True) -> dict:
         kind = kind if kind in KINDS else "pending"
         role = (role or "owner").strip().lower().replace(" ", "_")
         now = now or datetime.now()
@@ -649,15 +650,15 @@ class SummaryEngine:
                 if kind == "hr":
                     warnings.append("HR pending summaries are for "
                                     "manager/owner roles.")
-        if "setup" in wanted and server_limits.can_setup(identity):
-            def setup():
+        if "setup" in wanted and setup and server_limits.can_setup(identity):
+            def setup_items():
                 if self._setup_status_fn is None:
                     from .setup_engine import SetupEngine
                     status = SetupEngine().status(user_id)
                 else:
                     status = self._setup_status_fn(user_id)
                 return _setup_items(status)
-            run("setup", setup, warn=(kind == "setup"))
+            run("setup", setup_items, warn=(kind == "setup"))
 
         items.sort(key=lambda i: (-i.priority, i.due or "9999",
                                   i.title.lower()))
@@ -758,7 +759,7 @@ class SummaryEngine:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            os.replace(tmp, self.state_path)
+            replace_file(tmp, self.state_path)
 
 
 def _parse_hhmm(value):

@@ -122,14 +122,47 @@ class ApiError extends Error {
 // localStorage "ap_auth" (same site, so this page can read it). Sending it as a Bearer token lets the
 // Estimates tab open without a second sign-in. On the Estimator's own port there is no ap_auth.
 const EMBEDDED = window.self !== window.top || new URLSearchParams(location.search).has("embed");
-function appToken() {
+// 2026-12-24 (David: "I opened Lexi ... and asked to go to the estimator app and it ... asked for your username and password"): Lexi's and
+// the CRM's sign-in are the same AI-Prowler sign-in, so they open it too. One that no longer works is passed over for the next.
+// On a server only the same person's: a shared phone may hold someone else's. Opened from Lexi, it's the person Lexi is talking to.
+// 2026-12-29 (the owner, on his phone: "I don't see log out in the right top corner"): opened with Lexi's, Jobs' or the CRM's sign-in there was
+// no Sign out. Now there is, and it holds here until someone signs in, or it's opened from Lexi again. Only a checksum is kept of what not to use.
+const OUT_KEY = "estimator_signed_out";
+function sumOf(t) { let h = 5381; for (const c of String(t)) h = (h * 33 + c.charCodeAt(0)) >>> 0; return h; }
+function signedOutOf(list) {
   try {
-    const s = JSON.parse(localStorage.getItem("ap_auth") || "null");
-    if (!s) return "";
-    return (s.mode === "server" ? s.access_token : s.token) || "";
-  } catch (e) { return ""; }
+    if (list) { if (list.length) localStorage.setItem(OUT_KEY, JSON.stringify(list.map(sumOf))); else localStorage.removeItem(OUT_KEY); }
+    return EMBEDDED ? [] : JSON.parse(localStorage.getItem(OUT_KEY) || "[]");
+  } catch (e) { return []; }
 }
-let APP_TOKEN = appToken();
+function appTokens() {
+  let fromLexi = false;
+  try { fromLexi = Date.now() - Number(sessionStorage.getItem("lexi_left") || 0) < 15000; } catch (e) { /* no storage */ }
+  const found = [], left = fromLexi ? signedOutOf([]) : signedOutOf();
+  for (const key of fromLexi ? ["lexi_auth", "ap_auth", "crm_auth"] : ["ap_auth", "lexi_auth", "crm_auth"]) {
+    try {
+      const s = JSON.parse(localStorage.getItem(key) || "null");
+      const token = s && ((s.mode === "server" && s.access_token) || s.token);
+      if (!token || left.includes(sumOf(token)) || found.some(f => f.token === token)) continue;
+      const name = s.userName || s.name || "", one = { token, name, server: s.mode ? s.mode === "server" : name !== "Owner" };
+      if (!found.length || (!one.server && !found[0].server) || (name && name === found[0].name)) found.push(one);
+    } catch (e) { /* that app isn't signed in */ }
+  }
+  return found.map(f => f.token);
+}
+const APP_TOKENS = appTokens();
+// 2026-12-26 (David: "when I opened Lexi and then closed Lexi ... the estimator App sign in screen showed"): a sign-in screen left open under
+// another app looks again when it's back in front. A sign-in made since then, in Lexi, Jobs or the CRM, opens it as if just started.
+const OLD_SIGN_INS = new Set(APP_TOKENS);
+function signedInSince() {
+  if (document.visibilityState === "hidden" || $("login").hidden || $("login-pass").value) return;
+  if (appTokens().some(t => !OLD_SIGN_INS.has(t))) location.reload();
+}
+["pageshow", "focus", "storage"].forEach(ev => window.addEventListener(ev, signedInSince));
+document.addEventListener("visibilitychange", signedInSince);
+let APP_TOKEN = APP_TOKENS.shift() || "";
+// For the floating Lexi: she is the same person's as this page. Nothing until someone is signed in.
+window.estimatorWho = () => (state.me ? { name: state.me.name, mode: state.me.mode, token: APP_TOKEN } : null);
 
 // Answers that don't come from AI-Prowler but from the way to it (Cloudflare's 52x and 530, a proxy's 502-504): the connection to the PC
 // dropped. 2026-12-23 (David): "HTTP 530" when saving sheet names told him nothing. NEVER_CAME: the PC surely never got the request.
@@ -142,6 +175,7 @@ function cutOff(status) {
 
 // how: {again: true} - doing it twice is the same as once, so it may be sent again after a dropped connection; waiting: called when it is
 async function api(method, path, body, how) {
+  const sent = APP_TOKEN;
   const opts = { method, credentials: "same-origin", headers: {} };
   if (APP_TOKEN) opts.headers["Authorization"] = "Bearer " + APP_TOKEN;
   if (method !== "GET") {
@@ -167,8 +201,9 @@ async function api(method, path, body, how) {
   if (r.status === 401) {
     // A Jobs app token that no longer works (signed out, idle timeout) must not hide the Estimator's own
     // sign-in cookie, so it's dropped and the sign-in form shows.
-    APP_TOKEN = "";
-    showLogin(data && data.message);
+    if (APP_TOKEN !== sent) { if (APP_TOKEN) return api(method, path, body, how); }      // another request already moved on
+    else if (sent) { APP_TOKEN = APP_TOKENS.shift() || ""; return api(method, path, body, how); }
+    showLogin(data && data.message, data && data.mode);
     throw new ApiError(401, data);
   }
   if (!r.ok || (data && data.ok === false)) throw new ApiError(r.status, data);
@@ -176,7 +211,7 @@ async function api(method, path, body, how) {
   // Its own look (/director) doesn't count, or it would keep looking at itself.
   // A "needs your yes" answer changed nothing - and redrawing the panel would wipe the Yes/Cancel box the person is
   // about to press (2026-11-23, David: "a popup asking for yes but it closes before I press anything").
-  if (method !== "GET" && !/\/director$/.test(path) && !(data && data.needs_confirmation)) projectChanged(null);
+  if (method !== "GET" && !/\/director$/.test(path) && !/^\/job-pictures\/\d+\/quote$/.test(path) && !(data && data.needs_confirmation)) projectChanged(null);
   return data;
 }
 
@@ -211,12 +246,46 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 function errorBox(e) { return el("p", { class: "error", role: "alert" }, e.message); }
 
 // ------------------------------------------------------------------ sign in / out
-function showLogin(msg) {
+// A personal AI-Prowler has one person, so it asks only for the password, like the Jobs app; a server asks who you are too.
+let LOGIN_MODE = "";
+function showLogin(msg, mode) {
   stopLive();
   $("app").hidden = true;
   $("login").hidden = false;
+  LOGIN_MODE = mode || LOGIN_MODE || (state.me && state.me.mode) || "server";
+  const personal = LOGIN_MODE === "personal";
+  $("login-user-row").hidden = personal;
+  $("login-user").required = !personal;
+  $("login-where").textContent = personal ? "This is your personal AI-Prowler. Your password is the Bearer Token on your PC: Settings, Remote Access."
+    : "This is your company's AI-Prowler Server. Use your AI-Prowler name and token, the same as in the Jobs app.";
   if (msg) $("login-hint").textContent = msg;
-  $("login-user").focus();
+  $(personal ? "login-pass" : "login-user").focus();
+}
+
+// 2026-12-29 (the owner, on his phone: "I don't see Lexi in the estimate app ... I used the Icon on my cell front screen"): signed in here and in no
+// other app (an iPhone keeps every icon's sign-ins apart), she had no sign-in to go by and stayed away. She gets the same person's, kept the
+// way the Jobs app keeps its own, and dropped on signing out. Without Lexi on this AI-Prowler nothing happens.
+const LEXI_KEY = "estimator_lexi";
+const tellLexi = () => window.dispatchEvent(new Event("lexi:who"));             // at once, not at her next look in a few seconds
+async function signLexiIn(me, name, pass) {
+  if (!window.LexiWidget) return;
+  try {
+    let token = pass;
+    if (me.mode === "server") {
+      const r = await fetch("/lexi-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, token: pass }) });
+      token = ((await r.json()) || {}).access_token;
+    }
+    if (token && state.me && state.me.name === me.name) localStorage.setItem(LEXI_KEY, JSON.stringify({ name: me.name, mode: me.mode, token }));
+    tellLexi();
+  } catch (e) { /* no Lexi here, or no storage */ }
+}
+function signLexiOut() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LEXI_KEY) || "null");
+    localStorage.removeItem(LEXI_KEY);
+    if (s && s.mode === "server") fetch("/lexi-logout", { method: "POST", headers: { Authorization: "Bearer " + s.token } }).catch(() => {});
+  } catch (e) { /* no storage */ }
+  tellLexi();
 }
 
 async function doLogin(ev) {
@@ -224,18 +293,28 @@ async function doLogin(ev) {
   const btn = $("login-btn"), err = $("login-error");
   btn.disabled = true; err.hidden = true;
   try {
-    const r = await api("POST", "/auth/login", { username: $("login-user").value, password: $("login-pass").value });
+    const name = LOGIN_MODE === "personal" ? "" : $("login-user").value.trim(), pass = $("login-pass").value;
+    const r = await api("POST", "/auth/login", { username: name, password: pass });
     $("login-pass").value = "";
+    signLexiOut();                                               // whoever was signed in here before
+    signedOutOf([]);
     start(r.me);
+    signLexiIn(r.me, name, pass);
   } catch (e) {
     err.textContent = e.message; err.hidden = false;
   } finally { btn.disabled = false; }
 }
 
 async function doLogout() {
+  const theirs = [APP_TOKEN, ...appTokens()].filter(Boolean);
+  APP_TOKENS.length = 0; APP_TOKEN = "";                          // another app's sign-in: that app stays signed in, this one is done with it
   try { await api("POST", "/auth/logout"); } catch (e) { /* signed out either way */ }
+  const mode = state.me && state.me.mode;
   state.me = null;
-  showLogin("You're signed out.");
+  signLexiOut();
+  theirs.forEach(t => OLD_SIGN_INS.add(t));                                         // signing out here stays signed out
+  signedOutOf(theirs);
+  showLogin("You're signed out.", mode);
 }
 
 // ------------------------------------------------------------------ shell
@@ -244,7 +323,7 @@ function start(me) {
   $("login").hidden = true;
   $("app").hidden = false;
   $("user").textContent = me.name + " · " + me.role + (me.mode === "server" ? "" : " · Personal");
-  $("logout").hidden = !me.can_sign_out;
+  $("logout").hidden = !(me.can_sign_out || (me.signed_in_by === "app_token" && !EMBEDDED));      // inside the Jobs app, that's where you sign out
   buildNav();
   route();
   startLive();
@@ -381,7 +460,9 @@ async function renderDashboard(main, screen) {
     }
   }
   parts.push(el("h3", {}, "Recent"), estimateTable((d.recent || []).filter(e => e.status !== "archived" && !e.newer_id)));
-  main.replaceChildren(...parts);
+  // 2026-12-27: the line at the very bottom, as other AI apps have it (on a short page too: .home in app.css)
+  main.classList.add("home");
+  main.replaceChildren(el("div", {}, ...parts), el("p", { class: "muted small ai-foot", id: "ai-foot" }, "AI can make mistakes. Please check important information."));
 }
 
 // ------------------------------------------------------------------ Projects
@@ -406,13 +487,13 @@ async function renderProjects(main, screen) {
       el("strong", {}, "New project"),
       el("div", { class: "row" }, el("label", {}, "Name", title), el("label", {}, "Address", addr),
          el("label", {}, "Due date", due)),
-      el("p", { class: "muted small" }, "Which trades does this project need? Tick every trade you're quoting — " +
+      el("p", { class: "muted small" }, "Which trades or services does this project need? Tick everything you're quoting — " +
         "each is priced on its own and they go out together in one quote. You can change them later on the project page."),
       picker.node, newMsg, el("div", { class: "row" }, btn));
     form.addEventListener("submit", async ev => {
       ev.preventDefault();
       const trades = picker.value();
-      if (!trades.length) { newMsg.replaceChildren(el("p", { class: "error" }, "Tick at least one trade for this project.")); return; }
+      if (!trades.length) { newMsg.replaceChildren(el("p", { class: "error" }, "Tick at least one trade or service for this project.")); return; }
       newMsg.replaceChildren();
       btn.disabled = true;
       try {
@@ -510,9 +591,26 @@ function projectFiles(p, est) {
   return parts;
 }
 
+// 2026-12-29 (David: a trade's images "available on the cell phone to view just like you did for the services"): the plan sheets with what was
+// measured on them, large, one after the other. The Jobs app shows them on the job too.
+function markedSheetsButton(eid) {
+  const b = el("button", { type: "button", class: "button", id: "project-see-sheets", title: "The plan sheets with what was measured on them, large on the screen" }, "🗺 Marked-up drawings");
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try {
+      const r = await api("GET", "/job-pictures/" + eid + "/sheets");
+      if (!r.sheets.length) toast("There's no drawing to show yet. The plans have to be read first.");
+      else showDrawingViewer(document.body, r.sheets.map(s => () => jpFetch("/job-pictures/" + eid + "/sheet/" + s.sheet_id)), 0, r.sheets.map(s => s.name));
+    } catch (e) { if (e.status !== 401) toast(e.message || String(e)); }
+    b.disabled = false;
+  });
+  return b;
+}
+
 async function renderProject(main, id) {
   const p = await api("GET", "/estimates/" + id + "/project");
   const est = p.estimate, st = p.status;
+  const services = (p.services || []).length > 0, noPlans = services && !p.plan_sets.length;      // 2026-12-28: a service job has pictures, not plans
   const parts = [
     el("div", { class: "page-head" }, el("h2", {}, est.title || "Estimate " + est.id),
       projectEditButton(est),
@@ -523,12 +621,14 @@ async function renderProject(main, id) {
   if (est.editing_warning) parts.push(el("p", { class: "note warn" }, est.editing_warning));
   const editForm = projectEditForm(est);
   if (editForm) parts.push(editForm);
+  const work = p.work || [], workBox = projectWorkBox(est, p);
+  if (workBox) parts.push(workBox);
   const editQs = projectEditQuestions(est, p);
   if (editQs) parts.push(editQs);
   parts.push(el("div", { class: "tiles" },
     tile(money(st.estimate.total_cents), "total"),
-    Object.assign(tile(st.trades.length, "trades"), { id: "tile-trades" }),
-    Object.assign(tile(p.plan_sets.length, "plan sets"), { id: "tile-plan-sets" }),
+    Object.assign(tile(work.length, workLabel(work)), { id: "tile-trades" }),
+    noPlans ? null : Object.assign(tile(p.plan_sets.length, "plan sets"), { id: "tile-plan-sets" }),
     tile(est.due_date || "—", "due"),
     est.address ? tile(est.address, "address", "wide") : null));
   if (!est.practice) parts.push(directorPanel(est.id));
@@ -539,6 +639,9 @@ async function renderProject(main, id) {
     go2.prepend(el("a", { class: "primary", id: "project-plan-estimate", href: "#/plan-estimate/" + est.id }, "📐 Estimate from the plans (trade by trade)"));
     go2.append(el("a", { class: "button", id: "project-review", href: "#/takeoffs/" + est.id }, "📏 Measure from plans (takeoff)"));
   }
+  if (services) go2.append(el("button", { type: "button", class: "button", id: "project-see-pictures",
+    onclick: () => { const t = $("project-pictures"); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); } }, "🗺 Pictures and maps of the job"));
+  if (p.plan_sets.length) go2.append(markedSheetsButton(est.id));
   if (go2.childNodes.length) parts.push(go2);
   // 2026-12-16 (Vicki: "I don't know if I should hit Edit at the top or open estimate"): which one does what.
   if (p.editable && st.trades.length) parts.push(el("div", { class: "note", id: "project-how-to-change" },
@@ -553,14 +656,15 @@ async function renderProject(main, id) {
   // Trades: per-trade subtotal and headline quantities (est_project_status)
   const trades = st.trades.length
     ? el("table", { class: "list", id: "trades" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Trade"), el("th", {}, "Biggest lines"), el("th", {}, "Subtotal"))),
+        el("thead", {}, el("tr", {}, el("th", {}, work.every(isService) ? "Service" : work.some(isService) ? "Trade or service" : "Trade"), el("th", {}, "Biggest lines"), el("th", {}, "Subtotal"))),
         el("tbody", {}, st.trades.map(t => el("tr", {},
           el("td", {}, t.name), el("td", {}, el("ul", { class: "plain" }, t.headline.map(h => el("li", {}, h)))),
           el("td", { class: "money" }, money(t.subtotal_cents))))))
-    : el("div", { class: "card empty" }, "No trades priced yet. ",
+    : el("div", { class: "card empty" }, work.length && work.every(isService) ? "No services priced yet. " : "No trades priced yet. ",
       el("a", { href: "#/estimates/" + est.id }, "Open the estimate"),
-      " and price a trade, or ", el("a", { href: "#/quick/" + est.id }, "start a quick estimate"), ".");
-  const tradeHead = el("div", { class: "page-head" }, el("h3", {}, "Trades"),
+      " and price it there, or ", el("a", { href: "#/quick/" + est.id }, "start a quick estimate"), ".");
+  const tradeHead = el("div", { class: "page-head" }, el("h3", {}, workHeading(work)),
+    workBox && (p.editable || p.can_reopen) ? el("button", { class: "button", type: "button", id: "add-work", onclick: () => projectGo("work") }, "➕ Add a service or trade") : null,
     p.can_quick && p.editable ? el("a", { class: "button", href: "#/quick/" + est.id, id: "add-quick" }, "⚡ Add a quick estimate") : null,
     // 2026-12-05 (A1): a company assembly is added from here too (the estimate page opens with its form ready)
     p.editable && state.me && ["owner", "manager", "staff"].includes(state.me.role) && canOpen("estimates")
@@ -578,15 +682,16 @@ async function renderProject(main, id) {
     (st.job.waiting_on ? " — waiting on " + st.job.waiting_on : "")));
 
   // Plans: list + upload (Documents)
-  parts.push(el("h3", { id: "project-plans" }, "Plans and documents"));
+  if (services) parts.push(el("h3", { id: "project-pictures" }, "Pictures of the job"), jobPicturesCard(est, p));
+  if (!noPlans) parts.push(el("h3", { id: "project-plans" }, "Plans and documents"));
   // 2026-12-23 (David: "we need thumbnails for the drawings ... the plan sheets seem disorganized"): the pictures first,
   // each opens over this page; the files themselves (status, read again, delete) are the table under them.
-  if (canOpen("plans") && typeof drawingGallery === "function") parts.push(drawingGallery(est.id, 6));
-  parts.push(el("div", { id: "project-files-part" }, ...projectFiles(p, est)));
+  if (!noPlans && canOpen("plans") && typeof drawingGallery === "function") parts.push(drawingGallery(est.id, 6));
+  if (!noPlans) parts.push(el("div", { id: "project-files-part" }, ...projectFiles(p, est)));
   p.plan_sets.filter(planBusy).forEach(ps => watchPlanRead(ps.id, ps.file, est.id));   // told when done
-  if (canOpen("takeoffs")) parts.push(madeDrawings(est.id));
-  if (p.can_upload) parts.push(uploadBox(est.id, p.plan_sets));
-  if (canOpen("takeoffs")) parts.push(aiPlansCard(est.id, p.plan_sets.length > 0));
+  if (!noPlans && canOpen("takeoffs")) parts.push(madeDrawings(est.id));
+  if (p.can_upload && !services) parts.push(uploadBox(est.id, p.plan_sets));
+  if (canOpen("takeoffs") && !services) parts.push(aiPlansCard(est.id, p.plan_sets.length > 0));
 
   // History
   const hist = el("details", { class: "card section", id: "history" }, el("summary", {}, "History"));
@@ -612,10 +717,11 @@ async function renderProject(main, id) {
 // - plans (the upload box), trades (the trade picker), customer (the name box) - highlights it for a moment and puts
 // the cursor there. The Director panel loads after the page, so it runs again once the panel is drawn.
 const PROJECT_GO = {
-  plans: () => { const f = $("plan-file"); return (f && (f.closest("form") || f.parentNode)) || $("project-plans"); },
+  plans: () => { const f = $("plan-file"); return (f && (f.closest("form") || f.parentNode)) || $("project-plans") || $("job-pictures-card"); },
   trades: () => { const d = $("director-trades-edit"); if (d) d.open = true; return $("director-trades"); },
   customer: () => $("director-customer"),
-  design: () => { const d = $("ai-plans"); if (d) d.open = true; return d; },
+  work: () => { const b = $("proj-edit-work"); if (b) { b.hidden = false; b._load(); } return b; },
+  design: () => { const d = $("ai-plans"); if (d) d.open = true; return d || $("job-pictures-card"); },
 };
 function projectGo(want) {
   const part = want || new URLSearchParams(location.hash.split("?")[1] || "").get("go");
@@ -1244,6 +1350,8 @@ function projectEditButton(est) {
     form.hidden = false;
     const qs = $("proj-edit-questions");
     if (qs) { qs.hidden = false; if (qs._load) qs._load(); }
+    const wb = $("proj-edit-work");
+    if (wb) { wb.hidden = false; wb._load(); }
     form.scrollIntoView({ behavior: "smooth", block: "start" });
     const title = $("proj-edit-title");
     if (title) title.focus();
@@ -1270,6 +1378,7 @@ function projectEditForm(est) {
     el("p", { class: "muted small", id: "project-edit-note" }, "Save changes saves the name, address and due date. " +
       "The job's quick-estimate questions are right below - change the answers, then press Price it to save and re-price. " +
       // 2026-12-01 (David): adding items to a quote that went out wasn't findable from here
+      "To quote another service or trade too, tick it under Services and trades in this quote. " +
       "To add, remove or change items (more windows, blinds...): a quote that went out - click ✏️ Customer wants changes… " +
       "on the Director card below; a draft - use the Change links or Open the estimate."),
     msg, el("div", { class: "row" }, save, cancel));
@@ -1277,6 +1386,7 @@ function projectEditForm(est) {
     form.hidden = true; msg.replaceChildren();
     const qs = $("proj-edit-questions");
     if (qs) qs.hidden = true;
+    if ($("proj-edit-work")) $("proj-edit-work").hidden = true;
   });
   form.addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -1299,6 +1409,36 @@ function projectEditForm(est) {
   return form;
 }
 
+// 2026-12-29 (the owner: "what if the business does pressure washing and window cleaning, we should allow multiple services/trades as possible when
+// hitting the edit button to add that"): everything the quote is for, ticked. The server asks before a price goes or an approved one is reopened.
+function projectWorkBox(est, p) {
+  if (!can("edit_estimate")) return null;
+  const have = (p.work || []).map(w => w.id), box = el("div", { class: "card section", id: "proj-edit-work", hidden: true },
+    el("strong", {}, "Services and trades in this quote"));
+  let started = false;
+  box._load = () => {
+    if (started) return;
+    started = true;
+    if (!p.editable && !p.can_reopen) {
+      box.append(el("p", { class: "note small", id: "proj-work-locked" }, "This project is " + words(est.status) + ". For more or different work, press ➕ Customer wants more work… on the Director card below."));
+      return;
+    }
+    const picker = tradePicker("edit", have), msg = el("div", { id: "proj-work-message", role: "status" });
+    const save = el("button", { class: "primary", type: "button", id: "proj-work-save" }, "Save the services and trades");
+    save.addEventListener("click", () => {
+      const t = picker.value();
+      if (!t.length) { msg.replaceChildren(el("p", { class: "error" }, "Tick at least one service or trade.")); return; }
+      if (t.length === have.length && t.every(x => have.includes(x))) { msg.replaceChildren(el("p", { class: "muted" }, "Nothing changed yet: tick what to add, or untick what to take off.")); return; }
+      askThen(msg, save, "/estimates/" + est.id + "/work", { trades: t },
+        r => (r.added || []).length ? "Added. The Director shows what to price next." : "Saved.", "work");
+    });
+    box.append(el("p", { class: "muted small" }, "Tick everything this quote is for, for example pressure washing and window cleaning. Each one gets its own price, and they go out together in one quote."),
+      picker.node, msg, el("div", { class: "row" }, save));
+    picker.node.addEventListener("change", () => msg.replaceChildren());          // an answer about the old ticks
+  };
+  return box;
+}
+
 // 2026-12-15 (David: "I hit edit and it just seem to allow only the project name ... I want it to change the quick
 // quote questions and it hard to find it ... I want the quick questions to show under the edit this project"): Edit
 // also opens the project's quick-estimate questions with its saved answers - the same form and the same saves as
@@ -1316,9 +1456,12 @@ function projectEditQuestions(est, p) {
     return box;
   }
   if (p && p.editable === false) {
+    const ask = el("div", {}), re = el("button", { class: "button", type: "button", id: "proj-edit-reopen" }, "✏️ Reopen it for changes…");
+    re.addEventListener("click", () => askThen(ask, re, "/estimates/" + est.id + "/reopen", { rev: est.rev }, () => "Reopened for changes", "proj-reopen"));
     box.append(head, el("p", { class: "note small", id: "proj-edit-questions-locked" },
-      "This quote went out, so its answers can't change here. Use ✏️ Customer wants changes… on the Director card below - " +
-      "it makes a new version you can change."));
+      est.status === "approved" ? "This estimate is approved, so its answers can't change as it is. Reopen it first: it goes back to draft, and you approve it again."
+        : "This quote went out, so its answers can't change here. Use ✏️ Customer wants changes… on the Director card below - " +
+          "it makes a new version you can change."), est.status === "approved" && p.can_reopen ? el("div", { class: "row" }, re) : null, ask);
     return box;
   }
   const form = el("form", { id: "quick-form", class: "proj-edit-qform" });
@@ -1404,6 +1547,27 @@ function projectAdminBox(est) {
   kids[kids.length - 1].append(del);
   kids.push(msg);
   return el("div", { class: "card section", id: "project-admin" }, ...kids);
+}
+
+// 2026-12-29 (the owner: "it says 1 trade, but this is a service quote, it should track both"): construction is a trade, the rest are services.
+const isService = w => w.category === "service";
+function workLabel(work) {
+  const s = work.filter(isService).length, t = work.length - s, say = (n, w) => w + (n === 1 ? "" : "s");
+  return s && t ? t + " " + say(t, "trade") + " · " + s + " " + say(s, "service") : s ? say(s, "service") : say(t, "trade");
+}
+function workHeading(work) {
+  const s = work.some(isService), t = work.some(w => !isService(w));
+  return s && t ? "Trades and services" : s ? "Services" : "Trades";
+}
+
+// What a line is for, as people read it: the real size or count (service.shown). What it's priced as (dirt, height, vehicle size) is said beside it on the
+// estimate, where the unit cost is (2026-12-29, the owner: "Why do you not only show the real square feet, where does the 12,161 come from?").
+function shownQty(ln) {
+  const c = ln.calc || {};
+  const hand = (c.override && c.override.changed) || {};
+  if (!c.show_quantity || !c.show_unit || "quantity" in hand || "unit" in hand) return null;
+  const q = Number(c.show_quantity), same = ["sq ft", "ft"].includes(c.show_unit);
+  return q.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " " + c.show_unit + (q === 1 || same ? "" : "s");
 }
 
 function tile(value, label, cls) {
@@ -1849,7 +2013,7 @@ function uploadRaw(estimateId, f, replaces, onProgress) {
     x.onload = () => {
       let data = null;
       try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-      if (x.status === 401) { showLogin(data && data.message); reject(new ApiError(401, data)); return; }
+      if (x.status === 401) { showLogin(data && data.message, data && data.mode); reject(new ApiError(401, data)); return; }
       if (x.status >= 400 || !data || data.ok === false) { reject(new ApiError(x.status, data)); return; }
       resolve(data);
     };
@@ -1871,7 +2035,7 @@ function uploadPriceList(f) {
     x.onload = () => {
       let data = null;
       try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-      if (x.status === 401) { showLogin(data && data.message); reject(new ApiError(401, data)); return; }
+      if (x.status === 401) { showLogin(data && data.message, data && data.mode); reject(new ApiError(401, data)); return; }
       if (x.status >= 400 || !data || data.ok === false) { reject(new ApiError(x.status, data)); return; }
       resolve(data);
     };
@@ -1892,7 +2056,7 @@ function uploadTakeoffExport(planSetId, f) {
     x.onload = () => {
       let data = null;
       try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-      if (x.status === 401) { showLogin(data && data.message); reject(new ApiError(401, data)); return; }
+      if (x.status === 401) { showLogin(data && data.message, data && data.mode); reject(new ApiError(401, data)); return; }
       if (x.status >= 400 || !data || data.ok === false) { reject(new ApiError(x.status, data)); return; }
       resolve(data);
     };
@@ -2434,7 +2598,7 @@ function buildQuickForm(form, result, q, est, next, opts = {}) {
   const btn = el("button", { class: "primary", type: "submit", id: "quick-price" }, "Price it");
   const status = el("span", { class: "muted small", id: "autosave-quick-" + q.module.id, "aria-live": "polite" },
     autoOn ? "Changes save automatically a moment after you type." : "What you type is kept in this browser until you press Price it.");
-  // 2026-11-27 (Jamie): services only - upload a drawing or photo and the AI fills in the questions below
+  // 2026-11-27 (Jamie), 2026-12-28 (the owner): services only - describe the job, highlight it on the satellite map or a photo (job_pictures.js)
   const upload = q.module.category === "service" ? drawingBox(form, q, est, next) : null;
   // list questions (tables) go full width above the rest
   const lists = fields.filter((f, n) => q.questions[n].type === "list");
@@ -2552,7 +2716,11 @@ function buildQuickForm(form, result, q, est, next, opts = {}) {
     if (est) { body.estimate_id = est.id; body.rev = est.rev; }
     else { body.title = title.value; body.address = addr.value; if (made) body.job_id = made; }
     btn.disabled = true;
-    result.replaceChildren();
+    // 2026-12-28 (the owner: "when I hit price it, we need a busy indicator, and we need the screen to scroll down when the new details of the price are available")
+    btn.replaceChildren(el("span", { class: "spin" }), "Pricing…");
+    btn.setAttribute("aria-busy", "true");
+    result.replaceChildren(el("div", { class: "card section quick-busy", id: "quick-busy", role: "status" }, el("span", { class: "spin big" }), el("strong", {}, "Working out the price…")));
+    $("quick-busy").scrollIntoView({ behavior: "smooth", block: "center" });
     try {
       const r = await api("POST", "/quick", body);
       if (est) est.rev = r.rev;                        // a second "Price it" uses the new rev
@@ -2561,12 +2729,15 @@ function buildQuickForm(form, result, q, est, next, opts = {}) {
       form.dataset.unsaved = "";
       status.replaceChildren((r.updated ? "✓ Updated project #" + r.id + " " : "✓ Saved ") + stamp());
       showQuickResult(result, r, q.module);
+      if ($("quick-total")) $("quick-total").scrollIntoView({ behavior: "smooth", block: "start" });
+      if (upload) upload.keep(r.id);                   // its pictures go with the project, while the price is on the page already
       if (next) next.textContent = r.job ? "Priced. Next: approve and send the quote." : "Priced. Next: open the project to carry on.";
     } catch (e) {
       if (e.status === 401) return;
       const extra = e.body && e.body.missing ? " (" + e.body.missing.join(", ") + ")" : "";
       result.replaceChildren(el("p", { class: "error", role: "alert" }, e.message + extra));
-    } finally { btn.disabled = false; }
+      result.scrollIntoView({ behavior: "smooth", block: "center" });
+    } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Price it"; $("quick-busy") && $("quick-busy").remove(); }
   };
   if (draft && draft.answers) {
     status.replaceChildren("Restored what you typed " + new Date(draft.at).toLocaleString() + " that wasn't saved" +
@@ -2630,98 +2801,7 @@ function cameraButton(target, id, title, cls) {
   return el("span", { class: "camera-wrap" }, btn, cam);
 }
 
-function drawingBox(form, q, est, next) {
-  const files = el("input", { type: "file", id: "quick-drawing", accept: "image/*", multiple: true,
-                              "aria-label": "Drawing or photo of the job" });
-  const note = el("input", { id: "quick-drawing-note", maxlength: 1000,
-                             placeholder: "Anything the picture doesn't show (optional) - e.g. back yard only, about 1/3 acre" });
-  const go = el("button", { type: "button", class: "primary", id: "quick-drawing-go" }, "✨ Get my estimate from the drawing");
-  const status = el("div", { id: "quick-drawing-status", role: "status" });
-  go.addEventListener("click", async () => {
-    const picked = Array.from(files.files || []);
-    if (!picked.length) { status.replaceChildren(el("p", { class: "error" }, "Pick a drawing or photo first.")); return; }
-    if (picked.length > DRAWING_MAX) {
-      status.replaceChildren(el("p", { class: "error" }, "Upload up to " + DRAWING_MAX + " pictures at a time.")); return;
-    }
-    go.disabled = true;
-    status.replaceChildren(el("p", { class: "note" }, "⏳ The AI is reading your drawing - this takes about 10 to 30 seconds…"));
-    try {
-      const images = [];
-      for (const f of picked) images.push(await shrinkDrawing(f));
-      const body = { module_id: q.module.id, images, note: note.value };
-      if (est) body.estimate_id = est.id;
-      const r = await api("POST", "/quick/photo-fill", body);
-      fillFromDrawing(form, q, r, status);
-      if (next) next.textContent = "Next: check the answers the AI filled in (marked ✨), fill in any it couldn't tell, then press Price it.";
-    } catch (e) {
-      if (e.status === 401) return;
-      status.replaceChildren(el("p", { class: "error", role: "alert" }, e.message || String(e)));
-    } finally { go.disabled = !!q.ai_off; }
-  });
-  // 2026-11-27 (Jamie): see the picture yourself - big on the screen, or pinned in the corner while you fill in the
-  // questions the AI couldn't. The picture never leaves the browser for this (it's shown from the file you picked).
-  const view = el("button", { type: "button", class: "button", id: "quick-drawing-view", disabled: true }, "🖼 View picture");
-  const pinBtn = el("button", { type: "button", class: "button", id: "quick-drawing-pin", disabled: true }, "📌 Keep it on screen");
-  const wrap = el("div", { class: "card section drawing-box", id: "quick-drawing-box" },
-    el("strong", {}, "📷 Upload your drawing — let's get an estimate"),
-    el("p", { class: "muted" }, "Upload a drawing, sketch or photo of the job. The AI fills in the questions below — check them, then press Price it."),
-    el("div", { class: "row" }, el("label", {}, "Drawing or photo (up to " + DRAWING_MAX + ")", files),
-      cameraButton(files, "quick-drawing-camera", "Take a photo of the job with the phone's camera - each photo is added"),
-      el("label", {}, "Note for the AI", note)),
-    el("div", { class: "row drawing-buttons" }, go, view, pinBtn), status);
-  // 2026-12-05 (T1, off-switch walk): with the AI off, say so up front - not after a picture and a 10-30 s wait
-  if (q.ai_off) {
-    go.disabled = true;
-    status.replaceChildren(el("p", { class: "note warn small", id: "quick-drawing-off" }, q.ai_off));
-  }
-  let urls = [], pinned = null;
-  const unpin = () => { if (pinned) { pinned.remove(); pinned = null; } };
-  files.addEventListener("change", () => {
-    urls.forEach(u => URL.revokeObjectURL(u));
-    urls = Array.from(files.files || []).slice(0, DRAWING_MAX).map(f => URL.createObjectURL(f));
-    view.disabled = pinBtn.disabled = !urls.length;
-    unpin();
-  });
-  view.addEventListener("click", () => urls.length && showDrawingViewer(wrap, urls, 0));
-  pinBtn.addEventListener("click", () => {
-    if (!urls.length) return;
-    if (pinned) { unpin(); return; }
-    let i = 0;
-    const img = el("img", { src: urls[0], alt: "Your drawing or photo - click to see it bigger", title: "Click to see it bigger" });
-    const count = el("span", { class: "muted" }, urls.length > 1 ? "1 of " + urls.length : "");
-    const step = d => { i = (i + d + urls.length) % urls.length; img.src = urls[i]; count.textContent = (i + 1) + " of " + urls.length; };
-    img.addEventListener("click", () => showDrawingViewer(wrap, urls, i));
-    pinned = el("div", { class: "drawing-pin", id: "quick-drawing-pinned", role: "complementary", "aria-label": "Your drawing" },
-      el("div", { class: "bar" }, el("strong", {}, "Your drawing"),
-        urls.length > 1 ? el("span", {}, el("button", { type: "button", class: "link", "aria-label": "Previous picture", onclick: () => step(-1) }, "‹"),
-          " ", count, " ", el("button", { type: "button", class: "link", "aria-label": "Next picture", onclick: () => step(1) }, "›")) : null,
-        el("button", { type: "button", class: "link", "aria-label": "Close", title: "Close", onclick: unpin }, "✕")),
-      img);
-    wrap.append(pinned);
-  });
-  return wrap;
-}
-
-function showDrawingViewer(root, urls, start) {
-  let i = start;
-  const img = el("img", { alt: "Your drawing or photo" });
-  const count = el("span", {});
-  const show = () => { img.src = urls[i]; count.textContent = urls.length > 1 ? (i + 1) + " of " + urls.length : ""; };
-  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
-  const step = d => { i = (i + d + urls.length) % urls.length; show(); };
-  const onKey = ev => { if (ev.key === "Escape") close(); else if (ev.key === "ArrowLeft") step(-1); else if (ev.key === "ArrowRight") step(1); };
-  const box = el("div", { class: "drawing-viewer", id: "quick-drawing-viewer", role: "dialog", "aria-modal": "true", "aria-label": "Your drawing" },
-    img,
-    el("div", { class: "bar" },
-      urls.length > 1 ? el("button", { type: "button", class: "button", onclick: () => step(-1) }, "‹ Previous") : null,
-      count,
-      urls.length > 1 ? el("button", { type: "button", class: "button", onclick: () => step(1) }, "Next ›") : null,
-      el("button", { type: "button", class: "primary", id: "quick-drawing-close", onclick: close }, "Close")));
-  box.addEventListener("click", ev => { if (ev.target === box) close(); });
-  document.addEventListener("keydown", onKey);
-  show();
-  root.append(box);
-}
+// showDrawingViewer(root, urls, start): picture_viewer.js (the Jobs app shows a job's maps with it too)
 
 function fillFromDrawing(form, q, r, status) {
   const labelOf = id => { const x = q.questions.find(z => z.id === id); return x ? x.label : id; };
@@ -2759,7 +2839,7 @@ function showQuickResult(box, r, mod) {
     (r.warnings || []).map(w => el("p", { class: "note warn" }, "⚠ " + w)),
     lines.length ? el("table", { class: "list" },
       el("thead", {}, el("tr", {}, el("th", {}, "Item"), el("th", {}, "Qty"), el("th", {}, "Line total"))),
-      el("tbody", {}, lines.map(l => el("tr", {}, el("td", {}, l.description), el("td", {}, l.quantity + " " + l.unit),
+      el("tbody", {}, lines.map(l => el("tr", {}, el("td", {}, l.description), el("td", {}, shownQty(l) || l.quantity + " " + l.unit),
         el("td", { class: "money" }, money(l.total_cents)))))) : null,
     ...quickNextStep(r, mod),
     el("div", { class: "row" },
@@ -2813,7 +2893,7 @@ function quickNextStep(r, mod) {
                            "aria-label": "Customer email" });
   const msg = el("div", { id: "job-message", role: "status" });
   const go = el("button", { class: "primary", type: "button", id: "quick-approve-send" }, label);
-  const controls = el("div", { id: "quick-send-box" }, ...ticks,
+  const controls = el("div", { id: "quick-send-box" }, ...ticks, quotePictures(r.id),
     el("div", { class: "row" }, el("label", {}, "Customer email", to), go));
   j.after = async (notes, r2) => {               // the Director's answer, shown here instead of opening the job page
     if (r2 && r2.job) j.job = r2.job;
@@ -4615,7 +4695,9 @@ function nextStepBox(box, j, ns, notes) {
     box.replaceChildren(...kids);
     return;
   }
-  if (!done) kids.push(...nextControls(j, ns, msg));
+  const px = !done && j.pictures_changed;
+  if (px) kids.push(sizesChangedBox(px, j.job.estimate_id));
+  else if (!done) kids.push(...nextControls(j, ns, msg));
   else {                                    // finished (lost, expired, or won and made a job): still changeable (2026-12-01)
     const ch = changeButton(j, msg);
     if (ch) kids.push(el("div", { class: "row", id: "job-after" }, ch));
@@ -4712,7 +4794,7 @@ function nextControls(j, ns, msg) {
     approve.addEventListener("click", () => step(j, { approve: true, checklist_done: checklist ? checklist.checked : false,
                                                       confirm_sample_prices: samples ? samples.checked : false }, msg));
     const opts = optionsControls(j, ns, msg);
-    out.push(...checks, el("div", { class: "row" }, approve, opts ? opts.button : null,
+    out.push(...checks, quotePictures(j.job.estimate_id), el("div", { class: "row" }, approve, opts ? opts.button : null,
       mayApprove ? null : el("span", { class: "muted" }, "Waiting for " + roles.join(" or ") + " to approve.")));
     if (opts) out.push(opts.box);
   }
@@ -4732,9 +4814,16 @@ function nextControls(j, ns, msg) {
     const sign = el("button", { class: "button", type: "button", id: "job-review", disabled: !ok }, "Sign off the review only");
     sign.addEventListener("click", () => step(j, { reviewed: true }, msg));
     const opts = ok ? optionsControls(j, ns, msg) : null;
+    if (ok) out.push(quotePictures(j.job.estimate_id));
     out.push(el("div", { class: "row" }, both, sign, opts ? opts.button : null,
       ok ? null : el("span", { class: "muted" }, "The owner, a manager or a staff member signs this off.")));
     if (opts) out.push(opts.box);
+  }
+  if (ns.voided) {                                       // 2026-12-29: the quote was voided: change it, or the same again
+    const change = changeButton({ ...j, bid: { status: "draft", estimate_id: j.job.estimate_id } }, msg);
+    if (change) change.textContent = "✏️ Change it and price it again…";
+    out.push(el("div", { class: "row", id: "job-voided" }, change,
+      el("button", { class: "button", type: "button", id: "job-new-quote", onclick: () => step(j, { new_quote: true }, msg) }, "📄 Make a new quote at the same price")));
   }
   if (ns.bid_id && ns.stage !== "follow_up" && !ns.follow_up_on && j.bid && j.bid.status === "draft") {
     const to = el("input", { type: "email", id: "job-send-to", value: ns.send_to || "", placeholder: "customer@example.com",
@@ -4744,13 +4833,17 @@ function nextControls(j, ns, msg) {
       if (!to.value.trim()) { msg.replaceChildren(el("p", { class: "error" }, "Enter the customer's email address.")); to.focus(); return; }
       step(j, { send: true, send_to: to.value.trim() }, msg);
     });
+    out.push(quotePictures(j.job.estimate_id));
     // approved, not sent yet: something to change first (2026-12-01)
     out.push(el("div", { class: "row" }, el("label", {}, "Send to", to), send, changeButton(j, msg)));
   }
   const followUp = ns.follow_up_on !== undefined || ns.stage === "follow_up";
   if (followUp && j.bid && j.bid.status !== "won") {
     out.push(el("div", { class: "row", id: "job-outcome" },
-      el("button", { class: "primary", type: "button", id: "job-won", onclick: () => step(j, { outcome: "won" }, msg) }, "👍 Customer said yes"),
+      el("button", { class: "primary", type: "button", id: "job-won", onclick: async () => {
+        const r = await step(j, { outcome: "won" }, msg);
+        if (r && r.job) directorMakeJob({ ...j, job: r.job, bid: { ...j.bid, status: "won" } }, true);
+      } }, "👍 Customer said yes"),
       changeButton(j, msg),
       el("button", { class: "button", type: "button", id: "job-lost", onclick: () => step(j, { outcome: "lost" }, msg) }, "Customer said no")));
   }
@@ -4758,8 +4851,8 @@ function nextControls(j, ns, msg) {
     const date = el("input", { type: "date", id: "job-service-date", "aria-label": "Service date" });
     // 2026-11-14: the button asks who the customer is first - an existing AI-Prowler customer or a new one.
     const conv = el("button", { class: "primary", type: "button", id: "job-convert" }, "Make it a job in AI-Prowler…");
-    conv.addEventListener("click", () => customerPicker(Object.assign({}, j.job.customer || {}, j.bid.customer || {}),
-      customer => step(j, { convert: true, service_date: date.value || null, customer }, msg)));
+    conv.addEventListener("click", () => directorMakeJob(j, false, date.value));
+    out.push(notAJobYet(j.bid));
     out.push(el("div", { class: "row" }, el("label", {}, "Service date (optional)", date), conv, changeButton(j, msg)));
   }
   return out;
@@ -4821,15 +4914,118 @@ function changeButton(j, msg) {
 }
 function go_(hash) { location.hash = hash; }
 
+// 2026-12-29 (David: a won quote never reached the Jobs app - "make sure you ask if they want that estimate to create a job"):
+// after "Customer said yes" or "Won" this asks first; Yes goes on to the customer, then one last question with the service
+// date. Each question is a popup, so it can't be off the screen on a phone. The "Make it a job" button starts at the customer.
+// o: {p (id prefix: bid / job), bid, ask, date, prefill, call(body) -> the server's answer, done(answer)}
+function makeJob(o) {
+  const b = o.bid, adds = b.adds_to_job, quote = b.number + " (" + money(b.total_cents) + ")";
+  let back = null;
+  const shut = () => { if (back) back.remove(); back = null; document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", shut); state.busy = false; };
+  const later = () => {
+    shut();
+    toast("No job made. " + b.number + (o.ask || b.status === "won" ? " stays won; use “Make it a job in AI-Prowler…” when you're ready." : " is as it was."));
+  };
+  const onKey = e => { if (e.key === "Escape") later(); };
+  const popup = (title, id, ...kids) => {
+    shut();
+    state.busy = true;
+    back = el("div", { class: "cust-pop-back" }, el("div", { class: "cust-pop card", id, role: "dialog", "aria-modal": "true", "aria-label": title },
+      el("div", { class: "cust-pop-head" }, el("strong", {}, title)), ...kids));
+    document.body.append(back);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("hashchange", shut);           // gone to another page: the question goes too
+  };
+  const confirmIt = async customer => {
+    const body = customer ? { customer } : {};
+    const msg = el("div", { role: "status" }, el("p", { class: "muted" }, "Checking…"));
+    const date = el("input", { type: "date", id: o.p + "-make-date", value: o.date || "", "aria-label": "Service date" });
+    const yes = el("button", { class: "primary", type: "button", id: o.p + "-confirm", disabled: true }, adds ? "Yes, add it" : "Yes, create the job");
+    const no = el("button", { class: "button", type: "button", id: o.p + "-cancel", onclick: later }, "Not now");
+    const question = el("strong", {});
+    popup(adds ? "Add it to the job?" : "Create the job?", o.p + "-confirm-box", el("p", {}, question),
+      customer && !customer.customer_id ? el("p", { id: "make-customer-first" }, "👤 " + ([customer.first_name, customer.last_name].filter(Boolean).join(" ") || customer.company) +
+        " is added to your customer list first, then the job.") : null,
+      adds ? null : el("label", {}, "Service date (optional)", date),
+      adds ? null : el("p", { class: "muted small" }, "With a date the job is scheduled. Without one, schedule it later in the Jobs app."),
+      msg, el("div", { class: "row" }, yes, no));
+    const full = () => ({ ...body, ...(adds ? {} : { service_date: date.value || null }) });
+    const finish = r => { shut(); o.done(r); };
+    try {
+      const r = await o.call(full());                     // the server's question; nothing is made yet
+      if (!r.needs_confirmation) { finish(r); return; }   // it was already a job
+      question.textContent = r.question;
+      msg.replaceChildren();
+      yes.disabled = false;
+      yes.focus();
+    } catch (e) { msg.replaceChildren(errorBox(e)); }
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = true;
+      msg.replaceChildren(el("p", { class: "muted" }, "Working on it…"));
+      try { finish(await o.call({ ...full(), confirm: true })); }
+      catch (e) { msg.replaceChildren(errorBox(e)); yes.disabled = no.disabled = false; }
+    });
+  };
+  // 2026-12-29 (David: "ask if they want to create a customer because ... a customer should be created first before a job is entered"): is the
+  // quote's customer on the list already? By name, else by the street address. Then the list opens with them on it; else it asks to make one.
+  const pre = { ...(o.prefill || {}) };
+  if (!pre.email && b.sent_to) pre.email = b.sent_to;
+  pre.find = pre.name || (/^\d/.test(pre.address || "") ? pre.address.trim().split(/[\s,]+/).slice(0, 2).join(" ") : "");
+  const next = async () => {
+    shut();
+    if (adds) { confirmIt(null); return; }
+    let known = !!pre.customer_id;
+    if (!known && pre.find) try { known = (await api("GET", "/prowler-customers?q=" + encodeURIComponent(pre.find))).customers.length > 0; } catch (e) { known = true; }      // the list says what's wrong
+    if (known) { customerPicker(pre, confirmIt, later); return; }
+    const make = el("button", { class: "primary", type: "button", id: "make-customer-yes", onclick: () => { shut(); customerPicker(pre, confirmIt, later, "new"); } }, "Yes, create the customer");
+    popup("A job needs a customer first", "make-customer-ask",
+      el("p", {}, el("strong", {}, pre.name ? pre.name + " isn't on your customer list yet. Do you want to create the customer?" : "Do you want to create a new customer for this job?")),
+      el("p", { class: "muted small" }, "The customer is added first, then the job goes on their record in the Jobs app."),
+      el("div", { class: "row" }, make,
+        el("button", { class: "button", type: "button", id: "make-customer-list", onclick: () => { shut(); customerPicker({ ...pre, find: "" }, confirmIt, later); } }, "Pick from my customers"),
+        el("button", { class: "button", type: "button", id: "make-customer-later", onclick: later }, "Not now")));
+    make.focus();
+  };
+  if (!o.ask) { next(); return; }
+  const yes = el("button", { class: "primary", type: "button", id: "make-job-yes", onclick: next }, adds ? "Yes, add it to the job" : "Yes, create a job");
+  popup("👍 The customer said yes", "make-job-ask",
+    el("p", {}, el("strong", {}, adds ? "Do you want to add change order " + quote + " to job " + adds + " in the Jobs app?"
+                                      : "Do you want to create a job in the Jobs app for quote " + quote + "?")),
+    el("p", { class: "muted small" }, "The quote is marked won either way. The Jobs app doesn't get it until you say yes."),
+    el("div", { class: "row" }, yes, el("button", { class: "button", type: "button", id: "make-job-later", onclick: later }, "Not now")));
+  yes.focus();
+}
+
+function notAJobYet(b) {
+  return el("p", { class: "note warn", id: "won-no-job" }, b.adds_to_job ? "Won, but not added to job " + b.adds_to_job + " yet."
+    : "Won, but not a job yet. It isn't in the Jobs app until you press “Make it a job in AI-Prowler…”.");
+}
+
+// The Director's way to make the job: its own step, so it ticks the job off.
+function directorMakeJob(j, ask, date) {
+  makeJob({ p: "job", bid: j.bid, ask, date, prefill: Object.assign({}, j.job.customer || {}, j.bid.customer || {}),
+    call: async body => {
+      const r = await api("POST", "/jobs/" + j.job.id + "/next", { convert: true, ...body, rev: j.job.rev });
+      return r;
+    },
+    done: r => { toast((r.notes || []).find(n => /^Created in/.test(n)) || "Done"); if (j.after) j.after(r.notes || [], r); else renderJobKeepNotes(j.job.id, r.notes || []); } });
+}
+
 // "Make it a job in AI-Prowler…" (2026-11-14): who is the customer? Pick one already in AI-Prowler, or fill in a new
 // one like the Jobs app's Add customer form. onPicked gets {customer_id, ...} for an existing customer, or the new
 // customer's fields (no customer_id) - AI-Prowler only creates it after the yes/no question.
-function customerPicker(prefill, onPicked) {
-  const pre = prefill || {};
+function customerPicker(prefill, onPicked, onLeave, first_) {
+  const pre = { ...(prefill || {}) };
+  const tail = /^(.*?)[,\s]+([A-Za-z]{2})[,\s]+(\d{5}(?:-\d{4})?)$/.exec((pre.address || "").trim());        // "42 Main St, Edgewater, FL 32132" in one line
+  if (tail && !pre.zip) {
+    const cut = tail[1].lastIndexOf(",");
+    Object.assign(pre, { state: pre.state || tail[2].toUpperCase(), zip: tail[3], address: cut > 0 && !pre.city ? tail[1].slice(0, cut).trim() : tail[1].trim(), city: pre.city || (cut > 0 ? tail[1].slice(cut + 1).trim() : "") });
+  }
   const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = e => { if (e.key === "Escape") close(); };
+  const leave = () => { close(); if (onLeave) onLeave(); };
+  const onKey = e => { if (e.key === "Escape") leave(); };
   // -- Existing customer
-  const find = el("input", { id: "cust-find", type: "search", maxlength: 100, value: pre.name || "",
+  const find = el("input", { id: "cust-find", type: "search", maxlength: 100, value: pre.find === undefined ? pre.name || "" : pre.find,
                              placeholder: "Search name, company, phone, email or address", "aria-label": "Search customers" });
   const list = el("div", { id: "cust-results", class: "cust-results", role: "list" });
   let timer = null, seq = 0;
@@ -4903,19 +5099,20 @@ function customerPicker(prefill, onPicked) {
   };
   const box = el("div", { class: "cust-pop card", id: "cust-picker", role: "dialog", "aria-modal": "true", "aria-label": "Choose the customer" },
     el("div", { class: "cust-pop-head" }, el("strong", {}, "Who is the customer?"),
-      el("button", { type: "button", class: "link-btn", id: "cust-close", "aria-label": "Close", onclick: close }, "✕")),
-    el("p", { class: "muted small" }, "Pick a customer already in AI-Prowler so the job lands on their record, or make a new one."),
+      el("button", { type: "button", class: "link-btn", id: "cust-close", "aria-label": "Close", onclick: leave }, "✕")),
+    el("p", { class: "muted small" }, "A job needs a customer. Pick one already in AI-Prowler, so the job lands on their record, or create a new one."),
     el("div", { class: "row tabs" }, tabOld, tabNew), paneOld, paneNew);
-  const back = el("div", { class: "cust-pop-back", id: "cust-picker-back", onclick: e => { if (e.target === back) close(); } }, box);
+  const back = el("div", { class: "cust-pop-back", id: "cust-picker-back", onclick: e => { if (e.target === back) leave(); } }, box);
   document.body.append(back);
   document.addEventListener("keydown", onKey);
-  show("old");
+  show(first_ === "new" ? "new" : "old");
   search();
 }
 
 // Send one est_director_next step. Emailing a customer or creating a job asks a yes/no question first.
 async function step(j, body, msg, confirmed) {
   state.busy = true;
+  if (JP.saving) { msg.replaceChildren(el("p", { class: "muted" }, "Putting the pictures in the quote…")); await JP.saving; }
   msg.replaceChildren(el("p", { class: "muted" }, "Working…"));
   try {
     const r = await api("POST", "/jobs/" + j.job.id + "/next", { ...body, rev: j.job.rev, ...(confirmed ? { confirm: true } : {}) });
@@ -4932,6 +5129,7 @@ async function step(j, body, msg, confirmed) {
     state.busy = false;
     if (j.after) await j.after(r.notes || [], r);        // the Director panel on a project or estimate page
     else await renderJobKeepNotes(j.job.id, r.notes || []);
+    return r;
   } catch (e) {
     state.busy = false;
     if (e.status === 401) return;
@@ -5034,14 +5232,32 @@ function tradePicker(prefix, selected) {
 
 // The project page's Trades tile counts the trades in the quote (picked or priced), not only the
 // priced ones, and refreshes every time the Director panel reloads, e.g. after "Save the trades".
+// 2026-12-29 (the owner changed the highlights and "the director did not sense that"): the pictures say another size than the price. Price it again, or
+// keep the price; until one is pressed, nothing is approved or sent from here.
+function sizesChangedBox(px, eid) {
+  const msg = el("div", { id: "sizes-message", role: "status" });
+  const go1 = el("button", { class: "primary", type: "button", id: "sizes-reprice" }, "🔄 Price it again with the new size…");
+  go1.addEventListener("click", () => askThen(msg, go1, "/estimates/" + eid + "/reprice-pictures", { rev: px.rev },
+    r => "Priced again: " + money(r.before_cents) + " → " + money(r.total_cents) + ". Check it and approve it.", "sizes", "Pricing it again…"));
+  const keep = el("button", { class: "button", type: "button", id: "sizes-keep", title: "The price stays. You're asked again only if the highlights change again." }, "Keep the price as it is");
+  keep.addEventListener("click", async () => {
+    keep.disabled = true;
+    try { await api("POST", "/estimates/" + eid + "/keep-price", {}); toast("The price stays as it is"); route(); }
+    catch (e) { keep.disabled = false; if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
+  });
+  return el("div", { class: "note warn", id: "sizes-changed" }, el("p", { id: "director-say" }, el("strong", {}, px.say)),
+    px.reopens ? el("p", { class: "small" }, "It's " + words(px.status) + ": pricing it again takes it back to draft, and you approve it again.") : null,
+    el("div", { class: "row" }, go1, keep), msg);
+}
+
 function updateTradesTile(ns) {
   const t = document.getElementById("tile-trades");
   if (!t || (!Array.isArray(ns.trades_wanted) && !Array.isArray(ns.trades_priced))) return;
   const priced = ns.trades_priced || [];
   const all = new Set([...(ns.trades_wanted || []), ...priced]);
   t.querySelector(".num").textContent = String(all.size);
-  t.querySelector(".lbl").textContent = all.size && priced.length < all.size
-    ? "trades (" + priced.length + " priced)" : "trades";
+  const label = workLabel([...all].map(id => ({ category: (ns.kinds || {})[id] })));
+  t.querySelector(".lbl").textContent = label + (all.size && priced.length < all.size ? " (" + priced.length + " priced)" : "");
 }
 
 async function loadDirectorPanel(card, eid, notes, last) {
@@ -5065,7 +5281,9 @@ async function loadDirectorPanel(card, eid, notes, last) {
   for (const n of notes || []) kids.push(el("p", { class: "note warn" }, n));
   // The plans were measured again after approval (2026-11-21): that comes first - approve the new counts, then
   // update the prices (which reopens the estimate; the next approval checks only what changed).
-  const pc = d.plans_changed;
+  const pc = d.plans_changed, px = !pc && !done ? d.pictures_changed : null, lead = pc || px;
+  if (px) kids.push(sizesChangedBox(px, eid));
+  window.dispatchEvent(new CustomEvent("estimator:sizes", { detail: { eid, px } }));          // the pictures' card says it too
   const msgPc = el("div", { id: "director-plans-message" });
   if (pc) {
     const box = el("div", { class: "note warn", id: "director-plans-changed" });
@@ -5089,15 +5307,15 @@ async function loadDirectorPanel(card, eid, notes, last) {
     "The tax review is older than this estimate's prices. To change the job, press ✏️ Edit, change the answers, then Price it " +
     "(the sales tax is looked up again). Then ", el("a", { href: "#/estimates/" + eid, id: "director-tax-open" }, "🧮 open the estimate"),
     " and press Run the review again in the Tax collection review."));
-  if (ns.say && !pc) kids.push(el("p", { id: "director-say" }, el("strong", {}, sayFor(ns))));
-  else if (ns.say) kids.push(el("p", { class: "muted small" }, "After that: " + sayFor(ns)));
-  if (!done && !pc && noticesOf(ns).length) {                      // U6: the warnings under the one-line next step
+  if (ns.say && !lead) kids.push(el("p", { id: "director-say" }, el("strong", {}, sayFor(ns))));
+  else if (ns.say && pc) kids.push(el("p", { class: "muted small" }, "After that: " + sayFor(ns)));
+  if (!done && !lead && noticesOf(ns).length) {                      // U6: the warnings under the one-line next step
     kids.push(el("div", { id: "director-notices" }, noticesOf(ns).map(n => noticeEl(n, null))));
   }
   // 2026-12-02 (David): an older version points to the one that replaced it
   if (ns.newer_estimate_id) kids.push(el("p", {}, el("a", { href: "#/projects/" + ns.newer_estimate_id,
     id: "director-newer-link" }, "Open the newer version (project #" + ns.newer_estimate_id + ") →")));
-  if (ns.why) kids.push(el("p", { class: "muted small", id: "director-why" }, "Why: " + ns.why + "."));
+  if (ns.why && !px) kids.push(el("p", { class: "muted small", id: "director-why" }, "Why: " + ns.why + "."));
     if (ns.error) kids.push(el("p", { class: "error" }, "The last step didn't work (" + idWords(ns.error) + ")."));
   // A step that's done on this page (?go=...) jumps there even when the link is the page's own address already.
   const goLink = (link, text, attrs, target) => {
@@ -5116,8 +5334,8 @@ async function loadDirectorPanel(card, eid, notes, last) {
   // measurements trade by trade) shows one button per way, each going straight to its page.
   const choiceRow = (list, id) => el("div", { class: "row director-choices", ...(id ? { id } : {}) },
     ...list.map(c => goLink(c.link, c.label, { class: "button" })));
-  if (Array.isArray(ns.choices) && ns.choices.length && !pc) kids.push(choiceRow(ns.choices, "director-choices"));
-  const now = !done && !pc && ns.next_key && !(ns.choices && ns.choices.length) ? (ns.todo || []).find(t => t.key === ns.next_key && !t.done) : null;
+  if (Array.isArray(ns.choices) && ns.choices.length && !lead) kids.push(choiceRow(ns.choices, "director-choices"));
+  const now = !done && !lead && ns.next_key && !(ns.choices && ns.choices.length) ? (ns.todo || []).find(t => t.key === ns.next_key && !t.done) : null;
   if (now && now.link) {                                       // how the next step is done, in Lexi's words, and straight to its button
     if (now.how) kids.push(el("p", { class: "muted small", id: "director-how" }, now.how));
     kids.push(el("p", {}, goLink(now.link, "👉 Show me", { class: "button", id: "director-show-me" }, now.target)));
@@ -5133,22 +5351,18 @@ async function loadDirectorPanel(card, eid, notes, last) {
     const have = (ns.trades_wanted && ns.trades_wanted.length) ? ns.trades_wanted : (ns.trades_priced || []);
     const picker = tradePicker("director", have);
     const saveTrades = el("button", { class: ns.pick_trades ? "primary" : "button", type: "button", id: "director-trades-save" },
-      ns.pick_trades ? "Use these trades" : "Save the trades");
+      ns.pick_trades ? "Use these" : "Save");
     saveTrades.addEventListener("click", async () => {
       const t = picker.value();
-      if (!t.length) { msg.replaceChildren(el("p", { class: "error" }, "Tick at least one trade.")); return; }
-      saveTrades.disabled = true;
-      try {
-        const r = await api("POST", "/estimates/" + eid + "/trades", { trades: t });
-        loadDirectorPanel(card, eid, r.notes || []);
-      } catch (e) { if (e.status !== 401) msg.replaceChildren(errorBox(e)); saveTrades.disabled = false; }
+      if (!t.length) { msg.replaceChildren(el("p", { class: "error" }, "Tick at least one trade or service.")); return; }
+      askThen(msg, saveTrades, "/estimates/" + eid + "/work", { trades: t }, () => "Saved what this quote is for", "director-work");
     });
     const tradeBox = el("div", { class: "card section", id: "director-trades" },
-      el("strong", {}, ns.pick_trades ? "Which trades does this project need?" : "Trades in this quote"),
-      el("p", { class: "muted small" }, "Tick every trade you're quoting. Each is priced on its own and they go out together in one quote."),
+      el("strong", {}, ns.pick_trades ? "Which trades or services does this project need?" : "Trades and services in this quote"),
+      el("p", { class: "muted small" }, "Tick everything you're quoting. Each is priced on its own and they go out together in one quote."),
       picker.node, el("div", { class: "row" }, saveTrades));
     if (ns.pick_trades) kids.push(tradeBox);
-    else kids.push(el("details", { id: "director-trades-edit" }, el("summary", {}, "✏️ Change the trades"), tradeBox));
+    else kids.push(el("details", { id: "director-trades-edit" }, el("summary", {}, "✏️ Change the trades or services"), tradeBox));
     if (ns.needs_customer) {
       const name = el("input", { id: "director-cust-name", maxlength: 200, placeholder: "Customer name", "aria-label": "Customer name" });
       const email = el("input", { id: "director-cust-email", type: "email", maxlength: 200, placeholder: "customer@example.com",
@@ -5161,7 +5375,7 @@ async function loadDirectorPanel(card, eid, notes, last) {
       });
       kids.push(el("div", { class: "row", id: "director-customer" }, el("label", {}, "Customer", name), el("label", {}, "Email", email), save));
     }
-    const ready = el("button", { class: "primary", type: "button", id: "director-ready", disabled: !ns.ready_ok,
+    const ready = el("button", { class: "primary", type: "button", id: "director-ready", disabled: !ns.ready_ok || !!px,
                                  title: ns.ready_ok ? null : "Price something on the estimate first" },
       "✓ The estimate is ready — check it and get it approved");
     ready.addEventListener("click", () => step(j, { ready: true }, msg));
@@ -5182,7 +5396,7 @@ async function loadDirectorPanel(card, eid, notes, last) {
     }
     kids.push(row);
   } else if (!done) {
-    kids.push(...nextControls(j, ns, msg));
+    if (!px) kids.push(...nextControls(j, ns, msg));
   } else {                                  // finished (lost, expired, or won and made a job): still changeable (2026-12-01)
     const ch = changeButton(j, msg);
     if (ch) kids.push(el("div", { class: "row", id: "director-after" }, ch));
@@ -5216,7 +5430,7 @@ async function renderBids(main, screen) {
       el("tbody", {}, list.bids.map(b => el("tr", { "data-id": b.id, onclick: () => go("#/bids/" + b.id) },
         el("td", {}, el("a", { href: "#/bids/" + b.id }, b.number), b.version > 1 ? " (v" + b.version + ")" : ""),
         el("td", {}, (b.customer && (b.customer.name || b.customer.email)) || "—"),
-        el("td", {}, el("span", { class: "status" }, words(b.status)), b.job_id ? " → " + b.job_id : ""),
+        el("td", {}, el("span", { class: "status" }, words(b.status)), b.job_id ? " → " + b.job_id : b.status === "won" ? " · not a job yet" : ""),
         el("td", { class: "money" }, money(b.total_cents)),
         el("td", {}, b.valid_until || ""))))));
   }
@@ -5256,13 +5470,17 @@ async function renderBid(main, id) {
     }
   }
   const acts = [];
+  if (b.status === "draft" && b.estimate_id) parts.push(quotePictures(b.estimate_id, () => { const f = $("bid-frame"); if (f) f.src = fileUrl + "html&v=" + Date.now(); }));
+  if (b.pictures_changed) parts.push(sizesChangedBox(b.pictures_changed, b.estimate_id));
+  if (b.status === "void") acts.push(el("p", {}, "This quote is void: it can't be sent or accepted."),
+    b.estimate_id ? el("p", {}, el("a", { class: "button", href: "#/projects/" + b.estimate_id, id: "bid-void-next" }, "🧭 Go to the project to change it or make a new quote")) : null);
   if (["draft", "sent", "viewed"].includes(b.status)) {
     const to = el("input", { type: "email", id: "bid-to", value: (b.customer && b.customer.email) || b.sent_to || "",
                              placeholder: "customer@example.com", "aria-label": "Customer email" });
     const note = el("input", { id: "bid-note", maxlength: 500, placeholder: "Short message (optional)", "aria-label": "Message" });
     const send = el("button", { class: "primary", type: "button", id: "bid-send" }, b.status === "draft" ? "📨 Send…" : "📨 Send again…");
-    send.addEventListener("click", () => askThen(msg, send, "/bids/" + b.id + "/send", { to: to.value.trim() || null, message: note.value.trim() || null },
-      r => "Sent " + b.number + " to " + r.sent_to + ((r.warnings || []).length ? " — " + r.warnings[0] : "")));
+    send.addEventListener("click", async () => { if (JP.saving) await JP.saving; askThen(msg, send, "/bids/" + b.id + "/send", { to: to.value.trim() || null, message: note.value.trim() || null },
+      r => "Sent " + b.number + " to " + r.sent_to + ((r.warnings || []).length ? " — " + r.warnings[0] : "")); });
     acts.push(el("div", { class: "row" }, el("label", {}, "Send to", to), el("label", {}, "Message", note), send));
   }
   if (["sent", "viewed"].includes(b.status)) {
@@ -5274,15 +5492,23 @@ async function renderBid(main, id) {
     const date = el("input", { type: "date", id: "bid-service-date", "aria-label": "Service date" });
     // 2026-11-14: the button asks who the customer is first - an existing AI-Prowler customer or a new one.
     const conv = el("button", { class: "primary", type: "button", id: "bid-convert" }, "Make it a job in AI-Prowler…");
-    conv.addEventListener("click", () => customerPicker(b.customer || {}, customer => askThen(msg, conv, "/bids/" + b.id + "/convert",
-      { service_date: date.value || null, customer },
-      r => r.already_converted ? "Already a job: " + r.job_id : "Created " + Object.entries(r.created || {}).filter(([, v]) => v).map(([k, v]) => k.replace(/_/g, " ") + " " + v).join(", ")
-        + ((r.warnings || []).length ? ". " + r.warnings.join(" ") : ""))));   // 2026-11-15: no address / no crew
+    conv.addEventListener("click", () => bidMakeJob(b, false, date.value));
+    if (b.status === "won") acts.push(notAJobYet(b));
     acts.push(el("div", { class: "row" }, el("label", {}, "Service date (optional)", date), conv));
   }
   parts.push(el("div", { class: "card section", id: "bid-actions" }, acts.length ? acts : el("p", { class: "muted" }, "Nothing more to do on this quote.")), msg);
   parts.push(el("details", { class: "card section" }, el("summary", {}, "Plain-text copy"), el("pre", { class: "bid-text" }, b.text || "")));
   main.replaceChildren(...parts);
+}
+
+function bidMakeJob(b, ask, date) {
+  makeJob({ p: "bid", bid: b, ask, date, prefill: b.customer || {}, call: body => api("POST", "/bids/" + b.id + "/convert", body),
+    done: r => {
+      toast(r.already_converted ? "Already a job: " + r.job_id
+        : "Created " + Object.entries(r.created || {}).filter(([, v]) => v).map(([k, v]) => k.replace(/_/g, " ") + " " + v).join(", ")
+          + ((r.warnings || []).length ? ". " + r.warnings.join(" ") : ""));              // 2026-11-15: no address / no crew
+      route();
+    } });
 }
 
 function statusButton(b, status, label, msg) {
@@ -5306,7 +5532,8 @@ function statusButton(b, status, label, msg) {
     try {
       await api("POST", "/bids/" + b.id + "/status", { status });
       toast(b.number + " marked " + words(status));
-      route();
+      await route();
+      if (status === "won" && !b.job_id) bidMakeJob({ ...b, status }, true);
     } catch (e) { if (e.status !== 401) msg.replaceChildren(errorBox(e)); }
     finally { btn.disabled = false; }
   });

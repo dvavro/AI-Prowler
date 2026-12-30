@@ -77,7 +77,7 @@ def set_settings(values: dict, *, actor=None, edition: str = "solo", db: str | N
 # The runner and the assistant's name are set once (Service Desk → 🤖 Agent) and used by every
 # section, so they're copied here before each run. With no Service Desk the defaults apply
 # (the agent then runs in a chat only).
-SHARED_KEYS = ("agent_provider", "agent_name", "agent_label", "agent_hours", "agent_monthly_budget_usd", "agent_budget_alert_pct",
+SHARED_KEYS = ("agent_provider", "agent_name", "agent_label", "agent_hours", "agent_monthly_budget_usd", "agent_budget_on", "agent_budget_alert_pct",
                "agent_batch_seconds", "agent_max_items", "agent_reply_signoff")
 
 

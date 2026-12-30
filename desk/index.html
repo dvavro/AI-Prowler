@@ -431,7 +431,7 @@ function showLogin(note) {
     ${note ? `<p class="auth-note">${esc(note)}</p>` : ''}
     ${server ? '<input id="lgName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username">' : ''}
     <div class="auth-input-wrap">
-      <input id="lgTok" class="auth-input" type="password" placeholder="${server ? 'Password' : 'Bearer Token'}" maxlength="256" autocomplete="current-password">
+      <input id="lgTok" class="auth-input" type="password" placeholder="${server ? 'Password' : 'Bearer Token'}" maxlength="256" autocomplete="current-password" enterkeyhint="go">
       <button type="button" id="lgEye" class="auth-eye-btn" aria-label="Show password" tabindex="-1">&#x1F441;&#xFE0F;</button>
     </div>
     <button class="auth-btn" id="lgGo">&#x1F513; Unlock</button>
@@ -442,7 +442,7 @@ function showLogin(note) {
   const clearErr = () => { $('#lgTok').classList.remove('invalid'); $('#lgErr').classList.add('hide'); };
   $('#lgGo').addEventListener('click', doLogin);
   $('#lgTok').addEventListener('input', clearErr);
-  $('#lgTok').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  $('#lgTok').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) doLogin(); });
   if (server) $('#lgName').addEventListener('keydown', e => { if (e.key === 'Enter') $('#lgTok').focus(); });
   $('#lgEye').addEventListener('click', () => {
     const inp = $('#lgTok'), btn = $('#lgEye'), show = inp.type === 'password';
@@ -481,7 +481,7 @@ async function doLogin() {
     loginError(e.message);
   } finally { if (go.isConnected) go.disabled = false; }
 }
-function signOut(note) { sessionStorage.removeItem('desk_token'); S.token = ''; showLogin(note); }
+function signOut(note) { S.open = null; _nav++; sessionStorage.removeItem('desk_token'); S.token = ''; showLogin(note); }
 
 function applyAgentTab() {
   const a = S.me.actor;
@@ -516,7 +516,7 @@ async function start() {
 // ── list views ─────────────────────────────────────────────────────────────
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
-  b.classList.add('on'); S.filter = b.dataset.filter; S.open = null;
+  b.classList.add('on'); S.filter = b.dataset.filter; S.open = null; _nav++;
   if (_updatePending) showUpdateBanner();               // "Later" only hides it until the next tab
   window.scrollTo(0, 0);
   if (S.filter === 'settings') showSettings();
@@ -558,8 +558,10 @@ function query() {
   }
 }
 async function refreshList() {
+  const nav = _nav, n = ++_lists;
   try {
     const d = await api('GET', '/desk-api/tickets' + query());
+    if (nav !== _nav || n !== _lists || S.open) return;
     S.tickets = d.tickets;
     S.cursor = d.cursor || S.cursor;
   } catch (e) { if (e.message !== 'signed out') toast(e.message); return; }
@@ -678,11 +680,13 @@ function boardDrag(c) {
 
 // ── reports (owner, managers) ──────────────────────────────────────────────
 async function showReports(days) {
+  const nav = _nav;
   days = days || 30;
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
   const group = S.me.edition === 'business' ? 'assignee' : 'type';
   let d;
   try { d = await api('GET', `/desk-api/report?since=${since}&group_by=${group}`); } catch (e) { toast(e.message); return; }
+  if (nav !== _nav) return;
   const row = (k, s) => `<tr><td>${esc(k)}</td><td>${s.tickets}</td><td>${s.open}</td><td>${s.closed}</td>
     <td>${s.median_first_response_min ?? '—'}</td><td>${s.median_resolution_hours ?? '—'}</td><td>${s.sla_breaches}</td>
     <td>${s.csat_avg ?? '—'}</td></tr>`;
@@ -720,7 +724,8 @@ async function bookingCount() {
   } catch (_) { return null; }
 }
 async function showBookings() {
-  const d = await bookingCount();
+  const nav = _nav, d = await bookingCount();
+  if (nav !== _nav) return;
   if (!d) { app.innerHTML = '<div class="card">Couldn\'t load bookings — try ↻.</div>'; return; }
   S.bk = d;
   const crewPick = d.crews.length && d.crew_mode === 'approver';
@@ -871,9 +876,11 @@ function callWhen(iso) {
 }
 async function showCalls(kind) {
   S.call = null; S.callKind = kind === undefined ? (S.callKind || '') : kind;
+  const nav = _nav;
   let d;
   try { d = await api('GET', '/desk-api/calls?limit=100' + (S.callKind ? '&outcome=' + encodeURIComponent(S.callKind) : '')); }
   catch (e) { app.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  if (nav !== _nav) return;
   const chips = `<div class="card"><div class="row">${CALL_KINDS.map(([k, l]) =>
     `<button class="b ${k === S.callKind ? '' : 'ghost'}" data-ck="${k}">${l}</button>`).join('')}</div></div>`;
   app.innerHTML = chips + (d.calls.length ? d.calls.map(c => `<div class="card callc" data-call="${esc(c.call_sid)}" style="cursor:pointer">
@@ -891,9 +898,11 @@ async function showCalls(kind) {
 }
 async function showCall(sid) {
   S.call = sid;
+  const nav = _nav;
   let c;
   try { c = (await api('GET', '/desk-api/calls/' + encodeURIComponent(sid))).call; }
   catch (e) { app.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  if (nav !== _nav) return;
   const turns = c.turns.map(t => `<div style="margin:6px 0"><span class="muted" style="font-size:12px">${esc((t.at || '').slice(11, 19))}</span>
       <b>${t.who === 'caller' ? 'Caller' : t.who === 'assistant' ? 'Assistant' : 'Note'}:</b> ${esc(t.text)}</div>`).join('');
   app.innerHTML = `<div class="card"><button class="b ghost" id="callBack">‹ Calls</button>
@@ -907,8 +916,10 @@ async function showCall(sid) {
 
 // ── 🤖 Agent: what the assistant suggested (desk_agent.py) ─────────────────
 async function showAgent() {
+  const nav = _nav;
   let d;
   try { d = await api('GET', '/desk-api/agent/inbox'); } catch (e) { app.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  if (nav !== _nav) return;
   const st = d.status, label = { ticket: 'Ticket', booking: 'Booking', job: '🧰 Jobs', route: '🗺 Route', hr: '👥 HR' };
   const text = p => p.payload.body || p.payload.note || '';
   const detail = p => {
@@ -938,7 +949,7 @@ async function showAgent() {
     <div class="card" id="agHead"><button class="b" id="agRefresh" title="Refresh" style="float:right;min-width:120px;min-height:44px;padding:10px 18px;font-size:16px;font-weight:600;margin:0 0 6px 8px">↻ Refresh</button><b>🤖 ${esc(st.provider === 'chat_only' ? 'No API key saved' : st.provider)}</b>
       · ${st.waiting} waiting in its queue · ${st.pending} for your OK
       <div class="muted" style="font-size:13px;margin-top:4px">${st.runs_on_its_own ? 'Runs on its own' : esc('Can\'t run on its own: ' + (st.ready_note || ''))}
-        · $${Number(st.spent_usd || 0).toFixed(2)} of $${Number(st.budget_usd || 0).toFixed(0)} this month${st.errors ? ` · ${st.errors} item(s) failed` : ''}
+        · $${Number(st.spent_usd || 0).toFixed(2)}${st.budget_on === false ? '' : ` of $${Number(st.budget_usd || 0).toFixed(0)}`} this month${st.errors ? ` · ${st.errors} item(s) failed` : ''}
         ${S.me.actor.role === 'owner' && st.runs_on_its_own ? ' <button class="b ghost" id="agRun">▶ Run now</button>' : ''}</div>
       ${st.jobs_enabled ? `<div class="muted" style="font-size:13px;margin-top:4px">🧰 Jobs agent: ${st.jobs_waiting} waiting in its queue · ${st.jobs_pending} for your OK (also in the Jobs app → 🤖 Agent)</div>` : ''}
       ${st.hr_enabled ? `<div class="muted" style="font-size:13px;margin-top:4px">👥 HR agent: ${st.hr_pending} for your OK (also in HR Admin → 🤖 Agent)</div>` : ''}</div>
@@ -987,19 +998,48 @@ async function pollOnce() {
         b.addEventListener('click', () => openTicket(S.open.ticket_id));
         app.prepend(b);
       }
-    } else if (S.filter === 'bookings') { bookingCount(); }          // never redraw a half-made choice
+    } else if ($('#nGo')) { /* a new ticket is being written: leave it (2026-12-29) */ }
+    else if (S.filter === 'reports' || S.filter === 'calls') { /* not a list of tickets */ }
+    else if (S.filter === 'bookings') { bookingCount(); }          // never redraw a half-made choice
     else if (S.filter === 'agent') { /* the reviewer may be mid-edit — ↻ reloads */ }
     else if (S.filter !== 'settings') { refreshList(); if (S.me && S.me.can_approve_bookings) bookingCount(); }
   } catch (_) {}
 }
 
 // ── ticket detail ──────────────────────────────────────────────────────────
+// 2026-12-29: an answer that comes late doesn't take the page back from where the person has gone since. _nav counts what was opened last.
+let _nav = 0, _lists = 0;
+// 2026-12-29: what somebody has typed or picked on the ticket meanwhile stays when it is drawn again.
+function typedSoFar() {
+  const kept = [], at = document.activeElement;
+  app.querySelectorAll('textarea[id], select[id], input[id]').forEach(e => {
+    const box = e.type === 'checkbox', first = e.tagName === 'SELECT' ? ([...e.options].find(o => o.defaultSelected) || e.options[0] || {}).value : e.defaultValue;
+    if (e.type === 'file' || (box ? e.checked === e.defaultChecked : e.value === first)) return;
+    kept.push([e.id, box, box ? e.checked : e.value]);
+  });
+  return { kept, at: at && at.id && app.contains(at) ? at.id : '', from: at ? at.selectionStart : null, to: at ? at.selectionEnd : null };
+}
+function typeAgain(was) {
+  was.kept.forEach(([id, box, v]) => { const e = document.getElementById(id); if (e) { if (box) e.checked = v; else e.value = v; } });
+  const e = was.at && document.getElementById(was.at);
+  if (e && !e.disabled) { e.focus({ preventScroll: true }); try { if (was.from != null) e.setSelectionRange(was.from, was.to); } catch (_) {} }
+}
+function emptied(...ids) {                                    // sent: these start afresh
+  ids.forEach(id => { const e = document.getElementById(id); if (!e) return;
+    if (e.type === 'checkbox') e.checked = e.defaultChecked;
+    else if (e.tagName === 'SELECT') e.value = ([...e.options].find(o => o.defaultSelected) || e.options[0]).value;
+    else e.value = e.defaultValue; });
+}
+function redrawTicket(t) { return S.open && S.open.ticket_id === t.ticket_id ? openTicket(t.ticket_id) : null; }
 async function openTicket(id) {
+  const nav = ++_nav;
   // Same ticket re-drawn after a save → stay where you were on the page;
   // a different ticket → start at the top (phones).
   const sameTicket = !!(S.open && S.open.ticket_id === id), keepY = window.scrollY;
   let d;
   try { d = await api('GET', '/desk-api/tickets/' + id); } catch (e) { toast(e.message); return; }
+  if (nav !== _nav) return;
+  const was = S.open && S.open.ticket_id === id && $('#msg') ? typedSoFar() : null;
   const t = S.open = d.ticket;
   // The full ticket keeps its clocks under "sla" (as in ticket.json); the list
   // rows have them at the top. Lift them up so the due chip and the late flag
@@ -1053,7 +1093,7 @@ async function openTicket(id) {
       <button class="b" id="msgGo" style="flex:1">Add</button></div>
   </div>
   <div class="card muted" style="font-size:13px">${(t.state_history || []).map(h => `${esc(when(h.at))} — ${esc(h.to)}${h.reason ? ' (' + esc(h.reason) + ')' : ''} · ${esc(h.by)}`).join('<br>')}</div>`;
-  $('#back').addEventListener('click', () => { S.open = null; refreshList(); });
+  $('#back').addEventListener('click', () => { S.open = null; _nav++; refreshList(); });
   app.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => move(t, b.dataset.move)));
   if (canAssign) $('#asgGo').addEventListener('click', () => {
     const v = $('#asg').value.trim();
@@ -1077,16 +1117,18 @@ async function openTicket(id) {
     const day = prompt('Re-do date (YYYY-MM-DD)?'); if (!day) return;
     let cust = t.customer_id || '';
     if (!cust) { cust = prompt('Jobs app customer id (CUST-####)?') || ''; if (!cust) return; }
+    ticketBusy(true);
     try {
       const d = await api('POST', `/desk-api/tickets/${t.ticket_id}/job`, { service_date: day.trim(), customer_id: cust.trim() });
-      toast(d.message.replace(/^✅\s*/, '')); openTicket(t.ticket_id);
-    } catch (e) { toast(e.message); }
+      toast(d.message.replace(/^✅\s*/, '')); await redrawTicket(t);
+    } catch (e) { toast(e.message); } finally { ticketBusy(false); }
   });
   $('#msgGo').addEventListener('click', () => {
     const body = $('#msg').value.trim(); if (!body) return;
     sendMessage(t, body, $('#msgVis') ? $('#msgVis').value : 'internal');
   });
   ['#cam', '#file'].forEach(s => $(s).addEventListener('change', e => upload(t, e.target.files)));
+  if (was) typeAgain(was);
   loadThumbs();
   wireWatchers(t);
   window.scrollTo(0, sameTicket ? keepY : 0);
@@ -1125,9 +1167,10 @@ function watchersCard(t) {
 function wireWatchers(t) {
   if (!$('#wCard')) return;
   const send = async (email, name, remove) => {
+    ticketBusy(true);
     try { await api('POST', `/desk-api/tickets/${t.ticket_id}/watchers`, { email, name, remove: !!remove });
-          toast(remove ? 'Removed.' : 'Added — they\'ll be emailed when it changes.'); openTicket(t.ticket_id); }
-    catch (e) { toast(e.message); }
+          toast(remove ? 'Removed.' : 'Added — they\'ll be emailed when it changes.'); emptied('wEmail'); await redrawTicket(t); }
+    catch (e) { toast(e.message); } finally { ticketBusy(false); }
   };
   if ($('#wAdd')) $('#wAdd').addEventListener('click', () => {
     const v = $('#wEmail').value.trim(); if (!v) return;
@@ -1150,27 +1193,34 @@ async function move(t, to) {
   } else if (to === 'Closed' && !confirm('Close this ticket?')) { return; }
   post(t, 'state', { to_state: to, reason });
 }
+// 2026-12-29: while a change is saved and the ticket is drawn again, its buttons wait. A quick second press used to go out with the version from
+// before the first one, and was refused with "Someone else changed this ticket" - it was the person's own change.
+function ticketBusy(on) { app.querySelectorAll('[data-move], #asgGo, #resEdit, #msgGo').forEach(b => { b.disabled = on; }); }
 async function post(t, action, body) {
+  ticketBusy(true);
   try {
     await api('POST', `/desk-api/tickets/${t.ticket_id}/${action}`, { ...body, expected_version: t.rev });
-    toast('Saved.'); openTicket(t.ticket_id);
+    toast('Saved.'); await redrawTicket(t);
   } catch (e) {
-    if (e.status === 409) { toast('Someone else changed this ticket — reloading.'); openTicket(t.ticket_id); }
+    if (e.status === 409) { toast('Someone else changed this ticket — reloading.'); await redrawTicket(t); }
     else toast(e.message);
-  }
+  } finally { ticketBusy(false); }
 }
 async function sendMessage(t, body, visibility) {
-  try { await api('POST', `/desk-api/tickets/${t.ticket_id}/messages`, { body, visibility }); openTicket(t.ticket_id); }
-  catch (e) { toast(e.message); }
+  ticketBusy(true);
+  try { await api('POST', `/desk-api/tickets/${t.ticket_id}/messages`, { body, visibility });
+    if ($('#msg') && $('#msg').value.trim() === body) emptied('msg', 'msgVis');
+    await redrawTicket(t); }
+  catch (e) { toast(e.message); } finally { ticketBusy(false); }
 }
 async function upload(t, files) {
   if (!files || !files.length) return;
   const fd = new FormData();
   for (const f of files) fd.append('file', f, f.name);
   fd.append('visibility', $('#attInternal') && $('#attInternal').checked ? 'internal' : 'public');
-  toast('Uploading…', 60000);
-  try { await api('POST', `/desk-api/tickets/${t.ticket_id}/attachments`, fd, true); toast('Uploaded.'); openTicket(t.ticket_id); }
-  catch (e) { toast(e.message); }
+  toast('Uploading…', 60000); ticketBusy(true);
+  try { await api('POST', `/desk-api/tickets/${t.ticket_id}/attachments`, fd, true); toast('Uploaded.'); emptied('attInternal'); await redrawTicket(t); }
+  catch (e) { toast(e.message); } finally { ticketBusy(false); }
 }
 async function loadThumbs() {
   for (const a of app.querySelectorAll('[data-att]')) {
@@ -1197,7 +1247,7 @@ async function loadThumbs() {
 // desk_http.PWA_SOURCES; the ticket records it as its source.
 const VIA = { phone: 'Phone call', sms: 'Text message', email: 'Email', walk_in: 'In person / on the job', pwa: 'Other' };
 function showNew() {
-  S.open = null;
+  S.open = null; _nav++;
   const kinds = S.me.kinds;
   if (!kinds.length) { toast('Filing tickets is switched off.'); return; }
   const label = { external: 'Customer request', internal: S.me.edition === 'solo' ? 'My own ticket' : 'Internal', subcontractor: 'Subcontractor' };
@@ -1347,7 +1397,8 @@ async function submitBooking(n) {
 
 // ── settings (owner) ───────────────────────────────────────────────────────
 async function showSettings() {
-  const s = (await api('GET', '/desk-api/settings')).settings;
+  const nav = _nav, s = (await api('GET', '/desk-api/settings')).settings;
+  if (nav !== _nav) return;
   const rows = [['own_tickets', 'I can file tickets to myself', S.me.edition === 'solo'],
                 ['subcontractor_tickets', 'I can open tickets about a subcontractor', true],
                 ['sms_fallback_default', 'New tickets also alert by text (SMS)', true],
@@ -1436,7 +1487,8 @@ async function renderAgentSection() {
     <div class="tog"><input type="checkbox" data-agb="agent_enabled" ${s.agent_enabled ? 'checked' : ''}><span>Agent on</span></div>
     <div class="tog" title="${esc(o.practice_help)}"><input type="checkbox" data-agb="agent_shadow" ${s.agent_shadow ? 'checked' : ''}><span>Practice mode — only show what it would do (recommended for the first week)</span></div>
     <p ${small}>${esc(o.practice_help)}</p>
-    <label>Which AI runs it</label>${sel('agent_provider', o.providers)}
+    <label>Which AI runs it</label><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">${sel('agent_provider', o.providers)}</fieldset>
+      <p ${small}>The AI whose key is in use. Change it in AI-Prowler → Small Business → Agent API Key → Use.</p>
     <h3 style="margin:14px 0 2px">What the agent does</h3>
     <p ${small}>${esc(o.mode_help.suggest)}</p>
     ${o.stages.map(([k, l]) => `<label title="${esc(o.stage_help[k])}">${esc(l)}</label>
@@ -1470,7 +1522,8 @@ async function renderAgentSection() {
     <p class="muted" style="font-size:12px;margin:0 0 4px">Replies go out as soon as they're approved. Hours 0 to 24 = any time.</p>
     <div class="row"><div><label>Works from (hour)</label><input id="agH0" type="number" min="0" max="23" value="${esc(s.agent_hours[0])}"></div>
       <div><label>until (hour)</label><input id="agH1" type="number" min="1" max="24" value="${esc(s.agent_hours[1])}"></div></div>
-    <div class="row"><div><label>Monthly AI budget ($)</label><input id="agBudget" type="number" min="0" value="${esc(s.agent_monthly_budget_usd)}"></div>
+    <div class="row"><div><label>Monthly AI budget ($)</label><input id="agBudget" type="number" min="0" value="${esc(s.agent_monthly_budget_usd)}">
+        <div class="tog"><input type="checkbox" data-agb="agent_budget_on" ${s.agent_budget_on !== false ? 'checked' : ''}><span>Stop at this amount (off: only the AI company's own spend limit applies)</span></div></div>
       <div><label>Nudge when a customer waits (hours)</label><input id="agWait" type="number" min="1" max="168" value="${esc(s.agent_wait_hours)}"></div></div>
     <div class="tog"><input type="checkbox" data-agb="agent_include_service_link" ${s.agent_include_service_link ? 'checked' : ''}><span>Add the "request service" link to first replies</span></div>
     <div class="row" style="margin-top:10px"><button class="b" id="agSave">Save agent settings</button></div>

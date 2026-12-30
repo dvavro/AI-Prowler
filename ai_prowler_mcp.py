@@ -935,7 +935,7 @@ async def _crm_app_serve(path: str, send, scope=None, receive=None) -> None:
 # /pwa-verify; server: name+token via /lexi-login). Logic lives in lexi\panel.py;
 # a broken/missing Lexi package must never take the server down.
 def _lexi_dispatch_path(path: str) -> bool:
-    return path in ("/lexi", "/lexi-login", "/lexi-logout") or \
+    return path in ("/lexi", "/lexi-login", "/lexi-logout", "/lexi-local") or \
         path.startswith("/lexi/") or path.startswith("/lexi-api/")
 
 
@@ -1165,19 +1165,50 @@ class _HRDB(dict):
     _hr_loaded_emp_ids = None
 
 
-def _hr_read_json(path: str, default):
-    try:
-        with open(path, "r", encoding="utf-8-sig") as f:
-            return _hrjson.load(f)
-    except Exception:
-        return default
+# (2026-12-27) Found by three employees clocking out at the same moment: Windows won't replace a file while somebody reads it, and won't
+# open one while it's being replaced. The save then failed ("Internal Server Error", the clock-out lost), and a reader took the locked file
+# for an absent one (a signed-in employee was "unauthorized"). So in one process reading everything and writing everything take turns -
+# only for those few milliseconds, never while mail is sent or an AI answers, as _hr_db_lock is - and against other processes, a backup or a
+# virus scanner, both try again for a moment.
+_hr_files_lock = _hrthreading.RLock()
+_HR_FILE_TRIES = 60                       # x 0.05 s
+
+
+def _hr_replace(tmp: str, path: str) -> None:
+    import time as _t
+    for left in range(_HR_FILE_TRIES, 0, -1):
+        try:
+            return _hros.replace(tmp, path)
+        except PermissionError:
+            if left == 1:
+                raise
+            _t.sleep(0.05)
+
+
+def _hr_read_json(path: str, default, strict: bool = False):
+    """strict: a file that is there but can't be opened is an error, never "empty" - the next save would make it empty for good."""
+    import time as _t
+    for left in range(_HR_FILE_TRIES, 0, -1):
+        try:
+            with open(path, "r", encoding="utf-8-sig") as f:
+                return _hrjson.load(f)
+        except PermissionError:
+            if left == 1:
+                if strict and _hros.path.isfile(path):
+                    raise
+                return default
+            if _hros.path.isdir(path):
+                return default
+            _t.sleep(0.05)
+        except Exception:
+            return default
 
 
 def _hr_write_json_atomic(path: str, data) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         _hrjson.dump(data, f, indent=2, ensure_ascii=False)
-    _hros.replace(tmp, path)
+    _hr_replace(tmp, path)
 
 
 # ── HR storage: one folder per employee + a company folder (2026-10-16, David) ──
@@ -1265,7 +1296,7 @@ def _hr_store_write(path: str, data) -> None:
     tmp = f"{path}.{_hros.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
-    _hros.replace(tmp, path)
+    _hr_replace(tmp, path)
 
 
 def _hr_store_remove(path: str) -> None:
@@ -1290,6 +1321,12 @@ def _hr_existing_employee_folders(base: str) -> dict:
 
 
 def _hr_load_db() -> dict:
+    """All HR data as one dict (see _hr_load_files), never while it is half saved."""
+    with _hr_files_lock:
+        return _hr_load_files()
+
+
+def _hr_load_files() -> dict:
     """Read the company folder + every employee folder into the one dict the
     rest of the HR code uses."""
     db = _hr_db_default()
@@ -1300,7 +1337,7 @@ def _hr_load_db() -> dict:
             if not fn.endswith(".json"):
                 continue
             key = fn[:-5]
-            data = _hr_read_json(_hros.path.join(cdir, fn), None)
+            data = _hr_read_json(_hros.path.join(cdir, fn), None, strict=True)
             if key == "settings":
                 if isinstance(data, dict):
                     db["config"] = data
@@ -1318,10 +1355,10 @@ def _hr_load_db() -> dict:
     if _hros.path.isdir(base):
         for folder in sorted(_hros.listdir(base)):
             edir = _hros.path.join(base, folder)
-            emp = _hr_read_json(_hros.path.join(edir, "employee.json"), None) if _hros.path.isdir(edir) else None
+            emp = _hr_read_json(_hros.path.join(edir, "employee.json"), None, strict=True) if _hros.path.isdir(edir) else None
             if not isinstance(emp, dict) or not emp.get("id"):
                 continue
-            track = _hr_read_json(_hros.path.join(edir, "task_tracking.json"), {}) or {}
+            track = _hr_read_json(_hros.path.join(edir, "task_tracking.json"), {}, strict=True) or {}
             for f in _HR_EMP_TRACK_FIELDS:
                 if f in (track.get("employee") or {}):
                     emp[f] = track["employee"][f]
@@ -1330,7 +1367,7 @@ def _hr_load_db() -> dict:
             for fn in sorted(_hros.listdir(edir)):
                 if not fn.endswith(".json") or fn in ("employee.json", "task_tracking.json", "record.json"):
                     continue
-                data = _hr_read_json(_hros.path.join(edir, fn), None)
+                data = _hr_read_json(_hros.path.join(edir, fn), None, strict=True)
                 if not (isinstance(data, dict) and data.get("_hr_list") is True):
                     continue
                 key = _HR_EMP_FILE_KEYS.get(fn[:-5], fn[:-5])
@@ -1352,6 +1389,12 @@ def _hr_load_db() -> dict:
 
 
 def _hr_save_db(db: dict) -> None:
+    """Save the dict (see _hr_save_files); nobody reads it half done."""
+    with _hr_files_lock:
+        _hr_save_files(db)
+
+
+def _hr_save_files(db: dict) -> None:
     """Write the one in-memory dict back out as company + per-employee files."""
     db.setdefault("config", {})["updated_at"] = _hrdt.datetime.utcnow().isoformat() + "Z"
     cdir = _hr_company_dir()
@@ -7033,7 +7076,15 @@ _HR_TOOLS: frozenset = frozenset({
     "hr_set_backup_settings",
     "hr_update_employee",
     "hr_verify_document",
+    # everyone's own (2026-12-27)
+    "hr_my_clock",
+    "hr_my_hours",
+    "hr_my_info",
+    "hr_my_message",
+    "hr_my_time_off",
+    "hr_my_time_off_request",
 })
+_HR_ADMIN_TOOLS: frozenset = frozenset(n for n in _HR_TOOLS if not n.startswith("hr_my_"))      # owner and managers only
 
 _PERSONAL_MODE_SUPPRESSED: frozenset = frozenset({
     "check_sms_replies",
@@ -7369,6 +7420,50 @@ def _cap_audit_log() -> None:
         pass
 
 
+# ── Who is calling, and what is theirs (2026-12-27) ──────────────────────────────────────────────────────────
+# Found before a release: on a server, the hr_ tools never looked at the caller's role and the Estimator's tools worked as the owner for
+# everyone, so any user with a sign-in could read HR records or change estimates from their own Claude, Grok or Muse. The apps and Lexi
+# always checked. Now each of those tools goes by the person calling.
+import contextvars as _contextvars
+_CALLER = _contextvars.ContextVar("ai_prowler_caller", default=None)      # set by Lexi, whose tool calls aren't requests of their own
+
+
+def _caller_now(ctx=None) -> tuple:
+    """(user, known). known False: no request behind this call, so it's AI-Prowler itself or its window on the server PC."""
+    lexis = _CALLER.get()
+    if lexis:
+        return lexis, True
+    try:
+        here = mcp.get_context()
+    except Exception:
+        here = None
+    for c in (ctx, here):
+        try:
+            req = c.request_context.request
+        except Exception:
+            continue
+        if req is not None:
+            return getattr(getattr(req, "state", None), "user", None), True
+    return None, False
+
+
+_OFFICE_TOOLS = frozenset({"list_sms_consents", "delete_sms_consent"})     # everybody's phone numbers; they take no ctx of their own
+
+
+def _server_refusal(tool_name: str, kwargs: dict) -> str:
+    """Why the person calling may not use this tool on a server, or ''."""
+    if not _IS_SERVER_MODE or tool_name not in _HR_ADMIN_TOOLS | _OFFICE_TOOLS:
+        return ""
+    user, known = _caller_now((kwargs or {}).get("ctx"))
+    if tool_name in _OFFICE_TOOLS:
+        ok = not known or str((user or {}).get("role") or "").strip().lower() in ("owner", "manager", "staff")
+        return "" if ok else "❌ The list of who agreed to texts is for the office. Nothing was changed."
+    if not known or (user and _role_caps(user.get("role")).get("can_manage_hr")):
+        return ""
+    return ("❌ HR records are for the owner and managers. For your own time off, hours or papers use hr_my_time_off, hr_my_hours or "
+            "hr_my_info, or the HR Portal. Nothing was changed.")
+
+
 # ── Monkeypatch mcp.tool() ───────────────────────────────────────────────────
 import functools as _functools
 
@@ -7435,6 +7530,10 @@ def _counting_mcp_tool(*tool_args, **tool_kwargs):
         if _inspect.iscoroutinefunction(fn):
             @_functools.wraps(fn)
             async def _inner_async(*args, **kwargs):
+                _no = _server_refusal(_tool_name, kwargs)
+                if _no:
+                    _append_audit_log(_tool_name, kwargs, ok=False, error="refused: role")
+                    return _no
                 try:
                     result = await fn(*args, **kwargs)
                 except Exception as e:
@@ -7449,6 +7548,10 @@ def _counting_mcp_tool(*tool_args, **tool_kwargs):
 
         @_functools.wraps(fn)
         def _inner(*args, **kwargs):
+            _no = _server_refusal(_tool_name, kwargs)
+            if _no:
+                _append_audit_log(_tool_name, kwargs, ok=False, error="refused: role")
+                return _no
             try:
                 result = fn(*args, **kwargs)
             except Exception as e:
@@ -7474,6 +7577,14 @@ _log.info("Monkeypatched mcp.tool() — all subsequent @mcp.tool decorators "
 # mcp.tool monkeypatch above so they are counted and audited like every tool.
 try:
     from estimator.mcp_tools.est_tools import register as _register_estimator
+    if _IS_SERVER_MODE:
+        # on a server they work as the person calling, with that person's role (2026-12-27)
+        from estimator.mcp_tools import est_tools as _est_tools_mod
+
+        def _est_caller():
+            _u, _known = _caller_now()
+            return dict(_u or {}, company_id=(_load_users() or {}).get("company_id")) if _known else None
+        _est_tools_mod.set_context_provider(_est_tools_mod.context_for(_est_caller))
     _log.info("Estimator tools registered: %s", _register_estimator(mcp))
 except Exception as _exc:  # the Estimator must never stop AI-Prowler starting
     _log.warning("Estimator tools not loaded: %s", _exc)
@@ -7669,6 +7780,240 @@ def _db_write(fn, *args, timeout: float = 900.0, **kwargs):
 # writes the same hr_db.json the /hr-api/* HTTP routes use (via the _hr_*
 # helpers defined above), so the PWA and Claude, Muse, or Grok are always looking at the
 # same data — no separate code path, no drift.
+
+# ── An employee's own HR things (2026-12-27, the owner: field crew use Lexi, not Claude chat) ──
+# For every server user, whatever their role: only their own record, by the same routes as the HR Portal, so the same
+# rules count (who clocks in, how the balance is worked out, HR approves time off).
+def _hr_me(ctx) -> tuple:
+    """(employee id, "") for the person calling, or ("", why not)."""
+    user, _known = _caller_now(ctx)
+    if not _IS_SERVER_MODE or not user:
+        return "", "❌ This is for people who sign in to an AI-Prowler server with their own name."
+    if _hr_apps_turned_off():
+        return "", "❌ " + _HR_APPS_OFF_MESSAGE
+    with _hr_db_lock:
+        db = _hr_load_db()
+        if _hr_is_non_employee(db, user.get("id"), user.get("email")):
+            return "", "❌ The HR Portal is for employees. Your AI-Prowler sign-in works for everything else."
+        emp, changed = _hr_portal_employee_for_user(user, db)
+        if emp is None:
+            return "", "❌ HR has to link your sign-in to your employee record first. Ask HR to do that in HR Admin."
+        if _hr_is_terminated(emp):
+            return "", "❌ Your employee record is closed. Contact HR if you need your documents."
+        if changed:
+            _hr_save_db(db)
+    return emp["id"], ""
+
+
+def _hr_mine(emp_id: str, method: str, path: str, body: dict = None) -> tuple:
+    status, _ctype, raw = _hr_api_route(method, path, {}, body or {}, {"role": "employee", "employee_id": emp_id})
+    return status, json.loads(raw or b"{}")
+
+
+def _hr_days(n) -> str:
+    return f"{float(n or 0):g} day" + ("" if float(n or 0) == 1 else "s")
+
+
+def _hr_clock_words(iso) -> str:
+    try:
+        t = _hrdt.datetime.fromisoformat(str(iso).rstrip("Z"))
+    except ValueError:
+        return str(iso or "—")
+    return f"{t.strftime('%a %b')} {t.day}, {t.strftime('%I:%M %p').lstrip('0')}"
+
+
+@mcp.tool()
+def hr_my_time_off(ctx: "Context | None" = None) -> str:
+    """
+    Your own time off: vacation (PTO) and sick days left this year, and your requests with HR's answers.
+    Only the signed-in person's; nobody else's can be looked up here.
+    Voice examples: "How many vacation days do I have left?", "Was my time off approved?"
+    """
+    me, why = _hr_me(ctx)
+    if why:
+        return why
+    _st, b = _hr_mine(me, "GET", "/pto/balance")
+    _st, r = _hr_mine(me, "GET", "/pto/mine")
+    p, s = b.get("pto") or {}, b.get("sick") or {}
+    out = [f"Your time off in {b.get('year')}:",
+           f"  • Vacation (PTO): {_hr_days(p.get('remaining'))} left; {_hr_days(p.get('used'))} used"
+           + (f"; {_hr_days(p['pending'])} waiting for HR's answer" if p.get("pending") else ""),
+           f"  • Sick: {_hr_days(s.get('remaining'))} left; {_hr_days(s.get('used'))} used"]
+    words = {"pending": "waiting for HR", "approved": "approved", "denied": "not approved"}
+    for q in (r.get("requests") or [])[:10]:
+        days = q.get("start_date") if q.get("start_date") == q.get("end_date") else f"{q.get('start_date')} to {q.get('end_date')}"
+        out.append(f"  • {q.get('type')}, {days}" + (" (half day)" if q.get("half_day") else "") + f": {words.get(q.get('status'), q.get('status'))}"
+                   + (f". HR says: {q['decision_note']}" if q.get("decision_note") else ""))
+    if not r.get("requests"):
+        out.append("  • No requests yet.")
+    return "\n".join(out)
+
+
+_HR_TIME_OFF_KINDS = {"vacation": "PTO (Vacation)", "pto": "PTO (Vacation)", "sick": "Sick Day", "personal": "Personal Day",
+                      "bereavement": "Bereavement", "unpaid": "Unpaid Leave"}
+
+
+@mcp.tool()
+def hr_my_time_off_request(start_date: str, end_date: str = "", kind: str = "vacation", half_day: str = "", note: str = "",
+                           ctx: "Context | None" = None) -> str:
+    """
+    Ask HR for time off for yourself. HR approves or declines it; nothing is off until then.
+    Say the dates back and get a yes before calling this.
+
+    Args:
+        start_date: First day off, YYYY-MM-DD.
+        end_date:   Last day off, YYYY-MM-DD. Empty = the same day.
+        kind:       vacation, sick, personal, bereavement or unpaid.
+        half_day:   "AM" or "PM" for half a day (one day only). Empty = whole days.
+        note:       For HR, optional.
+    Voice examples: "Ask for next Friday off", "I need the 3rd to the 7th off for vacation"
+    """
+    me, why = _hr_me(ctx)
+    if why:
+        return why
+    end_date = (end_date or start_date or "").strip()
+    start_date = (start_date or "").strip()
+    try:
+        a, b = _hrdt.date.fromisoformat(start_date), _hrdt.date.fromisoformat(end_date)
+    except ValueError:
+        return "❌ Give the dates as YYYY-MM-DD, for example 2027-01-08. Nothing was sent."
+    if b < a:
+        return "❌ The last day is before the first day. Nothing was sent."
+    if (b - a).days > 366:
+        return "❌ That's more than a year. Nothing was sent."
+    want = str(kind or "").strip().lower()
+    type_ = next((v for k, v in _HR_TIME_OFF_KINDS.items() if k in want), None) if want else "PTO (Vacation)"
+    if type_ is None:
+        return "❌ kind is vacation, sick, personal, bereavement or unpaid. Nothing was sent."
+    half = str(half_day or "").strip().upper()
+    if half not in ("", "AM", "PM"):
+        return "❌ half_day is AM or PM, or empty for whole days. Nothing was sent."
+    if half and a != b:
+        return "❌ A half day is for one day only. Nothing was sent."
+    _st, mine = _hr_mine(me, "GET", "/pto/mine")
+    for q in mine.get("requests") or []:
+        if q.get("status") in ("pending", "approved") and str(q.get("start_date")) <= end_date and str(q.get("end_date")) >= start_date:
+            return (f"❌ You already asked for {q.get('start_date')} to {q.get('end_date')} ({q.get('status')}), and that covers some of these days. "
+                    "Nothing was sent. To change it, write to HR.")
+    st, got = _hr_mine(me, "POST", "/pto/request", {"start_date": start_date, "end_date": end_date, "type": type_, "half_day": bool(half),
+                                                     "half_day_period": half or None, "notes": str(note or "")[:2000]})
+    if st != 201:
+        return f"❌ HR couldn't take the request ({got.get('message') or got.get('error') or st}). Nothing was sent."
+    when = start_date if a == b else f"{start_date} to {end_date}"
+    return f"✅ Sent to HR: {type_}, {when}" + (f" ({half}, half day)" if half else "") + ". HR will approve or decline it; you'll see the answer in the HR Portal."
+
+
+@mcp.tool()
+def hr_my_hours(ctx: "Context | None" = None) -> str:
+    """
+    Your own HR time clock: whether you're clocked in right now, the hours of this week, and your last shifts.
+    This is the company's time clock for the working day, not the clock on a job (log_time_entry).
+    Voice examples: "Am I clocked in?", "How many hours do I have this week?"
+    """
+    me, why = _hr_me(ctx)
+    if why:
+        return why
+    _st, now = _hr_mine(me, "GET", "/timeclock/status")
+    with _hr_db_lock:
+        db = _hr_load_db()
+    emp = next((e for e in db["employees"] if e["id"] == me), {})
+    asked = _hr_clock_required(db, emp)[0]
+    monday = (_hrdt.date.today() - _hrdt.timedelta(days=_hrdt.date.today().weekday())).isoformat()
+    rows = sorted((t for t in db.get("time_entries", []) if t.get("employee_id") == me and t.get("clock_out")),
+                  key=lambda t: str(t.get("clock_in") or ""), reverse=True)
+    week = sum(int(t.get("duration_minutes") or 0) for t in rows if str(t.get("clock_in") or "")[:10] >= monday)
+    if not asked and not now.get("clocked_in") and not rows:
+        return "You aren't asked to clock in or out, so there are no hours here."
+    out = [f"You're clocked in since {_hr_clock_words(now['entry']['clock_in'])}." if now.get("clocked_in") else "You aren't clocked in right now.",
+           f"This week, finished shifts: {week // 60} h {week % 60:02d} min."]
+    out += [f"  • {_hr_clock_words(t.get('clock_in'))} to {_hr_clock_words(t.get('clock_out'))}: "
+            f"{int(t.get('duration_minutes') or 0) // 60} h {int(t.get('duration_minutes') or 0) % 60:02d} min" for t in rows[:7]]
+    return "\n".join(out)
+
+
+@mcp.tool()
+def hr_my_clock(way: str, ctx: "Context | None" = None) -> str:
+    """
+    Clock yourself in or out on HR's time clock, now. For the working day, not for a job: a job's clock is log_time_entry.
+    If it isn't clear which one the person means, ask.
+
+    Args:
+        way: "in" or "out".
+    Voice examples: "Clock me in at work", "I'm done for the day, clock me out"
+    """
+    me, why = _hr_me(ctx)
+    if why:
+        return why
+    way = str(way or "").strip().lower()
+    if way not in ("in", "out"):
+        return "❌ Say in or out. Nothing was changed."
+    st, got = _hr_mine(me, "POST", f"/timeclock/{way}")
+    if st in (200, 201):
+        e = got.get("entry") or {}
+        if way == "in":
+            return f"✅ You're clocked in, {_hr_clock_words(e.get('clock_in'))}."
+        m = int(e.get("duration_minutes") or 0)
+        return f"✅ You're clocked out, {_hr_clock_words(e.get('clock_out'))}. That's {m // 60} h {m % 60:02d} min."
+    return "❌ " + {"already_clocked_in": f"You're clocked in already, since {_hr_clock_words((got.get('entry') or {}).get('clock_in'))}.",
+                    "not_clocked_in": "You aren't clocked in.", "time_clock_off": "You aren't asked to clock in or out."}.get(
+                        got.get("error"), "HR's time clock didn't take it.") + " Nothing was changed."
+
+
+@mcp.tool()
+def hr_my_info(ctx: "Context | None" = None) -> str:
+    """
+    Your own HR record in short: job title, manager, start date, how often you're paid, your usual hours, what HR still needs from you,
+    trainings to finish, and the papers HR has for you. How much you're paid, bank details and pay stubs are only in the HR Portal.
+    Voice examples: "When do I get paid?", "Is there anything I still have to do for HR?", "When do I work this week?"
+    """
+    me, why = _hr_me(ctx)
+    if why:
+        return why
+    _st, r = _hr_mine(me, "GET", "/portal/me")
+    e = r.get("employee") or {}
+    _st, t = _hr_mine(me, "GET", "/tasks")
+    _st, tr = _hr_mine(me, "GET", "/training")
+    _st, d = _hr_mine(me, "GET", "/documents")
+    out = [f"{e.get('first_name', '')} {e.get('last_name', '')}".strip() + (f", {e['title']}" if e.get("title") else "")]
+    boss = (r.get("manager") or {}).get("name") or e.get("manager_name")
+    for label, v in (("Manager", boss), ("Started", e.get("start_date")), ("Paid", e.get("pay_frequency"))):
+        out.append(f"  • {label}: {v or 'not filled in by HR yet'}")
+    week = e.get("work_schedule") if isinstance(e.get("work_schedule"), dict) else {}
+    days = [f"{k.capitalize()} {week[k]['start']}-{week[k]['end']}" for k in _HR_WEEKDAYS if isinstance(week.get(k), dict) and week[k].get("start")]
+    out.append("  • Usual hours: " + (", ".join(days) if days else "not filled in by HR yet"))
+    todo = [x for x in t.get("tasks") or [] if x.get("status") not in ("Completed", "Waived") and str(x.get("assigned_to_role") or "").lower() in ("", "employee")]
+    out.append(f"  • For you to do for HR: {len(todo)}" + "".join(
+        f"\n      - {x.get('name') or x.get('title')}" + (f", due {x['due_date']}" if x.get("due_date") else "") for x in todo[:8]))
+    learn = [x for x in tr.get("records") or [] if x.get("status") != "completed"]
+    out.append(f"  • Trainings to finish: {len(learn)}" + "".join(
+        f"\n      - {x.get('title')}" + (f", due {x['due_date']}" if x.get("due_date") else "") for x in learn[:8]))
+    papers = [str(x.get("name") or x.get("filename") or "") for x in d.get("documents") or []]
+    out.append(f"  • Papers HR has for you: {len(papers)}" + (": " + ", ".join(p for p in papers[:8] if p) if papers else ""))
+    out.append("Pay, bank details and pay stubs are in the HR Portal.")
+    return "\n".join(out)
+
+
+@mcp.tool()
+def hr_my_message(message: str, subject: str = "", ctx: "Context | None" = None) -> str:
+    """
+    Write to HR in your own name. HR's answer comes in the HR Portal, under Messages. Read the message back and get a yes first.
+    Never for an emergency or an injury that needs help now: call for help first.
+
+    Args:
+        message: What you want to tell or ask HR.
+        subject: What it's about, optional.
+    Voice examples: "Ask HR when the holiday schedule comes out", "Tell HR my address changed"
+    """
+    me, why = _hr_me(ctx)
+    if why:
+        return why
+    text = str(message or "").strip()
+    if not text:
+        return "❌ There's no message yet. Nothing was sent."
+    st, _got = _hr_mine(me, "POST", "/messages", {"subject": (str(subject or "").strip() or text)[:80], "body": text[:5000],
+                                                  "message_type": "employee_message"})
+    return "✅ Sent to HR. The answer comes in the HR Portal, under Messages." if st in (200, 201) else "❌ HR didn't take the message. Nothing was sent."
+
 
 @mcp.tool()
 def hr_get_employee(id_or_name: str, ctx: "Context | None" = None) -> str:
@@ -8406,7 +8751,7 @@ def _hr_agent_route(method: str, subpath: str, query: dict, body: dict) -> tuple
                 "waiting": st.get("waiting"), "pending": st.get("pending"), "practice_results": st.get("practice"),
                 "rated_good": st.get("rated_good"), "rated_not_right": st.get("rated_not_right"), "rated_by": st.get("rated_by"),
                 "provider": provider, "runner_note": why, "spent_usd": st.get("spent_usd"),
-                "budget_usd": st.get("budget_usd"), "can_change_settings": not _drules_hr.server_locked(ed),
+                "budget_usd": st.get("budget_usd"), "budget_on": st.get("budget_on", True), "can_change_settings": not _drules_hr.server_locked(ed),
                 "edition": ed})
         if method == "GET" and sub == "/pending":
             return _hr_json_response(200, {"ok": True, "items": rows("pending")})
@@ -10614,6 +10959,10 @@ def how_to_use_ai_prowler(ctx: "Context | None" = None) -> str:
           "      hr_get_state_rules, hr_initiate_termination /\n"
           "      hr_restore_employee, hr_send_notification, hr_list_backups /\n"
           "      hr_backup_now / hr_get_backup_settings / hr_set_backup_settings.\n"
+          "      Those are for the owner and managers. Everyone else has their own:\n"
+          "      hr_my_time_off / hr_my_time_off_request, hr_my_hours /\n"
+          "      hr_my_clock, hr_my_info, hr_my_message (to HR) - only ever the\n"
+          "      signed-in person's.\n"
           "      Server only - these tools do not exist on a personal install.\n"
           "      OFF by default: the owner turns on \"HR apps (HR Admin + HR\n"
           "      Portal)\" in Settings \u2192 MCP Tool Configuration (one switch for\n"
@@ -14017,6 +14366,99 @@ def _safe_upload_ext(orig_name: str, ext_map: dict) -> str:
         return ext_map[ext]
     clean = _re_ue.sub(r"[^a-z0-9]", "", ext)[:10]
     return "." + clean if clean else (".jpg" if not ext else ".bin")
+
+
+def save_attached_files(ctx, files, job_id: str = "", folder: str = "", new_folder: bool = False, check: bool = False) -> dict:
+    """Lexi saves what a person attached (2026-12-25) to a job (the same JobPhotos folder as the Jobs app's Photos, field crew: their own
+    jobs only) or to a folder they may write to. files: [(name, bytes)], the names already safe. check=True only says where it would go.
+    Never replaces a file. {"ok": True, "where", "job_id", "folder", "saved"} or {"ok": False, "error": plain words}."""
+    from datetime import datetime as _dt_sa
+    no = lambda words: {"ok": False, "error": words}  # noqa: E731
+    jid, want = str(job_id or "").strip(), str(folder or "").strip().strip('"').strip()
+    if bool(jid) == bool(want):
+        return no("Say which job, or which folder, it should go to.")
+    fresh = False
+    if jid:
+        db_path = _resolve_job_db_path(ctx, "")
+        if not db_path:
+            return no("There is no job database on this AI-Prowler yet.")
+        import sqlite3 as _sq_sa
+        con = _sq_sa.connect(db_path)
+        try:
+            row = con.execute("SELECT job_id, customer_name, crew FROM jobs WHERE job_id = ? COLLATE NOCASE", (jid,)).fetchone()
+        finally:
+            con.close()
+        restrict, me = _job_crew_scope(ctx, db_path)
+        if restrict and (row is None or not _crew_name_in_cell(str(row[2] or "").strip().lower(), me)):
+            return no(f"{jid} isn't one of your jobs, so a photo can't be saved there.")
+        if row is None:
+            return no(f"There is no job {jid}.")
+        jid = row[0]
+        target, bad = _job_photo_dir(jid, db_path)
+        if bad:
+            return no(bad)
+        where = f"job {jid}" + (f" ({row[1]})" if row[1] else "")
+    else:
+        status, mine = _user_private_write_dir(ctx)
+        if status == "blocked":
+            return no("You don't have a folder of your own on this server yet; the owner can set one up in the Admin tab. "
+                      "You can still save it to a job.")
+        roots = [Path(mine)] if status == "scoped" else [Path(p) for p in _writable_allowlist_load() if Path(p).is_dir()]
+        names = ", ".join(r.name for r in roots[:12]) or "none yet"
+        if not roots:
+            return no("AI-Prowler may not write to any folder yet. Allow one on the Home tab, or save it to a job.")
+        given = Path(want)
+        if given.is_absolute():
+            found = [given] if given.is_dir() else []
+        else:
+            low = want.replace("\\", "/").strip("/").lower()
+            found = [r for r in roots if r.name.lower() == low] or [r / want for r in roots if (r / want).is_dir()]
+            if not found:                                   # a folder further down, by its name
+                looked = 0
+                for r in roots:
+                    for top, dirs, _f in os.walk(r):
+                        looked += 1
+                        depth = len(Path(top).relative_to(r).parts)
+                        dirs[:] = [d for d in dirs if not d.startswith(".")] if depth < 4 and looked < 4000 else []
+                        found += [Path(top) / d for d in dirs if d.lower() == low]
+        found = list(dict.fromkeys(str(Path(f).resolve(strict=False)) for f in found))
+        if len(found) > 1:
+            return no("There is more than one folder called that: " + "; ".join(found[:6]) + ". Say which one.")
+        if found:
+            target = Path(found[0])
+        elif new_folder and (given.is_absolute() or len(roots) == 1):
+            target, fresh = (given if given.is_absolute() else roots[0] / want), True
+        elif new_folder:
+            return no(f"Say in which folder the new one should go: {names}.")
+        else:
+            return no(f"There is no folder called {want}. Folders to save in: {names}. A new folder can be made if they ask for one.")
+        resolved, _deny = _resolve_writable_path(str(target), queue_approval=False)
+        if not resolved or _check_personal_write_scope(ctx, resolved):
+            return no(f"AI-Prowler may not write to {target}. Folders to save in: {names}.")
+        target = Path(resolved)
+        where = ("the new folder " if fresh else "the folder ") + str(target)
+    out = {"ok": True, "where": where, "job_id": jid, "folder": "" if jid else str(target), "saved": []}
+    if check:
+        return out
+    if jid or fresh:
+        target.mkdir(parents=True, exist_ok=True)
+    stamp = _dt_sa.now().strftime("%Y%m%d_%H%M%S")
+    for i, (name, data) in enumerate(files, 1):
+        stem, ext = os.path.splitext(name)
+        n = 1
+        while True:
+            fp = target / ((f"{stamp}_{i}_{stem}" if jid else stem) + (f" {n}" if n > 1 else "") + ext)
+            try:
+                with open(fp, "xb") as fh:                  # x: never over a file that is there
+                    fh.write(data)
+                break
+            except FileExistsError:
+                n += 1
+        out["saved"].append(fp.name)
+        if not jid:
+            _reindex_file_after_write(str(fp), was_new=True)
+    _log.info("save_attached_files: %d file(s) to %s", len(files), "a job" if jid else "a folder")
+    return out
 
 
 def _publish_route_links(db_path: str, route_date: str, crew: str, ctx, actor: str) -> str:
@@ -20400,14 +20842,10 @@ def _log_time_entry_impl(job_identifier: str, action: str, filepath: str, ctx, g
     _lte_uid = _lte_user.get('id', '') if _lte_user else ''
     _lte_display = _lte_user.get('name', _lte_uid) if _lte_user else ''
 
-    backup_msg = _backup_job_db(db_path)
-
     result = db_log_time_entry(
         db_path, job_identifier, action,
         user_id=_lte_uid, user_display_name=_lte_display, gps_coords=gps_coords or "",
     )
-    if backup_msg and result.startswith("⏱️"):
-        result = f"{result}\n   {backup_msg}"
     # Mileage tracker Phase 2 (2026-10-24): after a successful clock-out,
     # rebuild this driver's trips for today once they have no open clock-in.
     # Never blocks or alters the clock-out result.
@@ -22007,11 +22445,9 @@ def delete_customer(
          of exactly what would be removed (row counts per table) and
          changes nothing — same pattern as restore_job_database.
 
-    A safety backup of the whole database is taken automatically before
-    anything is deleted (the same backup_job_database() mechanism
-    restore_job_database uses), so this is always recoverable from that
-    file, even though the live data itself is gone for good once this
-    runs.
+    No copy of the database is made first (2026-12-26): once confirmed it is
+    gone, and only an earlier backup could bring it back, with everything
+    else as it was then. If in doubt, offer backup_job_database() first.
 
     Server mode: staff/manager/owner only — field_crew cannot delete
     customer records (same posture as Settings/Services_Pricing: this is
@@ -22033,7 +22469,7 @@ def delete_customer(
 
     Returns:
         A preview of what would be deleted (confirm=False), a
-        confirmation of what was deleted plus the safety-backup path
+        confirmation of what was deleted
         (confirm=True and it succeeded), or a clear error: customer not
         found, ambiguous match, customer still Active, or insufficient
         role.
@@ -22166,7 +22602,7 @@ def delete_service_pricing(
 
     Returns:
         A preview of what would be deleted (confirm=False), a confirmation
-        plus the safety-backup path (confirm=True and it succeeded), or a
+        (confirm=True and it succeeded), or a
         clear error: not found or insufficient role.
 
     Voice examples:
@@ -22226,7 +22662,7 @@ def delete_quote(
 
     Returns:
         A preview of what would be deleted (confirm=False), a
-        confirmation plus the safety-backup path (confirm=True and it
+        confirmation (confirm=True and it
         succeeded), or a clear error: not found, ambiguous match, or
         insufficient role.
 
@@ -22294,7 +22730,7 @@ def delete_job(
 
     Returns:
         A preview of what would be deleted (confirm=False), a
-        confirmation plus the safety-backup path (confirm=True and it
+        confirmation (confirm=True and it
         succeeded), or a clear error: not found, ambiguous match, still
         Scheduled/In Progress, Completed (permanently refused), or
         insufficient role.
@@ -22339,8 +22775,7 @@ def delete_route(
     references route_stops by foreign key, so deleting a route has zero
     effect on the jobs/customers it pointed at). Still requires
     confirm=True — a first call without it returns a preview (every
-    crew involved and the total stop count) and changes nothing, and an
-    automatic safety backup is taken before anything is removed.
+    crew involved and the total stop count) and changes nothing.
 
     Server mode: crew-scoped like delete_route_stop — a field_crew
     member may delete a day's route only if every stop on it is their
@@ -22363,7 +22798,7 @@ def delete_route(
 
     Returns:
         A preview of what would be deleted (confirm=False), a
-        confirmation with the stop count and safety-backup path
+        confirmation with the stop count
         (confirm=True and it succeeded), or a clear error: no route
         found for that date, or insufficient scope.
 
@@ -22434,7 +22869,7 @@ def delete_route_stop(
 
     Returns:
         A preview of what would be deleted (confirm=False), a
-        confirmation plus the safety-backup path (confirm=True and it
+        confirmation (confirm=True and it
         succeeded), or a clear error: not found or insufficient scope.
 
     Voice examples:
@@ -23341,12 +23776,16 @@ def pin_route_stop(
     try:
         _ensure_fixed_position_column(conn)
         rows = conn.execute(
-            "SELECT id, job_id, fixed_position FROM route_stops "
+            "SELECT id, job_id, fixed_position, crew_id FROM route_stops "
             "WHERE route_date = ? AND job_id IS NOT NULL ORDER BY stop_number",
             (route_date,),
         ).fetchall()
     finally:
         conn.close()
+    # Field crew pin only their own stops (2026-12-25): the check above looks at the crew asked for, not at whose stop
+    # job_id is, so naming another crew's job pinned it on that crew's route.
+    if _job_crew_scope(ctx, db_path)[0]:
+        rows = [r for r in rows if (r["crew_id"] or "").strip().lower() == crew.strip().lower()]
     if not rows:
         return f"❌ No route is stored for {route_date} — build the route first, then pin a stop."
     by_job = {r["job_id"]: r for r in rows}
@@ -34690,7 +35129,7 @@ def _run_server_mode(port: int, token: str,
     # Estimator (Coder 2 Sprint 3): the Jobs app's access token signs its user in to the Estimator too
     # (same lookup and idle timeout as /desk-api; users.json re-read each time, roles via prowler_link).
     _est_connect_app_tokens(lambda _epl: _epl.server_app_token_resolver(
-        lambda _t: _srv_raw_token_for(_t) if _t in _srv_access_tokens else None,
+        lambda _t: _srv_raw_token_for(_t) if _srv_known(_t) else None,
         lambda: _hot_reload_users(users_data), _resolve_user))
 
     # 2026-10-28: OAuth sign-ins (claude.ai connector) are saved in
@@ -34698,9 +35137,9 @@ def _run_server_mode(port: int, token: str,
     # hash of the users.json token each sign-in belongs to — so they survive
     # a restart. A sign-in whose user was removed (or whose users.json token
     # changed) no longer resolves and is refused. See oauth_store.py.
-    from oauth_store import OAuthStore as _SrvOAuthStore, token_hash as _srv_oauth_hash, \
+    from oauth_store import OAuthStore as _SrvOAuthStore, default_path as _srv_oauth_path, token_hash as _srv_oauth_hash, \
         exchange_token as _srv_oauth_exchange
-    _srv_oauth_store = _SrvOAuthStore(Path.home() / ".ai-prowler" / "oauth_tokens_server.json",
+    _srv_oauth_store = _SrvOAuthStore(_srv_oauth_path("oauth_tokens_server.json"),
                                       logger=_log)
     _log.info("OAuth store loaded (server mode): %s", _srv_oauth_store.counts())
 
@@ -34721,13 +35160,31 @@ def _run_server_mode(port: int, token: str,
     # R-043: /pwa-login session -> last time it was used (time.time()).
     _srv_pwa_last_used: dict = {}
     import time as _srv_time
+    # 2026-12-29: Lexi's sign-ins survive a restart (checksums only), so she stays on top of apps that do too.
+    from oauth_store import AppSignIns as _SrvAppSignIns
+    _srv_lexi_ins = _SrvAppSignIns(_srv_oauth_path("lexi_sign_ins_server.json"), PWA_SESSION_IDLE_SECS, logger=_log)
+
+    def _srv_known(tok: str) -> bool:
+        """Is it a sign-in this server gave out (or a person's own token)? One of Lexi's from before a restart is taken up again."""
+        if tok and tok not in _srv_access_tokens:
+            _kept = _srv_lexi_ins.find(tok)
+            _raw = _srv_user_token_for_hash(_kept["user"], _hot_reload_users(users_data) or {}) if _kept else None
+            if _raw:
+                _srv_access_tokens[tok] = _raw
+                _srv_pwa_last_used[tok] = _kept["used"]
+        return tok in _srv_access_tokens
 
     def _srv_raw_token_for(tok: str):
         """Map a presented bearer to its users.json token, applying the Jobs
         app idle timeout (R-043). Returns None for an expired /pwa-login
         session — which is also ended here — so the caller answers 401."""
-        if _pwa_session_touch(tok, _srv_pwa_last_used, _srv_time.time()) == "expired":
+        _srv_known(tok)
+        _state = _pwa_session_touch(tok, _srv_pwa_last_used, _srv_time.time())
+        if _state == "ok":
+            _srv_lexi_ins.used(tok)
+        if _state == "expired":
             _srv_access_tokens.pop(tok, None)
+            _srv_lexi_ins.drop(tok)
             _log.info("Jobs PWA session expired after %d idle days — sign-in required",
                       PWA_SESSION_IDLE_SECS // 86400)
             return None
@@ -35300,6 +35757,7 @@ def _run_server_mode(port: int, token: str,
                     _lx_access = _srv_secrets.token_urlsafe(48)
                     _srv_access_tokens[_lx_access] = _lx_entered
                     _srv_pwa_last_used[_lx_access] = _srv_time.time()
+                    _srv_lexi_ins.add(_lx_access, _lx_entered)
                     _log.info("Lexi sign-in: user=%s role=%s",
                               _lx_user.get("id"), _lx_user.get("role"))
                     await _send_json(send, 200, {"ok": True,
@@ -35309,6 +35767,7 @@ def _run_server_mode(port: int, token: str,
                     return
                 if path == "/lexi-logout" and method == "POST":
                     _lx_tok = _bearer_from_scope(scope)
+                    _srv_lexi_ins.drop(_lx_tok or "")
                     if _lx_tok and _srv_access_tokens.get(_lx_tok, _lx_tok) != _lx_tok:
                         _srv_access_tokens.pop(_lx_tok, None)
                         _srv_pwa_last_used.pop(_lx_tok, None)
@@ -35728,6 +36187,7 @@ def _run_server_mode(port: int, token: str,
             # about whether the token was valid.
             if path in ("/pwa-logout", "/crm-logout") and method == "POST":
                 _srv_lo_tok = _bearer_from_scope(scope)
+                _srv_lexi_ins.drop(_srv_lo_tok or "")
                 if _srv_lo_tok and _srv_access_tokens.get(_srv_lo_tok, _srv_lo_tok) != _srv_lo_tok:
                     _srv_access_tokens.pop(_srv_lo_tok, None)
                     _srv_pwa_last_used.pop(_srv_lo_tok, None)   # R-043
@@ -36466,9 +36926,35 @@ def _run_server_mode(port: int, token: str,
 # HTTP transport with Bearer-token auth (launched by GUI or manually)
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-ai-prowler.com") -> None:
+def _stop_with_the_window() -> None:
+    """--local-only: the AI-Prowler window holds our stdin open. When it closes, unload the voice we started and end."""
+    def _wait():
+        try:
+            while os.read(0, 1024):
+                pass
+        except OSError:
+            pass
+        try:
+            from lexi import face_pack as _fp, voice_pack as _vp
+            for _p in (_vp.PACK, _fp.PACK):
+                if _p.proc is not None:
+                    _p.stop()
+        except Exception:  # noqa: BLE001 - ending anyway
+            pass
+        os._exit(0)
+    import threading as _th
+    _th.Thread(target=_wait, daemon=True, name="stop-with-the-window").start()
+
+
+def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-ai-prowler.com",
+              local_only: bool = False) -> None:
     """
     Run the MCP server over HTTP with OAuth 2.0 + PKCE authentication.
+
+    local_only (2026-12-25, David: Lexi on the PC without a remote subscription): started by the
+    AI-Prowler window for Lexi when this server isn't running. It answers this PC only (anything that
+    came through a tunnel or proxy gets 403), has no licence to check because nothing remote is
+    offered, and keeps its hands off the phones' and Claude's saved sign-ins.
 
     Claude.ai custom connectors require OAuth — they first fetch
     /.well-known/oauth-authorization-server to discover auth endpoints,
@@ -36668,6 +37154,8 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                        "message": "test entitlement (sandboxed; network skipped)"}
     else:
         _runtime_cfg_for_endpoint = _load_runtime_config()
+        if local_only:
+            _runtime_cfg_for_endpoint = dict(_runtime_cfg_for_endpoint, license_key="")
         _lic_key_startup = str(_runtime_cfg_for_endpoint.get("license_key", "")).strip()
         if not _lic_key_startup:
             # No license key configured at all — this is the normal, expected
@@ -36926,9 +37414,13 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
     # Claude connector stays signed in across AI-Prowler restarts. The store
     # is bound to a hash of the owner's Bearer token: changing that token in
     # Settings signs every client out. See oauth_store.py.
-    from oauth_store import OAuthStore as _OAuthStore, token_hash as _oauth_hash, \
+    from oauth_store import OAuthStore as _OAuthStore, default_path as _oauth_path, token_hash as _oauth_hash, \
         exchange_token as _oauth_exchange
-    _oauth_store = _OAuthStore(Path.home() / ".ai-prowler" / "oauth_tokens.json",
+    _oauth_file = _oauth_path("oauth_tokens.json")
+    if local_only:      # its token is a throw-away: with the real file it would sign Claude and the phones out
+        import tempfile as _lo_tmp
+        _oauth_file = Path(_lo_tmp.mkdtemp(prefix="aiprowler_local_")) / "oauth_tokens.json"
+    _oauth_store = _OAuthStore(_oauth_file,
                                binding=_oauth_hash(token), logger=_log)
     _log.info("OAuth store loaded: %s", _oauth_store.counts())
 
@@ -37594,6 +38086,17 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
             method = scope.get("method", "?")
             _log.debug("REQUEST  %s %s", method, path)
 
+            if local_only:
+                from lexi.local_sign_in import same_pc as _lx_same_pc
+                if stype != "http" or not _lx_same_pc(scope):
+                    if stype == "http":
+                        await send({"type": "http.response.start", "status": 403,
+                                    "headers": [[b"content-type", b"text/plain"], [b"content-length", b"0"]]})
+                        await send({"type": "http.response.body", "body": b"", "more_body": False})
+                    else:
+                        await send({"type": "websocket.close", "code": 1008})
+                    return
+
             # Phone assistant (2026-11-27): Twilio Voice webhooks + the ConversationRelay
             # WebSocket — no bearer token; each request must carry Twilio's signature.
             if stype == "websocket" and path == "/voice-relay":
@@ -38157,7 +38660,16 @@ def _run_http(port: int, token: str, public_base: str = "https://mobile.dvavro-a
                                           "mode": "personal",
                                           "assistant_key_id": _lx_rec.get("id")})
                     return
+                # Lexi beside the AI-Prowler window (2026-12-25): on this PC, with a one-time code from
+                # that window instead of a sign-in. No internet, no subscription. See lexi/local_sign_in.py.
+                if path == "/lexi-local":
+                    from lexi import local_sign_in as _lx_here
+                    await _lx_here.asgi(scope, receive, send)
+                    return
                 if path.startswith("/lexi-api/"):
+                    from lexi import local_sign_in as _lx_here
+                    _lx_identity = _lx_here.identity(scope)
+                if path.startswith("/lexi-api/") and _lx_identity is None:
                     if not await _pwa_personal_auth(scope, send):
                         return
                     _lx_identity = {"id": "owner", "name": "Owner",
@@ -38987,6 +39499,9 @@ if __name__ == "__main__":
                         help='If the target port is already in use, kill the '
                              'occupying process (requires admin rights on Windows) '
                              'and start fresh. Safe for dev/test use.')
+    parser.add_argument('--local-only', action='store_true', dest='local_only',
+                        help='For Lexi in the AI-Prowler window: this PC only, no licence, no token to give. '
+                             'Ends when its stdin closes. Personal installs only.')
     args = parser.parse_args()
 
     # ── Port conflict detection & cleanup (HTTP mode only) ────────────────────
@@ -39147,7 +39662,16 @@ if __name__ == "__main__":
             _rt = _load_runtime_config()
         except Exception:
             _rt = {"mode": "personal", "edition": "home"}
-        if _rt.get("mode") == "server":
+        if args.local_only:
+            if _rt.get("mode") == "server":
+                print("ERROR: --local-only is for a personal AI-Prowler.", file=sys.stderr)
+                raise SystemExit(2)
+            import secrets as _lo_secrets
+            _stop_with_the_window()
+            _log.info("Starting for Lexi on this PC only, port %d", args.port)
+            _run_http(port=args.port, token=_lo_secrets.token_urlsafe(32),
+                      public_base=f"http://127.0.0.1:{args.port}", local_only=True)
+        elif _rt.get("mode") == "server":
             # ── Proactive Alerts + AI Analysis Tasks on the server (2026-11-02, David) ─────────────
             # Both run here, inside the server program, so they work with nobody signed in to the
             # desktop — the server's own window shows and saves their settings but never runs them.

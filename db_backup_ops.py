@@ -25,6 +25,7 @@ snapshot. This is the same reasoning spec §12.3 documents.
 import csv
 import datetime
 import os
+import re
 import shutil
 import sqlite3
 
@@ -83,7 +84,75 @@ def _table_row_counts(db_path: str) -> dict:
     return counts
 
 
-def db_backup_database(db_path: str, destination_path: str = "") -> str:
+# ── Why a backup was made, and how long it is kept (2026-12-26) ──────────────
+# Every delete used to make a copy, and none was ever removed: 2,535 of them (600 MB) from a few days of tests
+# on one PC. Deletes make none now; the scheduled backup does the job. The reason is in the name, so each kind is
+# thinned out by its own rule, and a copy someone made on purpose (no reason in the name, and every copy made
+# before this) is never touched.
+AUTO, RESTORE = "auto", "before-restore"
+KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 14, 8, 12     # automatic backups: the same as the Service Desk's
+KEEP_RESTORE_DAYS = 30                                # what was there before a restore
+_BACKUP_NAME = re.compile(r"^AI-Prowler-Backup-(\d{8})_(\d{6})(?:_(\d+))?-(auto|before-restore)\.db$")
+
+
+def db_list_backups(folder: str, kind: str) -> list:
+    """[(when, path)] of one kind, newest first."""
+    found = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    for name in names:
+        m = _BACKUP_NAME.match(name)
+        if m and m.group(4) == kind:
+            try:
+                at = datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+            except ValueError:
+                continue
+            found.append((at, int(m.group(3) or 1), os.path.join(folder, name)))
+    return [(at, path) for at, _n, path in sorted(found, reverse=True)]
+
+
+def db_prune_backups(folder: str, kind: str, now: "datetime.datetime | None" = None) -> list:
+    """Delete the backups of this kind that no rule keeps. Returns the deleted paths. Never raises."""
+    items, now = db_list_backups(folder, kind), now or datetime.datetime.now()
+    keep = {items[0][1]} if items else set()          # the newest always stays
+    if kind == AUTO:
+        for limit, period in ((KEEP_DAILY, lambda t: t.date()), (KEEP_WEEKLY, lambda t: t.isocalendar()[:2]),
+                              (KEEP_MONTHLY, lambda t: (t.year, t.month))):
+            seen = set()
+            for at, path in items:                    # newest first: the last one of each day, week, month
+                if period(at) not in seen and len(seen) < limit:
+                    seen.add(period(at))
+                    keep.add(path)
+    else:
+        keep.update(path for at, path in items if at >= now - datetime.timedelta(days=KEEP_RESTORE_DAYS))
+    gone = []
+    for _at, path in items:
+        if path not in keep:
+            try:
+                os.remove(path)
+                gone.append(path)
+            except OSError:
+                continue                              # in use: next time
+            for extra in ("-shm", "-wal"):
+                try:
+                    os.remove(path + extra)
+                except OSError:
+                    pass
+    return gone
+
+
+def db_scheduled_backup(db_path: str) -> tuple:
+    """The automatic backup: (True, message) when made, (None, why) when there is nothing to back up yet,
+    (False, message) when it failed. Makes no database on an install that doesn't use the Jobs app."""
+    if db_business_row_count(db_path) == 0:
+        return None, "No jobs or customers to back up yet."
+    result = db_backup_database(db_path, kind=AUTO)
+    return result.startswith("✅"), result
+
+
+def db_backup_database(db_path: str, destination_path: str = "", kind: str = "") -> str:
     """Copy db_path to destination_path using SQLite's own online Backup
     API — safe to run even while db_path is being concurrently written
     to (spec §12.3). Not a re-derived export: byte-faithful, and the
@@ -91,7 +160,10 @@ def db_backup_database(db_path: str, destination_path: str = "") -> str:
     db_restore_database() (or just renaming it back) can use directly.
 
     destination_path: full file path for the backup. If omitted,
-    defaults to <folder of db_path>/Backups/AI-Prowler-Backup-<timestamp>.db.
+    defaults to <folder of db_path>/backup/AI-Prowler-Backup-<timestamp>.db.
+
+    kind: AUTO (scheduled) or RESTORE (before a restore) puts the reason in
+    the name and then thins out the older ones of that kind. "" is someone's own backup: kept until they delete it.
 
     Returns a confirmation with the destination path, file size, and a
     per-table row-count summary, or a clear error if the source doesn't
@@ -107,7 +179,12 @@ def db_backup_database(db_path: str, destination_path: str = "") -> str:
         # folders (Backups vs _backups) next to the db file for no real
         # reason; now everything lands in one "backup" folder.
         backups_dir = os.path.join(os.path.dirname(db_path), "backup")
-        destination_path = os.path.join(backups_dir, f"AI-Prowler-Backup-{timestamp}.db")
+        reason = f"-{kind}" if kind else ""
+        destination_path = os.path.join(backups_dir, f"AI-Prowler-Backup-{timestamp}{reason}.db")
+        n = 1
+        while os.path.exists(destination_path):       # two in one second: the first was overwritten (2026-12-26)
+            n += 1
+            destination_path = os.path.join(backups_dir, f"AI-Prowler-Backup-{timestamp}_{n}{reason}.db")
 
     dest_dir = os.path.dirname(destination_path)
     if dest_dir and not os.path.exists(dest_dir):
@@ -121,8 +198,11 @@ def db_backup_database(db_path: str, destination_path: str = "") -> str:
         dest_conn = sqlite3.connect(destination_path)
         try:
             source_conn.backup(dest_conn)
+            checked = dest_conn.execute("PRAGMA quick_check").fetchone()[0] if kind else "ok"
         finally:
             dest_conn.close()
+        if checked != "ok":
+            return f"❌ Backup failed: the copy didn't pass its check ({checked})"
     except Exception as exc:
         return f"❌ Backup failed: {exc}"
     finally:
@@ -131,6 +211,8 @@ def db_backup_database(db_path: str, destination_path: str = "") -> str:
     size_bytes = os.path.getsize(destination_path)
     size_mb = size_bytes / (1024 * 1024)
     counts = _table_row_counts(destination_path)
+    if kind:
+        db_prune_backups(os.path.dirname(destination_path), kind)
 
     lines = [
         f"✅ Backup saved: {destination_path}",
@@ -252,7 +334,7 @@ def db_restore_database(db_path: str, backup_path: str, confirm: bool = False,
     # Step 3: safety-backup whatever's currently live, if it exists yet.
     safety_backup_path = ""
     if db_path and os.path.exists(db_path):
-        safety_result = db_backup_database(db_path, destination_path="")
+        safety_result = db_backup_database(db_path, kind=RESTORE)
         if not safety_result.startswith("✅"):
             return f"❌ Could not safety-backup the current database before restoring — aborted, nothing changed.\n{safety_result}"
         safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")

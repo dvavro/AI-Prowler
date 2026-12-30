@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
+from . import key_help
+from .settings import replace_file
 from .targets import SETUP_TARGETS
 
 SECRET_STEPS = frozenset(
@@ -56,10 +59,7 @@ INSTRUCTIONS = {
            "history and follow-ups in one place.",
     "estimator": "Open the Estimator tab, Estimator setup, and enter "
                  "your company basics: name, sales tax, overhead, profit.",
-    "agent_key": "Open Small Business, Agent API Key, and paste your "
-                 "Claude, Grok, or Muse API key only into that box. "
-                 "Never speak or type the key to Lexi; she only checks "
-                 "that a key is present.",
+    "agent_key": key_help.STEPS + " I notice by myself when it's saved.",
     "server_info": "Nothing to set up here - the server edition is "
                    "installed by the AI-Prowler IT team.",
 }
@@ -170,6 +170,8 @@ def _load_progress():
     return prog
 
 
+_flow_lock = threading.Lock()
+
 class SetupEngine:
     def __init__(self, progress_loader=None, flow_path=None, now=None):
         self._loader = progress_loader or _load_progress
@@ -190,43 +192,63 @@ class SetupEngine:
                 "current_id": "", "awaiting_confirm": "",
                 "skipped_extra": [], **f}
 
+    def running(self, user_id: str) -> bool:
+        """Is this person in the middle of the setup? 2026-12-29 (the owner asked "what do I do next on this page" in the Jobs app and got the
+        setup summary): it stayed "active" on a step that is gone once everything is done. A finished setup ends itself here; looking it over
+        again ("review setup") ends after an hour without a word about it."""
+        flow = self.flow(user_id)
+        if not flow["active"]:
+            return False
+        try:
+            finished = bool(self._loader().all_finished())
+        except Exception:  # noqa: BLE001 - can't be read just now: as it was
+            return True
+        if not finished or (flow.get("review") and self._now() - (flow.get("updated_at") or 0) < 3600):
+            return True
+        self._over(user_id, flow)
+        return False
+
+    def _over(self, user_id: str, flow: dict) -> None:
+        flow.update(active=False, paused=False, review=False, current_id="", awaiting_confirm="")
+        self._save_flow(user_id, flow)
+
     def _save_flow(self, user_id: str, flow: dict) -> None:
-        flows = self._flows()
-        flows[str(user_id)] = {**flow, "updated_at": self._now()}
-        self.flow_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.flow_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(flows, indent=2), encoding="utf-8")
-        os.replace(tmp, self.flow_path)
+        with _flow_lock:                 # two people's steps saved at once: both are kept
+            flows = self._flows()
+            flows[str(user_id)] = {**flow, "updated_at": self._now()}
+            self.flow_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.flow_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(flows, indent=2), encoding="utf-8")
+            replace_file(tmp, self.flow_path)
 
     # ---- step list from Setup Center truth ----
     def _steps(self, progress, flow) -> list:
         import setup_wizard as sw
         plan = [m for m in progress.plan() if not m.info_only]
         steps = []
+        # The AI key is a place, not a Setup Center step. Without one she can only guide, not answer, so it comes first (2026-12-27); she shows
+        # it only while something of the setup is still open, so a complete setup is never nagged about it.
+        key = self._agent_key_step(flow)
+        if key["state"] != "done" and any(progress.state(m) not in (sw.DONE, sw.SKIPPED) for m in plan):
+            steps.append(key)
         for m in plan:
-            # Agent API Key is a place, not a Setup Center step: surface
-            # it just before Scheduled analyses, only while that step is
-            # unfinished, so a complete setup is never nagged about it.
-            if m.id == "links" and progress.state(m) not in (sw.DONE, sw.SKIPPED):
-                steps.append(self._agent_key_step(flow))
+            if m.id == "links" and key["state"] == "done" and progress.state(m) not in (sw.DONE, sw.SKIPPED):
+                steps.append(key)
             steps.append(self._step(progress, m))
         return steps
 
     def _agent_key_step(self, flow) -> dict:
-        ready = False
-        try:
-            import setup_wizard as sw
-            ready = bool(sw.agent_key_status().get("ready"))
-        except Exception:
-            ready = False
+        ready = bool(key_help.which())
         state = "done" if ready else (
             "skipped" if "agent_key" in flow.get("skipped_extra", [])
             else "not_started")
         label, tab, section = SETUP_TARGETS["agent_key"]
-        return self._step_dict("agent_key", label, 2,
-                               "Scheduled analyses and the agents run on "
-                               "your own Agent API Key (pay-as-you-go).",
+        step = self._step_dict("agent_key", "Your AI key, so you can talk with Lexi", 5,
+                               "With it you can ask me anything in your own words and I can do the work for you; the agents and scheduled "
+                               "analyses run on it too. " + key_help.COST + " You can skip it: I'll still take you through everything else.",
                                tab, section, state, detectable=True)
+        step["links"] = [key_help.KEY_LINK]
+        return step
 
     def _step(self, progress, m) -> dict:
         label, tab, section = SETUP_TARGETS.get(
@@ -288,8 +310,7 @@ class SetupEngine:
         lines = []
         if lead:
             lines.append(lead)
-        lines.append(f"Step {pos} of {len(steps)}: {step['title']} "
-                     f"(about {step['minutes']} min). {step['why']}")
+        lines.append(f"Step {pos} of {len(steps)}: {step['title']}. {step['why']}")
         lines.append(step["instruction"])
         where = f"Where: {step['tab']} tab"
         if step["section"]:
@@ -355,6 +376,11 @@ class SetupEngine:
         if not st["available"] or not st["offer"]:
             return None
         nxt = st["next"]
+        if nxt["id"] == "agent_key":
+            text = ("I can walk you through the setup now: it's free and needs no account. To ask me anything in your own words, I also need an AI key: about "
+                    "five minutes, and you pay the AI company only for what you use. Shall we do that first?")
+            return {"text": text, "card": {"type": "setup_offer", "setup": st, "actions": [
+                {"id": "start", "label": "Yes, my AI key first"}, {"id": "skip", "label": "Skip it, start the setup"}, {"id": "stop", "label": "Ask me later"}]}}
         text = (f"Setup is partly done: {st['done']} of {st['total']} "
                 f"steps finished. Next is {nxt['title']}. Want me to "
                 "walk you through what's left, one step at a time? "
@@ -413,6 +439,7 @@ class SetupEngine:
             unfinished = [s for s in steps
                           if s["state"] not in ("done", "skipped")]
             if not unfinished:
+                self._over(user_id, flow)
                 return self._summary_result(steps)
             current_id = unfinished[0]["id"]
         idx = ids.index(current_id)
@@ -487,7 +514,8 @@ class SetupEngine:
             return result
         if action == "check":
             st = self.status(user_id)
-            if st["complete"]:
+            if st["complete"]:                 # over: "take me there" and "fix that" mean something else again (2026-12-28)
+                self._over(user_id, flow)
                 return self._summary_result(steps)
             offer = self.offer_result(user_id)
             return offer or self._summary_result(steps)

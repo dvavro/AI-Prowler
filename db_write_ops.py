@@ -42,6 +42,7 @@ is independently unit-testable (see tests/mcp_tests/test_db_write_ops_phase1.py)
 
 import calendar
 import datetime
+import re
 
 import requests
 
@@ -1832,10 +1833,8 @@ def db_update_customer(db_path, customer_identifier, updates, actor, restrict=Fa
 #      first call without it returns a preview (row counts per table)
 #      and changes nothing.
 #
-# A safety backup of the whole database is taken (reusing
-# db_backup_database, same as db_restore_database) before anything is
-# deleted, so this is always recoverable from that file even though the
-# live row itself is gone for good once this runs.
+# 2026-12-26 (the owner's decision): no delete makes a copy of the database
+# any more. Thousands had piled up; the daily automatic backup is the way back.
 
 def _customer_cascade_counts(conn, customer_id: str):
     """Row counts across every table that references customer_id, used
@@ -1877,7 +1876,7 @@ def db_delete_customer(db_path: str, customer_identifier: str, confirm: bool = F
     See the module comment above this function for the full safety
     rationale. Returns a preview (confirm=False), a deletion report
     (confirm=True and it succeeded), or a clear error — customer not
-    found, ambiguous match, still Active, or a safety-backup failure —
+    found, ambiguous match or still Active —
     with nothing deleted in any error case.
     """
     conn = get_connection(db_path)
@@ -1932,20 +1931,10 @@ def db_delete_customer(db_path: str, customer_identifier: str, confirm: bool = F
     if not confirm:
         return (
             "❌ This permanently deletes the customer AND every linked row below. "
-            "Unlike every other tool in AI-Prowler, this cannot be undone except by "
-            "restoring the safety backup this call makes automatically. Pass "
+            "This cannot be undone: no copy is made first, only the automatic backups "
+            "could bring it back, with everything else as it was then. Pass "
             "confirm=True to proceed.\n\n" + "\n".join(preview_lines)
         )
-
-    # Safety backup before anything is touched — same pattern as db_restore_database.
-    from db_backup_ops import db_backup_database
-    safety_result = db_backup_database(db_path, destination_path="")
-    if not safety_result.startswith("✅"):
-        return (
-            "❌ Could not safety-backup the database before deleting — aborted, "
-            f"nothing changed.\n{safety_result}"
-        )
-    safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")
 
     with transaction(db_path) as conn:
         current = conn.execute(
@@ -1987,8 +1976,7 @@ def db_delete_customer(db_path: str, customer_identifier: str, confirm: bool = F
         conn.execute("DELETE FROM customers WHERE customer_id = ?", (customer_id,))
 
     return (
-        f"✅ Deleted {customer_id} ({display_name}) and all linked records.\n"
-        f"   Safety backup saved first: {safety_backup_path}\n\n"
+        f"✅ Deleted {customer_id} ({display_name}) and all linked records.\n\n"
         + "\n".join(preview_lines[1:])
     )
 
@@ -2130,8 +2118,7 @@ def db_delete_quote(db_path: str, quote_identifier: str, confirm: bool = False) 
     nothing in the schema references quotes by foreign key (db_schema.py
     has no "REFERENCES quotes" anywhere), so this is a plain single-row
     delete once confirmed. Still gated by confirm=True (preview-then-
-    confirm) with an automatic safety backup, matching every other
-    delete_* tool."""
+    confirm), matching every other delete_* tool."""
     conn = get_connection(db_path)
     try:
         like_pattern = f"%{str(quote_identifier).strip().lower()}%"
@@ -2174,15 +2161,6 @@ def db_delete_quote(db_path: str, quote_identifier: str, confirm: bool = False) 
             "but pass confirm=True to proceed.\n\n" + preview
         )
 
-    from db_backup_ops import db_backup_database
-    safety_result = db_backup_database(db_path, destination_path="")
-    if not safety_result.startswith("✅"):
-        return (
-            "❌ Could not safety-backup the database before deleting — aborted, "
-            f"nothing changed.\n{safety_result}"
-        )
-    safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")
-
     with transaction(db_path) as conn:
         current = conn.execute(
             "SELECT status FROM quotes WHERE quote_id = ?", (quote_id,)
@@ -2192,8 +2170,7 @@ def db_delete_quote(db_path: str, quote_identifier: str, confirm: bool = False) 
         conn.execute("DELETE FROM quotes WHERE quote_id = ?", (quote_id,))
 
     return (
-        f"✅ Deleted quote {quote_id} ({display_name}).\n"
-        f"   Safety backup saved first: {safety_backup_path}"
+        f"✅ Deleted quote {quote_id} ({display_name})."
     )
 
 
@@ -2224,8 +2201,7 @@ def db_delete_job(db_path: str, job_identifier: str, confirm: bool = False) -> s
     DB level prevents it, so the cascade covers it defensively rather
     than assuming it never happens.
 
-    Still gated by confirm=True (preview-then-confirm) with an automatic
-    safety backup, matching every other delete_* tool in this module.
+    Still gated by confirm=True (preview-then-confirm), matching every other delete_* tool in this module.
     """
     conn = get_connection(db_path)
     try:
@@ -2301,15 +2277,6 @@ def db_delete_job(db_path: str, job_identifier: str, confirm: bool = False) -> s
             "row below. Pass confirm=True to proceed.\n\n" + "\n".join(preview_lines)
         )
 
-    from db_backup_ops import db_backup_database
-    safety_result = db_backup_database(db_path, destination_path="")
-    if not safety_result.startswith("✅"):
-        return (
-            "❌ Could not safety-backup the database before deleting — aborted, "
-            f"nothing changed.\n{safety_result}"
-        )
-    safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")
-
     with transaction(db_path) as conn:
         current = conn.execute(
             "SELECT job_status FROM jobs WHERE job_id = ?", (job_id,)
@@ -2330,8 +2297,7 @@ def db_delete_job(db_path: str, job_identifier: str, confirm: bool = False) -> s
         conn.execute("DELETE FROM jobs WHERE job_id = ?", (job_id,))
 
     return (
-        f"✅ Deleted job {job_id} ({display_name}) and all linked records.\n"
-        f"   Safety backup saved first: {safety_backup_path}\n\n"
+        f"✅ Deleted job {job_id} ({display_name}) and all linked records.\n\n"
         + "\n".join(preview_lines[1:])
     )
 
@@ -2483,15 +2449,6 @@ def db_delete_route(db_path: str, route_date: str, crew: str = "", confirm: bool
             "listed below), not just one — pass confirm=True to proceed.\n\n" + preview
         )
 
-    from db_backup_ops import db_backup_database
-    safety_result = db_backup_database(db_path, destination_path="")
-    if not safety_result.startswith("✅"):
-        return (
-            "❌ Could not safety-backup the database before deleting — aborted, "
-            f"nothing changed.\n{safety_result}"
-        )
-    safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")
-
     with transaction(db_path) as conn:
         if crew:
             deleted = conn.execute(
@@ -2504,8 +2461,7 @@ def db_delete_route(db_path: str, route_date: str, crew: str = "", confirm: bool
 
     return (
         f"✅ Deleted the route for {route_date}" + (f" (crew: {crew})" if crew else "")
-        + f" — {deleted} stop(s) removed.\n"
-        f"   Safety backup saved first: {safety_backup_path}"
+        + f" — {deleted} stop(s) removed."
     )
 
 
@@ -2519,7 +2475,7 @@ def db_delete_route_stop(db_path: str, stop_id, confirm: bool = False,
     references route_stops by foreign key (db_schema.py has no
     "REFERENCES route_stops" anywhere) — deleting a stop has zero effect
     on the job/customer it pointed at. Still gated by confirm=True
-    (preview-then-confirm) with an automatic safety backup, matching
+    (preview-then-confirm), matching
     every other delete_* tool.
 
     Crew-scoping mirrors db_update_route_stop exactly (same
@@ -2556,15 +2512,6 @@ def db_delete_route_stop(db_path: str, stop_id, confirm: bool = False,
             "but pass confirm=True to proceed.\n\n" + preview
         )
 
-    from db_backup_ops import db_backup_database
-    safety_result = db_backup_database(db_path, destination_path="")
-    if not safety_result.startswith("✅"):
-        return (
-            "❌ Could not safety-backup the database before deleting — aborted, "
-            f"nothing changed.\n{safety_result}"
-        )
-    safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")
-
     with transaction(db_path) as conn:
         current = conn.execute("SELECT 1 FROM route_stops WHERE id = ?", (stop_id,)).fetchone()
         if current is None:
@@ -2573,8 +2520,7 @@ def db_delete_route_stop(db_path: str, stop_id, confirm: bool = False,
         drop_orphan_route_bookends(conn)
 
     return (
-        f"✅ Deleted route stop {stop_id} ({row['route_date']} stop #{row['stop_number']}).\n"
-        f"   Safety backup saved first: {safety_backup_path}"
+        f"✅ Deleted route stop {stop_id} ({row['route_date']} stop #{row['stop_number']})."
     )
 
 
@@ -3095,8 +3041,7 @@ def db_delete_service_pricing(db_path: str, service_code: str, confirm: bool = F
     here has zero effect on any job or invoice that already used it. Still
     gated by confirm=True (preview-then-confirm, same pattern as
     db_delete_customer/restore_database) since it's still a permanent
-    removal with no undo except the safety backup this call makes
-    automatically."""
+    removal with no undo."""
     service_code = str(service_code or "").strip()
     conn = get_connection(db_path)
     try:
@@ -3121,15 +3066,6 @@ def db_delete_service_pricing(db_path: str, service_code: str, confirm: bool = F
             "pass confirm=True to proceed.\n\n" + preview
         )
 
-    from db_backup_ops import db_backup_database
-    safety_result = db_backup_database(db_path, destination_path="")
-    if not safety_result.startswith("✅"):
-        return (
-            "❌ Could not safety-backup the database before deleting — aborted, "
-            f"nothing changed.\n{safety_result}"
-        )
-    safety_backup_path = safety_result.splitlines()[0].replace("✅ Backup saved: ", "")
-
     with transaction(db_path) as conn:
         current = conn.execute(
             "SELECT 1 FROM service_pricing WHERE service_code = ?", (service_code,)
@@ -3139,8 +3075,7 @@ def db_delete_service_pricing(db_path: str, service_code: str, confirm: bool = F
         conn.execute("DELETE FROM service_pricing WHERE service_code = ?", (service_code,))
 
     return (
-        f"✅ Deleted pricing entry {service_code} ({display_name}).\n"
-        f"   Safety backup saved first: {safety_backup_path}"
+        f"✅ Deleted pricing entry {service_code} ({display_name})."
     )
 
 # ── log_time_entry ────────────────────────────────────────────────────────
@@ -4324,6 +4259,9 @@ def db_generate_upcoming_recurring_jobs(db_path: str, actor: str = "system") -> 
                 "LOWER(IFNULL(job_status,'')) != 'cancelled'",
                 (cust_id, today_iso, base_date.isoformat()),
             ).fetchone()
+            # 2026-12-29: the next visit keeps the Estimator quote it comes from, so its marked-up maps show on the job
+            last = conn.execute("SELECT service_details FROM jobs WHERE customer_id = ? AND service_date = ? AND service_details LIKE '%Estimator quote Q-%'"
+                                " ORDER BY rowid DESC LIMIT 1", (cust_id, str(last_service))).fetchone()
         finally:
             conn.close()
         if pending:
@@ -4357,6 +4295,7 @@ def db_generate_upcoming_recurring_jobs(db_path: str, actor: str = "system") -> 
                 f"\U0001f501 Auto-generated recurring job — {cust['frequency']} customer, "
                 f"due {next_due.strftime('%m/%d/%Y')} (last serviced "
                 f"{base_date.strftime('%m/%d/%Y')})."
+                + (f" From {found.group(0)}." if (found := re.search(r"Estimator quote Q-\d+-\d+", last["service_details"] if last else "")) else "")
             ),
         }
         result = db_create_job(db_path, new_job_updates, actor)

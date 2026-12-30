@@ -194,7 +194,7 @@ def set_settings(mcp, body: dict) -> dict:
 
 class _AgControl(tm._Control):
     MINE_GET = ("/ai-calls", "/agent-db")
-    MINE_POST = ("/ai-script", "/ai-reset", "/settings", "/tool", "/probe-net", "/weather", "/desk-off", "/pay-stub", "/hr-clock-in", "/no-runner", "/sub-link", "/integrity", "/no-key")
+    MINE_POST = ("/ai-script", "/ai-reset", "/settings", "/tool", "/probe-net", "/weather", "/desk-off", "/pay-stub", "/hr-clock-in", "/no-runner", "/sub-link", "/integrity", "/no-key", "/use-key")
 
     def do_GET(self):
         if self.path == "/ai-calls":
@@ -243,6 +243,10 @@ class _AgControl(tm._Control):
                     prov._real_key = prov._key
                 prov._key = (lambda p: "") if b.get("on") else prov._real_key
                 return self._send(200, {"ok": True})
+            if self.path == "/use-key":                        # as if the owner ticked Use beside this AI's key (one at a time)
+                import desk_agent_providers as prov
+                prov.set_agent_key_use(b["provider"], True)
+                return self._send(200, {"ok": True, "in_use": prov.key_in_use()})
             if self.path == "/sub-link":                       # a subcontractor's status link
                 import desk_db
                 import desk_portal

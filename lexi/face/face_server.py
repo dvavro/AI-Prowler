@@ -9,6 +9,9 @@ install_face.py; it is not part of AI-Prowler. David's choices (2026-12-22):
   - source = her home-pose photo, whole face drawn as one picture (no mouth patches)
   - 10 motion steps; Ditto draws every second frame and the one between is filled in from
     the motion ("home_live": he could not tell it from every frame drawn)
+  - behind her voice, every third frame (2026-12-28: a 12 GB laptop card needs 0.84 s per
+    second of talk, 1.2-1.5 s while her voice is being made too, so on longer answers her lips
+    stood still for whole sentences; every third takes a quarter less. Every fourth: double teeth)
   - every line starts and ends exactly on the photo, so it joins the still photo and the
     idle video without a jump
 InsightFace (non-commercial licence) is NOT used: her 68 face points on the shipped photo
@@ -49,6 +52,13 @@ STEPS = 10                       # motion steps (50 looked the same, 4x slower)
 MAX_SECONDS = 60
 JPEG_QUALITY = 85
 EASE_IN, EASE_OUT = 6, 8         # frames
+
+
+def next_step(k: int, elapsed: float, waiting: bool) -> int:
+    """How many frames on the next one is drawn: 2, or 3 when the pictures (k so far) fall behind the time since the line was asked for,
+    or another line waits and there isn't plenty of time. Pure."""
+    done = k / FPS
+    return 3 if done < 1.1 * elapsed - 0.5 or waiting and done < 1.5 * elapsed else 2
 
 
 def pack_header(frames: int, x: int, y: int, w: int, h: int, canvas_h: int) -> bytes:
@@ -219,16 +229,18 @@ class Face:
         m = self.mask * min(1.0, a * 2) if a < 0.5 else self.mask   # melt into the photo itself
         return cv2.blendLinear(cv2.warpAffine(img, self.M, (w, h)), self.base, m, 1 - m)
 
-    def _middle(self, a, b):
-        """The frame between two drawn ones, from the motion both ways."""
+    def _between(self, a, b, gap):
+        """The frames between two drawn ones that are `gap` apart, from the motion both ways."""
         cv2 = self.cv2
         ga, gb = cv2.cvtColor(a, cv2.COLOR_RGB2GRAY), cv2.cvtColor(b, cv2.COLOR_RGB2GRAY)
         ab, ba = self.dis.calc(ga, gb, None), self.dis.calc(gb, ga, None)
-        wa = cv2.remap(a, self.gx + 0.5 * ba[..., 0], self.gy + 0.5 * ba[..., 1],
-                       cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-        wb = cv2.remap(b, self.gx + 0.5 * ab[..., 0], self.gy + 0.5 * ab[..., 1],
-                       cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-        return cv2.addWeighted(wa, 0.5, wb, 0.5, 0)
+        for i in range(1, gap):
+            t = i / gap
+            wa = cv2.remap(a, self.gx + t * ba[..., 0], self.gy + t * ba[..., 1],
+                           cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            wb = cv2.remap(b, self.gx + (1 - t) * ab[..., 0], self.gy + (1 - t) * ab[..., 1],
+                           cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            yield cv2.addWeighted(wa, 1 - t, wb, t, 0)
 
     def _reset(self, n):
         s = self.sdk
@@ -239,13 +251,14 @@ class Face:
         s.setup_Nd(N_d=n, ctrl_info={})
 
     def _drawn(self, audio, n, stop):
-        """(frame index, picture, ease) for every second frame, as soon as each is drawn."""
+        """(frame index, picture, ease) for every second or third frame (next_step), as soon as each is drawn."""
         np, s = self.np, self.sdk
         a2m = s.audio2motion
         self._reset(n)
         pad = np.concatenate([np.zeros(2000, np.float32), audio, np.zeros(6480 * 2, np.float32)])
         x_info = s.source_info["x_s_info_lst"][0]
         feat, seq, res, i, k = np.zeros((0, 1024), np.float32), a2m.seq_frames, None, 0, 0
+        due, asked = 0, self.asked
         while i < n:
             want = min(n, i + seq)
             while len(feat) < want:                  # listen only as far as this step needs
@@ -260,7 +273,8 @@ class Face:
             for d in a2m.cvt_fmt(res[:, k:upto]):
                 if stop.is_set():
                     return
-                if k % 2 == 0 or k == n - 1:
+                if k == due or k == n - 1:
+                    due = k + next_step(k, time.time() - asked, not self.jobs.empty())
                     xs, xd = s.motion_stitch(x_info, d)
                     xs, xd = xs.astype(np.float32), xd.astype(np.float32)
                     a = ease(k, n)
@@ -273,7 +287,7 @@ class Face:
         """Yield the JPEG of every frame, in order. One line at a time (one GPU)."""
         n = max(2, -(-len(audio) * FPS // 16000))
         stop, q = threading.Event(), queue.Queue()
-        self.jobs.put((audio, n, stop, q))
+        self.jobs.put((audio, n, stop, q, time.time()))
         try:
             last_i, last, sent = -1, None, 0
             while True:
@@ -284,9 +298,10 @@ class Face:
                     raise item
                 i, img, a = item
                 cur = self._paste(img, a)
-                if last is not None and i - last_i == 2:
-                    yield self._jpeg(self._middle(last, cur))
-                    sent += 1
+                if last is not None and i - last_i > 1:
+                    for pic in self._between(last, cur, i - last_i):
+                        yield self._jpeg(pic)
+                        sent += 1
                 yield self._jpeg(cur)
                 sent, last_i, last = sent + 1, i, cur
             if sent != n and not stop.is_set():
@@ -298,7 +313,7 @@ class Face:
         """The ONE thread that uses the graphics card, for every line. PyTorch keeps the
         card's tuning per thread: a new thread per line cost 11 s of tuning each time."""
         while True:
-            audio, n, stop, q = self.jobs.get()
+            audio, n, stop, q, self.asked = self.jobs.get()
             try:
                 if not stop.is_set():
                     for item in self._drawn(audio, n, stop):

@@ -70,6 +70,27 @@ def ready(provider: str) -> tuple[bool, str]:
         return False, str(exc)[:200]
 
 
+def key_state(provider: str) -> str:
+    """'in use' | 'saved' | 'not saved', for the screens."""
+    if ready(provider)[0]:
+        return "in use"
+    try:
+        return "saved" if _host().has_saved_key(provider) else "not saved"
+    except Exception:  # noqa: BLE001
+        return "not saved"
+
+
+def in_use(provider: str | None):
+    """The provider that does this one's work: the AI whose key is in use at the top of the Small Business tab."""
+    if provider not in API_PROVIDERS:
+        return provider
+    h = _host()
+    try:
+        return h.in_use(provider) if h is not None and hasattr(h, "in_use") else provider
+    except Exception:  # noqa: BLE001
+        return provider
+
+
 def model_for(provider: str, model: str | None = None) -> str:
     if model:
         return model

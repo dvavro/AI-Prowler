@@ -92,6 +92,50 @@ def test_task_queue_runs_count_in_the_shared_budget(cfg, monkeypatch):
     assert names == ["Task Queue"]
 
 
+# ── Lexi shares the budget (2026-12-25) ──────────────────────────────────────────────
+
+LEXI_NOW = dt.datetime(2026, 11, 11, 12, 0, tzinfo=dt.timezone.utc)
+SAM = {"id": "sam", "name": "Sam", "role": "field_crew", "mode": "server"}
+
+
+def ask_lexi(cost, who=SAM):
+    from lexi import spending
+    spending.record(who, "claude_api", "claude-sonnet-5-5", {"input": 1000, "output": 100}, cost, now=LEXI_NOW)
+
+
+def test_lexi_counts_in_the_shared_budget(cfg, tmp_path, monkeypatch):
+    import desk_agent_crm_store
+    import desk_agent_hr_store
+    import desk_agent_store
+    from lexi import spending
+    for m in (desk_agent_store, desk_agent_hr_store, desk_agent_crm_store):      # never this PC's real spending
+        monkeypatch.setattr(m, "path", lambda m=m: str(tmp_path / f"no_{m.__name__}.db"))
+    ask_lexi(1.5)
+    path = str(Path(spending.db_path()).resolve())
+    assert path == str(Path(ab.lexi_db_path()).resolve()) and str(tmp_path) in path
+    assert path in ab.agent_db_paths(None, {})
+    assert ab.month_totals([path], "2026-11") == {"cost": 1.5, "input": 1000, "output": 100, "runs": 1}
+    assert [(r["name"], r["items"]) for r in ab.per_agent([path], "2026-11")] == [("Lexi", 1)]
+    assert ab.window_totals([path], NOW)["items"] == 0            # her questions aren't the agents' volume
+    import desk_agent as ag
+    assert ag._other_spend(str(tmp_path / "x.db"), {}, "2026-11") == pytest.approx(1.5)
+
+
+def test_what_lexi_spends_leaves_less_for_the_agents_and_stops_her_too(cfg, tmp_path, monkeypatch):
+    from lexi import spending
+    path = str(tmp_path / "tickets_database" / desk_db.DEFAULT_DB_FILENAME)
+    monkeypatch.setattr(desk_db, "default_db_path", lambda *a, **k: path)
+    monkeypatch.setattr(ab, "agent_db_paths", lambda db=None, s=None: [ab.lexi_db_path()])
+    desk_db.init_db(path)
+    desk_db.set_setting(path, "agent_monthly_budget_usd", 5, edition="solo")
+    spending.record(SAM, "claude_api", "claude-sonnet-5-5", {}, 4.0)
+    assert tqa.budget_left() == (1.0, 5.0) and spending.why_not(SAM) == ""
+    spending.record(SAM, "claude_api", "claude-sonnet-5-5", {}, 1.0)
+    assert "$5" in spending.why_not(SAM)
+    desk_db.set_setting(path, "agent_monthly_budget_usd", 0, edition="solo")
+    assert spending.why_not(SAM) == ""                            # $0 stops the agents, not a person asking
+
+
 # ── forecast ─────────────────────────────────────────────────────────────────────────
 
 def test_forecast_pace_runout_and_tokens_left():

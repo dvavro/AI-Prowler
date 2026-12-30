@@ -1,7 +1,7 @@
 """The sales-tax rules the Tax collection review checks against, looked up for the job's zip code (2026-12-24, David: "always look up tax per zipcode and
 use AI credits if needed"). His drainage job was in Texas, and the review only knew Florida's rules.
 
-One AI call with web search (the tax guide's agent, key and monthly budget: compliance/ai.py) reads the state's own pages: the rate at the zip, who pays on
+The state's own pages (compliance/official_pages.py), or else one AI call with web search (the tax guide's agent, key and monthly budget: compliance/ai.py), say: the rate at the zip, who pays on
 each trade for a residential and for a nonresidential customer, rented equipment, and what changes when the owner is tax exempt (a public school, a city).
 Each (zip, trade) is kept in tax_check_rules until January 1st, so the next review at that zip costs nothing extra. Separate from the tax guide's lookup
 that priced the estimate: a check that repeats the thing it checks finds nothing.
@@ -92,6 +92,39 @@ def parse_answer(data, module_ids: list[str], web: bool) -> dict:
             "exempt_owner": _rule(data.get("exempt_owner"), "a tax exempt owner"), "note": base["note"], "sources": base["sources"], "trades": trades}
 
 
+def _from_pages(z: str, place: dict | None, mods: list) -> dict | None:
+    """The whole answer from the state's own pages, every rule proven by words on them; None when anything is missing (then the AI searches)."""
+    from compliance import official_pages as op
+    state = (place or {}).get("state_abbr")
+    op.prepare(AGENT, state, (place or {}).get("state"), ("rate", "rules", "services", "rentals", "exempt"), place=place)     # finds or repairs this state's pages when needed
+    pages = op.tax_pages(state, ("rules", "services", "rentals", "exempt", "rate"), place=place)
+    if not {"rules", "rentals", "exempt"} <= {p["topic"] for p in pages}:
+        return None
+    prompt = (_prompt(z, place, mods, date.today().isoformat()) + "\n\n" + op.RATE_ASK + f" Put [] in sources.\n{op.PROOF}\n"
+              'So the answer also has "grounds": [...], and "basis" in each trade\'s residential and nonresidential, in rentals and in exempt_owner. When the pages don\'t settle one of '
+              'them, answer only {"not_answered": ["what is missing"]}.')
+    words = [*op.TAX_WORDS, "governmental", "school", "certificate", "tangible personal property", *op.words_of(*(f"{m.name} {getattr(m, 'description', '')}" for m in mods)), *op.place_words(place)]
+    data, _info = op.ask(AGENT, prompt, pages, words, f"sales tax rules to check an estimate at {z} ({len(mods)} trade(s))")
+    grounds = op.proven(data, pages)
+    parts = [data.get("rentals"), data.get("exempt_owner"), *(t.get(s) for t in data.get("trades") or [] if isinstance(t, dict) for s in SITUATIONS)]
+    if data.get("not_answered") or not all(op.rests_on(p, grounds) for p in parts):
+        return None
+    table = op.rate_from(data, pages, place) or tg._rate_search(z, place)[0]
+    used = {p["url"]: p["title"] for p in grounds.values()}
+    try:
+        got = parse_answer({**data, "state": state, "state_rate": str(table["state_rate"]), "local_rate": str(table["local_rate"]), "rate": str(table["rate"]),
+                            "rate_ref": table["title"], "sources": [{"title": t, "url": u} for u, t in used.items()]}, [m.id for m in mods], True)
+    except tg.TaxGuideError:
+        return None
+    return _table(got, table)
+
+
+def _table(got: dict, table: dict) -> dict:
+    from decimal import Decimal
+    full = tg.with_table_rate({**got, **{k: Decimal(got[k]) for k in ("state_rate", "local_rate", "rate")}}, table)
+    return {**full, **{k: str(full[k]) for k in ("state_rate", "local_rate", "rate")}, "rate_ref": table["title"]}
+
+
 # ------------------------------------------------------------------ what's kept
 
 def _kept(conn, company_id: str, zip_code: str) -> dict:
@@ -132,13 +165,19 @@ def lookup(conn, ctx, zip_code: str, module_ids) -> list[str]:
     ok, why = ai.ready()
     if not ok:
         raise tg.TaxGuideError(why)
-    mods, web = [get_registry().modules[m] for m in todo], ai.ASK is not None or ai.provider() == "claude_api"
+    mods = [get_registry().modules[m] for m in todo]
+    place = lookup_zip(zip_code, conn)
     try:
-        data, _info = ai.ask_json(AGENT, SYSTEM, _prompt(zip_code, lookup_zip(zip_code, conn), mods, date.today().isoformat()), web=True,
-                                  summary=f"sales tax rules to check an estimate at {zip_code} ({len(mods)} trade(s))")
+        try:
+            got = _from_pages(zip_code, place, mods)
+        except (ai.AgentAnswerError, tg.TaxGuideError):     # its answer couldn't be read, or the rate wasn't found: search instead
+            got = None
+        if got is None:
+            data, info = ai.ask_json(AGENT, SYSTEM, _prompt(zip_code, place, mods, date.today().isoformat()), web=True,
+                                     summary=f"sales tax rules to check an estimate at {zip_code} ({len(mods)} trade(s))")
+            got = parse_answer(data, todo, ai.searched(info))
     except (ai.AgentNotReady, ai.AgentAnswerError) as exc:
         raise tg.TaxGuideError(str(exc)) from None
-    got = parse_answer(data, todo, web)
     trades = got.pop("trades")
     with tg._tx(conn):
         for mid, t in trades.items():

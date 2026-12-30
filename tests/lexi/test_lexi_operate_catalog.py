@@ -35,6 +35,9 @@ def _fresh_catalog():
 
 
 class StubSession:
+    private_reply = False
+    files = __import__("lexi.files", fromlist=["Tray"]).Tray()
+
     def __init__(self, identity=None):
         self.identity = identity or dict(OWNER)
         self.user_id = self.identity["id"]
@@ -44,6 +47,10 @@ class StubSession:
         self.turns = []
         self.pending = None
         self.avatar_state = "idle"
+        self.active_surface_id = None
+
+    def places(self, surface_id=None):
+        return "any app"
 
     def settings(self):
         return {"mode": "printed", "confirmation_tap_above_usd": 500}

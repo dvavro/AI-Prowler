@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Estimator">
   <link rel="manifest" href="/estimator/manifest.json">
   <link rel="stylesheet" href="app.css">
+  <script src="picture_viewer.js" defer></script>
   <script src="app.js" defer></script>
   <script src="review.js" defer></script>
   <script src="estimates.js" defer></script>
@@ -23,6 +24,7 @@
   <script src="settings.js" defer></script>
   <script src="bid_packages.js" defer></script>
   <script src="ruler.js" defer></script>
+  <script src="job_pictures.js" defer></script>
   <script src="workspace.js" defer></script>
   <script src="tour.js" defer></script>
 </head>
@@ -33,8 +35,9 @@
       <img class="login-logo" src="icon-192.png" alt="AI-Prowler">
       <h1>AI-Prowler Estimator</h1>
       <p class="muted" id="login-hint">Sign in to continue.</p>
-      <label>User name <input id="login-user" name="username" autocomplete="username" required></label>
-      <label>Password <input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
+      <label id="login-user-row">User name <input id="login-user" name="username" autocomplete="username" required></label>
+      <label>Password <input id="login-pass" name="password" type="password" autocomplete="current-password" enterkeyhint="go" required></label>
+      <p class="muted" id="login-where"></p>
       <p class="error" id="login-error" role="alert" hidden></p>
       <button type="submit" id="login-btn" class="primary">Sign in</button>
     </form>

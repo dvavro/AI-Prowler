@@ -111,6 +111,7 @@ def test_unknown_place_goes_on_research_list_and_agents_tool(crm, monkeypatch):
     monkeypatch.setattr(ai, "ASK", None)
     monkeypatch.setattr(ai, "provider", lambda: "chat_only")
     out = tool("crm_compliance_check")(work_type="roofing", address=HOU)
+    assert "can make mistakes" in out
     assert "added to the License Research list (3 new)" in out
     assert "already on the License Research list" in tool("crm_compliance_check")(work_type="roofing", address=HOU)
     agents = tool("crm_compliance_agents")

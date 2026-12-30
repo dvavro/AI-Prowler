@@ -3,6 +3,8 @@
 import os
 import time
 
+import pytest
+
 from test_lexi_browser import _assert_clip_playing, _open_panel, _wait
 from test_lexi_voice_pack_browser import _setup
 
@@ -71,11 +73,6 @@ def test_other_clips_wait_for_the_greeting(page):
     assert order.index("lexi-greeting.mp4") < order.index("lexi-done-sent.mp4"), order
 
 
-_RECTS = """() => { const r = id => { const b = document.getElementById(id).getBoundingClientRect();
-    return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
-    return {pic: r('avatarBox'), type: r('textInput'), chat: r('chatCard'), y: scrollY}; }"""
-
-
 def _ask(page, text, box="#textInput", send="#sendBtn", turns="#transcript"):
     n = page.evaluate("s => document.querySelector(s).children.length", turns)
     page.fill(box, text)
@@ -84,49 +81,39 @@ def _ask(page, text, box="#textInput", send="#sendBtn", turns="#transcript"):
                            arg=[turns, n], timeout=9000)
 
 
-def test_her_picture_and_the_typing_box_stay_put_beside_the_conversation(page):
-    page.set_viewport_size({"width": 1280, "height": 800})
+@pytest.mark.parametrize("w,h", [(1280, 800), (390, 844)], ids=["desktop", "phone"])
+def test_the_conversation_fills_the_screen_above_the_bar(page, w, h):
+    """Laid out like Claude chat (David, 2026-12-25): the bar never moves and the page itself never scrolls."""
+    page.set_viewport_size({"width": w, "height": h})
     _open_panel(page)
-    page.click("#stopBtn")
-    _ask(page, "where are you")
-    before = page.evaluate(_RECTS)
-    assert before["chat"][0] >= before["pic"][2] and before["chat"][0] >= before["type"][2]   # beside
+    page.evaluate("() => document.getElementById('stopBtn').click()")
+    box = lambda s: page.locator(s).bounding_box()
+    before = box("#composer")
     for _ in range(9):
         _ask(page, "where are you")
-    page.wait_for_timeout(300)
-    after = page.evaluate(_RECTS)
-    assert after["pic"] == before["pic"] and after["y"] == before["y"] == 0, (before, after)
-    assert abs(after["type"][1] - before["type"][1]) <= 2
-    assert after["type"][3] <= 800 and after["chat"][3] <= 800                                # all on screen
-    assert page.evaluate("""() => { const t = document.getElementById('transcript');
-        return t.scrollHeight > t.clientHeight && t.scrollTop + t.clientHeight >= t.scrollHeight - 3; }""")
-    _look(page, "panel_desktop")
-
-
-def test_phone_keeps_her_picture_above_and_the_conversation_below(page):
-    page.set_viewport_size({"width": 390, "height": 844})
-    _open_panel(page)
-    page.click("#stopBtn")
-    for _ in range(6):
-        _ask(page, "where are you")
-    r = page.evaluate(_RECTS)
-    assert r["pic"][3] <= r["type"][1] < r["chat"][1]
-    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 1")
-    page.evaluate("scrollTo(0, 0)")
-    _look(page, "panel_phone")
+    page.wait_for_timeout(1500)                                        # it glides to a new answer (2026-12-26)
+    chat, bar = box("#transcript"), box("#composer")
+    assert (bar["x"], bar["y"]) == (before["x"], before["y"]) and h - 60 <= bar["y"] + bar["height"] <= h
+    foot = box("#aiFoot")                                              # 2026-12-27: the last thing on the page
+    assert "can make mistakes" in page.inner_text("#aiFoot") and bar["y"] + bar["height"] <= foot["y"] and h - 20 <= foot["y"] + foot["height"] <= h
+    assert chat["height"] > h * 0.6 and chat["y"] + chat["height"] <= bar["y"] + 1
+    assert box("#avatarBox")["y"] < 20 and box("#avatarBox")["width"] == 44
+    assert page.evaluate("""() => { const t = document.getElementById('transcript'), d = document.scrollingElement;
+        return t.scrollHeight > t.clientHeight && t.scrollTop + t.clientHeight >= t.scrollHeight - 3
+               && d.scrollHeight <= innerHeight + 1 && d.scrollWidth <= innerWidth + 1; }""")
+    _look(page, "panel_" + ("phone" if w < 500 else "desktop"))
 
 
 def test_clear_takes_two_taps_and_empties_the_panel(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     _ask(page, "CRM pending")
     page.click("#clearBtn")
     assert page.inner_text("#clearBtn") == "Tap again to clear"
     assert page.evaluate("() => document.getElementById('transcript').children.length") > 0
     page.click("#clearBtn")
     _wait(page, "() => !document.getElementById('transcript').children.length")
-    assert page.inner_text("#clearBtn") == "Clear"
-    assert page.evaluate("() => document.getElementById('cards').children.length") == 0
+    assert page.get_attribute("#clearBtn", "aria-label") == "New conversation"
     page.wait_for_timeout(2500)                                        # polls must not bring it back
     assert page.evaluate("() => document.getElementById('transcript').children.length") == 0
     _ask(page, "where are you")
@@ -139,7 +126,7 @@ def test_one_tap_on_clear_does_nothing(page):
     _open_panel(page)
     n = page.evaluate("() => document.getElementById('transcript').children.length")
     page.click("#clearBtn")
-    _wait(page, "() => document.getElementById('clearBtn').textContent === 'Clear'")
+    _wait(page, "() => !document.getElementById('clearBtn').dataset.armed")
     assert page.evaluate("() => document.getElementById('transcript').children.length") == n > 0
 
 
@@ -150,26 +137,29 @@ def _open_widget(page):
     page.goto(page.base + "/crm/")
     page.click(_W + ".lx-bubble")
     page.wait_for_selector(_W + ".lx-panel", state="visible")
-    page.click(_W + ".lx-stop")
+    page.evaluate("() => document.querySelector('#lexiWidget .lx-stop').click()")
 
 
 def _wask(page, text):
-    _ask(page, text, _W + "input[type=text]", _W + ".lx-send", _W + ".lx-turns")
+    _ask(page, text, _W + "textarea", _W + ".lx-send", _W + ".lx-turns")
 
 
-def test_widget_conversation_sits_beside_the_controls_and_clears(page):
+def test_widget_conversation_sits_above_the_bar_and_clears(page):
     _open_widget(page)
     _wask(page, "CRM pending")
     js = """() => { const q = s => { const b = document.querySelector('#lexiWidget ' + s).getBoundingClientRect();
         return [b.left, b.top, b.right, b.bottom]; };
-        return {type: q('input[type=text]'), turns: q('.lx-turns'), panel: q('.lx-panel'), bubble: q('.lx-bubble')}; }"""
+        return {type: q('.lx-bar'), turns: q('.lx-scroll'), panel: q('.lx-panel'), bubble: q('.lx-bubble')}; }"""
     r = page.evaluate(js)
-    assert r["turns"][0] >= r["type"][2], r                              # beside
+    assert r["turns"][3] <= r["type"][1] and r["type"][3] <= r["panel"][3], r            # above the bar
+    foot = page.locator(_W + ".lx-foot")
+    b = foot.bounding_box()
+    assert "can make mistakes" in foot.inner_text() and r["type"][3] <= b["y"] and b["y"] + b["height"] <= r["panel"][3], (r, b)
     for _ in range(5):
         _wask(page, "where are you")
     page.wait_for_timeout(300)
     r2 = page.evaluate(js)
-    assert r2["bubble"] == r["bubble"] and abs(r2["type"][1] - r["type"][1]) <= 60, (r, r2)
+    assert r2["bubble"] == r["bubble"] and r2["turns"][3] <= r2["type"][1] and r2["type"][3] <= r2["panel"][3], (r, r2)
     p = r2["panel"]
     assert p[0] >= 0 and p[2] <= 1100, p
     _look(page, "widget_desktop")

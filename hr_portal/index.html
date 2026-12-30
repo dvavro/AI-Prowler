@@ -14,7 +14,6 @@
 <meta http-equiv="Expires" content="0">
 <link rel="icon" type="image/png" sizes="192x192" href="/hr_admin/icon-192.png">
 <link rel="apple-touch-icon" href="/hr_admin/icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -812,6 +811,8 @@
   });
 </script>
   <link rel="manifest" href="employee_manifest.json">
+<script>/* 2026-12-29: the font comes after the page. It used to be waited for, so with slow internet the page stayed blank until Google answered. */
+addEventListener('load', () => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap'; document.head.append(l); });</script>
 </head>
 <body>
 <!-- ── PWA version badge (2026-10-21, David) ─────────────────────────────
@@ -910,9 +911,9 @@
     </div>
     <div class="field" style="margin-bottom:20px">
       <label style="font-size:12px;font-weight:600;color:var(--muted);display:block;margin-bottom:6px">AI-Prowler token</label>
-      <input type="password" id="login-pass" placeholder="Your AI-Prowler password / token" autocomplete="current-password"
+      <input type="password" id="login-pass" placeholder="Your AI-Prowler password / token" autocomplete="current-password" enterkeyhint="go"
         style="width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:14px;outline:none;box-sizing:border-box"
-        onkeydown="if(event.key==='Enter')doLogin()">
+        onkeydown="if(event.key==='Enter'&&!event.repeat)doLogin()">
     </div>
     <button id="login-btn" onclick="doLogin()"
       style="width:100%;padding:13px;border-radius:10px;background:var(--accent);color:#000;font-size:15px;font-weight:700;border:none;cursor:pointer">
@@ -3427,6 +3428,10 @@
         return;
       }
       document.getElementById('login-pass').value = '';
+      // Lexi (2026-12-25): she signs in with the same name and token. Without this an employee who only uses the
+      // HR Portal never had her here. Her sign-in is dropped again in doLogout. No Lexi, or she's off: nothing happens.
+      fetch(`${API}/lexi-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, token }) })
+        .then(r => r.json()).then(r => { if (r && r.ok && r.access_token) localStorage.setItem('hr_portal_lexi', r.access_token); }).catch(() => {});
       authState.session = data.session;
       authState.email   = '';
       authState.name    = data.session.name || name;
@@ -3651,6 +3656,12 @@
     }
 
     function doLogout() {
+    const lexi = localStorage.getItem('hr_portal_lexi');
+    if (lexi) {                                      // the next person must not get this one's Lexi: end her sign-in and start afresh
+      localStorage.removeItem('hr_portal_lexi');
+      localStorage.removeItem('hr_portal_session');
+      fetch(`${API}/lexi-logout`, { method: 'POST', headers: { 'Authorization': 'Bearer ' + lexi } }).catch(() => {}).finally(() => location.reload());
+    }
     localStorage.removeItem('hr_portal_session');
     authState = { email: '', name: '', role: 'employee', session: null, empData: null };
     document.getElementById('login-screen').style.display = 'flex';
@@ -4584,11 +4595,7 @@
   // portal -- accounts are provisioned in HR Admin -- so this used to call
   // a doSignup() that was never defined, which would have crashed if this
   // branch was ever reached)
-  document.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
-    if (document.getElementById('login-screen').style.display === 'none') return;
-    doLogin();
-  });
+  // 2026-12-28: the password box itself does it (onkeydown there). A listener for the whole page beside it signed in twice.
 
   function togglePass(inputId, btn) {
     const input = document.getElementById(inputId);

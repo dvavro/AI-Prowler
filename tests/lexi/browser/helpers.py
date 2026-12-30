@@ -79,7 +79,7 @@ def transcript(page):
 
 def cards_text(page):
     try:
-        return page.inner_text("#cards")
+        return "\n".join(page.locator("#transcript .card").all_inner_texts())
     except Exception:
         return ""
 
@@ -203,7 +203,7 @@ def _snapshot(page):
       caption: (document.getElementById('caption') || {}).textContent || '',
       transcript: (document.getElementById('transcript') || {})
                     .innerText || '',
-      cards: (document.getElementById('cards') || {}).innerText || '',
+      cards: [...document.querySelectorAll('#transcript .card')].map(e => e.innerText).join('\\n'),
       tts: window.__tts ? window.__tts.speak : 0,
       ttsStart: window.__tts ? (window.__tts.starts || []).length : 0,
       plays: window.__plays ? window.__plays.length : 0,
@@ -256,7 +256,7 @@ def ask(page, text, expect=None, scenario="ask", timeout=20.0):
 
 
 def click_card_button(page, label):
-    page.click(f"#cards button:has-text(\"{label}\")")
+    page.click(f"#transcript .card button:has-text(\"{label}\")")
 
 
 def stage_sample(page):

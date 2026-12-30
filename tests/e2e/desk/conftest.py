@@ -111,7 +111,8 @@ class Server:
         return http(method, f"{self.base}{path}", payload, token=self.api_token(name))
 
 
-def _start(kind, tmp_path_factory, desk_on=True, extra_env=None) -> Server:
+def _start(kind, tmp_path_factory, desk_on=True, extra_env=None, also_on=()) -> Server:
+    """also_on: other tool groups to switch on in the sandbox, e.g. ("crm", "job_tracker")."""
     state = tmp_path_factory.mktemp(f"desk_e2e_{kind}{'' if desk_on else '_off'}")
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
@@ -130,6 +131,11 @@ def _start(kind, tmp_path_factory, desk_on=True, extra_env=None) -> Server:
         import tool_config_store
         importlib.reload(tool_config_store)
         tool_config_store.set_group_enabled(mode, "service_desk", desk_on)
+        for group in also_on:
+            if group == "hr":
+                tool_config_store.set_hr_apps_enabled(True)
+            else:
+                tool_config_store.set_group_enabled(mode, group, True)
         if not desk_on:                    # the owner said no — and it already holds tickets,
             import sqlite3                 # so "in use" can't switch it back on by itself
             (state / "tickets_database").mkdir(exist_ok=True)
@@ -146,6 +152,9 @@ def _start(kind, tmp_path_factory, desk_on=True, extra_env=None) -> Server:
     outbox = state / "outbox.jsonl"
     env = dict(os.environ, AIPROWLER_TEST_STATE_DIR=str(state), DESK_E2E_OUTBOX=str(outbox),
                PYTHONIOENCODING="utf-8", **(extra_env or {}))
+    if "crm" in also_on:                   # the CRM keeps its tables in the sandbox's own job database
+        (state / "jobs_database").mkdir(exist_ok=True)
+        env["CRM_DB_PATH"] = str(state / "jobs_database" / "ai_prowler_jobs.db")
     args = [sys.executable, str(SRC / "ai_prowler_mcp.py"), "--transport", "http", "--port", str(port),
             "--public-base", base]
     if kind == "solo":

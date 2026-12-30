@@ -59,6 +59,8 @@ def test_setup_status_deterministic_and_no_invented_summary(tmp_path, monkeypatc
         def set_state(self, mid, state): self.states[mid] = state
     sess.setup_engine = SetupEngine(progress_loader=lambda: _Prog(),
                                     flow_path=tmp_path / "flow.json")
+    from lexi import key_help
+    monkeypatch.setattr(key_help, "which", lambda cfg=None: "claude")      # without an AI key that step comes first (test_lexi_no_key.py)
     events = sess.message("help me set up")
     text = " ".join(e.get("text", "") for e in events)
     assert "Jobs app" in text and "Step 2 of 2" in text
@@ -91,7 +93,7 @@ def test_no_key_deterministic_behavior(tmp_path, monkeypatch):
         "ready": False, "note": "Deterministic setup help works without a key."})
     sess = lexi_session.create_session(OWNER, "browser", store)
     text = " ".join(e.get("text", "") for e in sess.message("tell me a story"))
-    assert "don't have a reasoning provider key" in text
+    assert "no AI key is saved yet" in text
 
 
 def test_lexi_off_still_answers_honestly(tmp_path):

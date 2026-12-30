@@ -16,6 +16,7 @@ def _mic(page, state, sel="#micState"):
 def test_microphone_status_and_asking_again(page):
     page.add_init_script("window.__mic.denied = true;")
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     _mic(page, "blocked")
     assert "off (blocked)" in page.inner_text("#micState")
     assert "left of the web address" in page.inner_text("#micHelp")
@@ -32,6 +33,7 @@ def test_microphone_status_and_asking_again(page):
 def test_not_asked_yet_offers_allow(page):
     page.add_init_script("window.__mic.perm = 'prompt';")
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     _mic(page, "ask")
     assert page.inner_text("#micAllowBtn") == "Allow microphone"
     page.evaluate("() => { window.__mic.error = 'NotAllowedError'; }")         # the question was closed without an answer
@@ -64,6 +66,7 @@ def test_floating_lexi_has_the_same_status_and_button(page):
     page.wait_for_selector("#lexiWidget .lx-panel", state="visible")
     _mic(page, "blocked", "#lexiWidget .lx-mic-state")
     page.evaluate("() => { window.__mic.denied = false; }")
+    page.click("#lexiWidget .lx-menu")
     page.click("#lexiWidget .lx-mic-allow")
     _mic(page, "on", "#lexiWidget .lx-mic-state")
 
@@ -73,6 +76,7 @@ def test_iphone_own_voice_is_started_by_the_tap_and_not_cancelled(page):
     the same tap (Send, Test voice) and still counted as done, so the phone stayed silent."""
     page.add_init_script("window.__lexiForceIOS = true;")
     _open_panel(page)
+    page.evaluate("() => openOver('settingsCard')")          # behind the menu
     page.evaluate("""() => { window.__log = []; const s = window.speechSynthesis, sp = s.speak, ca = s.cancel;
       s.speak = u => { window.__log.push('speak:' + u.text.trim().slice(0, 12)); sp(u); };
       s.cancel = () => { window.__log.push('cancel'); ca(); }; speechPrimed = false; primeUtterance = null;

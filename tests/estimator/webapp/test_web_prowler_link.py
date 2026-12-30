@@ -170,6 +170,16 @@ def test_start_from_ai_prowler_never_raises(monkeypatch):
     assert not server.running()
 
 
+@pytest.mark.parametrize("trouble", ["no accounts", "own port not started"])
+def test_a_company_server_is_never_left_as_a_personal_install(monkeypatch, trouble):
+    """2026-12-24: whatever goes wrong at the start, /estimator on AI-Prowler's own server asks who you are."""
+    lookup = {} if trouble == "no accounts" else {"load_users": lambda: USERS, "resolve_user": _resolve}
+    assert prowler_link.start_from_ai_prowler(is_http_server=True, server_mode=True, **lookup) == ""       # running under pytest
+    assert auth.mode() == "server"
+    with pytest.raises(auth.LoginError):
+        auth.login("", "anything", "10.0.0.9")
+
+
 def test_under_pytest_nothing_starts():
     assert prowler_link.start_from_ai_prowler(is_http_server=True, server_mode=False) == ""
     assert not server.running()

@@ -131,9 +131,10 @@ def test_company_settings_need_the_right_role():
         assert t in owner and t not in manager and t not in staff, t
     for t in ("backup_job_database", "pricebook_update", "voice_calls", "create_setting"):
         assert t in manager and t not in staff, t
-    assert not [t for t in staff if t.startswith("hr_")] and "create_job" in staff
-    assert crew <= {"check_ai_prowler_status", "get_approved_route_stops", "get_weather", "log_time_entry", "my_tickets",
-                    "read_job_spreadsheet"}
+    assert not [t for t in staff if t.startswith("hr_") and not t.startswith("hr_my_")] and "create_job" in staff
+    assert len([t for t in crew if t.startswith("hr_my_")]) == 6                      # 2026-12-27: everybody has their own
+    assert crew == sl.CREW_TOOLS          # 2026-12-25: what the server itself keeps to their own work
+    assert {"send_sms", "send_email", "invoice_email"} & staff == {"send_sms", "send_email"}
 
 
 def test_every_limited_tool_is_a_real_one():
@@ -264,12 +265,39 @@ def test_what_she_opens(tmp_path):
     assert "only for a personal" in said(boss.message("open remote"))
     assert "for the owner and managers" in said(staff.message("open HR admin"))
     assert "field crew role" in said(crew.message("open CRM"))
+    assert any(c["type"] == "navigation" for c in cards(crew.message("open the estimator")))           # to look at (2026-12-27)
+    assert any(c["type"] == "navigation" for c in cards(crew.message("open HR portal")))
     assert any(c["type"] == "navigation" for c in cards(crew.message("open jobs")))
     assert any(c["type"] == "navigation" for c in cards(boss.message("open HR admin")))
     tcs.set_group_enabled("server", "crm", False)
     assert "Add a service" in said(boss.message("open CRM")) and "owner can switch it on" in said(staff.message("open CRM"))
     home = session(tmp_path, who("owner", "Owner", "personal"))
     assert any(c["type"] == "navigation" for c in cards(home.message("open remote")))
+
+
+def test_an_estimator_that_isnt_theirs_stays_shut():
+    me = dict(who("field_crew"), account={"estimator_role": "none"})
+    assert "don't have access" in sl.app_block(me, "estimator") and not sl.app_block(who("field_crew"), "estimator")
+
+
+def test_her_instructions_for_crew():
+    note = sl.persona_note(who("field_crew"))
+    assert "never costs or margins" in note and "hr_my_clock" in note and "log_time_entry" in note and "other people's HR" in note
+    assert "hr_my_" not in sl.persona_note(who("owner"))
+
+
+def test_tools_without_a_ctx_know_who_it_is(monkeypatch):
+    """The Estimator's take none: they ask the server module who is calling."""
+    import contextvars
+    from types import SimpleNamespace as NS
+    caller = contextvars.ContextVar("t", default=None)
+    monkeypatch.setattr(actions, "_server_module", lambda: NS(_CALLER=caller))
+    monkeypatch.setattr(actions, "cached_catalog", lambda mode: {"tools": {"t": {
+        "name": "t", "description": "", "inputSchema": {}, "_fn": lambda: str(caller.get()), "_context_kwarg": None, "_is_async": False}}})
+    me = dict(who("field_crew"), account={"role": "owner", "estimator_role": "field"})
+    got = actions.DirectExecutor(me).call_tool("t", {})
+    assert "'role': 'field_crew'" in got and "'id': 'ana-cruz'" in got and "'estimator_role': 'field'" in got
+    assert caller.get() is None, "it must not stay for the next person"
 
 
 def test_help_fits_the_role(tmp_path):

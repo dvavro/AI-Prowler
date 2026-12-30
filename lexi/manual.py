@@ -23,7 +23,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import answers, debug_log, language, policy, server_limits
+from . import answers, debug_log, language, policy, server_limits, spending
 from .contracts import redact
 
 GUIDE_NAME = "COMPLETE_USER_GUIDE.md"
@@ -85,9 +85,9 @@ APP_ROUTES = (("estimator", "/estimator/", "Estimator"),
                ("mesa de ayuda", "/desk/", "Service Desk"),
                ("ticket", "/desk/", "Service Desk"),
                ("solicitud de servicio", "/desk/", "Service Desk"),
-               ("hr", "/hr/", "HR"), ("employee", "/hr/", "HR"),
-               ("empleado", "/hr/", "HR"), ("nomina", "/hr/", "HR"),
-               ("recursos humanos", "/hr/", "HR"),
+               ("hr", "/hr_admin/", "HR"), ("employee", "/hr_admin/", "HR"),
+               ("empleado", "/hr_admin/", "HR"), ("nomina", "/hr_admin/", "HR"),
+               ("recursos humanos", "/hr_admin/", "HR"),
                ("job", "/jobs/", "Jobs"), ("jobs", "/jobs/", "Jobs"),
                ("trabajo", "/jobs/", "Jobs"),
                ("invoice", "/jobs/", "Jobs"),
@@ -824,7 +824,7 @@ def _sources_from_chunks(chunks: list) -> list:
         if label not in seen:
             seen.add(label)
             sources.append({"tool": "search_documents", "label": label,
-                            "record_id": "", "route": "/lexi/",
+                            "record_id": "", "route": "",
                             "exact": False})
     return sources
 
@@ -856,7 +856,39 @@ def _app_offer(text: str):
         if (f" {word} " in low or f" {word}s " in low
                 or f" {word}es " in low):
             return route, label
-    return "/lexi/", "Lexi"
+    return "", ""
+
+
+def _tab_offer(text: str, here: str = "", server: bool = False) -> str:
+    """The tab of the AI-Prowler window this asks about ('links & analysis'), or ''. A one-word name counts only with "tab" after it, or
+    beside that window: "the settings page" in Jobs is the one of Jobs. (2026-12-28: "what is the Links and Analysis page for?" offered to
+    open Lexi, so "Take me there" opened her web page.)"""
+    from . import app_pages
+    low = " " + app_pages.tab_key(text).replace(" and ", " & ") + " "
+    names = {k: k for k in app_pages.DESKTOP if k != ("home" if server else "server")}
+    names.update({"links": "links & analysis", "quick links": "links & analysis", "indexing": "index docs"})
+    for name in sorted(names, key=len, reverse=True):
+        kind = re.search(rf" {re.escape(name)} (tab|page|screen)s? ", low)
+        if kind and (kind[1] == "tab" or " " in name or here == "desktop_gui") or f" {name} " in low and "&" in name:
+            return names[name]
+    return ""
+
+
+def _place_offer(session, text: str) -> dict:
+    """Where "Take me there" goes after an answer from the guide: {"tab"} of the AI-Prowler window or {"route"} of an app, with its label.
+    {} when there is no such place, or this person can't go there: then nothing is offered."""
+    from . import app_pages
+    identity = getattr(session, "identity", None)
+    here, server = (getattr(session, "location", None) or {}).get("app") or "", server_limits.on_server(identity)
+    tab = _tab_offer(text, here, server) if server_limits.can_setup(identity) else ""
+    if tab:
+        return {"tab": tab, "label": app_pages.DESKTOP[tab]["label"]}
+    route, label = _app_offer(text)
+    if route == "/hr_admin/" and server and not server_limits.at_least(identity, "manager"):
+        route = "/hr_portal/"
+    if not route or server_limits.app_block(identity, route.strip("/")):
+        return {}
+    return {"route": route, "label": label}
 
 
 class ManualEngine:
@@ -1226,19 +1258,18 @@ class ManualEngine:
             chunks = merge_chunks(chunks, file_hits)
             if not status["indexed"] and not file_hits:
                 return finish(self.index_offer(session, lang=lang))
-            route, app_label = _app_offer(text)
+            place = _place_offer(session, text)
             if not chunks:
                 return finish(self._finish(
-                    session, "", [], {}, status, lang, route,
-                    app_label, text))
+                    session, "", [], {}, status, lang, place, text))
             sources = _sources_from_chunks(chunks)
-            offers = [
-                {"id": "take_me_there", "label": "Take me there",
-                 "route": route},
-                {"id": "open_app", "label": f"Open {app_label}",
-                 "route": route},
-                {"id": "do_it", "label": "Do it for me",
-                 "prompt": f"Do it for me: {text}"}]
+            offers = []
+            if place.get("tab"):               # said as they would say it: her cursor then goes to the tab
+                offers.append({"id": "take_me_there", "label": "Take me there", "prompt": f"Go to {place['label']}"})
+            elif place:
+                offers += [{"id": "take_me_there", "label": "Take me there", "route": place["route"]},
+                           {"id": "open_app", "label": f"Open {place['label']}", "route": place["route"]}]
+            offers.append({"id": "do_it", "label": "Do it for me", "prompt": f"Do it for me: {text}"})
             if status["stale"]:
                 offers.append(
                     {"id": "refresh_index",
@@ -1257,10 +1288,12 @@ class ManualEngine:
             ready = getattr(provider, "ready", None)
             if callable(ready):
                 ok, _why = ready()
+                if ok and spending.why_not(session.identity):
+                    ok = False                 # this month's AI money is used up: the guide's own words, for free
                 if not ok:
                     return finish(self._finish(
                         session, excerpt, sources, card, status,
-                        lang, route, app_label, text))
+                        lang, place, text))
             if progress:
                 progress("thinking")
             answer_text = self._model_loop(
@@ -1270,10 +1303,10 @@ class ManualEngine:
             if answer_text is None:
                 return finish(self._finish(
                     session, excerpt, sources, card, status, lang,
-                    route, app_label, text))
+                    place, text))
             return finish(self._finish(
                 session, answer_text, sources, card, status, lang,
-                route, app_label, text, model_text=True))
+                place, text, model_text=True))
         finally:
             self._close(executor)
 
@@ -1289,7 +1322,7 @@ class ManualEngine:
         return ""
 
     def _finish(self, session, body, sources, card, status, lang,
-                route, app_label, question, model_text=False):
+                place, question, model_text=False):
         if not sources or not (body or "").strip():
             honest = ("No encontre eso en el manual de AI-Prowler, "
                       "asi que no quiero inventarlo. Prueba con "
@@ -1318,11 +1351,15 @@ class ManualEngine:
                      "para actualizarla." if lang == "es" and language.spanish_enabled() else
                      " Note: the indexed guide copy may be stale; "
                      "say 'index the user guide' to refresh it.")
-        text += (f" ¿Quieres que te lleve alli, abra {app_label}, "
-                 "o lo haga por ti?" if lang == "es" and language.spanish_enabled() else
-                 f" Want me to take you there, open {app_label}, "
-                 "or do it for you? I'll confirm before anything "
-                 "consequential runs.")
+        opens = place.get("label") if place.get("route") else ""
+        if lang == "es" and language.spanish_enabled():
+            text += (" ¿Quieres que " + ("te lleve alli, " if place else "") + (f"abra {opens}, " if opens else "") + ("o " if place else "") +
+                     "lo haga por ti?")
+        else:
+            text += (" Want me to " + ("take you there, " if place else "") + (f"open {opens}, " if opens else "") + ("or " if place else "") +
+                     "do it for you? I'll confirm before anything consequential runs.")
+        session.there = ("Go to " + place["label"] if place.get("tab") else "Open " + ("the HR portal" if place["route"] == "/hr_portal/" else place["label"])
+                         if place else "", time.time())     # "take me there", said instead of pressed
         card = dict(card, grounded=True)
         return {"text": text, "card": card, "sources": sources,
                 "deterministic": True, "manual": True,
@@ -1363,6 +1400,9 @@ class ManualEngine:
                      f"Question: {text}\n\nGuide chunks already "
                      f"retrieved:\n{topic_out[:12000]}"}]
         provider = self.operate.provider
+        begin = getattr(self.operate, "begin", None)
+        if callable(begin):
+            begin(session)
         for _round in range(3):
             remaining = (deadline - time.perf_counter()
                          if deadline else manual_deadline_sec())

@@ -420,6 +420,7 @@ def _recalculate(conn, ctx: RequestContext, estimate_id: int, registry=None) -> 
                                         problem=guide.get("_problem", ""), no_address=guide.get("_no_address", False),
                                         shop=guide.get("_shop", False)))
         summary["tax_notes"] = notes
+        summary["tax_warning"] = tax_guide.CAUTION
         summary["tax_zip"] = guide.get("_zip")
         summary["tax_pending"] = any(n.get("pending") for n in notes)
     conn.execute("UPDATE estimates SET totals_json = ? WHERE id = ?", (json.dumps(summary), estimate_id))
@@ -558,6 +559,25 @@ def remove_trade(conn, ctx: RequestContext, estimate_id: int, module_id: str, re
     return get_estimate(conn, ctx, estimate_id)
 
 
+NO_PLURAL = ("sq ft", "ft")
+
+
+def shown(ln: dict) -> tuple[str, str]:
+    """The count and unit people read for a line (2026-11-15, Jamie): the module's `show` count ("1 vehicle", "10,575 sq ft") when it has one and
+    nobody changed the quantity by hand (another price book item or cost is fine), else the priced quantity and unit."""
+    calc = ln.get("calc") or {}
+    by_hand = set((calc.get("override") or {}).get("changed") or {}) & {"quantity", "unit"}
+    if calc.get("show_quantity") and calc.get("show_unit") and not by_hand:
+        q, word = str(calc["show_quantity"]), calc["show_unit"]
+        try:
+            whole, dot, rest = q.partition(".")
+            text = f"{int(whole):,}{dot}{rest}"
+        except ValueError:
+            text = q
+        return text, word if q in ("1", "1.0") or word in NO_PLURAL else word + "s"
+    return ln["quantity"], ln["unit"]
+
+
 REVISABLE_STATUSES = ("approved", "sent", "lost", "expired")
 
 
@@ -611,6 +631,9 @@ def create_revision(conn, ctx: RequestContext, estimate_id: int, change_summary:
             " total_cents, totals_json, uses_samples, chosen, created_by, created_at) SELECT company_id, ?, module_id,"
             " option_id, label, answers_json, total_cents, totals_json, uses_samples, chosen, ?, ? FROM"
             " estimate_scenarios WHERE estimate_id = ?", (new_id, ctx.actor, now, src["id"]))
+        from estimator.estimating import job_pictures
+        job_pictures.copy(conn, src["id"], new_id)
+        job_pictures.copy_choice(conn, ctx, src["id"], new_id)
         voided = [r["number"] for r in conn.execute(
             "SELECT number FROM bids WHERE estimate_id = ? AND status IN ('draft', 'sent', 'viewed')", (src["id"],))]
         conn.execute("UPDATE bids SET status = 'void', rev = rev + 1, updated_by = ?, updated_at = ?"

@@ -89,10 +89,10 @@ def card_status(user_id: str = "owner", store=None) -> dict:
         status = (f"Setup: {setup['done']} of {setup['total']} steps done. "
                   "Lexi can walk you through what's left.")
     else:
-        status = "Ready. " + ("Provider key configured."
+        status = "Ready. " + ("AI key saved."
                               if provider["ready"] else
-                              "No Agent API Key yet — deterministic setup "
-                              "help still works.")
+                              "No AI key yet: Lexi can guide you, but not "
+                              "answer free questions. Ask her: set up my AI key.")
     return {"settings": settings, "setup": setup, "provider": provider,
             "status": status, "url": lexi_url()}
 
@@ -100,13 +100,28 @@ def card_status(user_id: str = "owner", store=None) -> dict:
 LIVE_DOWNLOAD = "⬇ Download Live Lexi"
 LIVE_REMOVE = "Remove"
 LIVE_BUSY = "Downloading…"
-LIVE_ASK = ("Live Lexi makes Lexi's face move while she talks.\n\n"
+# What it takes: measured (face_pack.py, "is this PC good enough?"). "With her voice": both are loaded while she talks.
+LIVE_TAKES = ("What Live Lexi takes: about 6 GB to download and 8 GB of disk space (15 GB free while it installs). While Lexi is open, she and her "
+              "voice use about 8 GB of graphics memory and up to 8 GB of memory (RAM). Close her pop-up and that memory is free for other programs in about half a minute; it loads again when you open her. "
+              "Needs an NVIDIA card with 12 GB and at least 16 GB of RAM; 32 GB is better.")
+
+
+def live_ask(got: dict) -> str:
+    """The question before the download, with this PC's check."""
+    return ("Live Lexi makes Lexi's face move while she talks.\n\n"
+            + (f"THIS PC\n{got['text']}\n\n" if got.get("text") else "")
+            + "WHAT IT TAKES\n"
             "• Download: about 6 GB (it can take 10–30 minutes; you can keep working)\n"
-            "• Disk space: about 10 GB\n"
-            "• Needs an NVIDIA graphics card with 12 GB of memory\n"
+            "• Disk space: about 8 GB, with 15 GB free while it installs\n"
+            "• Graphics memory: an NVIDIA card with 12 GB. She and her voice use about 8 GB while Lexi is open\n"
+            "• Memory (RAM): up to 8 GB while Lexi is open. 16 GB in the PC at least; 32 GB is better\n"
             "• Runs only on this PC: no AI credits, nothing is sent out\n\n"
-            "It uses Ditto by Ant Group (Apache-2.0 licence), downloaded from GitHub and "
-            "Hugging Face.\n\nDownload it now?")
+            "It uses Ditto by Ant Group (Apache-2.0 licence), downloaded from GitHub and Hugging Face.\n\n"
+            + ("It isn't recommended on this PC. Download it anyway?" if got.get("verdict") == "not_recommended" else "Download it now?"))
+
+
+def advice_line(got: dict) -> str:
+    return f"This PC: {got['text']}" if got.get("text") else "This PC: checking…"
 
 
 def live_lexi_view(progress: dict, installed: bool, enabled: bool) -> tuple:
@@ -140,6 +155,7 @@ def _live_lexi_row(tk, ttk, frame, app):
 
         root = getattr(app, "root", None) or frame
         text, label, on = tk.StringVar(value=""), tk.StringVar(value=""), tk.BooleanVar(value=False)
+        advice = tk.StringVar(value=advice_line(face_pack.pc_check()))
         polling = {"on": False}
 
         def show():
@@ -203,9 +219,43 @@ def _live_lexi_row(tk, ttk, frame, app):
                     text.set("Removing Live Lexi…")
                     later(face_pack.remove)
                 return
-            if messagebox.askyesno("Download Live Lexi", LIVE_ASK):
-                text.set("Checking this PC…")
+            text.set("Checking this PC…")
+            check(ask)
+
+        def ask(got):
+            """This PC was just checked: what it takes and whether it's a good idea, then the question."""
+            if got.get("verdict") == "cannot":
+                messagebox.showwarning("Live Lexi", f"{got['text']}\n\nLexi works without it: her still photo is shown while she talks.")
+            elif messagebox.askyesno("Download Live Lexi", live_ask(got)):
+                text.set("Starting the download…")
                 later(face_pack.start_download)
+
+        def check(then=None):
+            """Look at this PC off the window's thread, show the answer in this section, then go on."""
+            box = {}
+
+            def job():
+                try:
+                    box["r"] = face_pack.check_pc()
+                except Exception as e:  # noqa: BLE001 - never in the way of the download, which has its own checks
+                    box["r"] = {}
+                    print(f"Live Lexi check: {e}")
+            th = threading.Thread(target=job, daemon=True)
+            th.start()
+
+            def wait():
+                try:
+                    if th.is_alive():
+                        root.after(150, wait)
+                        return
+                    advice.set(advice_line(box["r"]))
+                    if show():
+                        watch()
+                    if then:
+                        then(box["r"])
+                except tk.TclError:                  # the window was closed meanwhile
+                    pass
+            root.after(150, wait)
 
         row = ttk.Frame(frame)
         row.pack(fill="x", pady=(10, 0))
@@ -213,8 +263,12 @@ def _live_lexi_row(tk, ttk, frame, app):
         ttk.Button(row, textvariable=label, command=press).pack(side="left", padx=(0, 8))
         ttk.Label(row, textvariable=text, foreground="gray", wraplength=560,
                   justify="left").pack(side="left", fill="x")
+        ttk.Label(frame, text=LIVE_TAKES, foreground="gray", wraplength=820, justify="left").pack(anchor="w", pady=(6, 0))
+        ttk.Label(frame, textvariable=advice, wraplength=820, justify="left").pack(anchor="w", pady=(2, 0))
         if show():
             watch()
+        if not face_pack.pc_check():
+            check()                                  # once: the answer is kept, and looked at again only before a download
     except Exception as e:  # noqa: BLE001 - this row must never break the Lexi card
         print(f"Live Lexi row not loaded: {e}")
 
@@ -268,9 +322,15 @@ def build_lexi_card(container, app=None, user_id: str = "owner"):
 
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(buttons, text="Open Lexi",
-                   command=lambda: webbrowser.open(lexi_url())
-                   ).pack(side="left", padx=(0, 8))
+        def _open(intent=""):
+            """Without Remote Access her full page has no sign-in to use: then her own window, on this PC (2026-12-25)."""
+            here = getattr(app, "_lexi_floating", None)
+            if here is not None and _install_mode() != "server" and not phone_url():
+                here.open(intent)
+            else:
+                webbrowser.open(lexi_url(intent) if intent else lexi_url())
+
+        ttk.Button(buttons, text="Open Lexi", command=_open).pack(side="left", padx=(0, 8))
 
         # Put Lexi on a phone (David, 2026-12-21): same 📋 Copy · 📧 Email · 📱 QR
         # as the other apps' rows on the Small Business tab. Phone link only
@@ -336,7 +396,7 @@ def build_lexi_card(container, app=None, user_id: str = "owner"):
         ttk.Button(buttons, text="📱 QR", command=_qr).pack(side="left", padx=(0, 8))
         if info["setup"].get("available") and not info["setup"].get("complete"):
             ttk.Button(buttons, text="Help me set up",
-                       command=lambda: webbrowser.open(lexi_url("setup"))
+                       command=lambda: _open("setup")
                        ).pack(side="left", padx=(0, 8))
         ttk.Label(buttons, text="← put Lexi on your phone (Add to Home Screen)",
                   foreground="gray").pack(side="left")

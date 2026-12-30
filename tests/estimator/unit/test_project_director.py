@@ -284,7 +284,10 @@ def test_service_only_project_skips_the_plans_step(db):  # PD-18 (2026-11-15, Ja
     ns = engine.set_project_trades(db, CTX, est["id"], ["car_detailing"], registry=REG)["next_step"]
     keys = [t["key"] for t in ns["todo"]]
     assert "plans" not in keys and "price_car_detailing" in keys
-    assert ns["say"].startswith("Price Car Detailing")
+    assert ns["say"].startswith("Price Car Detailing") and "measure" not in keys
+    # 2026-12-28: a service priced by its size is shown on the satellite map or a photo first
+    ns = engine.set_project_trades(db, CTX, est["id"], ["pressure_washing"], registry=REG)["next_step"]
+    assert "satellite map" in ns["say"] and "plans" not in [t["key"] for t in ns["todo"]]
     # A construction trade on the same project brings the plans step back.
     ns = engine.set_project_trades(db, CTX, est["id"], ["car_detailing", "concrete"], registry=REG)["next_step"]
     assert "plans" in [t["key"] for t in ns["todo"]]

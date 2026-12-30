@@ -119,6 +119,7 @@ def test_panel_totals_include_estimator_tools():
     # 2026-12-12: -1 plan_rebuild_view (photos of plans removed) -> personal 409, server 380, catalog 431.
     # 2026-12-23: +1 cleanup_untracked_index (both modes, added 2026-12-20), +1 compare_documents and +1 est_spec_check
     # (personal only) -> personal 412, server 381, catalog 434.
+    # 2026-12-27: +6 hr_my_ tools (server only) -> personal 412, server 387, catalog 440.
     assert len(tc.tools_available_in_mode("personal")) == 412
-    assert len(tc.tools_available_in_mode("server")) == 381
-    assert len(tc.TOOL_CATALOG) == 434
+    assert len(tc.tools_available_in_mode("server")) == 387
+    assert len(tc.TOOL_CATALOG) == 440

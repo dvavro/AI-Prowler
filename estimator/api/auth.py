@@ -309,7 +309,7 @@ def login(username: str, password: str, client_ip: str) -> tuple[str, Caller]:
     """Check the user name and password. Returns (token, caller) or raises LoginError."""
     username = (username or "").strip()
     if not password:
-        raise LoginError("invalid_input", "enter your user name and password")
+        raise LoginError("invalid_input", "enter your password" if mode() == "personal" else "enter your user name and password")
     if locked_out(username, client_ip):
         raise LoginError("locked", f"too many wrong passwords; try again in {LOGIN_LOCK_SECONDS // 60} minutes")
     verifier = _settings.verifier
@@ -323,7 +323,7 @@ def login(username: str, password: str, client_ip: str) -> tuple[str, Caller]:
         who = None
     if not who:
         _note_fail(username, client_ip)
-        raise LoginError("bad_login", "user name or password is wrong")
+        raise LoginError("bad_login", "that password is wrong" if mode() == "personal" else "user name or password is wrong")
     role = str(who.get("role") or "")
     if role not in ROLES:
         raise LoginError("permission_denied", f"role '{role}' can't use the Estimator")

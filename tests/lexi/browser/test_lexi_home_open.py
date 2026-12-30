@@ -234,7 +234,7 @@ def test_home_open_fresh_greet_no_popup_then_help(page, monkeypatch):
     t0 = _send(page, question)
     _assert_input_cleared(page)
     H.wait(page, "() => document.getElementById('transcript')"
-                 ".innerText.includes('Phase 4')", timeout=10000)
+                 ".innerText.includes('Phase 3')", timeout=10000)
     H.wait(page, "() => ['Idle','Text only'].includes("
                  "document.getElementById('stateLabel')"
                  ".textContent.trim())", timeout=10000)
@@ -244,7 +244,7 @@ def test_home_open_fresh_greet_no_popup_then_help(page, monkeypatch):
     H.record("help-home-open", total_ms=total_ms)
 
     transcript = H.transcript(page)
-    assert "Phase 1" in transcript and "Phase 4" in transcript, \
+    assert "Phase 1" in transcript and "Phase 3" in transcript, \
         transcript[-1500:]
     assert "what's pending" in transcript, transcript[-1500:]
     assert "open CRM" in transcript, transcript[-1500:]

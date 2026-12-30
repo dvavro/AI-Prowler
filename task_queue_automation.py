@@ -105,7 +105,7 @@ DEFAULT_CONFIG = {
     "provider": "claude",            # "claude" | "grok" | "muse" — the default AI for tasks that don't pick one
     "notify_on_complete": False,
     "notify_method": "sms",          # "sms" | "whatsapp"
-    "web_search": True,              # Claude runs may use Anthropic's web search ($10 per 1,000 searches)
+    "web_search": True,              # runs may search the web, on the AI whose key is in use (1¢ Claude, ½¢ Grok, ¼¢ Muse a search)
     "max_cost_per_run_usd": 1.0,     # a single run stops here even when the monthly budget has room
 }
 
@@ -181,7 +181,8 @@ def runner(cfg: dict | None = None, task: dict | None = None) -> str:
     """The agents' runner name for a task: its own AI if it picked one, else the default —
     'claude_api' | 'grok_api' | 'muse_api'."""
     p = (task or {}).get("ai_provider") or _migrate(dict(cfg if cfg is not None else load_config())).get("provider")
-    return PROVIDERS.get(p, "claude_api")
+    import desk_agent_providers as prov
+    return prov.in_use(PROVIDERS.get(p, "claude_api"))         # another AI's when that key is switched off (2026-12-27)
 
 
 def model_for(cfg: dict | None = None, task: dict | None = None) -> str:
@@ -189,7 +190,8 @@ def model_for(cfg: dict | None = None, task: dict | None = None) -> str:
     Grok → the agents' Grok model, Muse → the agents' Muse model."""
     import desk_agent_providers as prov
     cfg = cfg if cfg is not None else load_config()
-    if task and task.get("ai_provider") and task.get("ai_model"):
+    if (task and task.get("ai_provider") and task.get("ai_model")
+            and runner(cfg, task) == PROVIDERS.get(task["ai_provider"], "claude_api")):
         return task["ai_model"]
     return prov.model_for(runner(cfg, task), cfg)
 
@@ -252,10 +254,13 @@ def _budget_settings() -> dict:
 
 
 def budget_left(now: datetime | None = None) -> tuple:
-    """(dollars left this month, budget). Spend counts every agent database plus the Task Queue's."""
+    """(dollars left this month, budget). Spend counts every agent database plus the Task Queue's.
+    (inf, inf) when the owner switched the monthly budget off."""
     import desk_agent_budget as ab
     now = now or datetime.now().astimezone()
     s = _budget_settings()
+    if not ab.budget_on(s):
+        return float("inf"), float("inf")
     budget = float(s.get("agent_monthly_budget_usd") or 0)
     spent = ab.month_totals(ab.agent_db_paths(None, s), now.strftime("%Y-%m"))["cost"]
     return round(budget - spent, 4), budget
@@ -276,7 +281,7 @@ def run_cost(model: str, usage: dict, web_searches: int = 0) -> float:
     import desk_agent_providers as prov
     c = prov.token_cost(model, int(usage.get("input", 0) or 0), int(usage.get("cache_write", 0) or 0),
                         int(usage.get("cache_read", 0) or 0), int(usage.get("output", 0) or 0))
-    return round(c + 0.01 * int(web_searches or usage.get("web_searches", 0) or 0), 5)
+    return round(c + prov.search_usd(model) * int(web_searches or usage.get("web_searches", 0) or 0), 5)
 
 
 # ── the running AI-Prowler on this PC ────────────────────────────────────────────────
@@ -525,6 +530,11 @@ WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_use
 SYSTEM_TEXT = ("You are running AI-Prowler's scheduled analysis task queue on your own — no person is "
                "watching and there is no one to answer questions. Be efficient: make the tool calls the "
                "tasks need, call complete_analysis_task for each task, then give a short final summary.")
+# Grok and Muse search on another address than the one that runs AI-Prowler's tools, so for them a search is a tool of
+# this program that asks the same AI, with the same key, to look one thing up (2026-12-27).
+SEARCH_FN = {"name": "search_web", "description": "Search the web for something current or specific. Returns what was found, with the sources.",
+             "inputSchema": {"type": "object", "properties": {"question": {"type": "string", "description": "what to find out"}},
+                             "required": ["question"]}}
 http_post = None                 # tests: fn(url, body, headers) -> dict; None = the real HTTPS call
 
 
@@ -641,8 +651,29 @@ def _claude_loop(key, model, prompt, tools, client, spend, deadline, web_search)
     return False, f"stopped after {MAX_ROUNDS} tool rounds without a final summary"
 
 
-def _grok_loop(key, model, prompt, tools, client, spend, deadline) -> tuple:
+def _searcher(runner_name: str, model: str, spend):
+    """look(args) -> what the web says, on Grok or Muse. At most as many a run as Claude gets."""
+    import desk_agent_providers as prov
+    left = [WEB_SEARCH_TOOL["max_uses"]]
+
+    def look(args):
+        q = str(args.get("question") or args.get("query") or "").strip()
+        if not q:
+            return "ERROR: say what to look up"
+        if left[0] <= 0:
+            return "No more web searches in this run. Say in your summary what you couldn't check."
+        left[0] -= 1
+        text, u = prov.ask_web(runner_name, "Look this up on the web. Answer in a few short facts, each with its source's address. "
+                               "Say plainly what you couldn't find.", q[:2000], model=model, searches=2, post=http_post)
+        spend.add(input=u["input"] - u["cache_read"], cache_read=u["cache_read"], output=u["output"], web_searches=u["web_searches"])
+        return text or "Nothing was found."
+    return look
+
+
+def _grok_loop(key, model, prompt, tools, client, spend, deadline, web_search=False) -> tuple:
     """xAI chat-completions function-calling loop. Returns (ok, summary)."""
+    look = _searcher("grok_api", model, spend) if web_search else None
+    tools = [*tools, SEARCH_FN] if look else tools
     fns = [{"type": "function", "function": {"name": t["name"],
                                              "description": str(t.get("description") or "")[:1000],
                                              "parameters": _schema(t)}} for t in tools]
@@ -684,15 +715,17 @@ def _grok_loop(key, model, prompt, tools, client, spend, deadline) -> tuple:
                 args = {}
             _audit(f"[grok] tool_call {fn.get('name')}")
             try:
-                out = client.call_tool(fn.get("name", ""), args)
+                out = (look(args) if look and fn.get("name") == SEARCH_FN["name"] else client.call_tool(fn.get("name", ""), args))
             except Exception as e:  # noqa: BLE001
                 out = f"ERROR calling {fn.get('name')}: {e}"
             messages.append({"role": "tool", "tool_call_id": c.get("id"), "content": str(out)[:20000]})
     return False, f"stopped after {MAX_ROUNDS} tool rounds without a final summary"
 
 
-def _muse_loop(key, model, prompt, tools, client, spend, deadline) -> tuple:
+def _muse_loop(key, model, prompt, tools, client, spend, deadline, web_search=False) -> tuple:
     """Meta Model API chat-completions function-calling loop. Returns (ok, summary)."""
+    look = _searcher("muse_api", model, spend) if web_search else None
+    tools = [*tools, SEARCH_FN] if look else tools
     fns = [{"type": "function", "function": {"name": t["name"],
                                               "description": str(t.get("description") or "")[:1000],
                                               "parameters": _schema(t)}} for t in tools]
@@ -734,7 +767,7 @@ def _muse_loop(key, model, prompt, tools, client, spend, deadline) -> tuple:
                 args = {}
             _audit(f"[muse] tool_call {fn.get('name')}")
             try:
-                out = client.call_tool(fn.get("name", ""), args)
+                out = (look(args) if look and fn.get("name") == SEARCH_FN["name"] else client.call_tool(fn.get("name", ""), args))
             except Exception as e:  # noqa: BLE001
                 out = f"ERROR calling {fn.get('name')}: {e}"
             messages.append({"role": "tool", "tool_call_id": c.get("id"), "content": str(out)[:20000]})
@@ -769,6 +802,9 @@ def why_not_ready(cfg: dict | None = None, task: dict | None = None) -> str:
     """'' when a run can start, else what's missing in plain words (no AI call, no network)."""
     cfg = cfg if cfg is not None else load_config()
     if not has_key(cfg, task):
+        import desk_agent_providers as prov
+        if prov.agent_key_off(runner(cfg, task)):
+            return prov.ready(runner(cfg, task))[1]
         return (f"no {PROVIDER_LABELS[provider_of(cfg, task)]} API key saved — add it in 🔑 Agent API Key at "
                 f"the top of the Small Business tab")
     if not _bearer_token(task):
@@ -789,8 +825,9 @@ def why_not_ready(cfg: dict | None = None, task: dict | None = None) -> str:
 
 def build_prompt(cfg: dict, task: dict) -> str:
     import custom_tasks_manager as ctm
-    web = (", and the web_search tool for anything current or specific that needs looking up"
-           if runner(cfg, task) == "claude_api" and cfg.get("web_search", True)
+    tool = "web_search" if runner(cfg, task) == "claude_api" else SEARCH_FN["name"]
+    web = (f", and the {tool} tool for anything current or specific that needs looking up"
+           if cfg.get("web_search", True)
            else " (there is no web search in this run — say so in your summary where it matters)")
     p = TASK_RUN_PROMPT.format(label=task.get("label", ""), body=ctm.build_task_prompt(task), web=web,
                                task_id=task.get("task_id", ""))
@@ -855,9 +892,9 @@ def run_task(task_id: str, trigger: str = "manual", timeout_sec: int | None = No
                 ok, detail = _claude_loop(key, model, text, tools, client, spend, deadline,
                                           bool(cfg.get("web_search", True)))
             elif rn == "muse_api":
-                ok, detail = _muse_loop(key, model, text, tools, client, spend, deadline)
+                ok, detail = _muse_loop(key, model, text, tools, client, spend, deadline, bool(cfg.get("web_search", True)))
             else:
-                ok, detail = _grok_loop(key, model, text, tools, client, spend, deadline)
+                ok, detail = _grok_loop(key, model, text, tools, client, spend, deadline, bool(cfg.get("web_search", True)))
         except Exception as e:  # noqa: BLE001
             ok, detail = False, f"could not reach AI-Prowler's tools: {e}"
         finally:

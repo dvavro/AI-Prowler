@@ -9,7 +9,7 @@ def test_floating_lexi_is_a_bubble_not_bare_text(page, app):
     page.add_init_script("window.__csp = []; document.addEventListener('securitypolicyviolation', e => "
                          "window.__csp.push(e.effectiveDirective + ' ' + e.blockedURI));")
     _open_panel(page)                                                        # signs in
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.goto(page.base + f"/{app}/")
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     look = page.evaluate("""() => { const w = getComputedStyle(document.getElementById('lexiWidget'));
@@ -38,7 +38,7 @@ def _box(page, sel):
 def test_she_starts_at_the_upper_right_in_every_app(page, app):
     """David, 2026-12-23: "by default on top upper right in the window of all windows in all apps"."""
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.goto(page.base + f"/{app}/")
     page.evaluate("a => localStorage.setItem('lexi_widget_pos_' + a + '_me', '{\"x\": 5, \"y\": 500}')", app)      # her old place
     page.reload()
@@ -55,7 +55,7 @@ def test_she_starts_at_the_upper_right_in_every_app(page, app):
 
 def test_dragged_she_stays_there_and_opens_upward_near_the_bottom(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.goto(page.base + "/crm/")
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     b = _box(page, "#lexiWidget .lx-bubble")
@@ -85,10 +85,11 @@ def test_her_size_1x_to_4x(page, app):
     """David, 2026-12-24: "a selection on Lexi to make her larger 2X, 3X, 4X"."""
     import os
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.set_viewport_size({"width": 1400, "height": 850})
     page.goto(page.base + f"/{app}/")
     page.click("#lexiWidget .lx-bubble")
+    page.click("#lexiWidget .lx-menu")
     page.wait_for_selector("#lexiWidget .lx-sizes", state="visible")
     assert page.get_attribute("#lexiWidget [data-size='1']", "aria-pressed") == "true"
     for n in (2, 3, 4):
@@ -104,7 +105,7 @@ def test_her_size_1x_to_4x(page, app):
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     b = _box(page, "#lexiWidget .lx-bubble")
     assert round(b[2] - b[0]) == 256
-    page.click("#lexiWidget .lx-bubble")
+    # her popup was open in the app before, so it is open here (2026-12-26)
     page.wait_for_selector("#lexiWidget .lx-panel", state="visible")
     for w, h in ((1400, 620), (390, 844), (844, 390)):                         # a low window, a phone, a phone on its side
         page.set_viewport_size({"width": w, "height": h})
@@ -113,6 +114,7 @@ def test_her_size_1x_to_4x(page, app):
         if os.environ.get("LEXI_SHOT") and app == "crm":
             page.screenshot(path=os.path.join(os.environ["LEXI_SHOT"], f"size_{w}.jpg"), type="jpeg", quality=60)
     page.set_viewport_size({"width": 1400, "height": 850})
+    page.click("#lexiWidget .lx-menu")
     page.click("#lexiWidget [data-size='1']")
     b = _box(page, "#lexiWidget .lx-bubble")
     assert round(b[2] - b[0]) == 64
@@ -120,7 +122,7 @@ def test_her_size_1x_to_4x(page, app):
 
 def test_dragged_to_a_corner_she_grows_into_the_window(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.set_viewport_size({"width": 1400, "height": 850})
     page.goto(page.base + "/crm/")
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
@@ -131,6 +133,7 @@ def test_dragged_to_a_corner_she_grows_into_the_window(page):
     page.mouse.up()
     was = _box(page, "#lexiWidget .lx-bubble")
     page.click("#lexiWidget .lx-bubble")
+    page.click("#lexiWidget .lx-menu")
     page.click("#lexiWidget [data-size='4']")
     b, _p = _in_window(page, 1400, 850)
     assert abs(b[2] - was[2]) < 6 and abs(b[3] - was[3]) < 10 and round(b[2] - b[0]) == 256
@@ -138,7 +141,7 @@ def test_dragged_to_a_corner_she_grows_into_the_window(page):
 
 def test_on_top_of_everything_and_in_full_screen(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.goto(page.base + "/crm/")
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     on_top = """() => { const r = document.querySelector('#lexiWidget .lx-bubble').getBoundingClientRect();
@@ -157,7 +160,7 @@ def test_on_top_of_everything_and_in_full_screen(page):
 
 def test_the_estimator_inside_jobs_doesnt_bring_a_second_lexi(page):
     _open_panel(page)
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     page.goto(page.base + "/jobs/")
     page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     page.evaluate("() => { const f = document.createElement('iframe'); f.src = '/estimator/?embed=1'; document.body.append(f); }")

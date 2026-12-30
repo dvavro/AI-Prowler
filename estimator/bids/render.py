@@ -103,6 +103,19 @@ def _tax_notes_html(snap: dict) -> str:
     return ('<div class="muted">' + "<br>".join(_e(t) for t in texts) + "</div>") if texts else ""
 
 
+def _photos_html(snap: dict, attached: bool = False) -> str:
+    """The job's pictures the person ticked (2026-12-29), on their own page after the quote. attached: an email whose PDF has them (most mail
+    programs don't show pictures kept in the page itself, and they'd make it too big)."""
+    pics = [p for p in snap.get("job_pictures") or [] if str(p.get("uri", "")).startswith("data:image/")]
+    if not pics:
+        return ""
+    if attached:
+        return f'<h2>Pictures of the job</h2><p class="muted">{len(pics)} {"picture is" if len(pics) == 1 else "pictures are"} in the attached PDF.</p>'
+    figs = "".join(f'<figure><img src="{_e(p["uri"])}" alt="{_e(p["name"])}"><figcaption>{_e(p["name"])}'
+                   + (" (highlighted: the work this quote is for)" if p.get("marked") else "") + "</figcaption></figure>" for p in pics)
+    return f'<section class="photos{" one" if len(pics) == 1 else ""}"><h2>Pictures of the job</h2><p class="muted">For reference.</p>{figs}</section>'
+
+
 def _notice_html(snap: dict) -> str:
     head, what = notice_lines(snap)
     if not head:
@@ -114,7 +127,7 @@ def _notice_html(snap: dict) -> str:
             + (f"<ul>{items}</ul>" if items else "") + "</div>")
 
 
-def bid_html(bid: dict, company: dict, customer: dict) -> str:
+def bid_html(bid: dict, company: dict, customer: dict, photos_attached: bool = False) -> str:
     snap = bid["snapshot"]
     rows = []
     by_trade = snap.get("price_detail") == "trade_totals"
@@ -161,6 +174,8 @@ def bid_html(bid: dict, company: dict, customer: dict) -> str:
  img.pic{{width:56px;height:56px;object-fit:contain;float:left;margin:0 10px 0 0;border:1px solid #e3e7ee;border-radius:4px;background:#fff}}
  .notice{{margin:20px 0 0;padding:12px 14px;border:1px solid #f0c36d;background:#fff8e6;border-radius:6px;font-size:14px}}
  .notice ul{{margin:6px 0 0;padding-left:18px}}
+ .photos figure{{margin:0 0 18px;break-inside:avoid;page-break-inside:avoid}} .photos img{{display:block;max-width:100%;max-height:430px;border:1px solid #e3e7ee;border-radius:4px}}
+ .photos.one img{{max-height:800px}} .photos figcaption{{font-size:13px;color:#5b6475;margin-top:4px}} @media print{{.photos{{break-before:page;page-break-before:always}}}}
  .sign div{{flex:1;border-top:1px solid #1d2433;padding-top:6px;font-size:12px;color:#5b6475}}
  @media print{{.page{{padding:0}}}}
 </style></head><body><div class="page">
@@ -179,6 +194,7 @@ def bid_html(bid: dict, company: dict, customer: dict) -> str:
 {('<h2>Not included</h2>' + _paras(bid.get('exclusions'))) if bid.get('exclusions') else ''}
 <h2>Terms</h2>{_paras(bid.get('terms'))}
 <div class="sign"><div>Accepted by (customer)</div><div>Date</div></div>
+{_photos_html(snap, photos_attached)}
 </div></body></html>"""
 
 
@@ -212,6 +228,8 @@ def bid_text(bid: dict, company: dict, customer: dict) -> str:
         lines += ["", "Options (total job price):"] + [
             f"- {o['label']}: {format_cents(o['total_cents'])}" + (" (quoted above)" if o.get("chosen") else "")
             for o in snap["options"]]
+    if snap.get("job_pictures"):
+        lines += ["", "Pictures of the job with this quote: " + ", ".join(p["name"] for p in snap["job_pictures"])]
     lines += ["", bid.get("terms") or ""]
     return "\n".join(lines).strip() + "\n"
 

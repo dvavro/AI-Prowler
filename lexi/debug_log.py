@@ -13,6 +13,7 @@ $HOME\\.ai-prowler\\lexi_debug.jsonl -Tail 50   (PowerShell)
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import threading
@@ -22,6 +23,10 @@ from pathlib import Path
 from .contracts import redact
 
 _lock = threading.Lock()
+# Whose request is being answered: rows carry it, so on a company server a person's "last
+# diagnostics" are their own (2026-12-25).
+USER = contextvars.ContextVar("lexi_debug_user", default="")
+_last = {}     # (path, user) -> ((mtime_ns, size), result)
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
 _SECRET_KEYS = ("key", "password", "secret", "token", "bearer",
                 "authorization", "question", "text", "body", "query")
@@ -58,6 +63,8 @@ def log_event(stage, request_id="", **fields) -> dict:
     """Append one redacted stage row; never raises into the user path."""
     row = {"ts": round(time.time(), 3), "stage": str(stage),
            "request_id": str(request_id or "")}
+    if USER.get():
+        row["user"] = USER.get()
     row.update(_clean(fields))
     try:
         path = default_path()
@@ -114,9 +121,41 @@ _ERROR_PLAIN = {
 }
 
 
-def last_diagnostics() -> dict:
-    """Last manual request's facts for Settings / 'what went wrong'."""
-    rows = entries()
+def last_diagnostics(user: str = "") -> dict:
+    """Last manual request's facts for Settings / 'what went wrong'. user: only that person's
+    (company server). Every open Lexi asks every second and a half, so the log is read again
+    only when it has grown."""
+    try:
+        st = default_path().stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    key = (str(default_path()), user)
+    hit = _last.get(key)
+    if hit and stamp and hit[0] == stamp:
+        return hit[1]
+    out = _diagnostics(user, _rows(stamp))
+    if stamp:
+        _last[key] = (stamp, out)
+    return out
+
+
+_parsed = {"path": "", "stamp": None, "rows": []}     # one copy of the log's end for everyone
+_parse_lock = threading.Lock()
+
+
+def _rows(stamp) -> list:
+    with _parse_lock:
+        if stamp and _parsed["stamp"] == stamp and _parsed["path"] == str(default_path()):
+            return _parsed["rows"]
+        rows = entries()
+        _parsed.update(path=str(default_path()), stamp=stamp, rows=rows)
+        return rows
+
+
+def _diagnostics(user: str, rows: list) -> dict:
+    if user:
+        rows = [r for r in rows if str(r.get("user") or "") == user]
     manual = [r for r in rows if str(r.get("stage", "")).startswith(
         ("manual", "search", "model", "prewarm"))]
     if not manual:

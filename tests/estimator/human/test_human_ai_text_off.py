@@ -3,7 +3,7 @@
 📷 Upload your drawing (quick estimate, services):
 * off (how it ships): the box says the AI is off and where to turn it on BEFORE a picture is picked, and its button
   can't be clicked (T1 - before, you picked a photo, waited "10 to 30 seconds" and then got a red error);
-* on, recorded reply (fake provider, no API key): pick a photo, ✨ Get my estimate from the drawing - the answers fill
+* on, recorded reply (fake provider, no API key): pick a photo, ✨ Run AI design - the answers fill
   in, marked ✨, and nothing is priced until Price it.
 
 Covered elsewhere: the takeoff report's scope summary is drafted without the AI (`test_human_takeoff.py`), and
@@ -65,7 +65,8 @@ def test_human_drawing_box_fills_the_answers(page, db, tmp_path):
         w = _walk(page)
         assert page.locator("#quick-drawing-off").count() == 0
         page.set_input_files("#quick-drawing", _photo(tmp_path))
-        w.click("#quick-drawing-go", None, "✨ Get my estimate from the drawing", "drawing box")
+        page.wait_for_selector(".jp-one img[src]")
+        w.click("#quick-drawing-go", None, "✨ Run AI design", "drawing box")
         page.wait_for_function("() => !document.querySelector('#quick-drawing-go').disabled", timeout=30000)
         assert page.locator("#quick-drawing-status .error").count() == 0, page.inner_text("#quick-drawing-status")
         assert "✨" in page.inner_text("#main")                                # the AI's answers are marked

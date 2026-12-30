@@ -20,11 +20,20 @@ import pytest
 pytestmark = pytest.mark.e2e
 
 
+def _moved(owner, to):
+    """Press a state button and wait until the ticket on the screen says so ("Saved" may still be the one before)."""
+    owner.click(f"[data-move='{to}']")
+    owner.page.locator(".chip.st", has_text=to).first.wait_for()
+
+
 def _owner_open(owner, tab, title):
     owner.page.goto(f"{owner.server.base}/desk/")
     owner.page.locator("#tabs").wait_for(state="visible")
     owner.tab(tab)
-    owner.page.get_by_text(title).first.click()
+    card = owner.page.locator("[data-open]", has_text=title).first
+    card.wait_for()
+    owner.page.wait_for_timeout(400)                        # the list draws itself once more when its first look is back
+    card.click()
     owner.page.locator("#back").wait_for()
 
 
@@ -42,6 +51,7 @@ def test_S7_customer_cycle_reply_reject_confirm_rate_both_sides(solo, people):
     cust.type("#fCode", re.search(r"\b(\d{6})\b", code_msg["body"]).group(1))
     cust.click("#fVerify")
     cust.page.wait_for_url(re.compile(r"/support/t/"))
+    cust.page.locator("#h1", has_text="T-").wait_for()
     tid = re.search(r"T-\d{4,}", cust.page.locator("#h1").inner_text()).group(0)
 
     # customer adds a message
@@ -62,10 +72,8 @@ def test_S7_customer_cycle_reply_reject_confirm_rate_both_sides(solo, people):
     cust.page.get_by_text("We'll be back Thursday at 9").wait_for()
 
     # owner: In Progress -> Fixed
-    owner.click("[data-move='In Progress']")
-    owner.toast("Saved")
-    owner.click("[data-move='Fixed']")
-    owner.toast("Saved")
+    _moved(owner, "In Progress")
+    _moved(owner, "Fixed")
 
     # customer: "No, not yet"
     cust.page.reload()
@@ -117,13 +125,10 @@ def test_S8_owner_closes_fixed_ticket_himself(solo, people):
     owner = people(solo, "owner")
     owner.sign_in()
     _owner_open(owner, "mine", title)
-    owner.click("[data-move='In Progress']")
-    owner.toast("Saved")
-    owner.click("[data-move='Fixed']")
-    owner.toast("Saved")
+    _moved(owner, "In Progress")
+    _moved(owner, "Fixed")
     owner.answer(True)                       # "Close this ticket?"
-    owner.click("[data-move='Closed']")
-    owner.toast("Saved")
+    _moved(owner, "Closed")
     _owner_open(owner, "closed", title)
     why = owner.page.locator("#closeWhy")
     assert why.count() == 0 or "confirmed by customer" not in why.inner_text()

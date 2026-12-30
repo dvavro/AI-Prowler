@@ -314,8 +314,8 @@ html,body{height:100%;background:var(--bg);color:var(--text);
       <label for="authInput">Bearer Token</label>
       <div class="auth-inp-wrap">
         <input type="password" id="authInput" placeholder="Your bearer token"
-          autocomplete="current-password"
-          onkeydown="if(event.key==='Enter')doAuth()">
+          autocomplete="current-password" enterkeyhint="go"
+          onkeydown="if(event.key==='Enter'&&!event.repeat)doAuth()">
         <button type="button" class="auth-eye-btn" id="authEyeBtn" onclick="toggleAuthShow()" aria-label="Show token" tabindex="-1">&#x1F441;&#xFE0F;</button>
       </div>
     <div class="auth-err" id="authErr">Incorrect token. Check Settings &#8594; Remote Access.</div>
@@ -795,7 +795,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);
     </div>
     <div class="modal-inp-wrap">
       <input type="password" id="raInput" placeholder="Re-enter Bearer token"
-        onkeydown="if(event.key==='Enter')confirmGrant()">
+        onkeydown="if(event.key==='Enter'&&!event.repeat)confirmGrant()">
       <button class="show-btn" onclick="toggleShow()">&#128065;</button>
     </div>
     <div class="modal-err" id="raErr"></div>

@@ -7,8 +7,9 @@ app when charging tax note why in the estimate ... pull out the user setting tax
 How it works
 - The owner enters the company's HOME ZIP (AI-Prowler's Estimator tab or the web Settings). That turns the guide on:
   from then on every estimate's tax comes from the guide, never from a typed-in rate.
-- lookup() asks the AI agent ONCE for a zip: one call with web search (Claude; the same key, runner and monthly budget
-  as the other AI-Prowler agents - compliance/ai.py) that returns the zip's state + local rate and, for each trade the
+- lookup() gives the AI the state's own rate and rule pages, found once per state (compliance/official_pages.py, 2026-12-27);
+  only what those don't settle is looked up with one web search by the AI (whose key is in use, on the monthly budget of the
+  other AI-Prowler agents - compliance/ai.py). Either way it gives the zip's state + local rate and, for each trade the
   company offers, who pays the tax and on what (see PAYERS), with the rule it rests on and the sources it read.
   Each (zip, trade) is cached in tax_rules until the next January 1st (rates change each year).
 - Pricing (service._recalculate) never calls the AI. Each line uses the rule for its trade at the JOB SITE's zip (the
@@ -35,6 +36,8 @@ from decimal import Decimal, InvalidOperation
 from estimator.errors import EstimatorError, InvalidInput
 
 AGENT = "estimator_tax_guide"
+# 2026-12-27 (the owner: "put a warning on inspections and tax rates that AI can make mistakes and should be checked"). For the business, never on the customer's quote.
+CAUTION = ("AI can make mistakes. Check the tax rate and who pays it with the revenue department of the state the job is in, or your tax adviser, before you rely on it.")
 PAYERS = ("contractor", "customer", "none")
 KINDS = ("material", "labor", "equipment", "sub", "other")
 DELIVERY = ("job_site", "shop")
@@ -182,7 +185,8 @@ def _prompt(zip_code: str, place: dict | None, mods: list, today: str) -> str:
         "   who_pays: \"contractor\" = the business pays the tax on the materials it buys and charges the customer no "
         "sales tax (most states' rule for real-property / construction contracts); \"customer\" = the business charges "
         "the customer sales tax on taxed_kinds (a taxable service; states that tax construction or installation; "
-        "goods sold on their own); \"none\" = no sales tax either way. When it depends on the building (residential "
+        "goods sold on their own); \"none\" = a service that isn't taxed and installs nothing into a building or land (also when the "
+        "business pays tax on its own cleaning supplies and tools). When it depends on the building (residential "
         "or commercial), answer for a RESIDENTIAL customer and say what changes for commercial in 'why'.\n"
         "   taxed_kinds: which of material, labor, equipment, sub, other the tax is on. 'equipment' means equipment "
         "the business RENTS for the job (a floor grinder, skid steer, lift, scaffold) and runs itself: when the state "
@@ -252,6 +256,96 @@ def parse_answer(data: dict, module_ids: list[str], web: bool) -> dict:
             "note": str(data.get("unsure") or "").strip()[:600], "sources": sources[:12]}
 
 
+def with_table_rate(got: dict, table: dict | None) -> dict:
+    """The rate from the state's own table replaces the AI's, and is named first among the sources."""
+    if not table:
+        return got
+    src = {"title": table["title"], "url": table["url"]}
+    if not src["url"]:
+        return {**got, **{k: table[k] for k in ("state_rate", "local_rate", "rate")}}
+    note = " ".join(x for x in (f"Rate: {table['said']}.", table["note"], got["note"]) if x)
+    return {**got, **{k: table[k].quantize(Decimal("0.00001")) for k in ("state_rate", "local_rate", "rate")}, "note": note[:600],
+            "sources": [src] + [s for s in got["sources"] if s["url"] != src["url"]][:11]}
+
+
+def _rate_search(z: str, place: dict | None) -> tuple[dict, float]:
+    """Only the rate, by a web search: for a state that gives its rates through a search box, not a page."""
+    from compliance import ai
+    from compliance import official_pages as op
+    where = f"{(place or {}).get('city')}, {(place or {}).get('state_abbr')} - {(place or {}).get('county') or 'county not known'}"
+    data, info = ai.ask_json(AGENT, SYSTEM, f"Zip code: {z}\nPlace: {where}\nToday: {date.today().isoformat()}\n\nThe sales tax rate that applies at this zip today: the state rate plus every "
+                             "local rate, as decimals (0.065 = 6.5%). rate_page is the address of the state revenue department's own page that has its table of local rates, or that "
+                             'lists its rate charts, even when you can\'t open it; "" when the state only has a search box. Answer: {"rate_page": "https://...", "state": "FL", "state_rate": "0.06", "local_rate": "0.005", "rate": "0.065", "unsure": "", '
+                             '"sources": [{"title": "...", "url": "https://..."}]}', web=True, summary=f"the sales tax rate at {z}")
+    got = parse_answer(data, [], ai.searched(info))
+    state = (place or {}).get("state_abbr")
+    op.learn(state, [{"title": "the state's sales tax rates", "url": data.get("rate_page")}, *got["sources"]], place, got["rate"], local=got["local_rate"])
+    page = next((p for p in op.tax_pages(state, ("rate",), place=place) if op._rate_on(p["text"], got["rate"], place, got["local_rate"])), None)      # the state's own page says the same
+    src = {"title": page["title"], "url": page["url"]} if page else (got["sources"] or [{"title": "web search", "url": ""}])[0]
+    return {**{k: got[k] for k in ("state_rate", "local_rate", "rate")}, **src, "said": f"{(got['rate'] * 100).normalize():f}% in total, found by a web search" + (" and checked on the state's own page" if page else ""), "note": got["note"]}, info.get("cost", 0.0)
+
+
+def _from_pages(z: str, place: dict | None, mods: list) -> tuple[dict | None, list, float]:
+    """(the answer in parse_answer's shape, the trades it doesn't settle, what it cost) from the state's own pages. (None, all, cost) when they don't do."""
+    from compliance import official_pages as op
+    state = (place or {}).get("state_abbr")
+    cost = op.prepare(AGENT, state, (place or {}).get("state"), ("rate", "rules", "services", "rentals"), place=place)       # finds or repairs this state's pages when needed
+    pages = op.tax_pages(state, ("rules", "services", "rentals", "rate"), place=place)
+    if not any(p["topic"] == "rules" for p in pages):
+        return None, mods, cost
+    ids = [m.id for m in mods]
+    prompt = (_prompt(z, place, mods, date.today().isoformat()) + "\n\n" + op.RATE_ASK + f" Put [] in sources.\n{op.PROOF}\n"
+              'A trade the pages don\'t settle isn\'t in "trades": list its id in "not_answered". A service that a page\'s complete list of taxable services leaves out is settled: not taxed. '
+              'So is a trade described only in general words, such as general service: answer it for labor on its own, and say in "why" what changes that.\n'
+              'So the answer also has "grounds": [...], "not_answered": [], and "basis" in every trade.')
+    words = [*op.TAX_WORDS, *op.words_of(*(f"{m.name} {getattr(m, 'description', '')}" for m in mods)), *op.place_words(place)]
+    data, info = op.ask(AGENT, prompt, pages, words, f"sales tax rules for {z} ({len(mods)} trade(s))")
+    cost += info.get("cost", 0.0)
+    grounds = op.proven(data, pages)
+    good = [t for t in data.get("trades") or [] if isinstance(t, dict) and t.get("trade") in ids and op.rests_on(t, grounds)]
+    if not good:
+        return None, mods, cost
+    table = op.rate_from(data, pages, place)
+    if table is None:
+        table, more = _rate_search(z, place)
+        cost += more
+    used = {id(grounds[str(b)]): grounds[str(b)] for t in good for b in (t["basis"] if isinstance(t["basis"], list) else [t["basis"]])}
+    try:
+        got = parse_answer({**data, "state": state, "state_rate": str(table["state_rate"]), "local_rate": str(table["local_rate"]), "rate": str(table["rate"]), "trades": good,
+                            "sources": [{"title": p["title"], "url": p["url"]} for p in used.values()]}, [t["trade"] for t in good], True)
+    except TaxGuideError:
+        return None, mods, cost
+    return with_table_rate(got, table), [m for m in mods if m.id not in got["trades"]], cost
+
+
+def _find_out(z: str, place: dict | None, mods: list) -> tuple[dict, bool, float, str]:
+    """(answer, read on the web, cost, what went wrong with the rest): the state's pages first, a search for what they leave open."""
+    from compliance import ai
+    from compliance import official_pages as op
+    try:
+        got, left, cost = _from_pages(z, place, mods)
+    except (ai.AgentAnswerError, TaxGuideError):    # its answer couldn't be read, or the rate wasn't found: search instead
+        got, left, cost = None, mods, 0.0
+    if not left:
+        return got, True, cost, ""
+    try:
+        data, info = ai.ask_json(AGENT, SYSTEM, _prompt(z, place, left, date.today().isoformat()), web=True,
+                                 summary=f"sales tax rules for {z} ({len(left)} trade(s))")
+        web = ai.searched(info)
+        more = parse_answer(data, [m.id for m in left], web)
+    except (ai.AgentNotReady, ai.AgentAnswerError, TaxGuideError) as exc:
+        if got is None:
+            raise
+        return got, True, cost, f"{', '.join(m.id for m in left)}: {exc}"      # keep what the pages settled
+    cost += info.get("cost", 0.0)
+    op.learn((place or {}).get("state_abbr"), more["sources"])          # the next look-up in this state starts from these pages too
+    if got is None:
+        return more, web, cost, ""
+    urls = {s["url"] for s in got["sources"]}
+    return {**got, "trades": {**got["trades"], **more["trades"]}, "note": f"{got['note']} {more['note']}".strip()[:600],
+            "sources": (got["sources"] + [s for s in more["sources"] if s["url"] not in urls])[:12]}, True, cost, ""
+
+
 def lookup(conn, ctx, zip_code: str, module_ids=None, force: bool = False) -> dict:
     """Look a zip's tax rules up for these trades (default: every trade the company offers) and cache them. Trades
     already cached and not stale are skipped unless force. -> {zip, looked_up: [...], cost, rules}."""
@@ -274,19 +368,17 @@ def lookup(conn, ctx, zip_code: str, module_ids=None, force: bool = False) -> di
         raise TaxGuideError(f"the tax agent can't look this up: {why}")
     place = lookup_zip(z, conn)
     mods = [reg.modules[m] for m in todo]
-    web = ai.ASK is not None or ai.provider() == "claude_api"
     try:
-        data, info = ai.ask_json(AGENT, SYSTEM, _prompt(z, place, mods, date.today().isoformat()), web=True,
-                                 summary=f"sales tax rules for {z} ({len(mods)} trade(s))")
+        got, web, cost, rest = _find_out(z, place, mods)
     except (ai.AgentNotReady, ai.AgentAnswerError) as exc:
         _last_problem[(ctx.company_id, z)] = f"the tax agent couldn't look it up: {exc}"[:300]
         raise TaxGuideError(f"the tax agent couldn't look this up: {exc}") from None
-    try:
-        got = parse_answer(data, todo, web)
     except TaxGuideError as exc:
         _last_problem[(ctx.company_id, z)] = f"the tax agent's answer couldn't be used: {exc}"[:300]
         raise
     _last_problem.pop((ctx.company_id, z), None)
+    if rest:
+        _last_problem[(ctx.company_id, z)] = f"the tax agent couldn't look up {rest}"[:300]
     now, until = _now(), good_until()
     county = got["county"] or (place or {}).get("county")
     city = got["city"] or (place or {}).get("city")
@@ -304,7 +396,7 @@ def lookup(conn, ctx, zip_code: str, module_ids=None, force: bool = False) -> di
                 (ctx.company_id, z, mid, got["state"], county, city, str(got["state_rate"]), str(got["local_rate"]),
                  str(got["rate"]), t["who_pays"], ",".join(t["taxed_kinds"]), t["why"], t["rule_ref"], got["note"],
                  json.dumps(got["sources"]), now, until, 1 if web else 0))
-    return {"zip": z, "looked_up": list(got["trades"]), "cost": info.get("cost", 0.0),
+    return {"zip": z, "looked_up": list(got["trades"]), "cost": round(cost, 5),
             "rules": rules_for_zip(conn, ctx.company_id, z)}
 
 

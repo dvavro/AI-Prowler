@@ -95,13 +95,21 @@ def test_sd_01_agent_tab_follows_agent_on(card):
 
 # ── AG-SD-03: which AI runs it ───────────────────────────────────────────────
 def test_sd_03_runner(card):
-    for v in ("grok_api", "claude_api", "muse_api"):
-        card.pick("agent_provider", v)
-        assert card.stored("agent_provider") == v
+    """2026-12-27: the app shows the AI whose key is in use; it's chosen in the AI-Prowler window (Agent API Key -> Use)."""
+    sel = card.page.locator("#agentCard select[data-ag='agent_provider']")
+    assert sel.is_disabled() and sel.input_value() == "claude_api"
+    assert "whose key is in use" in card.page.locator("#agentCard").inner_text()
+    try:
+        card.box.use_key("grok")
+        card.open()
+        assert sel.is_disabled() and sel.input_value() == "grok_api"
+    finally:
+        card.box.use_key("anthropic")
+    before = card.stored("agent_provider")
     st, d = card.box.desk("POST", "/settings", {"key": "agent_provider", "value": "claude_code"})
-    assert st == 400 and card.stored("agent_provider") == "muse_api", d       # the removed Claude CLI runner
+    assert st == 400 and card.stored("agent_provider") == before, d           # the removed Claude CLI runner
     st, d = card.box.desk("POST", "/settings", {"key": "agent_provider", "value": "chat_only"})
-    assert st == 400 and card.stored("agent_provider") == "muse_api", d       # Chat isn't a runner
+    assert st == 400 and card.stored("agent_provider") == before, d           # Chat isn't a runner
 
 
 # ── AG-SD-04: the five stages × Off / Suggest / Auto, and the diagram follows ──

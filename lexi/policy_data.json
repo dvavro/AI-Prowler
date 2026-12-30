@@ -18,7 +18,7 @@
   "outsider_text": "fenced as data, quote-framed, reading cue shown",
   "never_in_lexi_session": "code execution, credential minting, bulk export, destructive administration"
  },
- "tool_count": 433,
+ "tool_count": 439,
  "tools": [
   {
    "name": "add_mileage_trip",
@@ -9224,6 +9224,204 @@
     "server"
    ],
    "rationale": "Sprint 6 classification from mcp_tool_catalog description (conservative): HR task list; screen only."
+  },
+  {
+   "name": "hr_my_clock",
+   "voice_class": "confirm-first",
+   "effect": "state-modifying",
+   "confidence": "medium",
+   "outsider_text": null,
+   "fencing": "none",
+   "do_not_speak_by_default": false,
+   "path_args": null,
+   "hints": {
+    "read_only": false,
+    "destructive": false,
+    "idempotent": false
+   },
+   "confirmation": "tap_required",
+   "lexi_offered": {
+    "printed": true,
+    "voice": true
+   },
+   "phase_available": 3,
+   "role_min": "field_crew",
+   "money": false,
+   "amount_readback_required": false,
+   "hidden_write": false,
+   "audit_required": true,
+   "undo": "none",
+   "undo_window_sec": 0,
+   "category": "hr",
+   "modes": [
+    "server"
+   ],
+   "rationale": "2026-12-27: a person's own HR things, for every role; shown on the screen."
+  },
+  {
+   "name": "hr_my_hours",
+   "voice_class": "visual-primary",
+   "effect": "read-only",
+   "confidence": "medium",
+   "outsider_text": null,
+   "fencing": "none",
+   "do_not_speak_by_default": true,
+   "path_args": null,
+   "hints": {
+    "read_only": true,
+    "destructive": false,
+    "idempotent": true
+   },
+   "confirmation": "none",
+   "lexi_offered": {
+    "printed": true,
+    "voice": true
+   },
+   "phase_available": 2,
+   "role_min": "field_crew",
+   "money": false,
+   "amount_readback_required": false,
+   "hidden_write": false,
+   "audit_required": false,
+   "undo": "none",
+   "undo_window_sec": 0,
+   "category": "hr",
+   "modes": [
+    "server"
+   ],
+   "rationale": "2026-12-27: a person's own HR things, for every role; shown on the screen."
+  },
+  {
+   "name": "hr_my_info",
+   "voice_class": "visual-primary",
+   "effect": "read-only",
+   "confidence": "medium",
+   "outsider_text": null,
+   "fencing": "none",
+   "do_not_speak_by_default": true,
+   "path_args": null,
+   "hints": {
+    "read_only": true,
+    "destructive": false,
+    "idempotent": true
+   },
+   "confirmation": "none",
+   "lexi_offered": {
+    "printed": true,
+    "voice": true
+   },
+   "phase_available": 2,
+   "role_min": "field_crew",
+   "money": false,
+   "amount_readback_required": false,
+   "hidden_write": false,
+   "audit_required": false,
+   "undo": "none",
+   "undo_window_sec": 0,
+   "category": "hr",
+   "modes": [
+    "server"
+   ],
+   "rationale": "2026-12-27: a person's own HR things, for every role; shown on the screen."
+  },
+  {
+   "name": "hr_my_message",
+   "voice_class": "confirm-first",
+   "effect": "state-modifying",
+   "confidence": "medium",
+   "outsider_text": null,
+   "fencing": "none",
+   "do_not_speak_by_default": false,
+   "path_args": null,
+   "hints": {
+    "read_only": false,
+    "destructive": false,
+    "idempotent": false
+   },
+   "confirmation": "tap_required",
+   "lexi_offered": {
+    "printed": true,
+    "voice": true
+   },
+   "phase_available": 3,
+   "role_min": "field_crew",
+   "money": false,
+   "amount_readback_required": false,
+   "hidden_write": false,
+   "audit_required": true,
+   "undo": "none",
+   "undo_window_sec": 0,
+   "category": "hr",
+   "modes": [
+    "server"
+   ],
+   "rationale": "2026-12-27: a person's own HR things, for every role; shown on the screen."
+  },
+  {
+   "name": "hr_my_time_off",
+   "voice_class": "visual-primary",
+   "effect": "read-only",
+   "confidence": "medium",
+   "outsider_text": null,
+   "fencing": "none",
+   "do_not_speak_by_default": true,
+   "path_args": null,
+   "hints": {
+    "read_only": true,
+    "destructive": false,
+    "idempotent": true
+   },
+   "confirmation": "none",
+   "lexi_offered": {
+    "printed": true,
+    "voice": true
+   },
+   "phase_available": 2,
+   "role_min": "field_crew",
+   "money": false,
+   "amount_readback_required": false,
+   "hidden_write": false,
+   "audit_required": false,
+   "undo": "none",
+   "undo_window_sec": 0,
+   "category": "hr",
+   "modes": [
+    "server"
+   ],
+   "rationale": "2026-12-27: a person's own HR things, for every role; shown on the screen."
+  },
+  {
+   "name": "hr_my_time_off_request",
+   "voice_class": "confirm-first",
+   "effect": "state-modifying",
+   "confidence": "medium",
+   "outsider_text": null,
+   "fencing": "none",
+   "do_not_speak_by_default": false,
+   "path_args": null,
+   "hints": {
+    "read_only": false,
+    "destructive": false,
+    "idempotent": false
+   },
+   "confirmation": "tap_required",
+   "lexi_offered": {
+    "printed": true,
+    "voice": true
+   },
+   "phase_available": 3,
+   "role_min": "field_crew",
+   "money": false,
+   "amount_readback_required": false,
+   "hidden_write": false,
+   "audit_required": true,
+   "undo": "none",
+   "undo_window_sec": 0,
+   "category": "hr",
+   "modes": [
+    "server"
+   ],
+   "rationale": "2026-12-27: a person's own HR things, for every role; shown on the screen."
   },
   {
    "name": "hr_restore_employee",

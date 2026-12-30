@@ -38,7 +38,7 @@ def test_voice_fake_mic_listening_transcribing_answer(page):
     assert page.evaluate(
         "() => document.getElementById('micIndicator')"
         ".classList.contains('on')")
-    assert "Stop" in page.inner_text("#talkBtn")
+    assert "Done" in page.inner_text("#talkBtn")
     page.wait_for_timeout(1100)
     assert "Listening... 1s" in H.state(page) or \
         "Listening... 0s" in H.state(page), H.state(page)
@@ -99,8 +99,8 @@ def test_voice_long_utterance_and_stop_interrupt(page):
     page.wait_for_timeout(300)
     _talk(page)
     H.wait(page, "() => document.getElementById('transcript')"
-                 ".innerText.includes('Phase 4')", timeout=20000)
-    page.click("#stopBtn")
+                 ".innerText.includes('Phase 3')", timeout=20000)
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     _wait_state(page, "Idle")
     assert page.evaluate("() => window.__tts.cancel") >= 1
     H.record("voice-long-interrupt", total_ms=(time.perf_counter()-_t0)*1000)
@@ -213,7 +213,7 @@ def test_tts_start_latency_and_lipsync_only_while_speaking(page):
     H.assert_stage_never_blank([speaking])
     # After speech ends: back to Idle, canvas no longer front.
     page.evaluate("() => { window.__tts.delayMs = 60; }")
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     _wait_state(page, "Idle")
     H.record("voice-tts-lipsync", speech_start_ms=row["speech_start_ms"],
              total_ms=(time.perf_counter() - t0) * 1000)
@@ -246,7 +246,7 @@ def test_live_answer_shows_still_photo_not_a_moving_mouth(page):
     assert shots["same"], "her picture changed while speaking (mouth rig is on)"
     assert page.evaluate("() => !!window.LexiStage") is True
     page.evaluate("() => { window.__tts.delayMs = 60; }")
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     _wait_state(page, "Idle")
 
 
@@ -289,7 +289,7 @@ def test_video_state_sequence_never_blank(page):
                 "sunny" in H.transcript(page):
             break
     samples.append(H.stage_sample(page))          # speaking/idle
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     _wait_state(page, "Idle")
     page.wait_for_timeout(800)
     samples.append(H.stage_sample(page))
@@ -308,7 +308,7 @@ def test_video_state_sequence_never_blank(page):
     H.record("video-sequence", total_ms=(time.perf_counter()-_t0)*1000)
 
 
-def test_video_minimize_restore_and_tap_to_hear(page):
+def test_video_large_and_small_and_tap_to_hear(page):
     page.goto(page.base + "/lexi/")
     _t0 = time.perf_counter()
     H.wait(page, "() => !document.getElementById('hearBtn')"
@@ -320,15 +320,14 @@ def test_video_minimize_restore_and_tap_to_hear(page):
         .some(v => (v.getAttribute('src')||'').includes('greeting')
               && !v.paused && !v.muted && v.currentTime > 0.05)""")
     H.finish_greeting(page)
-    # Minimize / restore keeps the stage picture.
-    page.click("#minimizeBtn")
+    # Growing for Talk and going back keeps the stage picture.
+    page.evaluate("() => showTalking(true)")
     page.wait_for_timeout(400)
-    assert page.evaluate(
-        "() => document.body.classList.contains('minimized')")
-    page.click("#minimizeBtn")
+    H.assert_stage_never_blank([H.stage_sample(page)])
+    assert page.locator("#avatarBox").bounding_box()["width"] > 300
+    page.click("#backBtn")
     page.wait_for_timeout(400)
-    assert not page.evaluate(
-        "() => document.body.classList.contains('minimized')")
+    assert page.locator("#avatarBox").bounding_box()["width"] == 44
     H.assert_stage_never_blank([H.stage_sample(page)])
     H.record("video-minimize-tap", total_ms=(time.perf_counter()-_t0)*1000)
 

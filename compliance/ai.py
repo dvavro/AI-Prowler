@@ -4,9 +4,9 @@ Uses the same agent API key, runner and monthly budget as every other AI-Prowler
 agent (desk_agent_providers / Small Business tab -> Agent API Key). Each call is
 recorded in the agents' run table so it counts against that one budget.
 
-ask_json(system, user, web=True) asks for a JSON answer. With web=True and the
-Claude runner, the AI may search the web (Anthropic's web search tool); with
-Grok or Muse it answers from the page text the caller already put in `user`.
+ask_json(system, user, web=True) asks for a JSON answer. With web=True the AI may
+search the web, whichever AI's key is in use: each has its own web search tool
+(Claude's here, Grok's and Muse's in desk_agent_providers.ask_web; 2026-12-27).
 
 Tests set ASK = fake(system, user, web) -> (text, usage, model) - nothing is sent.
 """
@@ -19,7 +19,6 @@ import re
 import sqlite3
 from pathlib import Path
 
-WEB_SEARCH_USD = 0.01          # Anthropic web search: $10 per 1,000 searches
 WEB_SEARCH_MAX = 6
 
 
@@ -68,8 +67,20 @@ def ready() -> tuple[bool, str]:
         return True, ""
     p = provider()
     if p == "chat_only":
+        try:
+            import desk_agent_providers as dp
+            if any(dp.agent_key_off(r) for r in dp.RUNNER_ORDER):
+                return dp.ready("chat_only")
+        except Exception:  # noqa: BLE001
+            pass
         return False, ("no agent API key is saved - save a Claude, Grok or Muse key in Agent API Key at the top of the "
                        "Small Business tab")
+    try:
+        import desk_agent_providers as dp
+        if dp.agent_key_off(p):                   # every saved key is switched off
+            return dp.ready(p)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         import task_queue_automation as tqa
         left, budget = tqa.budget_left()
@@ -117,9 +128,24 @@ def _default_ask(system: str, user: str, web: bool) -> tuple:
     model = dp.model_for(p)
     if web and p == "claude_api":
         text, usage = _claude_web(system, user, model)
+    elif web:
+        text, usage = dp.ask_web(p, system, user, model=model, searches=WEB_SEARCH_MAX)
     else:
         text, usage = dp.ask(p, system, user, model=model)
     return text, usage, model
+
+
+def _model_now() -> str:
+    try:
+        import desk_agent_providers as dp
+        return dp.model_for(provider())
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def searched(info: dict) -> bool:
+    """The AI really looked on the web for this answer (it decides itself whether to)."""
+    return ASK is not None or int((info.get("usage") or {}).get("web_searches", 0) or 0) > 0
 
 
 def _run_db() -> str:
@@ -135,10 +161,9 @@ def _run_db() -> str:
 def _cost(model: str, usage: dict) -> float:
     try:
         import desk_agent_providers as dp
-        c = dp.cost(model, usage)
+        return round(dp.cost(model, usage) + dp.search_usd(model) * int(usage.get("web_searches", 0) or 0), 5)
     except Exception:  # noqa: BLE001
-        c = 0.0
-    return round(c + WEB_SEARCH_USD * int(usage.get("web_searches", 0) or 0), 5)
+        return 0.0
 
 
 def record_run(agent: str, model: str, started: str, ok: bool, usage: dict, cost: float, summary: str) -> None:
@@ -260,7 +285,8 @@ def ask_json(agent: str, system: str, user: str, *, web: bool = False, summary: 
         raise
     except Exception as e:  # noqa: BLE001 - provider errors carry the provider's own message
         u = getattr(e, "usage", None) or {}
-        record_run(agent, "", started, False, u, 0.0, f"{summary}: {e}")
+        m = _model_now() if u else ""                     # a cut-off answer was paid for
+        record_run(agent, m, started, False, u, _cost(m, u) if u else 0.0, f"{summary}: {e}")
         raise AgentAnswerError(f"the AI call failed: {e}") from None
     cost = _cost(model, usage)
     try:

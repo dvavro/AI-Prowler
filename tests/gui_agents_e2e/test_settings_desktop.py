@@ -313,7 +313,7 @@ def test_key_09_cost_analysis_opens_and_closes_free(env, keys):
         env.show()
         win = popup()
         assert win, env.said
-        assert win[0].title() == "📊 Agent cost analysis"
+        assert win[0].title() == "📊 AI cost analysis"
         trees = _walk(win[0], ttk.Treeview)
         est = trees[1]
         assert est.get_children(), "no model rows in the estimates table"

@@ -7,7 +7,8 @@ a time:
 1. Gives the AI the place (state / county / city), the state's starter agency
    list and the trades, and asks for the license and permit rules OF THAT PLACE
    ONLY, each with an official source address and the exact words from it.
-   With the Claude runner the AI searches the web itself.
+   It's given the official pages already known for the place first (2026-12-27: known_pages); it searches the web itself,
+   whichever AI's key is in use, only for the trades those pages don't settle.
 2. Reads every source page itself (web.fetch_text) and keeps a rule only when the
    quoted words are on that page. A rule whose quote can't be found, or whose
    source is not an official site, becomes a proposal for the owner instead.
@@ -21,9 +22,11 @@ Nothing is ever deleted, and no rule from one place is copied to another.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
+import re
 
-from compliance import agencies, ai, proposals, rules, schema, watch, web
+from compliance import agencies, ai, official_pages, proposals, rules, schema, watch, web
 
 AGENT = "license_research"
 LICENSE_FIELDS = ("license_needed", "license_name", "license_category", "accepted_categories", "applies_by",
@@ -172,8 +175,13 @@ def _save_rule(conn, kind: str, rule: dict, pages: dict, summary: dict) -> None:
     text, why = pages[url]
     verified = bool(url) and web.is_official(url) and web.quote_on_page(quote, text)
     label = f"{rule['jurisdiction_fips']} {rule['work_type']} {kind}: {rule[need_key]}"
+    # 2026-12-27: PDFs are read now, meeting papers among them. A draft isn't a rule yet, wherever it's published: the owner decides.
+    draft = verified and bool(re.search(r"\b(draft|agenda (packet|item)|meeting agenda|proposed (ordinance|amendments?|rules?|changes))\b", (text or "")[:3000] + " " + str((rule.get("rule_details") or {}).get("note")), re.I))
+    if draft:
+        verified = False
     if not verified:
-        reason = ("source is not an official government site" if url and not web.is_official(url)
+        reason = ("the page is a draft or meeting paper, not the rule as adopted" if draft
+                  else "source is not an official government site" if url and not web.is_official(url)
                   else f"the quoted words were not found on the source page ({why or 'text differs'})" if url
                   else "no source page given")
         pay = {k: v for k, v in rule.items()}
@@ -240,13 +248,80 @@ def _save_agencies(conn, fips: str, found: list, pages: dict, summary: dict) -> 
                               source_url=url, actor=AGENT)
 
 
+MAX_PAGES = 8
+
+
+def known_pages(conn, fips: str) -> list[dict]:
+    """Official pages for this place: the ones an earlier search found, that its saved rules and proposals rest on, and a state's checked agencies."""
+    today, seen, entries = dt.date.today(), set(), []
+    rows = [(r.get("source_url"), "") for k in ("license", "permit") for r in rules.list_rules(conn, k, jurisdiction_fips=fips)]
+    for r in conn.execute("SELECT payload, source_url FROM compliance_proposals WHERE kind IN ('license_rule','permit_rule') AND status <> 'dismissed' AND source_url IS NOT NULL"):
+        try:
+            if str(json.loads(r["payload"]).get("jurisdiction_fips")) == str(fips):
+                rows.append((r["source_url"], ""))
+        except (ValueError, AttributeError):
+            continue
+    if len(str(fips)) == 2:                          # the state's agencies whose address was checked
+        rows += [(a["url"], a["name"]) for a in agencies.agencies_for(conn, str(fips)) if a.get("url") and a.get("verified")]
+    count: dict = {}
+    for u, _t in rows:
+        count[u] = count.get(u, 0) + 1
+    for url in sorted(count, key=lambda u: -count[u]):
+        if url and url not in seen and web.is_official(url):
+            seen.add(url)
+            entries.append((url, url))
+    return official_pages._pages(entries[:MAX_PAGES], today)
+
+
+PAGES_NOTE = """
+AI-Prowler has fetched the official pages below; you have no web search this time. Use only them, never memory. source_url is the address of the page the words are on.
+Put a trade in not_found unless the pages really answer it: it is then looked up with a web search. Leave "agencies" empty."""
+
+
+def _ask_pages(conn, fips: str, work_types: list[str]) -> tuple[dict, list[str], float]:
+    """(rules proven by words on a known page, the trades still to search for, cost)."""
+    pages = known_pages(conn, fips)
+    if not pages:
+        return {}, work_types, 0.0
+    listed = "\n".join(f"Page {n}: {p['url']}" for n, p in enumerate(pages, 1))
+    words = [w.replace("_", " ") for w in work_types] + official_pages.words_of(*(w.replace("_", " ") for w in work_types)) + [
+        "license", "registration", "registered", "certified", "permit", "contractor", "exempt", "a person may not", "required", "engineer" if "civil" in work_types else "scope"]
+    try:
+        data, info = official_pages.ask(AGENT, f"{_user_prompt(conn, fips, work_types)}\n{PAGES_NOTE}\n{listed}", pages, words, f"research {fips} {','.join(work_types)}", SYSTEM)
+    except ai.AgentAnswerError:
+        return {}, work_types, 0.0
+    by_url = {p["url"]: p["text"] for p in pages}
+    good = {k: [r for r in data.get(k) or [] if isinstance(r, dict) and web.quote_on_page(str(r.get("source_quote") or ""), by_url.get(str(r.get("source_url") or "").strip()))]
+            for k in ("license_rules", "permit_rules")}
+    missing = {str(t) for t in data.get("not_found") or []}
+    has = {k: {str(r.get("work_type") or "").lower() for r in rs} for k, rs in good.items()}
+    # a state licenses; a county or city also asks for permits: without both, a search might find more
+    left = [w for w in work_types if w in missing or w not in has["license_rules"] or (len(str(fips)) > 2 and w not in has["permit_rules"])]
+    return good, left, info["cost"]
+
+
+def _merge(a: dict, b: dict) -> dict:
+    """The search's answer added to the pages' one; for the same trade and kind, the pages' proven rule stays."""
+    out = {**b}
+    for k in ("license_rules", "permit_rules"):
+        mine = a.get(k) or []
+        have = {(str(r.get("work_type") or "").lower(), str(r.get("applies_to") or r.get("property_type") or "all")) for r in mine}
+        out[k] = mine + [r for r in b.get(k) or [] if not (isinstance(r, dict) and (str(r.get("work_type") or "").lower(), str(r.get("applies_to") or r.get("property_type") or "all")) in have)]
+    done = {str(r.get("work_type") or "").lower() for k in ("license_rules", "permit_rules") for r in a.get(k) or []}
+    out["not_found"] = [t for t in b.get("not_found") or [] if str(t).lower() not in done]
+    return out
+
+
 def research_place(conn, fips: str, work_types: list[str]) -> dict:
-    """One AI call for one place and its queued trades. Returns a summary."""
+    """The known official pages first, then one AI call with web search for the trades they don't settle. Returns a summary."""
     summary = {"fips": fips, "added": 0, "stricter": 0, "same": 0, "proposed": 0, "agencies": 0, "not_found": [],
                "cost": 0.0}
-    data, info = ai.ask_json(AGENT, SYSTEM, _user_prompt(conn, fips, work_types), web=True,
-                             summary=f"research {fips} {','.join(work_types)}")
-    summary["cost"] = info["cost"]
+    data, left, cost = _ask_pages(conn, fips, work_types)
+    if left:
+        found, info = ai.ask_json(AGENT, SYSTEM, _user_prompt(conn, fips, left), web=True, summary=f"research {fips} {','.join(left)}")
+        cost += info["cost"]
+        data = _merge(data, found)
+    summary["cost"] = round(cost, 5)
     pages: dict = {}
     allowed = set(work_types) | {"*"}
     for kind, key in (("license", "license_rules"), ("permit", "permit_rules")):

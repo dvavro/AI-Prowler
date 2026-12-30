@@ -26,7 +26,8 @@ FLOW = "photo_fill"                   # its step in providers.STEP_GROUPS (read:
 MAX_PHOTOS = 3                        # drawings or photos with one request
 PHOTO_MAX_BYTES = 8 * 1024 * 1024     # each, as sent (the page shrinks phone photos before sending)
 PHOTO_MAX_PX = 1600                   # their long side when they go to the AI
-NOTE_MAX = 1000
+NOTE_MAX = 3000
+FACTS_MAX = 2000
 
 SYSTEM = ("You are an experienced estimator for small service businesses (landscaping, pressure washing, pool service, "
           "cleaning, pest control and the like). You look at a customer's drawing, sketch or photo of a job and answer an "
@@ -43,8 +44,12 @@ RULES = """How to answer:
 - Answer a question only when the picture (or the note) shows it. Put every question you can't tell in "not_shown".
 - yes/no questions: true or false. Number questions: a number in the question's unit, inside its range. Choice
   questions: one of the listed values exactly (the value, not the label).
-- Count what you can count (trees, windows, rooms, vehicles ...). For sizes, use the measurements written on a drawing;
-  on a photo with no measurements pick the size choice that fits, and only give an exact size when the drawing gives it.
+- What the person drew or highlighted on a picture (often yellow lines) is the part to price: only that, not the rest.
+- Count what you can count (trees, windows, rooms, vehicles ...). Take sizes from what was measured on the picture first,
+  then from measurements written on a drawing, then from the size the picture is said to cover, then from things of known
+  size in it (a parked car is about 15 ft long, a parking space 9 ft wide, a sidewalk 4 to 5 ft wide, a door 3 ft wide).
+  A marker line is often wider than the sidewalk under it: use the sidewalk's own width.
+- Give an area or a length you worked out like that as a number, and say in "why" how you got it, starting with "estimated".
 - "why" is short and plain: "4 palm trees along the back wall", "drawing says 60 x 40 ft back yard"."""
 
 
@@ -102,10 +107,11 @@ def _question_text(q) -> str:
     return "".join(parts)
 
 
-def prompt_for(mod, note: str = "") -> str:
-    """The question list the AI answers, for one service."""
+def prompt_for(mod, note: str = "", facts: str = "") -> str:
+    """The question list the AI answers, for one service. facts: what the page measured on the pictures."""
     qs = "\n".join(_question_text(q) for q in mod.questions)
-    extra = f"\nThe person's note about the job: {note}\n" if note else ""
+    extra = f"\nThe person's description of the job: {note}\n" if note else ""
+    extra += f"\nMeasured on the pictures by the app (use these numbers as they are):\n{facts}\n" if facts else ""
     return (f"Service: {mod.name} - {mod.description}\n{extra}\nThe questions (answer by id):\n{qs}\n\n{RULES}\n\n"
             f"Answer in this shape:\n{SHAPE}")
 
@@ -177,7 +183,7 @@ def _ask(conn, ctx: RequestContext, system: str, prompt: str, images: list, *, p
         refs = [{"kind": "photo"} for _ in images]
         started = time.monotonic()
         try:
-            text, usage = providers.ask_vision(which, system, prompt, images, model)
+            text, usage = providers.ask_vision(which, system, prompt, images, model) if images else providers.ask(which, system, prompt, model)
         except providers.ProviderError as exc:
             spent = getattr(exc, "usage", None)
             roles.record_usage(conn, ctx, task_id=None, role=ROLE, provider=which, model=model, usage=spent, ok=False,
@@ -197,7 +203,7 @@ def _ask(conn, ctx: RequestContext, system: str, prompt: str, images: list, *, p
 
 
 def fill(conn, ctx: RequestContext, module_id: str, images, note: str = "", estimate_id: int | None = None,
-         registry=None) -> dict:
+         registry=None, facts: str = "") -> dict:
     """Read the drawing(s) or photo(s) and answer the service's questions. Returns {ok, module_id, summary, answers,
     why, not_shown, dropped, provider, model, cost_usd}. Nothing is priced or saved on an estimate."""
     from estimator.agents import ai_log
@@ -208,9 +214,9 @@ def fill(conn, ctx: RequestContext, module_id: str, images, note: str = "", esti
         raise InvalidInput(f"'{mod.name}' is a trade - upload its plans on the Plans screen instead",
                            module_id=module_id)
     note = str(note or "").strip()[:NOTE_MAX]
-    pics = _photos(images)
-    prompt = prompt_for(mod, note)
-    text, meta = _ask(conn, ctx, SYSTEM, prompt, pics, purpose=f"Quick estimate from a drawing: {mod.name}",
+    pics = _photos(images) if images or len(note) < 8 else []            # a description alone will do (2026-12-28)
+    prompt = prompt_for(mod, note, str(facts or "").strip()[:FACTS_MAX])
+    text, meta = _ask(conn, ctx, SYSTEM, prompt, pics, purpose=f"Quick estimate from a {'drawing' if pics else 'description'}: {mod.name}",
                       estimate_id=estimate_id)
     try:
         got = parse(mod, text)

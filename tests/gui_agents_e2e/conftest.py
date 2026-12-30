@@ -190,6 +190,9 @@ class Sandbox:
     def no_key(self, on=True) -> dict:
         return self.control("POST", "/no-key", {"on": on})
 
+    def use_key(self, provider) -> dict:
+        return self.control("POST", "/use-key", {"provider": provider})
+
     def no_runner(self, value="chat_only") -> dict:
         return self.control("POST", "/no-runner", {"value": value})
 

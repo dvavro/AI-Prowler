@@ -206,7 +206,8 @@ def _num(v, what, lo=0.0, hi=MAX_FT, default=None):
     if not math.isfinite(x) or x < lo or x > hi:
         if default is not None:
             return default
-        raise DesignError(f"{what} ({x:g}) is out of range")
+        raise DesignError(f"the AI's drawing has a size the app can't draw: {what} is {x:g}, and it has to be {lo:g} to {hi:g}. Try again, "
+                          "or type the main sizes in the description")
     return round(x, 2)
 
 
@@ -273,6 +274,10 @@ def parse_design(text: str, drawing: bool = True) -> dict:
     """The AI's design, checked for shape and tidied. Raises DesignError when it isn't usable. drawing=False (✨ Run AI
     design without "Draw the plans", 2026-11-27): a design with nothing to draw is fine when it fills in the estimate."""
     d = _json(text)
+    if not drawing:
+        # 2026-12-28 (the owner's sidewalk job: "concrete area 1 point x (2500) is out of range"): the AI had the right square feet, but it was
+        # lost because a drawing it added couldn't be drawn. Nothing is drawn now, so what it says about a drawing isn't looked at.
+        d = {k: v for k, v in d.items() if k in ("summary", "assumptions", "notes", "changes", "trade_answers", "demolition")}
     out = {"summary": _text(d.get("summary"), 400), "assumptions": _texts(d.get("assumptions"), 30),
            # 2026-11-27: a note is kept whole (it was cut at 240 characters, mid-word: "... SO PAV")
            "notes": _texts(d.get("notes"), 30, 1000), "changes": _texts(d.get("changes"), 30, 600)}

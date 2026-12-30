@@ -1760,3 +1760,11 @@ def test_an_older_saved_routes_choice_loads_as_the_jobs_app(tmp_path):
     f.write_text(json.dumps({"services": ["files", "routes"], "picked": True, "states": {"routes": "done"}}), encoding="utf-8")
     p = sw.Progress.load(f)
     assert p.services == ["files", "business"] and p.states["routes"] == "done"
+
+
+def test_no_estimated_times_on_the_steps():
+    """2026-12-29 (the owner): "remove the estimate time to setup the features, they are subjective". Not in the panel, not from Lexi."""
+    root = Path(sw.__file__).resolve().parent
+    for name in ("setup_wizard.py", "lexi/page_help.py", "lexi/setup_engine.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "minutes} min" not in text and "minutes']} min" not in text, name

@@ -29,6 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from estimator.context import PERSONAL_COMPANY_ID, RequestContext
 from estimator.core.dates import local_date
 from estimator.core.units.money import format_cents
+from estimator.database import auto_backup
 from estimator.director import briefing as briefing_mod
 from estimator.director.settings import get_settings
 from estimator.errors import EstimatorError
@@ -320,6 +321,7 @@ def _loop(poll_seconds: int) -> None:
             run_due()
         except Exception:
             log.exception("Estimator watcher loop error")
+        auto_backup.run()                    # the automatic backup, when one is due (2026-12-26); never raises
 
 
 def watcher_disabled_by_env() -> bool:

@@ -333,6 +333,7 @@ def test_D6_customer_pages_every_box(solo, people, tmp_path):
     c.type("#fCode", code)
     c.click("#fVerify")
     c.page.wait_for_url(re.compile(r"/support/t/"))
+    c.page.locator("#h1", has_text="T-").wait_for()
     tid = re.search(r"T-\d{4,}", c.page.locator("#h1").inner_text()).group(0)
     t = _t(solo, tid)
     assert t["description"] == "Rust marks by the grill"

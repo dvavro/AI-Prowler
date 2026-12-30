@@ -225,3 +225,128 @@ def test_equipment_rentals_are_asked_and_old_rules_looked_up_again(db, agent):
 def test_yearly_expiry():
     from datetime import date
     assert tax_guide.good_until(date(2026, 12, 16)) == "2027-01-01"
+
+
+# ---------------------------------------------------------------- the state's own pages first (2026-12-27)
+
+RULE_TEXT = "A contractor who installs a fence into land is the consumer of the materials and pays the tax when buying them. "
+
+
+@pytest.fixture
+def pages(db, monkeypatch, tmp_path):
+    """Georgia's pages, known and open; box["say"] is what the AI answers from them, box["web"] what a search answers."""
+    from compliance import official_pages as op, web
+    from estimator.estimating import zip_lookup
+    monkeypatch.setattr(op, "DIR", tmp_path / "pages")
+    monkeypatch.setattr(ai, "RUN_DB", str(tmp_path / "runs.db"))
+    monkeypatch.setattr(zip_lookup, "lookup_zip", lambda z, conn=None: {"zip": z, "city": "Marietta", "state": "Georgia", "state_abbr": "GA", "county": "Cobb County"})
+    site = {"https://dor.georgia.gov/" + k: v * 20 for k, v in {"rules": RULE_TEXT, "services": "Services are not taxed unless the law names them. ", "rentals": "Rental of equipment is taxed. ",
+                                                              "rate": f"State tax rate 4% in {tax_guide.date.today().year}.\n033 Cobb 6 E S\n"}.items()}
+    monkeypatch.setattr(web, "FETCH_TEXT", lambda u: (site[u], "") if u in site else (None, "HTTP 404"))
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "pages" / "book.json").write_text(json.dumps({"GA": {"pages": [{"topic": k, "title": k, "url": "https://dor.georgia.gov/" + k} for k in ("rules", "services", "rentals", "rate")]}}))
+    box = {"calls": [], "say": {}, "web": None}
+
+    def ask(system, user, web_):
+        box["calls"].append((web_, user))
+        if web_ and isinstance(box["web"], Exception):
+            raise box["web"]
+        return json.dumps(box["web"] if web_ else box["say"]), {"input": 1000, "output": 300, "web_searches": 1 if web_ else 0}, "claude-test"
+    monkeypatch.setattr(ai, "ASK", ask)
+    tax_guide._last_problem.clear()
+    yield box
+    tax_guide._last_problem.clear()
+
+
+def _ga(*trades, basis=("A",), quote="contractor who installs a fence into land is the consumer of the materials", proof="033 Cobb 6 E S", **kw):
+    a = _answer("30060", trades, county="Cobb")
+    return {**a, "state": "GA", "state_rate": "0.04", "local_rate": "0.02", "rate": "0.06", "sources": [], "grounds": [{"id": "A", "page": 1, "quote": quote}],
+            "rate_proof": {"quote": proof}, "trades": [{**t, "basis": list(basis)} for t in a["trades"]], **kw}
+
+
+def test_the_states_pages_answer_without_a_search(db, pages):
+    pages["say"] = _ga("fencing")
+    got = tax_guide.lookup(db, CTX, "30060", ["fencing"])
+    assert [w for w, _u in pages["calls"]] == [False] and got["looked_up"] == ["fencing"]
+    r = db.execute("SELECT * FROM tax_rules WHERE zip = '30060'").fetchone()
+    assert r["rate"] == "0.06000" and [s["url"] for s in json.loads(r["sources_json"])] == ["https://dor.georgia.gov/rate", "https://dor.georgia.gov/rules"]
+
+
+def test_only_what_the_pages_leave_open_is_searched(db, pages):
+    pages["say"] = _ga("fencing", not_answered=["house_cleaning"])
+    pages["web"] = {**_answer("30060", ["house_cleaning"]), "state": "GA", "state_rate": "0.04", "local_rate": "0.03", "rate": "0.07"}
+    got = tax_guide.lookup(db, CTX, "30060", ["fencing", "house_cleaning"])
+    assert [w for w, _u in pages["calls"]] == [False, True] and "- fencing" not in pages["calls"][1][1] and set(got["looked_up"]) == {"fencing", "house_cleaning"}
+    assert {r[0] for r in db.execute("SELECT rate FROM tax_rules WHERE zip = '30060'")} == {"0.06000"}          # the state's own rate for both
+
+
+def test_a_failed_search_keeps_what_the_pages_settled(db, pages):
+    pages["say"], pages["web"] = _ga("fencing", not_answered=["house_cleaning"]), ai.AgentAnswerError("no answer")
+    assert tax_guide.lookup(db, CTX, "30060", ["fencing", "house_cleaning"])["looked_up"] == ["fencing"]
+    assert "house_cleaning" in tax_guide._last_problem[(CTX.company_id, "30060")]
+
+
+@pytest.mark.parametrize("bad", [{"quote": "contractor who installs a fence never pays any tax on anything"}, {"basis": ()}, {"basis": ("Z",)}])
+def test_a_rule_without_proof_on_the_page_is_searched(db, pages, bad):
+    pages["say"], pages["web"] = _ga("fencing", **bad), _answer("30060", ["fencing"])
+    tax_guide.lookup(db, CTX, "30060", ["fencing"])
+    assert [w for w, _u in pages["calls"]] == [False, True]
+
+
+def test_a_rate_that_is_not_on_the_page_gets_a_search_of_its_own(db, pages):
+    pages["say"] = _ga("fencing", proof="032 Clinch 8 L E S T")
+    pages["web"] = {"state": "GA", "state_rate": "0.04", "local_rate": "0.02", "rate": "0.06", "unsure": "", "sources": SOURCES}
+    tax_guide.lookup(db, CTX, "30060", ["fencing"])
+    assert [w for w, _u in pages["calls"]] == [False, True] and "The sales tax rate that applies" in pages["calls"][1][1]
+    r = db.execute("SELECT * FROM tax_rules WHERE zip = '30060'").fetchone()
+    assert r["rate"] == "0.06000" and "found by a web search" in r["note"]
+
+
+def test_a_search_that_helped_teaches_the_next_look_up_its_page(db, pages, monkeypatch):
+    from compliance import official_pages as op, web
+    clean = "https://dor.georgia.gov/cleaning"
+    before = web.FETCH_TEXT
+    monkeypatch.setattr(web, "FETCH_TEXT", lambda u: ("House cleaning services are not subject to tax. " * 20, "") if u == clean else before(u))
+    pages["say"] = _ga("fencing", not_answered=["house_cleaning"])
+    pages["web"] = {**_answer("30060", ["house_cleaning"]), "state": "GA", "state_rate": "0.04", "local_rate": "0.02", "rate": "0.06", "sources": [{"title": "Cleaning", "url": clean}]}
+    tax_guide.lookup(db, CTX, "30060", ["fencing", "house_cleaning"])
+    assert clean in [p["url"] for p in op.found("GA", "services")]
+    pages["calls"].clear()
+    pages["say"] = _ga("house_cleaning", quote="House cleaning services are not subject to tax")
+    tax_guide.lookup(db, CTX, "30061", ["house_cleaning"])
+    assert [w for w, _u in pages["calls"]] == [False]
+
+
+def test_a_rate_search_finds_the_states_own_rate_page_for_next_time(db, pages, monkeypatch):
+    from compliance import official_pages as op, web
+    chart = "https://dor.georgia.gov/chart"
+    before = web.FETCH_TEXT
+    monkeypatch.setattr(web, "FETCH_TEXT", lambda u: (f"Rates in {tax_guide.date.today().year}.\n033 Cobb 6 E S\n" * 20, "") if u == chart else (None, "HTTP 404") if u.endswith("/rate") else before(u))
+    op._write("GA", [], ("rate",), {"rate": tax_guide.date.today().isoformat()})
+    pages["say"] = _ga("fencing", not_answered=["rate"])
+    pages["web"] = {"rate_page": chart, "state": "GA", "state_rate": "0.04", "local_rate": "0.02", "rate": "0.06", "unsure": "", "sources": SOURCES}
+    tax_guide.lookup(db, CTX, "30060", ["fencing"])
+    r = db.execute("SELECT * FROM tax_rules WHERE zip = '30060'").fetchone()
+    assert "checked on the state's own page" in r["note"] and json.loads(r["sources_json"])[0]["url"] == chart
+    pages["calls"].clear()
+    pages["say"] = _ga("fencing")
+    tax_guide.lookup(db, CTX, "30061", ["fencing"])
+    assert [w for w, _u in pages["calls"]] == [False]
+
+
+# ---------------------------------------------------------------- AI can make mistakes: the caution (2026-12-27)
+
+def test_a_priced_estimate_carries_the_caution_and_the_customers_quote_does_not(db, agent):
+    from estimator.bids import render
+    tax_guide.save_settings(db, CTX, home_zip="32168")
+    e = service.create_estimate(db, CTX, "Fence", address="12 Ocean Ave, New Smyrna Beach, FL 32168")
+    e = quick.answer(db, CTX, e["id"], "fencing", FENCE, e["rev"], REG)
+    assert "AI can make mistakes" in e["totals"]["tax_warning"] and "tax adviser" in e["totals"]["tax_warning"]
+    note = e["totals"]["tax_notes"][0]
+    assert "mistakes" not in note["customer_text"] and "mistakes" not in render._tax_notes_html({"tax_notes": e["totals"]["tax_notes"]})
+
+
+def test_without_the_tax_guide_there_is_no_ai_caution(db, agent):
+    e = service.create_estimate(db, CTX, "Fence")
+    e = quick.answer(db, CTX, e["id"], "fencing", FENCE, e["rev"], REG)
+    assert "tax_warning" not in e["totals"]                       # the rate was typed in by the owner

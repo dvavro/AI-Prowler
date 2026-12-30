@@ -155,7 +155,7 @@ const TOURS = [
     { sel: "#bid-send", title: "Send the quote",
       body: "Sends it to the customer by email. It asks first, and the send is logged." },
     { sel: "#bid-convert", title: "Won it? Make it a job",
-      body: "Turns a won quote into a job in AI-Prowler — no re-typing the customer or the price." },
+      body: "When you press 👍 Won it asks if you want a job in the Jobs app. You can also do it here later — no re-typing the price." },
   ]},
   { id: "price_book", title: "Price Book", steps: [
     { sel: "#pb-module", title: "Pick a trade",

@@ -142,13 +142,15 @@ def start_from_ai_prowler(*, is_http_server: bool, server_mode: bool,
     Returns the local URL, or "" when it didn't start."""
     try:
         ok, why = should_start(is_http_server)
-        if not ok and "ESTIMATOR_WEB" not in why:
+        if not is_http_server:
             log.info("Estimator web app not started: %s", why)
             return ""
-        # Sign-in is set up even with ESTIMATOR_WEB=off: AI-Prowler's own port-8000 server also serves the
-        # Estimator (/estimator, /estimator-api) for the Jobs app and Remote Access.
+        # Sign-in is set up even when the web app's own port isn't started: AI-Prowler's own port-8000 server also serves the
+        # Estimator (/estimator, /estimator-api) for the Jobs app, Lexi and Remote Access, and on a company server it must
+        # never be left thinking it's a personal install (2026-12-24).
         from estimator.api import auth, server
         if server_mode:
+            auth.configure(mode="server")                   # first: whatever goes wrong below, nobody gets in as "the owner"
             if load_users is None or resolve_user is None:
                 log.warning("Estimator web app not started: Server mode needs AI-Prowler's account lookup")
                 return ""

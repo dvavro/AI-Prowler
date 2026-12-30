@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-TODAY = dt.date.today()
-D = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()      # noqa: E731
+# Read when the test runs, not when it's collected: a long run can start before midnight and get here after it.
+D = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()      # noqa: E731
 
 
 @pytest.fixture()

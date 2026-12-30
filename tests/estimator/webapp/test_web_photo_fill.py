@@ -44,17 +44,23 @@ def test_photo_fill_refuses_trades_and_bad_files(call, ai):                     
     assert ai.calls == []
 
 
-def test_the_page_has_the_upload_box_for_services_only():                                 # WPF-03
+def test_words_alone_and_what_was_measured(call, ai):                                     # WPF-04 (2026-12-28)
+    ai.ask = lambda p, system, user, model="": ai.ask_vision(p, system, user, [], model)
+    ai.replies = [json.dumps(YARD)]
+    r = call("POST", f"{API}/quick/photo-fill", {"module_id": "landscaping_maintenance", "images": [], "note": "A back yard with four palms", "facts": "Picture 1: rocks = 77 sq ft"})
+    assert r.status == 200 and "four palms" in ai.calls[0]["user"] and "rocks = 77 sq ft" in ai.calls[0]["user"]
+
+
+def test_the_page_has_the_picture_box_for_services_only():                                # WPF-03
     js = (Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web" / "app.js").read_text(encoding="utf-8")
-    assert "Upload your drawing — let's get an estimate" in js
+    pics = (Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web" / "job_pictures.js").read_text(encoding="utf-8")
+    assert "✨ AI design: describe the job" in pics and "🛰 Satellite map" in pics
     assert 'q.module.category === "service" ? drawingBox(' in js
-    assert '"/quick/photo-fill"' in js
+    assert '"/quick/photo-fill"' in pics
     # 2026-11-27: the result box showed the word "null" when nothing was left out - its empty parts are dropped now
     fill = js.split("function fillFromDrawing")[1].split("function showQuickResult")[0]
     assert ".filter(Boolean)" in fill
     # 2026-11-27 (Jamie): see the picture yourself - big, or pinned beside the questions
-    box = js.split("function drawingBox")[1].split("function fillFromDrawing")[0]
-    assert "🖼 View picture" in box and "📌 Keep it on screen" in box and "showDrawingViewer(" in box
-    assert "URL.createObjectURL" in box and "URL.revokeObjectURL" in box
+    assert "📌 Keep it on screen" in pics and pics.count("showDrawingViewer(") == 2
     css = (Path(__file__).resolve().parents[3] / "estimator" / "ui" / "web" / "app.css").read_text(encoding="utf-8")
     assert ".drawing-viewer" in css and ".drawing-pin" in css

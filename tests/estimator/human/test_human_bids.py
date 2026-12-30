@@ -98,14 +98,11 @@ def test_human_quote_to_job(page, db, quote, fake_host):
     w.click("#bid-lost-no", None, "press Cancel", "Quote v2")
     assert _bid(db, b2["id"])["status"] == "sent"
 
-    # Won, then a job with a new customer.
-    w.click("#bid-won", None, "press 👍 Won", "Quote v2")
-    page.wait_for_function("() => document.body.innerText.includes('marked won')", timeout=20000)
-    page.wait_for_selector("#bid-convert")
-    page.wait_for_timeout(500)
-    w.click("#bid-convert", "#cust-picker", "press Make it a job in AI-Prowler…", "Quote v2")
-    page.wait_for_selector("#cust-none")                               # Maria isn't a customer yet: it says so
-    w.click("#cust-tab-new", "#cust-new-first", "pick ＋ New customer", "Who is the customer?")
+    # Won asks about a job (2026-12-29): yes, with a new customer.
+    w.click("#bid-won", "#make-job-ask", "press 👍 Won", "Quote v2")
+    w.click("#make-job-yes", "#make-customer-ask", "press Yes, create a job", "The customer said yes")
+    assert "Maria Garcia isn't on your customer list yet" in page.inner_text("#make-customer-ask")
+    w.click("#make-customer-yes", "#cust-new-first", "press Yes, create the customer", "A job needs a customer first")
     assert page.input_value("#cust-new-first") == "Maria" and page.input_value("#cust-new-last") == "Garcia"
     w.click("#cust-new-use", "#bid-confirm-box", "press Use this new customer", "Who is the customer?")
     _yes(w, "bid", "Quote v2, make it a job")

@@ -61,6 +61,8 @@ def workspace(conn, ctx, estimate_id: int | None) -> dict:
         "sheets": _count(conn, "SELECT COUNT(*) FROM sheets s JOIN plan_sets p ON p.id = s.plan_set_id WHERE p.company_id = ? AND p.estimate_id = ?", co, eid)}
     out = {"project": {k: est.get(k) for k in ("id", "title", "status", "practice")}, "counts": counts, "plan_set_ids": sets,
            "can_upload": ctx.role in store.UPLOAD_ROLES, "bids": [], "job_id": None}
+    from estimator.director import engine as director_engine
+    out["service_job"] = bool(director_engine.service_trades(conn, ctx, eid))        # the menu leaves out plans and measuring (2026-12-28)
     if nav.can_open(ctx.role, "takeoffs"):
         counts["to_approve"] = _count(conn, "SELECT COUNT(*) FROM measurements WHERE company_id = ? AND estimate_id = ? AND status = 'proposed'", co, eid)
     if nav.can_open(ctx.role, "reviews"):

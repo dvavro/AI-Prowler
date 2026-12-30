@@ -242,7 +242,7 @@ def test_no_key_honest_and_budget_stop(tmp_path, monkeypatch):
     prov = FakeProvider([], ready=False)
     sess, _ = _session(tmp_path, monkeypatch, prov, FakeExecutor())
     events = sess.message("create a job")
-    assert "don't have a reasoning provider key" in _text(events)
+    assert "no AI key is saved yet" in _text(events)
     # Budget: huge usage on a priced model stops before round 2 tools.
     prov2 = FakeProvider(
         [("", [("get_weather", {})]), ("", [("get_weather", {})])],

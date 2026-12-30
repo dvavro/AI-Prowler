@@ -17,18 +17,28 @@ into, poll, speak for, or approve another user's session.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import os
+import queue
 import re
 import threading
 import time
 import mimetypes
+import weakref
+from concurrent.futures import Future
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from . import app_address
 from . import assistant_keys
+from . import debug_log
 from . import face_pack
+from . import in_use
+from . import files
+from . import howto
+from . import server_limits
 from . import session as lexi_session
 from . import voice_pack
 from .settings import SettingsStore
@@ -36,10 +46,75 @@ from .speech import transcribe_audio
 
 WEB_ROOT = Path(__file__).with_name("web")
 
+# ---- many people at once (David, 2026-12-25: "50 people are using that server") --------------
+# Her voice (and Live Lexi) is ONE program for everybody; what each person has of their own is a
+# small conversation (session.py). Nothing here may run on the server's event loop: a question can
+# take a minute (tools, a model), and everyone else's Lexi, Jobs, Service Desk... would stand still.
+#   TURNS   questions, approvals, card buttons: one at a time per person, many people together
+#   QUICK   "anything new?", settings, opening her: never behind a question
+#   VOICE   sentences and moving pictures: waiting for them uses nobody else's threads
+class Pool:
+    """Up to `most` worker threads, started as needed. Daemon threads, unlike ThreadPoolExecutor's:
+    closing AI-Prowler never waits for a question she is still working on."""
+
+    def __init__(self, most: int, name: str):
+        self.most, self.name = most, name
+        self.jobs, self.lock = queue.SimpleQueue(), threading.Lock()
+        self.threads = self.busy = 0          # busy: running or waiting to run
+
+    def submit(self, fn) -> Future:
+        f = Future()
+        with self.lock:
+            self.busy += 1
+            start = self.busy > self.threads < self.most
+            if start:
+                self.threads += 1
+        self.jobs.put((f, fn))
+        if start:
+            threading.Thread(target=self._work, daemon=True, name=self.name).start()
+        return f
+
+    def _work(self):
+        while True:
+            f, fn = self.jobs.get()
+            try:
+                if f.set_running_or_notify_cancel():
+                    try:
+                        f.set_result(fn())
+                    except BaseException as e:  # noqa: BLE001 - raised where it is awaited
+                        f.set_exception(e)
+            finally:
+                with self.lock:
+                    self.busy -= 1
+                f = fn = None                 # don't hold the last answer until the next job
+
+
+TURNS, QUICK, VOICE = Pool(64, "lexi-turn"), Pool(16, "lexi-quick"), Pool(64, "lexi-line")
+_TURN_PATHS = frozenset({"/lexi-api/message", "/lexi-api/greet", "/lexi-api/ask", "/lexi-api/setup",
+                         "/lexi-api/summary", "/lexi-api/action", "/lexi-api/task", "/lexi-api/approve",
+                         "/lexi-api/decline", "/lexi-api/transcribe"})
+_person_locks = weakref.WeakKeyDictionary()        # event loop -> {person: asyncio.Lock}
+
+
+async def _run(pool, fn, *args):
+    """fn in one of the pools above, keeping the request's context variables."""
+    ctx = contextvars.copy_context()
+    return await asyncio.wrap_future(pool.submit(lambda: ctx.run(fn, *args)))
+
+
+def _person_lock(user_id: str) -> asyncio.Lock:
+    locks = _person_locks.setdefault(asyncio.get_running_loop(), {})
+    return locks.setdefault(user_id, asyncio.Lock())
+
+
+def _who(identity) -> str:
+    return str((identity or {}).get("id") or (identity or {}).get("name") or "owner")
+
 # Sprint 6 hardening: per-user rate limits on the expensive/action API
 # routes (polling routes exempt), plain errors, off-switch gate.
 _RATE_LIMITS = {"/lexi-api/message": 30, "/lexi-api/greet": 30,
                 "/lexi-api/transcribe": 20,
+                "/lexi-api/attach": 20,
                 "/lexi-api/tts": 240,   # one request per spoken sentence
                 "/lexi-api/face": 240,  # Live Lexi: one per spoken sentence
                 "/lexi-api/approve": 30, "/lexi-api/decline": 30,
@@ -47,6 +122,7 @@ _RATE_LIMITS = {"/lexi-api/message": 30, "/lexi-api/greet": 30,
                 "/lexi-api/action": 30, "/lexi-api/task": 30,
                 "/lexi-api/ask": 20,              # phone voice assistant (2026-12-21)
                 "/lexi-api/assistant-keys": 20,
+                "/lexi-api/desktop": 120, "/lexi-api/howto": 60,
                 "/lexi-api/client-log": 60, "/lexi-api/clear": 30}
 _RATE_WINDOW_SEC = 60
 _rate_hits: dict = {}
@@ -55,7 +131,8 @@ _OFF_GATED = frozenset({"/lexi-api/message", "/lexi-api/greet",
                         "/lexi-api/setup",
                         "/lexi-api/summary", "/lexi-api/action",
                         "/lexi-api/task", "/lexi-api/approve",
-                        "/lexi-api/decline", "/lexi-api/transcribe"})
+                        "/lexi-api/decline", "/lexi-api/transcribe",
+                        "/lexi-api/attach"})
 
 
 def _rate_ok(user_id: str, path: str, now: float | None = None) -> bool:
@@ -78,7 +155,7 @@ def reset_rate_limits_for_tests() -> None:
     _rate_hits.clear()
 STATIC_FILES = frozenset({
     "index.html", "manifest.json", "sw.js", "icon-192.png", "icon-512.png",
-    "portrait.png", "widget.js", "stage.js",
+    "portrait.png", "widget.js", "stage.js", "tour.js", "window.html",
     "media/lexi-idle-loop.mp4", "media/lexi-stage-base.jpg",
     "media/lexi-home-pose.jpg",
     "media/lexi-viseme-sprite.jpg", "media/lexi-keyshapes.jpg",
@@ -126,7 +203,7 @@ def static_response(rel: str):
     if ctype.startswith(("text/", "application/javascript")):
         ctype += "; charset=utf-8"
     extra = [("service-worker-allowed", "/lexi/")] if rel == "sw.js" else []
-    if rel in ("widget.js", "stage.js"):
+    if rel in ("widget.js", "stage.js", "tour.js", "window.html"):
         # Shared floating-widget asset, included by the seven app shells.
         extra.append(("cache-control", "no-cache"))
     return 200, body, ctype, extra
@@ -162,8 +239,52 @@ def _surface(sess, req, device="browser"):
     return entry, None
 
 
+def go_to_open_page(sess, identity, req):
+    """Before an app is opened: is it open in this PC's browser already? Then that page comes to the front, as it was left (open_tab.py)."""
+    from . import open_tab
+    app = str(req.get("app") or "")
+    if app not in open_tab.TITLES:
+        return 400, {"ok": False, "error": "unknown_app"}
+    no = server_limits.app_block(identity, app)
+    if no:
+        return 200, {"ok": False, "error": "not_here", "message": no}
+    route = open_tab.good_route(app, str(req.get("route") or "")[:400])
+    beside = req.get("here") is True and server_limits.can_setup(identity)            # her page in the AI-Prowler window
+    if req.get("open") is True:
+        port = req.get("port")
+        port = port if isinstance(port, int) and 0 < port < 65536 else 0
+        if beside:
+            return 200, {"ok": open_tab.open_new(app, route, port)}
+        # asked in one of the apps, and the browser wouldn't open a tab (2026-12-28): only when that page is on this PC's own screen
+        if not open_tab.allowed():
+            return 200, {"ok": False, "error": "none_open"}
+        if open_tab.is_here(str(req.get("mark") or "")[:40]) is None:
+            return 200, {"ok": False, "error": "elsewhere"}
+        return 200, {"ok": open_tab.open_new(app, route, port, str(req.get("host") or "")[:20])}
+    got = open_tab.bring(app, str(req.get("mark") or "")[:40], beside)
+    if got == "front":
+        sess.arrival = {"app": app, "route": route, "popup": req.get("popup") is True, "at": time.time(), "from": str(req.get("surface_id") or "")}
+    return 200, {"ok": got == "front", "error": "" if got == "front" else got or "none_open"}
+
+
 def api_response(path: str, method: str, body: bytes, identity,
                  content_type: str = "", store=None, query: str = ""):
+    """(status, obj) for /lexi-api/*. Identity None -> 401, always."""
+    if not identity:
+        return _api_response(path, method, body, identity, content_type, store, query)
+    store = store or SettingsStore()
+    said = debug_log.USER.set(_who(identity))
+    try:
+        if path not in _TURN_PATHS:
+            return _api_response(path, method, body, identity, content_type, store, query)
+        with lexi_session.answering(identity, store):
+            return _api_response(path, method, body, identity, content_type, store, query)
+    finally:
+        debug_log.USER.reset(said)
+
+
+def _api_response(path: str, method: str, body: bytes, identity,
+                  content_type: str = "", store=None, query: str = ""):
     """(status, obj) for /lexi-api/*. Identity None -> 401, always."""
     if not identity:
         return 401, {"ok": False, "error": "unauthorized",
@@ -181,7 +302,7 @@ def api_response(path: str, method: str, body: bytes, identity,
                                 "Wait a moment and try again. "
                                 "Nothing was changed or sent."}
     try:
-        req = json.loads(body or b"{}") if body else {}
+        req = json.loads(body or b"{}") if body and path != "/lexi-api/attach" else {}
         if not isinstance(req, dict):
             req = {}
     except ValueError:
@@ -221,15 +342,15 @@ def api_response(path: str, method: str, body: bytes, identity,
                 visible=bool(surf.get("visible", True)),
                 focused=bool(surf.get("focused", False)))
             surface_id = entry["surface_id"]
+            in_use.mark(entry, surf.get("open", True))
         sess.prewarm_manual(reason="session")
         # Her cloned voice (2026-12-21): start the local voice pack when
         # Lexi opens, so it is warm by the first answer; the page uses it
         # only while "ready", else the browser voice as before. Never for
         # text-only use: no GPU memory or load time when she won't speak.
-        if voice_wanted(sess.settings(device)):
-            voice_pack.PACK.ensure_started()
-        warm_face(sess.settings(device), device)
-        return 200, {"ok": True, "surface_id": surface_id,
+        if not surf or in_use.showing(entry):
+            load_her(sess.settings(device), device)
+        return 200, {"ok": True, "surface_id": surface_id, "apps_at": app_address.base(), "apps_not_here": server_limits.apps_not_here(identity),
                      **sess.capabilities(device, surface_id),
                      "voice_pack": pack_status()}
 
@@ -244,10 +365,10 @@ def api_response(path: str, method: str, body: bytes, identity,
                 client_surface_id=str(req.get("client_surface_id", "")),
                 visible=bool(req.get("visible", True)),
                 focused=bool(req.get("focused", False)))
-            if voice_wanted(sess.settings(device)):
-                voice_pack.PACK.ensure_started()   # her voice for the widget too
-            warm_face(sess.settings(device), device)
-            return 200, {"ok": True, "surface_id": entry["surface_id"],
+            in_use.mark(entry, req.get("open", True))
+            if in_use.showing(entry):              # only her small picture: nothing is loaded (2026-12-27)
+                load_her(sess.settings(device), device)
+            return 200, {"ok": True, "surface_id": entry["surface_id"], "apps_at": app_address.base(), "apps_not_here": server_limits.apps_not_here(identity),
                          "snapshot": sess.snapshot(entry["surface_id"]),
                          "settings": sess.settings(device),
                          "session_id": sess.session_id,
@@ -266,13 +387,15 @@ def api_response(path: str, method: str, body: bytes, identity,
                            interaction=bool(req.get("interaction", False)),
                            focus_changed=bool(req.get("focus_changed", False)),
                            location=req.get("location"))
+            if in_use.mark(entry, req.get("open", True)):      # her popup was just opened, or is in view again
+                load_her(sess.settings(device), device)
         elif action == "location":
             sess.report_location(entry["surface_id"], req.get("location"))
         elif action == "claim_voice":
             sess.heartbeat(entry["surface_id"], interaction=True)
         else:
             return 400, {"ok": False, "error": "unknown_action"}
-        return 200, {"ok": True, "surface_id": entry["surface_id"],
+        return 200, {"ok": True, "surface_id": entry["surface_id"], "apps_at": app_address.base(),
                      "snapshot": sess.snapshot(entry["surface_id"])}
 
     if path == "/lexi-api/events" and method in ("GET", "POST"):
@@ -283,8 +406,11 @@ def api_response(path: str, method: str, body: bytes, identity,
             since = int(req.get("since") or 0)
         except (TypeError, ValueError):
             since = 0
+        if entry:
+            sess.key_arrived(entry["surface_id"])
         out = sess.events_since(since)
-        return 200, {"ok": True, **out,
+        arrive = sess.take_arrival(entry["surface_id"], bool(req.get("focused"))) if entry else None
+        return 200, {"ok": True, **out, **({"arrive": arrive} if arrive else {}),
                      "snapshot": sess.snapshot(
                          entry["surface_id"] if entry else None)}
 
@@ -311,6 +437,25 @@ def api_response(path: str, method: str, body: bytes, identity,
                          str(req.get("surface_id") or "") or None),
                      "voice_pack": pack_status()}
 
+    if path == "/lexi-api/desktop" and method == "POST":
+        # "Show me" in her window beside AI-Prowler: that window opens the tab and lights the button up (2026-12-25).
+        from . import gui_bridge
+        if "app" in req:
+            return go_to_open_page(sess, identity, req)
+        if not server_limits.can_setup(identity):
+            return 403, {"ok": False, "error": "forbidden", "message": "Only the owner can use the AI-Prowler window."}
+        if "spot_since" in req:
+            # where that button is, so she can move aside when she covers it
+            return 200, {"ok": True, "spot": gui_bridge.shown_spot(req.get("spot_since"))}
+        if "tour_since" in req:
+            # how far the walk-through in the window is, to speak along
+            return 200, {"ok": True, "tour": gui_bridge.tour_state(req.get("tour_since"))}
+        got = gui_bridge.enqueue_show(user_id, str(req.get("tab") or "")[:60], str(req.get("show") or "")[:80])
+        if got["ok"]:
+            return 200, {"ok": True, "at": got["at"]}
+        return 409, {**got, "message": "The AI-Prowler window isn't open on this PC." if got["error"] == "window_closed" else
+                     "I can't point at that one."}
+
     if path == "/lexi-api/ask" and method == "POST":
         return ask_reply(sess, identity, req)
 
@@ -323,7 +468,6 @@ def api_response(path: str, method: str, body: bytes, identity,
         # What sound did on a phone (iPhone silent, 2026-12-21): kinds like
         # voice_play_ok / voice_play_blocked / browser_voice_silent. Short
         # codes only, never message text; written to the redacted debug log.
-        from . import debug_log
         evs = req.get("events") if isinstance(req.get("events"), list) else []
         ua = re.sub(r"[^\w .;:/()-]", "", str(req.get("ua") or ""))[:160]
         primed = req.get("primed") if isinstance(req.get("primed"), dict) else {}
@@ -356,10 +500,20 @@ def api_response(path: str, method: str, body: bytes, identity,
         entry, err = _surface(sess, req, device)
         if err:
             return err
-        events = sess.message(
-            str(req.get("text", "")),
-            entry["surface_id"] if entry else None,
-            client_msg_id=str(req.get("client_msg_id", "")) or None)
+        # The page that's open as the question is asked (2026-12-25): the five-second
+        # heartbeat can still hold the page before it.
+        if entry and isinstance(req.get("location"), dict):
+            sess.report_location(entry["surface_id"], req["location"])
+        if entry and isinstance(req.get("popup"), bool):
+            entry["popup"] = req["popup"]           # as open as it is here, it is in the AI-Prowler window when she goes there
+        if req.get("then"):
+            # She has arrived ("go to ... and ..."): the rest, by the token the server gave out. The words never come from the page.
+            events = sess.follow_on(str(req["then"])[:60], entry["surface_id"] if entry else None) or []
+        else:
+            events = sess.message(
+                str(req.get("text", "")),
+                entry["surface_id"] if entry else None,
+                client_msg_id=str(req.get("client_msg_id", "")) or None)
         return 200, {"ok": True, "events": events, "seq": sess.seq,
                      "snapshot": sess.snapshot(
                          entry["surface_id"] if entry else None)}
@@ -388,6 +542,13 @@ def api_response(path: str, method: str, body: bytes, identity,
                          "message": "I'm still working on an answer. Clear again when I'm done."}
         return 200, {"ok": True, "events": events, "seq": sess.seq,
                      "snapshot": sess.snapshot(entry["surface_id"] if entry else None)}
+
+    if path == "/lexi-api/howto" and method == "POST":
+        # An app that was opened to show something (?lexi_show=...): the walk-through, if this person may see it (2026-12-26).
+        t, why = howto.find_tour(identity, str(req.get("id") or "")[:120])
+        if t and t["id"] in howto.GUIDES:
+            t = sess.howto_tour(howto.GUIDES[t["id"]])          # with "Do it for me" and "Just explain" beside it
+        return (200, {"ok": True, "tour": t}) if t else (200, {"ok": False, "error": "not_for_you", "message": why})
 
     if path == "/lexi-api/setup" and method == "POST":
         # Phase 1 guided setup (Sprint 2): deterministic flow actions
@@ -493,6 +654,17 @@ def api_response(path: str, method: str, body: bytes, identity,
                       "message": "I didn't catch that -- please "
                                  "try again or type it."}
         return (200 if result.get("ok") else 422), result
+
+    if path == "/lexi-api/attach" and method == "POST":
+        # The file itself is the body, its name is in the address (2026-12-25). Kept in this person's conversation only.
+        try:
+            got = sess.attach_file(str(req.get("name") or ""), body or b"")
+        except files.FileProblem as e:
+            return 422, {"ok": False, "error": "file", "message": str(e), "files": sess.files.public()}
+        return 200, {"ok": True, "id": got["id"], "files": sess.files.public()}
+    if path == "/lexi-api/attach-remove" and method == "POST":
+        sess.remove_file(str(req.get("id") or ""))
+        return 200, {"ok": True, "files": sess.files.public()}
 
     if path == "/lexi-api/audit" and method in ("GET", "POST"):
         return 200, {"ok": True, "entries": lexi_session.audit_entries(user_id)}
@@ -691,11 +863,80 @@ def sync_voice_pack(settings: dict | None):
 _pack_lock = threading.Lock()      # unloading and loading again never cross each other
 
 
+def load_her(settings: dict, device: str):
+    """She is open: her voice (and Live Lexi after it), if she will speak. Watched from then on, and unloaded a moment after
+    she's closed (2026-12-27). Never raises."""
+    try:
+        if not voice_wanted(settings):
+            return
+        in_use.tell(True, face_for_device(device) and face_wanted(settings) or _face_in_use())
+        if _pack_lock.acquire(blocking=False):
+            try:
+                voice_pack.PACK.ensure_started()
+            finally:
+                _pack_lock.release()
+        else:                                          # being unloaded this very moment: load after that
+            def after():
+                with _pack_lock:
+                    if lexi_session.anyone_uses(voice_wanted):
+                        voice_pack.PACK.ensure_started()
+            threading.Thread(target=after, daemon=True, name="lexi-voice-load").start()
+        warm_face(settings, device)
+        _watch()
+    except Exception:  # noqa: BLE001 - she talks with the device's voice then
+        pass
+
+
+WATCH_EVERY = 5.0
+_watch_lock = threading.Lock()
+_watcher = None
+
+
+def _watch():
+    """One thread, only while her programs may be loaded: is she still open anywhere?"""
+    global _watcher
+    with _watch_lock:
+        if (_watcher is None or not _watcher.is_alive()) and voice_pack.installed():
+            _watcher = threading.Thread(target=_watch_job, daemon=True, name="lexi-in-use")
+            _watcher.start()
+
+
+def _watch_job():
+    global _watcher
+    while True:
+        time.sleep(WATCH_EVERY)
+        try:
+            if _look():
+                continue
+        except Exception:  # noqa: BLE001 - looked at again next time
+            continue
+        with _watch_lock:
+            if not lexi_session.anyone_uses(voice_wanted):        # not opened again meanwhile
+                _watcher = None
+                return
+
+
+def _face_in_use() -> bool:
+    """Phones show her still photo, so a phone alone never keeps Live Lexi in memory."""
+    return lexi_session.anyone_uses(face_wanted, phones=False)
+
+
+def _look() -> bool:
+    """One look. False when there's nothing left to watch."""
+    voice = lexi_session.anyone_uses(voice_wanted)
+    face = _face_in_use()
+    in_use.tell(voice, face)
+    if not (voice and face):
+        _unload_voice_if_unused()
+    return voice or in_use.elsewhere("voice")
+
+
 def _unload_voice_if_unused():
     with _pack_lock:
-        for pack, wanted in ((voice_pack.PACK, voice_wanted), (face_pack.PACK, face_wanted)):
+        for pack, used, name in ((voice_pack.PACK, lambda: lexi_session.anyone_uses(voice_wanted), "voice"),
+                                 (face_pack.PACK, _face_in_use, "face")):
             try:
-                pack.stop_unless(lambda w=wanted: lexi_session.anyone_wants(w))
+                pack.stop_unless(lambda u=used, n=name: u() or in_use.elsewhere(n))
             except Exception:  # noqa: BLE001
                 pass
 
@@ -729,7 +970,7 @@ def warm_face(settings: dict, device: str, changed: bool = False):
     if st["installed"] and st["enabled"] and (changed or not (st["ready"] or st["starting"])) \
             and voice_pack.PACK.status()["installed"]:
         threading.Thread(target=_warm_face_job, daemon=True, name="lexi-face-warm",
-                         kwargs={"still_wanted": True} if changed else {}).start()
+                         kwargs={"still_wanted": True}).start()
 
 
 _warm_lock = threading.Lock()
@@ -744,7 +985,7 @@ def _warm_face_job(wait_sec: float = 90.0, still_wanted: bool = False):
             time.sleep(1.0)
         if voice_pack.PACK.status()["ready"]:
             with _pack_lock:                       # after any unloading has finished
-                if not still_wanted or lexi_session.anyone_wants(face_wanted):
+                if not still_wanted or _face_in_use():
                     face_pack.PACK.ensure_started()
     except Exception:  # noqa: BLE001
         pass
@@ -788,7 +1029,8 @@ async def face_response(body: bytes, identity, store=None):
         wav, _d, _w = voice_pack.PACK.synthesize(text, 60.0, voice_pack.pitch_semitones(pitch))
         return face_pack.PACK.draw(wav)
     try:
-        return 200, await asyncio.to_thread(begin)
+        voice_pack.FOR_USER.set(user_id)
+        return 200, await _run(VOICE, begin)
     except (voice_pack.VoicePackUnavailable, face_pack.FacePackUnavailable) as e:
         return no(503, "live_lexi_unavailable", str(e))
     except Exception:  # noqa: BLE001 - never leak; the still photo is shown
@@ -812,7 +1054,7 @@ async def send_face(receive, send, frames):
             [b"content-type", b"application/octet-stream"], [b"cache-control", b"no-store, no-transform"],
             [b"x-accel-buffering", b"no"], [b"x-content-type-options", b"nosniff"]]})
         while not gone.is_set():
-            b = await asyncio.to_thread(next, frames, done)
+            b = await _run(VOICE, next, frames, done)
             if b is done:
                 break
             await send({"type": "http.response.body", "body": b, "more_body": True})
@@ -823,7 +1065,7 @@ async def send_face(receive, send, frames):
         watcher.cancel()
         close = getattr(frames, "close", None)
         if close:
-            await asyncio.to_thread(close)
+            await _run(VOICE, close)
 
 
 async def tts_response(body: bytes, identity, store=None):
@@ -856,6 +1098,8 @@ async def tts_response(body: bytes, identity, store=None):
     s = sess.settings(str(req.get("device_class", "browser")))
     if not voice_wanted(s):
         return j(403, {"ok": False, "error": "lexi_voice_off", "fallback": True})
+    sess.spoke = (time.time(), str(req.get("device_class", "browser")))      # she speaks: in use, also without her popup
+    _watch()
     # Pitch (David, 2026-12-22): her own voice follows the pitch setting. The page sends the
     # value it shows (a quick "Test voice" right after tapping +/- must not wait for the
     # save); anything missing or odd uses the saved setting.
@@ -867,8 +1111,8 @@ async def tts_response(body: bytes, identity, store=None):
         pitch = s.get("speech_pitch", 1.0)
     semis = voice_pack.pitch_semitones(pitch)
     try:
-        wav, duration, words = await asyncio.to_thread(voice_pack.PACK.synthesize, text,
-                                                       60.0, semis)
+        voice_pack.FOR_USER.set(user_id)
+        wav, duration, words = await _run(VOICE, voice_pack.PACK.synthesize, text, 60.0, semis)
     except voice_pack.VoicePackUnavailable as e:
         return j(503, {"ok": False, "error": "voice_pack_unavailable", "fallback": True,
                        "message": str(e)[:200]})
@@ -932,8 +1176,8 @@ async def asgi(scope, receive, send, identity):
                 break
             chunk = msg.get("body", b"")
             total += len(chunk)
-            if total > 9 * 1024 * 1024:
-                await out(413, b'{"ok":false,"error":"too_large"}',
+            if total > (files.MAX_BYTES + 1024 if path == "/lexi-api/attach" else 9 * 1024 * 1024):
+                await out(413, b'{"ok":false,"error":"too_large","message":"That file is over 25 MB. Send a smaller one."}',
                           "application/json")
                 return
             chunks.append(chunk)
@@ -954,17 +1198,13 @@ async def asgi(scope, receive, send, identity):
                 await out(status, json.dumps(result).encode(), "application/json; charset=utf-8")
             return
         try:
-            if path == "/lexi-api/ask":
-                # A phone question can run a full Lexi turn (model + tools): keep it
-                # off the event loop so the app stays responsive meanwhile.
-                status, obj = await asyncio.to_thread(
-                    api_response, path, method, b"".join(chunks), identity,
+            call = (api_response, path, method, b"".join(chunks), identity,
                     headers.get("content-type", ""), None, query)
+            if identity and path in _TURN_PATHS:
+                async with _person_lock(_who(identity)):
+                    status, obj = await _run(TURNS, *call)
             else:
-                status, obj = api_response(path, method, b"".join(chunks),
-                                           identity,
-                                           headers.get("content-type", ""),
-                                           query=query)
+                status, obj = await _run(VOICE if path == "/lexi-api/attach" else QUICK, *call)    # reading a long PDF takes a while
         except Exception:  # never leak stack/secrets to the surface
             status, obj = 500, {
                 "ok": False, "error": "lexi_error",

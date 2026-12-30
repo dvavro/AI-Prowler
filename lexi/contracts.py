@@ -236,7 +236,7 @@ class Target:
 
 
 SESSION_EVENT_TYPES = ("state", "progress", "transcript", "caption", "card", "link",
-                       "confirmation_request", "error", "done", "cleared")
+                       "confirmation_request", "error", "done", "cleared", "files")
 
 
 def session_event(kind: str, **data) -> dict:

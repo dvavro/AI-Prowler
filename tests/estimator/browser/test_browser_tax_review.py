@@ -142,6 +142,7 @@ def test_a_texas_school_is_checked_against_texas_rules(page, db, monkeypatch):
         assert "already inside the cost: $82.50 ($82.50 of it on materials)" in said and "get the exemption certificate first" in said
         assert page.input_value("#tax-owner-pick") == "exempt" and len(calls) == 1
         assert "Florida" not in said
+        assert page.is_visible('#tax-review [data-ai-caution="tax"]') and "AI can make mistakes" in said          # 2026-12-27
         if os.environ.get("ESTIMATOR_SHOT"):
             page.locator("#tax-review").screenshot(path=os.environ["ESTIMATOR_SHOT"] + "/tax.png")
     finally:

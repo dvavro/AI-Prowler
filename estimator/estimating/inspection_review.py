@@ -87,6 +87,10 @@ class InspectionReviewError(EstimatorError):
     code = "not_available"
 
 
+CAUTION = ("AI can make mistakes and miss things. Local rules vary: check this list, the code edition and the permits with the building department before you rely on it. "
+           "It doesn't replace an inspection.")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

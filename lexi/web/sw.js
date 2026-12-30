@@ -6,7 +6,7 @@ const CACHE = 'auto';
 const OFFLINE_ASSETS = ['/lexi/', '/lexi/index.html', '/lexi/manifest.json',
                         '/lexi/portrait.png', '/lexi/icon-192.png',
                         '/lexi/icon-512.png',
-                        '/lexi/stage.js?v=live5', '/lexi/stage.js',
+                        '/lexi/stage.js?v=grow1', '/lexi/stage.js',
                           '/lexi/media/lexi-stage-base.jpg',
                           '/lexi/media/lexi-home-pose.jpg',
                           '/lexi/media/lexi-keyshapes-v3.jpg',

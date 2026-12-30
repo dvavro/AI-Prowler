@@ -297,6 +297,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
         from estimator.estimating import reopen
         from estimator.estimating import inspection_review
         from estimator.estimating import tax_review
+        from estimator.director import engine
         est = service.get_estimate(conn, ctx, eid)
         editable = est["status"] in service.EDITABLE_STATUSES
         since = reopen.changes_since_approval(conn, ctx, eid) if editable else None
@@ -309,7 +310,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                    options=redact(scenarios.list_options(conn, ctx, eid), see), see_margins=see,
                    scenario_defs=scenarios.list_definitions(get_registry(),
                                                             [s["module_id"] for s in est["sections"]]),
-                   can_edit=editable and ctx.role in service.EDIT_ROLES,
+                   can_edit=editable and ctx.role in service.EDIT_ROLES, work=engine.work_on(conn, ctx, eid),
                    can_tax_review=ctx.role in service.EDIT_ROLES,
                    can_inspect_review=ctx.role in service.EDIT_ROLES,
                    can_options=editable and ctx.role in service.QUICK_ROLES,

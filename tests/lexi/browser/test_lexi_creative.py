@@ -12,7 +12,7 @@ import helpers as H
 
 def test_help_en_instant_spanish_english_only_no_model(page):
     H.open_panel(page)
-    snap, _ = H.ask(page, "How can you help me", expect="Phase 4",
+    snap, _ = H.ask(page, "How can you help me", expect="Phase 3",
                     scenario="help-en")
     assert "what's pending" in snap["transcript"]
     assert "open CRM" in snap["transcript"]
@@ -163,9 +163,7 @@ def test_task_plan_decline_pauses_then_cancel(page):
           expect="Please check this exact action",
           scenario="operate-task-held")
     H.click_card_button(page, "Hold")
-    H.wait(page, "() => document.getElementById('cards')"
-                 ".innerText.includes('paused') || "
-                 "document.getElementById('transcript')"
+    H.wait(page, "() => document.getElementById('transcript')"
                  ".innerText.includes('Held')")
     assert page.server.executor.called("create_job") == []
     snap, _ = H.ask(page, "task status", expect="Task",
@@ -175,6 +173,16 @@ def test_task_plan_decline_pauses_then_cancel(page):
                     scenario="operate-task-cancel2")
 
 
+@pytest.fixture
+def no_walk_through(monkeypatch):
+    """How the manual answers when there is nothing to show. What has a walk-through is shown at once
+    (2026-12-26, tests/e2e/desk/test_lexi_show_me_e2e.py)."""
+    from lexi import howto, server_limits
+    monkeypatch.setattr(howto, "match", lambda *a, **k: None)
+    monkeypatch.setattr(server_limits, "app_on_here", lambda app: True)      # not whatever this PC has switched on
+
+
+@pytest.mark.usefixtures("no_walk_through")
 @pytest.mark.parametrize("question,section,scenario", [
     ("How do I create a job?", "Jobs", "manual-jobs"),
     ("How do I add a CRM follow-up for a customer?", "CRM",
@@ -194,7 +202,9 @@ def test_howto_manual_citations(page, question, section, scenario):
                     scenario=scenario)
     assert section in snap["transcript"] + snap["cards"]
     assert "Answer - sources checked" in snap["cards"]
-    assert "Take me there" in snap["cards"]
+    # only where there is a place: a personal AI-Prowler has no HR apps, and her own page is none (2026-12-28)
+    assert ("Take me there" in snap["cards"]) == (scenario not in ("manual-hr", "manual-setup"))
+    assert "Open Lexi" not in snap["cards"] and "Open source" not in snap["cards"]
     assert "unverified" not in snap["transcript"]
     assert "no source" not in (snap["transcript"] +
                                snap["cards"]).lower()
@@ -227,7 +237,7 @@ def test_howto_spanish_english_only_then_english_manual(page):
                    for s in systems), systems
 
 
-def test_howto_irrelevant_chunk_honest_not_found(page):
+def test_howto_irrelevant_chunk_honest_not_found(page, no_walk_through):
     page.server.set_manual_mode("irrelevant")
     H.open_panel(page)
     # Spanish first: English-only, no search at all.
@@ -248,7 +258,7 @@ def test_howto_irrelevant_chunk_honest_not_found(page):
     assert len(page.server.executor.called("search_documents")) == 2
 
 
-def test_manual_not_indexed_offer_decline(page):
+def test_manual_not_indexed_offer_decline(page, no_walk_through):
     page.server.set_manual_mode("not_indexed")
     H.open_panel(page)
     snap, _ = H.ask(page, "How do I create a job?",
@@ -261,7 +271,7 @@ def test_manual_not_indexed_offer_decline(page):
     assert page.server.manual_mode == "not_indexed"
 
 
-def test_manual_not_indexed_offer_approve_indexes(page):
+def test_manual_not_indexed_offer_approve_indexes(page, no_walk_through):
     page.server.set_manual_mode("not_indexed")
     H.open_panel(page)
     H.ask(page, "How do I create a job?", expect="isn't indexed",
@@ -275,7 +285,7 @@ def test_manual_not_indexed_offer_approve_indexes(page):
                     scenario="manual-after-index")
 
 
-def test_manual_stale_note_and_refresh_offer(page):
+def test_manual_stale_note_and_refresh_offer(page, no_walk_through):
     page.server.set_manual_mode("stale")
     H.open_panel(page)
     snap, _ = H.ask(page, "How do I create a job?", expect="stale",
@@ -299,8 +309,9 @@ def test_help_caption_and_speech_short_no_unverified(page):
     caption concise, no unverified/no-source appended."""
     H.open_panel(page)
     snap, _ = H.ask(page, "How can you help me to do?",
-                    expect="Phase 4", scenario="help-text-rendering")
+                    expect="Phase 3", scenario="help-text-rendering")
     assert "Phase 1" in snap["transcript"]
+    assert "help me set up" not in snap["transcript"]          # never brought up in an app (2026-12-29)
     assert "unverified" not in snap["transcript"].lower()
     assert "no source" not in (snap["transcript"] +
                                snap["cards"]).lower()
@@ -356,18 +367,18 @@ def test_rapid_fire_queue_and_repeat_coalesce(page):
     H.wait(page, "() => document.getElementById('caption')"
                  ".textContent.includes('Queued:')")
     H.wait(page, "() => document.getElementById('transcript')"
-                 ".innerText.includes('Phase 4')", timeout=20000)
+                 ".innerText.includes('Phase 3')", timeout=20000)
     page.wait_for_timeout(600)
     text = H.transcript(page)
     assert text.count("sunny") == 1, text
-    assert text.count("Phase 1, setup") == 1, text
+    assert text.count("Phase 1, pending") == 1, text
     assert "not registered" not in text
     H.record("operate-rapid-fire", total_ms=(time.perf_counter()-_t0)*1000)
 
 
 def test_surface_stale_kill_registry_transparent_repair(page):
     H.open_panel(page)
-    H.ask(page, "How can you help me", expect="Phase 4",
+    H.ask(page, "How can you help me", expect="Phase 3",
           scenario="help-before-kill")
     page.server.kill_surfaces()      # heartbeat expiry / prune
     snap, _ = H.ask(page, "what's pending", expect="pending",
@@ -378,10 +389,10 @@ def test_surface_stale_kill_registry_transparent_repair(page):
 
 def test_surface_restart_session_transparent_repair(page):
     H.open_panel(page)
-    H.ask(page, "How can you help me", expect="Phase 4",
+    H.ask(page, "How can you help me", expect="Phase 3",
           scenario="help-before-restart")
     page.server.restart_session()    # server restart: new session id
-    snap, _ = H.ask(page, "How can you help me", expect="Phase 4",
+    snap, _ = H.ask(page, "How can you help me", expect="Phase 3",
                     scenario="help-after-restart")
     assert "not registered" not in snap["transcript"]
     assert "session_expired" not in snap["transcript"]
@@ -393,20 +404,28 @@ def test_open_app_and_record_landing(page):
     # Open record: navigation card auto-lands on the fake Jobs app
     # with the exact-record route; widget is present there.
     page.fill("#textInput", "open job 42")
-    page.click("#sendBtn")
-    page.wait_for_url("**/jobs/**", timeout=15000)
-    assert "lexi_open=job:42" in page.url
-    page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
+    with page.context.expect_page(timeout=15000) as got:            # its own tab, and she stays open (2026-12-28)
+        page.click("#sendBtn")
+    jobs = got.value
+    jobs.wait_for_url("**/jobs/**", timeout=15000)
+    assert "lexi_open=job:42" in jobs.url.replace("%3A", ":")      # the browser may write ":" either way
+    jobs.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     H.record("open-record", total_ms=(time.perf_counter()-_t0)*1000)
+    # Another record: the same tab goes there, no second one.
+    page.fill("#textInput", "open job 43")
+    page.click("#sendBtn")
+    jobs.wait_for_url(lambda u: "lexi_open=job:43" in u.replace("%3A", ":"), timeout=15000)
+    assert len(page.context.pages) == 2 and page.url.endswith("/lexi/")
 
 
 def test_open_crm_app_landing(page):
     H.open_panel(page)
     _t0 = time.perf_counter()
     page.fill("#textInput", "open CRM")
-    page.click("#sendBtn")
-    page.wait_for_url("**/crm/**", timeout=15000)
-    page.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
+    with page.context.expect_page(timeout=15000) as got:
+        page.click("#sendBtn")
+    got.value.wait_for_url("**/crm/**", timeout=15000)
+    got.value.wait_for_selector("#lexiWidget .lx-bubble", state="visible")
     H.record("open-app", total_ms=(time.perf_counter()-_t0)*1000)
 
 
@@ -422,7 +441,7 @@ def test_panel_widget_simultaneous_one_conversation(page):
     widget.wait_for_selector("#lexiWidget .lx-panel", state="visible")
     H.wait(widget, "() => document.querySelector('#lexiWidget .lx-turns')"
                    ".innerText.includes('dispatcher')")
-    widget.fill('#lexiWidget input[aria-label="Type to Lexi"]',
+    widget.fill('#lexiWidget textarea[aria-label="Message Lexi"]',
                 "CRM pending")
     widget.click("#lexiWidget .lx-send")
     H.wait(widget, "() => document.querySelector('#lexiWidget .lx-turns')"

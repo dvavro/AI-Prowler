@@ -52,6 +52,20 @@ except (AttributeError, OSError) as _e:
     print(f"\n[conftest] _setmaxstdio failed: {_e}", flush=True)
 from pathlib import Path
 
+# ── Never write in Lexi's real activity or debug log (2026-12-26) ────────────
+# The tests had put 235,000 made-up lines (100 MB) in ~/.ai-prowler/lexi_audit.jsonl. Set before lexi is
+# imported: her session picks its log file once, when it loads. Programs a test starts inherit it.
+if not os.environ.get("LEXI_AUDIT_PATH"):
+    import atexit as _atexit
+    import tempfile as _tempfile
+    _lexi_logs = _tempfile.mkdtemp(prefix="lexi_test_logs_")
+    _atexit.register(shutil.rmtree, _lexi_logs, ignore_errors=True)
+    os.environ["LEXI_AUDIT_PATH"] = os.path.join(_lexi_logs, "lexi_audit.jsonl")
+    os.environ.setdefault("LEXI_DEBUG_PATH", os.path.join(_lexi_logs, "lexi_debug.jsonl"))
+
+# ── Lexi never moves the real browser's tabs in a test (lexi/open_tab.py, 2026-12-27) ──
+os.environ.setdefault("AIPROWLER_LEXI_TABS", "0")
+
 # ── Never touch the real task-queue key / token files (2026-10-12) ───────────
 # The Grok GUI tests had no isolation and overwrote the REAL
 # ~/.ai-prowler/claude_api_key.txt and grok_api_key.txt with test values.
@@ -110,6 +124,12 @@ def _never_touch_real_tqa_credentials(tmp_path, monkeypatch):
         import desk_agent_budget as _ab_iso
         monkeypatch.setattr(_ab_iso, "STATE_PATH", _home / "agent_budget_alerts.json")
         monkeypatch.setattr(_ab_iso, "send_fn", lambda *a, **k: [])
+        monkeypatch.setattr(_ab_iso, "saved_budget_on", lambda: True)      # never this PC's own switch (2026-12-25)
+    except Exception:
+        pass
+    try:                                    # 2026-12-26: the daily Jobs backup, on by default: never of the real jobs
+        import db_backup_ops as _dbo_iso
+        monkeypatch.setattr(_dbo_iso, "db_scheduled_backup", lambda db_path: (None, "not in tests"))
     except Exception:
         pass
     try:                                    # 2026-11-02: Proactive Alerts' "already emailed this" memory
@@ -232,7 +252,10 @@ if sys.platform == "win32":
 # import, before any test module or product module loads. See
 # tests/installed_files_guard.py for how it works.
 # ──────────────────────────────────────────────────────────────────────────────
+import datetime as _dt_today
 import importlib.util as _ilu_guard
+
+_RUN_STARTED_ON = _dt_today.date.today()
 if "installed_files_guard" not in sys.modules:
     _spec_guard = _ilu_guard.spec_from_file_location(
         "installed_files_guard", os.path.join(os.path.dirname(__file__), "installed_files_guard.py"))
@@ -256,6 +279,18 @@ def _installed_files_guard(request):
     if refused or restored:
         pytest.fail("INSTALLED FILES GUARD — this test tried to change your installed "
                     "AI-Prowler files:\n  " + "\n  ".join(refused + restored), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _today_is_today(request):
+    """A module's TODAY = date.today() is read when tests are collected. A full run that starts in the evening
+    gets to some of them after midnight, and then it's yesterday (2026-12-30). Moves only a TODAY that was the
+    day the run started; one set to a fixed date stays."""
+    mod = getattr(request, "module", None)
+    now = _dt_today.date.today()
+    if mod is not None and type(getattr(mod, "TODAY", None)) is _dt_today.date and mod.TODAY == _RUN_STARTED_ON != now:
+        mod.TODAY = now
+    yield
 
 
 @pytest.fixture(autouse=True)

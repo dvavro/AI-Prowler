@@ -101,7 +101,7 @@ def test_stop_ends_the_moving_face(page):
     _face_setup(page, seconds=3.0)
     _greet_then_ask(page)
     _wait(page, "() => (" + _RED + ")() > 5")
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     a = page.evaluate("() => (" + _RED + ")()")
     page.wait_for_timeout(500)
     assert page.evaluate("() => (" + _RED + ")()") in (a, -1)            # nothing draws any more

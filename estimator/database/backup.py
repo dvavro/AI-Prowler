@@ -2,9 +2,8 @@
 
 Uses SQLite's online backup API, so a backup is consistent even while the web
 app or agents are writing. Backups land in <data folder>/backups as
-estimator_YYYYMMDD_HHMMSS.db. AI-Prowler's existing backup routine
-(db_backup_ops.py) will call backup_database() so estimator.db is backed up
-with the other databases (bridge added when the Estimator tab ships).
+estimator_YYYYMMDD_HHMMSS_micros.db. The automatic ones (auto_backup.py) end in
+"-auto.db" and are thinned out there; prune_backups() here never counts them.
 """
 from __future__ import annotations
 
@@ -18,18 +17,24 @@ from estimator import config
 
 BACKUP_PREFIX = "estimator_"
 DEFAULT_KEEP = 30
+AUTO = "-auto"
 
 
-def backup_database(src: str | Path | None = None, dest_dir: str | Path | None = None) -> Path:
+def backup_database(src: str | Path | None = None, dest_dir: str | Path | None = None, suffix: str = "",
+                    now: datetime | None = None) -> Path:
     src = Path(src) if src else config.db_path()
     dest_dir = Path(dest_dir) if dest_dir else config.backups_dir()
     if not src.exists():
         raise FileNotFoundError(f"database not found: {src}")
     dest_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    dest = dest_dir / f"{BACKUP_PREFIX}{stamp}.db"
-    with closing(sqlite3.connect(str(src))) as s, closing(sqlite3.connect(str(dest))) as d:
-        s.backup(d)
+    stamp = (now or datetime.now()).strftime("%Y%m%d_%H%M%S_%f")
+    dest = dest_dir / f"{BACKUP_PREFIX}{stamp}{suffix}.db"
+    try:
+        with closing(sqlite3.connect(str(src))) as s, closing(sqlite3.connect(str(dest))) as d:
+            s.backup(d)
+    except Exception:                    # a full disk: no half copy is left behind
+        dest.unlink(missing_ok=True)
+        raise
     if not integrity_ok(dest):
         dest.unlink(missing_ok=True)
         raise RuntimeError("backup failed integrity check")
@@ -44,10 +49,10 @@ def list_backups(dest_dir: str | Path | None = None) -> list[Path]:
 
 
 def prune_backups(keep: int = DEFAULT_KEEP, dest_dir: str | Path | None = None) -> list[Path]:
-    """Delete the oldest backups beyond `keep`. Returns the files removed."""
+    """Delete the oldest backups people made beyond `keep` (never an automatic one). Returns the files removed."""
     if keep < 1:
         raise ValueError("keep must be at least 1")
-    files = list_backups(dest_dir)
+    files = [f for f in list_backups(dest_dir) if not f.stem.endswith(AUTO)]
     removed = files[:-keep] if len(files) > keep else []
     for f in removed:
         f.unlink(missing_ok=True)
@@ -69,9 +74,15 @@ def restore_database(backup: str | Path, target: str | Path | None = None) -> Pa
         raise RuntimeError(f"backup is damaged and was not restored: {backup}")
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
-        shutil.copy2(target, target.with_suffix(target.suffix + ".before_restore"))
-        for side in (target.with_name(target.name + "-wal"), target.with_name(target.name + "-shm")):
-            side.unlink(missing_ok=True)
+        before = target.with_suffix(target.suffix + ".before_restore")
+        before.unlink(missing_ok=True)
+        try:                             # SQLite's own copy: what is still in the -wal file is in it too
+            with closing(sqlite3.connect(str(target))) as t, closing(sqlite3.connect(str(before))) as b:
+                t.backup(b)
+        except sqlite3.DatabaseError:    # the current file is damaged: keep it as it is and start clean
+            shutil.copy2(target, before)
+            for f in (target, target.with_name(target.name + "-wal"), target.with_name(target.name + "-shm")):
+                f.unlink(missing_ok=True)
     with closing(sqlite3.connect(str(backup))) as s, closing(sqlite3.connect(str(target))) as d:
         s.backup(d)
     return target

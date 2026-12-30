@@ -18,7 +18,6 @@
      saved in localStorage 'crm_auth' (the CRM's own - signing out here leaves the Jobs app signed in).
      Every CRM call goes to /crm-api with tool crm_app; it works with the Jobs app turned off. -->
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 :root {
   --bg:#07080f; --surface:#0e1018; --card:#12141f; --border:#2a2f45;
   --cyan:#00d4ff; --green:#00e87a; --amber:#ffb700; --red:#ff4455; --purple:#7c3aed;
@@ -492,6 +491,8 @@ textarea::placeholder{color:#c0c6d8}
 .crm-app-msg{max-width:420px;margin:40px auto;text-align:center;color:var(--muted);font-size:15px;line-height:1.6}
 .crm-app-msg b{display:block;color:#fff;font-size:18px;margin-bottom:8px}
 </style>
+<script>/* 2026-12-29: the font comes after the page. It used to be waited for, so with slow internet the page stayed blank until Google answered. */
+addEventListener('load', () => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap'; document.head.append(l); });</script>
 </head>
 <body>
 <style id="apPwaVerCss">
@@ -568,9 +569,9 @@ textarea::placeholder{color:#c0c6d8}
   <img src="/crm/icon-192.png" alt="AI-Prowler" style="width:96px;height:96px;border-radius:20px;object-fit:cover;">
   <h1 class="auth-title">AI-Prowler CRM</h1>
   <p class="auth-sub" id="authSub">Enter your Bearer Token from AI-Prowler Settings &rarr; Remote Access.</p>
-  <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none">
+  <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none" onkeydown="if(event.key==='Enter')document.getElementById('authCode').focus()">
   <div class="auth-input-wrap">
-    <input id="authCode" class="auth-input" type="password" placeholder="Your token" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
+    <input id="authCode" class="auth-input" type="password" placeholder="Your token" maxlength="128" autocomplete="current-password" enterkeyhint="go" oninput="clearAuthError()" onkeydown="if(event.key==='Enter'&&!event.repeat)doAuth()">
     <button type="button" id="authEyeBtn" data-testid="auth-eye" class="auth-eye-btn" onclick="toggleAuthPasswordVisibility()" aria-label="Show password" tabindex="-1">&#x1F441;&#xFE0F;</button>
   </div>
   <button class="auth-btn" data-testid="auth-unlock" onclick="doAuth()">&#x1F513; Unlock</button>
@@ -3312,7 +3313,7 @@ function _crcAgStatus() {
   var st = CRCAG.data.st, box = document.getElementById('crcAgStatus');
   if (!box) return;
   var runs = st.runs_on_its_own ? 'Runs on its own (' + _crmEsc(st.provider) + ') · $' + Number(st.spent_usd || 0).toFixed(2) +
-    ' of $' + Number(st.budget_usd || 0).toFixed(0) + ' this month (one budget for every agent)' : 'Can\'t run: ' + _crmEsc(st.ready_note || '');
+    (st.budget_on === false ? ' this month' : ' of $' + Number(st.budget_usd || 0).toFixed(0) + ' this month (one budget for every agent)') : 'Can\'t run: ' + _crmEsc(st.ready_note || '');
   var rb = (st.rated_by || {}).crm;
   box.innerHTML = '<b id="crcAgHeadLine">' + _crcAgHead(st) + '</b> · ' + st.waiting + ' waiting in its queue · ' + st.pending +
     ' for your OK<div style="font-size:13px;color:var(--muted);margin-top:4px">' + runs + '</div>' +

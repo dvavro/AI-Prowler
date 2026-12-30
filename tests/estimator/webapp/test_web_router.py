@@ -228,5 +228,7 @@ def test_web_app_is_self_contained():
         text = f.read_text(encoding="utf-8").lower()
         # Sprint 7: the SVG namespace (document.createElementNS) is a name, not something downloaded.
         text = text.replace('"http://www.w3.org/2000/svg"', "")
+        # 2026-12-28: "Google Maps" beside the satellite map is a link a person presses; nothing is loaded from it.
+        text = text.replace('google.href = "https://www.google.com/maps/@?"', "")
         for bad in ("http://", "https://", "//cdn", "fonts.googleapis", "innerhtml"):
             assert bad not in text, (f.name, bad)

@@ -166,8 +166,6 @@ def test_fidelity_esc_dismisses_no_play(fidelity_page):
     page.keyboard.press("Escape")
     page.wait_for_timeout(700)
     assert _blocked_state(page)["hearHidden"]
-    assert page.evaluate(
-        "() => document.body.classList.contains('minimized')")
     assert not _greeting_playing(page)
     assert page.evaluate(
         "() => window.__audio.intervals.length") == 0

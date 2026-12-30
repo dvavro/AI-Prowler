@@ -17,6 +17,8 @@ LEXI_VOICE_PACK_CONFIG / LEXI_VOICE_CACHE override the paths (tests).
 from __future__ import annotations
 
 import atexit
+import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -218,8 +220,76 @@ def retire_outdated_server(port: int) -> bool:
     return True
 
 
+# Who a line is for (set by the panel). One voice program speaks for everybody, so lines are
+# made one at a time; with several people listening they take turns (2026-12-25).
+FOR_USER = contextvars.ContextVar("lexi_voice_for", default="")
+MAX_WAIT_SEC = 8.0           # longer than this for the first word: the device's own voice instead
+
+
+class Turns:
+    """One line at a time, each person in turn. Someone alone is never refused. When the people
+    ahead would take longer than MAX_WAIT_SEC the line is refused at once (no silence): that
+    page uses the device voice and tries hers again a little later."""
+
+    def __init__(self, max_wait: float = MAX_WAIT_SEC, usual_sec: float = 3.4):
+        self.cond = threading.Condition()
+        self.waiting = {}            # user -> their lines, oldest first
+        self.order = []              # users, whose turn is next first
+        self.active = None           # (user, started)
+        self.max_wait, self.usual = max_wait, usual_sec
+
+    def _ahead_sec(self, user) -> float:
+        before = self.order[:self.order.index(user)] if user in self.order else self.order
+        others = [u for u in before if u != user]
+        wait = len(others) * self.usual
+        if self.active and self.active[0] != user:
+            wait += max(0.5, self.usual - (time.monotonic() - self.active[1]))
+        return wait
+
+    @contextlib.contextmanager
+    def turn(self, user: str):
+        me = object()
+        with self.cond:
+            if self._ahead_sec(user) > self.max_wait:
+                raise VoicePackUnavailable("Lexi's voice is busy with other people")
+            self.waiting.setdefault(user, []).append(me)
+            if user not in self.order:
+                self.order.append(user)
+            since = time.monotonic()
+            while self.active or self.order[0] != user or self.waiting[user][0] is not me:
+                if self.active and self.active[0] == user:
+                    since = time.monotonic()               # her own line before this one: not a wait
+                left = since + self.max_wait * 2 - time.monotonic()
+                if left <= 0:
+                    self._leave(user, me)
+                    raise VoicePackUnavailable("Lexi's voice is busy with other people")
+                self.cond.wait(min(left, 0.5))
+            self._leave(user, me)                          # to the back, if more of theirs wait
+            self.active = (user, time.monotonic())
+        try:
+            yield
+        finally:
+            with self.cond:
+                took = time.monotonic() - self.active[1]
+                self.usual = 0.8 * self.usual + 0.2 * min(took, 20.0)
+                self.active = None
+                self.cond.notify_all()
+
+    def _leave(self, user, me):
+        mine = self.waiting[user]
+        mine.remove(me)
+        self.order.remove(user)
+        if mine:
+            self.order.append(user)
+        else:
+            del self.waiting[user]
+        self.cond.notify_all()
+
+
 class VoicePack:
     def __init__(self):
+        self.turns = Turns()
+        self._making, self._making_lock = {}, threading.Lock()     # line being made -> done
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self._health = {"t": 0.0, "value": {}}
@@ -344,6 +414,28 @@ class VoicePack:
         cdir = cache_dir()
         key = cache_key(text, semitones)
         wav_p, meta_p = cdir / f"{key}.wav", cdir / f"{key}.json"
+        for _ in range(3):
+            saved = self._saved(wav_p, meta_p)
+            if saved:
+                return saved
+            with self._making_lock:
+                done = self._making.get(key)
+                if done is None:
+                    self._making[key] = done = threading.Event()
+                    break
+            done.wait(timeout)          # someone else is getting this very line: made once for all
+        else:
+            raise VoicePackUnavailable("nobody could make this line")
+        try:
+            return self._saved(wav_p, meta_p) or \
+                self._make(text, semitones, timeout, cdir, wav_p, meta_p)
+        finally:
+            with self._making_lock:
+                self._making.pop(key, None)
+            done.set()
+
+    @staticmethod
+    def _saved(wav_p: Path, meta_p: Path):
         try:
             if wav_p.is_file() and meta_p.is_file():
                 os.utime(wav_p, None)
@@ -352,6 +444,9 @@ class VoicePack:
                         clean_words(meta.get("words")))
         except (OSError, ValueError, KeyError):
             pass
+        return None
+
+    def _make(self, text, semitones, timeout, cdir, wav_p, meta_p) -> tuple:
         if not installed():
             raise VoicePackUnavailable("voice pack not installed")
         h = self.health()
@@ -365,10 +460,13 @@ class VoicePack:
             self.ensure_started()
             raise VoicePackUnavailable("voice pack is restarting to change pitch")
         try:
-            st, headers, body = _http(f"http://127.0.0.1:{self.port()}/speak",
-                                      json.dumps({"text": text,
-                                                  "pitch_semitones": semitones}).encode(),
-                                      timeout=timeout)
+            with self.turns.turn(FOR_USER.get()):
+                st, headers, body = _http(f"http://127.0.0.1:{self.port()}/speak",
+                                          json.dumps({"text": text,
+                                                      "pitch_semitones": semitones}).encode(),
+                                          timeout=timeout)
+        except VoicePackUnavailable:
+            raise
         except Exception as e:  # noqa: BLE001
             self._health = {"t": 0.0, "value": {}}
             raise VoicePackUnavailable(f"voice pack did not answer: {type(e).__name__}") from e

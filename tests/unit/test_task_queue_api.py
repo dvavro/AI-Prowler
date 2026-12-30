@@ -147,10 +147,11 @@ def test_TQ_03_why_not_ready_names_what_is_missing(home, monkeypatch):
     assert "Agent API Key" in tqa.why_not_ready({"provider": "claude"})
     prov.store_agent_key("xai-k", "grok")
     assert tqa.why_not_ready({"provider": "grok"}) == ""
-    assert "Muse (Meta)" in tqa.why_not_ready({"provider": "muse"})        # no Muse key yet
-    prov.store_agent_key("meta-k", "muse")
-    assert tqa.why_not_ready({"provider": "muse"}) == ""
-    assert "Agent API Key" in tqa.why_not_ready({"provider": "grok"}, {"ai_provider": "claude"})   # the task's AI
+    assert tqa.why_not_ready({"provider": "muse"}) == ""                   # 2026-12-27: the one key in use runs everything
+    assert tqa.why_not_ready({"provider": "grok"}, {"ai_provider": "claude"}) == ""
+    prov.set_agent_key_use("grok", False)
+    assert "tick Use" in tqa.why_not_ready({"provider": "grok"}) and "Muse (Meta)" in tqa.why_not_ready({"provider": "muse"})
+    prov.set_agent_key_use("grok", True)
     monkeypatch.setattr(tqa, "budget_left", lambda now=None: (0.0, 20.0))
     assert "used up" in tqa.why_not_ready({"provider": "grok"})
     monkeypatch.setattr(tqa, "budget_left", lambda now=None: (0.0, 0.0))
@@ -288,7 +289,7 @@ def test_TQ_09b_muse_task_on_a_claude_default(home, monkeypatch):
     assert body["messages"][0] == {"role": "system", "content": tqa.SYSTEM_TEXT}
     assert "Weekly AR check" in json.dumps(body["messages"])
     names = [t["function"]["name"] for t in body["tools"]]
-    assert names == ["search_documents", "record_learning"]
+    assert names == ["search_documents", "record_learning", "search_web"]    # web searches on Muse too (2026-12-27)
     assert FakeClient.calls == [("search_documents", {"query": "AR"})]
     expect = (2200 * 1.25 + 90 * 4.25) / 1_000_000        # Muse Spark 1.3: $1.25 / $4.25 per 1M
     con = sqlite3.connect(tqa.runs_db_path())

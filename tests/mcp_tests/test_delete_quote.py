@@ -62,7 +62,7 @@ def test_deletes_declined_quote(db_path):
     quote_id = _make_quote(db_path, status="Declined")
     result = db_delete_quote(db_path, quote_id, confirm=True)
     assert result.startswith("✅")
-    assert "Safety backup saved first" in result
+    assert "ackup" not in result
     conn = get_connection(db_path)
     row = conn.execute("SELECT * FROM quotes WHERE quote_id = ?", (quote_id,)).fetchone()
     conn.close()
@@ -131,9 +131,8 @@ def test_ambiguous_match_refused_nothing_deleted(db_path):
 
 # ── Safety backup ────────────────────────────────────────────────────────
 
-def test_safety_backup_file_actually_created(db_path):
+def test_no_copy_of_the_database_is_made(db_path):
     quote_id = _make_quote(db_path, status="Declined")
     result = db_delete_quote(db_path, quote_id, confirm=True)
-    backup_line = [l for l in result.splitlines() if "Safety backup saved first" in l][0]
-    backup_path = backup_line.split(":", 1)[1].strip()
-    assert os.path.exists(backup_path)
+    assert result.startswith("✅")
+    assert not os.path.exists(os.path.join(os.path.dirname(db_path), "backup"))

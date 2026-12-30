@@ -208,7 +208,7 @@ def test_specific_still_routes_manual_or_operate(tmp_path):
     s.operate_engine = FakeOperate()
     for phrase in ("help me create a job for Alvarez",
                    "help me approve the route",
-                   "how do I create a job",
+                   "how do I add a watcher",            # one without a walk-through (howto.py, 2026-12-26)
                    "help me use the estimator"):
         before = len(calls)
         events = s.message(phrase)

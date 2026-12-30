@@ -61,11 +61,10 @@ def test_offering_gates_role_phase_mode():
                              role="manager", phase=3) is True
     assert policy.is_offered("reply_to_customer", mode="voice",
                              role="manager", phase=1) is False
-    # not-for-voice never by voice
+    # The same tools talking or typing (David, 2026-12-25)
     for t in policy.load_registry()["tools"]:
-        if t["voice_class"] == "not-for-voice":
-            assert policy.is_offered(t["name"], mode="voice",
-                                     role="owner", phase=4) is False
+        assert policy.is_offered(t["name"], mode="voice", role="owner", phase=4) == \
+            policy.is_offered(t["name"], mode="printed", role="owner", phase=4), t["name"]
 
 
 # ---- contracts ----

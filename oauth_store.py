@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import secrets
 import threading
 import time
@@ -59,7 +60,7 @@ except Exception:                                    # pragma: no cover - safe_s
         except FileNotFoundError:
             return default
 
-__all__ = ["OAuthStore", "token_hash", "exchange_token",
+__all__ = ["OAuthStore", "AppSignIns", "default_path", "token_hash", "exchange_token",
            "ACCESS_TTL_SECS", "REFRESH_TTL_SECS", "REFRESH_GRACE_SECS"]
 
 ACCESS_TTL_SECS = 30 * 86400        # access token: 30 days, then claude.ai refreshes
@@ -68,6 +69,13 @@ REFRESH_GRACE_SECS = 120            # a rotated refresh token still works this l
 MAX_GRANTS = 500                    # cap on stored sign-ins (oldest dropped first)
 MAX_CLIENTS = 500
 _FILE_VERSION = 1
+
+
+def default_path(name: str) -> Path:
+    """~/.ai-prowler/<name>, or the test sandbox's own folder. A sandbox has a password of its own: with the real file
+    it signed the owner's Claude out at the next restart (2026-12-28)."""
+    box = os.environ.get("AIPROWLER_TEST_STATE_DIR", "").strip()
+    return (Path(box) if box else Path.home() / ".ai-prowler") / name
 
 
 def token_hash(tok: str) -> str:
@@ -114,6 +122,10 @@ class OAuthStore:
         if (raw.get("binding") or "") != self._binding:
             # Issued under a different owner token (Settings token changed):
             # every old sign-in is void. Registered clients are harmless to keep.
+            gone = len(raw.get("refresh") or raw.get("access") or {})
+            if gone:
+                self._warn("OAuth store: %s sign-in(s) ended, because they were made with another password "
+                           "(Bearer Token) than this one. Claude has to sign in again.", gone)
             self._access, self._refresh = {}, {}
             self._save()
             return
@@ -322,3 +334,55 @@ def exchange_token(store: OAuthStore, form: dict, auth_codes: dict, *,
             logger.info("OAuth /token: refreshed sign-in client=%s…", (client_id or "?")[:8])
         return 200, body
     return 400, {"error": "unsupported_grant_type"}
+
+
+class AppSignIns:
+    """Sign-ins of an app on a company server that survive a restart (2026-12-29, the owner: Lexi came up over the HR app and was gone
+    again; that app stays signed in over a restart, her own sign-in was forgotten). Only checksums are kept: of the sign-in, and of the
+    person's AI-Prowler password, so changing or removing that ends it. Unused for idle_secs it ends too."""
+
+    def __init__(self, path, idle_secs: float, *, clock=time.time, logger=None):
+        self.path, self.idle, self._clock, self._log = Path(path), float(idle_secs), clock, logger
+        self._lock = threading.RLock()
+        try:
+            raw = read_json_retry(self.path, default=None)
+        except Exception:                                # unreadable: everyone signs in once more
+            raw = None
+        kept = (raw or {}).get("sign_ins") if isinstance(raw, dict) else None
+        self._all = {k: v for k, v in (kept or {}).items() if isinstance(v, dict) and v.get("user") and isinstance(v.get("used"), (int, float))} \
+            if isinstance(kept, dict) else {}
+
+    def _save(self):
+        now = self._clock()
+        live = sorted(((k, v) for k, v in self._all.items() if now - v["used"] <= self.idle), key=lambda kv: kv[1]["used"])
+        self._all = dict(live[-MAX_GRANTS:])
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(self.path, {"version": 1, "note": "Lexi sign-ins. Only SHA-256 checksums are stored.", "sign_ins": self._all})
+        except Exception as e:                           # it only won't survive a restart
+            if self._log is not None:
+                self._log.warning("App sign-ins not saved (%s): %s", self.path, e)
+
+    def add(self, tok: str, user_token: str):
+        with self._lock:
+            self._all[token_hash(tok)] = {"user": token_hash(user_token), "used": self._clock()}
+            self._save()
+
+    def find(self, tok: str):
+        """{"user": checksum of the person's password, "used": when}, or None."""
+        with self._lock:
+            v = self._all.get(token_hash(tok)) if tok else None
+            return dict(v) if v and self._clock() - v["used"] <= self.idle else None
+
+    def used(self, tok: str):
+        """Written at most every six hours."""
+        with self._lock:
+            v = self._all.get(token_hash(tok)) if self._all else None
+            if v and self._clock() - v["used"] > 6 * 3600:
+                v["used"] = self._clock()
+                self._save()
+
+    def drop(self, tok: str):
+        with self._lock:
+            if self._all.pop(token_hash(tok), None):
+                self._save()

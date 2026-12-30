@@ -127,6 +127,7 @@ def test_manual_cited_answer_no_unverified_short_spoken(tmp_path):
                              "grounded": True, "sources": []}}
 
     s.manual_engine = FakeManual()
+    s._howto = lambda *a: None                            # as for a question without a walk-through (howto.py)
     events = s.message("how do I create a job")
     ev = _lexi(events)[0]
     assert "**" not in ev["text"] and "##" not in ev["text"]

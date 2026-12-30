@@ -74,19 +74,18 @@ def test_deletes_stop_with_no_precondition(db_path):
     stop_id = _make_stop(db_path)
     result = db_delete_route_stop(db_path, stop_id, confirm=True)
     assert result.startswith("✅")
-    assert "Safety backup saved first" in result
+    assert "ackup" not in result
     conn = get_connection(db_path)
     row = conn.execute("SELECT * FROM route_stops WHERE id = ?", (stop_id,)).fetchone()
     conn.close()
     assert row is None
 
 
-def test_safety_backup_file_actually_created(db_path):
+def test_no_copy_of_the_database_is_made(db_path):
     stop_id = _make_stop(db_path)
     result = db_delete_route_stop(db_path, stop_id, confirm=True)
-    backup_line = [l for l in result.splitlines() if "Safety backup saved first" in l][0]
-    backup_path = backup_line.split(":", 1)[1].strip()
-    assert os.path.exists(backup_path)
+    assert result.startswith("✅")
+    assert not os.path.exists(os.path.join(os.path.dirname(db_path), "backup"))
 
 
 # ── No cascade needed — deleting a stop never touches the job/customer ──

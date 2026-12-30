@@ -85,7 +85,7 @@ def test_read_transcript_exact_phrase_no_model_stop(page, lexi_server):
     first = page.evaluate("() => window.__tts.texts.slice()")
     assert "full transcript" in first[0], first
     # Stop mid-way: remaining chunks must never speak.
-    page.click("#stopBtn")
+    page.evaluate("() => document.getElementById('stopBtn').click()")
     count_at_stop = page.evaluate("() => window.__tts.texts.length")
     page.wait_for_timeout(1600)
     texts = page.evaluate("() => window.__tts.texts.slice()")

@@ -2,7 +2,8 @@
 the next steps are required on the opened page? ... if the user is confused on what the next steps are he can just ask Lexi").
 
 In the Estimator the answer is the Director's own next step plus what is still open on that page (estimator/director/page_guide.py), read
-from the project itself: no AI, no key, no credits. The other apps have no Director; there Lexi says what's waiting in that app.
+from the project itself: no AI, no key, no credits. The other apps and the AI-Prowler window have no Director: there Lexi says what is
+waiting on that page and what to do on it (app_pages.py, 2026-12-25). An app that hasn't said which page is open gets what's waiting.
 session.py asks here before anything that could go to the AI.
 """
 from __future__ import annotations
@@ -10,28 +11,31 @@ from __future__ import annotations
 import logging
 import re
 
+from . import app_pages, server_limits
+
 log = logging.getLogger("lexi.page_help")
 
 _HERE = (r"(?:\s+(?:next|now|here|first|then|please|exactly|again|from here|with (?:this|it)|"
-         r"(?:on|in|for|with|of|about) (?:this|the|my)(?: (?:open|opened|current|whole))? (?:page|screen|window|project|estimate|quote|sheet)))*")
+         r"(?:on|in|for|with|of|about) (?:this|the|my)(?: (?:open|opened|current|whole))? (?:page|screen|window|tab|app|project|estimate|quote|sheet)))*")
 _LEAD = r"(?:(?:hey|hi|ok|okay|so|and|please|lexi|well|um|uh)\s+)*(?:(?:can|could|will|would) you (?:please )?)?(?:(?:tell|show|explain to) me\s+)?"
 _NEXT = [re.compile("^" + _LEAD + p + _HERE + "$") for p in (
     r"what (?:do|should|must|can|am) i (?:(?:need|have|supposed|got) to )?(?:do|be doing)(?: next| now| here)",
-    r"what (?:do|should|must|am) i (?:(?:need|have|supposed) to )?do (?:on|with|in|for) (?:this|the) (?:page|screen|project|estimate|quote|sheet)",
+    r"what (?:do|should|must|am) i (?:(?:need|have|supposed) to )?do (?:on|with|in|for) (?:this|the) (?:page|screen|tab|app|project|estimate|quote|sheet)",
     r"what (?:i|you) (?:need|have|should|am supposed|want me)(?: to)? do(?: next| now| here)",
     r"(?:what|whats|what is|what are)(?: (?:the|my|our))?(?: required| remaining)? next(?: (?:steps?|things?|one))?(?: to do| i need to do| required| needed| are| is)?",
     r"what (?:the|my) next steps?(?: are| is)(?: required)?",
+    r"what to do(?: next| now| here)?",
     r"(?:explain|review|show|give me|go over|walk me through|read)(?: (?:the|my))? (?:next steps?|steps?|director)(?: and (?:tell me|explain) (?:what )?(?:the |my )?next steps?)?",
     r"(?:the )?next steps?", r"what now", r"now what", r"what comes next", r"where do i (?:go|start)(?: from here| next| now)?",
     r"(?:what|whats|what is)(?: still)? (?:left|missing|not done|unfinished)(?: to do)?", r"what does the director (?:say|want)(?: me to do)?",
     r"(?:is there )?anything (?:else|left)(?: i need)?(?: to do)?",
     r"(?:i am|im|i m) (?:confused|lost|stuck|not sure what to do)(?: (?:what|where|about what) .{0,60})?",
     r"i (?:dont|do not) (?:know|understand) what (?:to do|i (?:should|need to|have to) do|(?:the )?next steps? (?:is|are))",
-    r"(?:explain|help me with|walk me through|guide me through|help me on) (?:this|the)(?: open| opened| current)? (?:page|screen)",
-    r"(?:guide me|walk me through this|help me finish this)", r"what is this (?:page|screen)(?: for| about)?", r"how does this (?:page|screen) work",
-    r"what (?:is|does) this (?:page|screen) (?:for|do)", r"how do i (?:use|finish|complete) this (?:page|screen|project|estimate)",
+    r"(?:explain|help me with|walk me through|guide me through|help me on) (?:this|the)(?: open| opened| current)? (?:page|screen|tab)",
+    r"(?:guide me|walk me through this|help me finish this)", r"what is this (?:page|screen|tab)(?: for| about)?", r"how does this (?:page|screen|tab) work",
+    r"what (?:is|does) this (?:page|screen|tab) (?:for|do)", r"how do i (?:use|finish|complete) this (?:page|screen|tab|project|estimate)",
 )]
-_KIND = {"jobs": "jobs", "crm": "crm", "desk": "desk", "hr": "hr"}
+_KIND = {"jobs": "jobs", "crm": "crm", "desk": "desk", "hr": "hr", "hr_admin": "hr"}
 _SAY_WHERE = {"Measure": "on the Measure page", "Estimate": "on the Estimate page", "Quotes": "on the quote's page"}
 
 
@@ -142,12 +146,100 @@ def words(g: dict) -> dict:
     return {"text": "\n".join(text), "spoken": plain(spoken), "card": _card(g, "Next on this page" if here else "Your next step", steps)}
 
 
+def _waiting(session, app: str, p: dict) -> list:
+    """What is waiting on this page right now, from the apps' own data. Nothing when it can't be read: the steps still help."""
+    out = []
+    if p["live"]:
+        server = server_limits.on_server(session.identity)
+        for kind in app_pages.SUMMARY.get(app, ()):
+            if kind == "money" and not app_pages.allowed(server_limits.role_of(session.identity), "staff", server):
+                continue
+            if kind == "estimator" and not any(k.startswith("estimate_") for k in p["live"]):
+                continue
+            try:
+                card = session.summary_engine.build(kind=kind, role=server_limits.role_of(session.identity), user_id=session.user_id,
+                                                    **({"identity": session.identity} if server else {}))
+            except Exception as e:  # noqa: BLE001
+                log.warning("Lexi: couldn't read what's waiting in %s -- %s", kind, e)
+                continue
+            out += [i for i in card["items"] if i.get("kind") in p["live"]]
+    order = {k: n for n, k in enumerate(p["live"])}
+    seen, items = set(), []
+    for i in sorted(out, key=lambda i: (order[i["kind"]], -(i.get("priority") or 0))):
+        if (i["kind"], i["title"]) not in seen:
+            seen.add((i["kind"], i["title"]))
+            items.append(i)
+    return items
+
+
+def _setup_waiting(session, tab: str) -> list:
+    """The AI-Prowler window: set-up steps still open that belong on this tab. The first tab leads to the next one, wherever it is."""
+    if not server_limits.can_setup(session.identity):
+        return []
+    try:
+        st = session.setup_engine.status(session.user_id)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Lexi: couldn't read the set-up steps -- %s", e)
+        return []
+    left = [m for m in st.get("modules") or [] if m["state"] not in ("done", "skipped")]
+    mine = left[:1] if tab in ("home", "server") else [m for m in left if app_pages.tab_key(m["tab"]) == tab]
+    return [{"title": f"Set up: {m['title']}", "reason": "", "tab": m["tab"],
+             "module": m["id"]} for m in mine]
+
+
+def page_guide(session, app: str, key: str) -> dict | None:
+    """{label, about, waiting, steps} for a page of an app, for this person; None when the app or page isn't known."""
+    p = app_pages.page(app, key)
+    if p is None:
+        return None
+    key = str(key).strip().lower()
+    server, role = server_limits.on_server(session.identity), server_limits.role_of(session.identity)
+    mine = app_pages.allowed(role, p["who"], server)
+    return {"app": app, "key": key, "label": p["label"], "about": p["about"], "mine": mine,
+            "waiting": ((_setup_waiting(session, key) if app == "desktop_gui" else _waiting(session, app, p)) if mine else []),
+            "steps": app_pages.steps(app, key, role, server) if mine else []}
+
+
+def page_words(g: dict) -> dict:
+    """{text, spoken, card} for a page_guide."""
+    at = f"You're on {g['label']}. {g['about']}"
+    if not g["mine"]:
+        return {"text": f"{at} This page is for the office, so there's nothing for you to do here."}
+    wait, steps = g["waiting"], g["steps"]
+    text, spoken = [at], [at]
+    if wait:
+        n = len(wait)
+        text.append(f"Waiting for you here{f' ({n})' if n > 1 else ''}:")
+        text += [f"• {_sentence(w['title'])}" for w in wait[:5]] + ([f"• And {n - 5} more."] if n > 5 else [])
+        spoken.append(("One thing is waiting: " if n == 1 else f"{n} things are waiting. First: ") + _sentence(wait[0]["title"]))
+    if steps:
+        one = len(steps) == 1
+        text.append("What to do here:")
+        text += [("" if one else f"{i}. ") + _step_text(s) for i, s in enumerate(steps, 1)]
+        spoken.append(("" if wait or one else "First: ") + ("" if wait else _step_text(steps[0])))
+        if not one or wait:
+            spoken.append("The steps are on the list.")
+    card = {"type": "next_steps", "headline": "What to do here", "page": g["label"], "project": "", "projects": [],
+            "notes": [w["title"] for w in wait[5:8]],
+            "steps": [{"text": _sentence(w["title"]), "how": w.get("reason") or "", "why": "", "here": False, "where": "it",
+                       "route": w.get("route") or "", "target": "", "choices": [],
+                       **({"desk": {"tab": app_pages.tab_key(w["tab"]), "show": "@" + w["module"]}} if w.get("module") else {})} for w in wait[:5]]
+            + [{"text": s["text"], "how": s["how"], "why": "", "here": True, "where": "", "route": "", "target": s["show"], "choices": [],
+                **({"desk": {"tab": g["key"], "show": s["show"]}} if g["app"] == "desktop_gui" and s["show"] else {})}
+               for s in steps]}
+    return {"text": "\n".join(text), "spoken": plain(" ".join(x for x in spoken if x)), "card": card}
+
+
 def answer(session, guide=None) -> dict:
-    """What to say about the open page: {text, spoken?, card?} or {summary: kind} for an app with no Director."""
+    """What to say about the open page: {text, spoken?, card?} or {summary: kind} when the app hasn't said which page is open."""
     loc = session.location or {}
     app = loc.get("app") or ""
     if app != "estimator":
-        return {"summary": _KIND.get(app, "pending")}
+        blocked = server_limits.app_block(session.identity, app) if server_limits.on_server(session.identity) else ""
+        if blocked:
+            return {"text": blocked}
+        g = page_guide(session, app, loc.get("screen") or "")
+        return page_words(g) if g else {"summary": _KIND.get(app, "pending")}
     try:
         g = (guide or _guide)(session.identity, loc.get("route") or "")
     except Exception as e:  # noqa: BLE001 - say so plainly; the Director's own panel still works

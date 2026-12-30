@@ -1346,6 +1346,8 @@ SETTING_HELP = {
     "agent_photo": "the assistant's photo — set it in the Service Desk app or AI-Prowler's Business tab",
     "agent_hours": "hours the agent's automatic runs work, [start, end] local time ([0, 24] = any time)",
     "agent_monthly_budget_usd": "monthly AI spend cap in dollars; headless runs stop when it's reached",
+    "agent_budget_on": "yes = everything in AI-Prowler that uses the Agent API Key stops at the monthly budget; no = AI-Prowler has no "
+                       "monthly limit of its own (the owner uses the AI company's spend limit instead)",
     "agent_budget_alert_pct": "the owner is alerted when the agents' spend reaches this % of the monthly budget (and at 100 %); 0 = no budget alerts",
     "agent_batch_seconds": "seconds to wait so a burst of messages is handled together",
     "agent_max_items": "most tickets the agent works per run",

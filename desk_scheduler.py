@@ -16,6 +16,7 @@ repeat or skip anything.
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 import threading
 
@@ -103,8 +104,45 @@ def agent_digest_line(db_path: str, s: dict) -> str:
         parts.append(f"{st['waiting']} item(s) waiting in its queue"
                      + (" — no API key is saved, so it won't run" if st["provider"] == "chat_only" else ""))
     if st["pending"]:
-        parts.append(f"{st['pending']} suggestion(s) waiting for your OK (Service Desk app → 🤖 Agent)")
+        refs = desk_agent.pending_refs(db_path)
+        parts.append(f"{st['pending']} suggestion(s) waiting for your OK (Service Desk app → 🤖 Agent)"
+                     + (f", about {', '.join(refs[:5])}{' …' if len(refs) > 5 else ''}" if refs else "")
+                     + f". Not answered in {desk_agent.EXPIRE_DAYS} days, they go away by themselves")
     return ("🤖 Agent: " + "; ".join(parts) + ".") if parts else ""
+
+
+def _agents_waiting(db_path: str) -> dict:
+    """{agent: [newest suggestion waiting, newest item queued]} for every agent that has a database."""
+    from pathlib import Path
+    out = {}
+    try:
+        import desk_agent
+        places = {"desk": lambda: db_path}
+        for name, module in (("jobs", "desk_agent_store"), ("hr", "desk_agent_hr_store"), ("crm", "desk_agent_crm_store")):
+            places[name] = lambda m=module: __import__(m).path()
+        for name, where in places.items():
+            try:
+                p = where()
+                if p and Path(p).exists():
+                    out[name] = desk_agent.newest_waiting(p)
+            except Exception:  # noqa: BLE001 - that agent isn't installed here
+                continue
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _agents_told(db_path: str) -> dict:
+    try:
+        told = json.loads(_get(db_path, "digest_agents_told") or "{}")
+        return told if isinstance(told, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _agents_have_news(now: dict, told: dict) -> bool:
+    """Something came in since the last morning email that listed the agents."""
+    return any(n > t for name, marks in now.items() for n, t in zip(marks, told.get(name) or [0, 0]))
 
 
 JOBS_SCAN_EVERY = datetime.timedelta(minutes=5)
@@ -391,6 +429,9 @@ def run_once(db_path: str, *, edition: str, now: datetime.datetime | None = None
         waiting = booking_digest_line(db_path, s, edition=edition)
         if waiting:
             text = (text + "\n\n" if text else "") + waiting
+        # The agents' lines alone are news once, not every morning: the same 4 suggestions were emailed to the whole
+        # office 8 days running (2026-12-26). With tickets or bookings to report they are always in the email.
+        own_news = bool(text)
         agent = agent_digest_line(db_path, s)
         if agent:
             text = (text + "\n\n" if text else "") + agent
@@ -403,9 +444,13 @@ def run_once(db_path: str, *, edition: str, now: datetime.datetime | None = None
         cagent = crm_agent_digest_line()
         if cagent:
             text = (text + "\n\n" if text else "") + cagent
+        marks = _agents_waiting(db_path)
+        if text and not own_news and not _agents_have_news(marks, _agents_told(db_path)):
+            text = ""
         if text and send_digest:
             try:
                 send_digest(text)
+                _set(db_path, "digest_agents_told", json.dumps(marks))
             except Exception as e:  # noqa: BLE001
                 log.warning("Service Desk digest failed: %s", e)
         did["digest"] = bool(text)

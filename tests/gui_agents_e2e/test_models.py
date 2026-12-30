@@ -84,9 +84,14 @@ def test_md_01_live_hr(business):
 
 
 def test_md_04_live_grok(box):
-    box.settings(desk={"agent_provider": "grok_api"})
-    assert _models(box, "SD") == {"grok-4.3"}
-    assert {c["api"] for c in _api_calls(box, "ticket")} == {"grok"}
+    """2026-12-27: everything runs on the one key that is in use, whatever an older setting names."""
+    box.settings(desk={"agent_provider": "claude_api"})
+    assert box.use_key("grok")["in_use"] == "grok"
+    try:
+        assert _models(box, "SD") == {"grok-4.3"}
+        assert {c["api"] for c in _api_calls(box, "ticket")} == {"grok"}
+    finally:
+        assert box.use_key("anthropic")["in_use"] == "anthropic"
 
 
 def test_md_05_no_key_makes_no_api_call(solo):

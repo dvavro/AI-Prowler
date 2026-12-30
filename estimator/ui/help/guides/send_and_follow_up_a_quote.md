@@ -13,9 +13,11 @@ After a job is priced, the Director walks you through approving it, sending it a
 ## The customer wants changes
 - **Before they've said yes:** open the estimate and click **✏️ Reopen for changes…**. Change what's needed; the next approval shows only what changed. The new quote (for example Q-0006-2) tells the customer which quote it replaces and what changed, and the old one is voided.
 - **After they've said yes:** click **➕ Change order…** on the estimate instead (see "Turn a won quote into a job").
+- **You pressed Void this quote:** the Director asks what's next: **✏️ Change it and price it again…** or **📄 Make a new quote at the same price**.
 
 ## Good to know
 - To see the quote exactly as the customer will, open it from the job (**Open the quote**) or from the **Bids** screen.
+- **Pictures of the job:** tick them under **📎 Show the customer these pictures in the quote** before you send it. They're on their own page in the PDF.
 - The quote is emailed through AI-Prowler's email setup, with the PDF attached when it could be made.
 - Anything the estimate prices is never listed as **Not included** — if the Bid Writer lists it, it's taken off the list and you're told.
 - The Director reminds you when a sent quote is due a follow-up.

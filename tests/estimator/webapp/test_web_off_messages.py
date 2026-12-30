@@ -50,6 +50,6 @@ def test_the_messages_that_were_fixed_say_where():
                          # Au1: an AI-off auto-run is a plain note, not a red "failed"
                          (web / "review.js", "AI measuring is off, so nothing was measured"),
                          # T1: the drawing box says the AI is off before a picture is picked
-                         (web / "app.js", 'id: "quick-drawing-off"'),
+                         (web / "job_pictures.js", 'id: "quick-drawing-off"'),
                          (ROOT / "api" / "router.py", 'out["ai_off"]')]:
         assert needle in path.read_text(encoding="utf-8"), (path.name, needle)

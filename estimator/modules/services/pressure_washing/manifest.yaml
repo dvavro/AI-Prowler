@@ -71,33 +71,35 @@ questions:
   - {id: windows, more: true, label: "Exterior windows", type: integer, default: 0, min: 0, max: 200, help: "Windows to wash on the outside while the house is being washed."}
   - {id: solar_panels, more: true, label: "Solar panels", type: integer, default: 0, min: 0, max: 200, help: "Number of solar panels to clean. Clean panels make more power."}
 
+# Dirt, height and material factors are in the quantity, which prices the line. show is what people read: the real size (2026-12-29, the owner:
+# "Why do you not only show the real square feet").
 lines:
   - {id: driveway, description: "Driveway / flatwork wash", kind: other, unit: sqft,
-     quantity: "driveway_sqft * condition", price_key: pw_driveway_sqft, when: "driveway_sqft > 0"}
+     quantity: "driveway_sqft * condition", show: driveway_sqft, show_unit: sq ft, price_key: pw_driveway_sqft, when: "driveway_sqft > 0"}
   # House wash by home size: flat price, +30% per extra story, adjusted for how dirty it is.
   - {id: house_small, description: "House soft wash, under 1,500 sq ft home", kind: other, unit: ea,
-     quantity: "condition * (1 + 0.3 * (stories - 1))", price_key: pw_house_small_ea, when: "house_size == 1 and house_siding_sqft == 0"}
+     quantity: "condition * (1 + 0.3 * (stories - 1))", show: "1", show_unit: home, price_key: pw_house_small_ea, when: "house_size == 1 and house_siding_sqft == 0"}
   - {id: house_medium, description: "House soft wash, 1,500 to 2,500 sq ft home", kind: other, unit: ea,
-     quantity: "condition * (1 + 0.3 * (stories - 1))", price_key: pw_house_medium_ea, when: "house_size == 2 and house_siding_sqft == 0"}
+     quantity: "condition * (1 + 0.3 * (stories - 1))", show: "1", show_unit: home, price_key: pw_house_medium_ea, when: "house_size == 2 and house_siding_sqft == 0"}
   - {id: house_large, description: "House soft wash, 2,500 to 3,500 sq ft home", kind: other, unit: ea,
-     quantity: "condition * (1 + 0.3 * (stories - 1))", price_key: pw_house_large_ea, when: "house_size == 3 and house_siding_sqft == 0"}
+     quantity: "condition * (1 + 0.3 * (stories - 1))", show: "1", show_unit: home, price_key: pw_house_large_ea, when: "house_size == 3 and house_siding_sqft == 0"}
   - {id: house_xlarge, description: "House soft wash, over 3,500 sq ft home", kind: other, unit: ea,
-     quantity: "condition * (1 + 0.3 * (stories - 1))", price_key: pw_house_xlarge_ea, when: "house_size == 4 and house_siding_sqft == 0"}
+     quantity: "condition * (1 + 0.3 * (stories - 1))", show: "1", show_unit: home, price_key: pw_house_xlarge_ea, when: "house_size == 4 and house_siding_sqft == 0"}
   - {id: siding, description: "House siding wash", kind: other, unit: sqft,
-     quantity: "house_siding_sqft * condition * (1 + 0.15 * (stories - 1))", price_key: pw_siding_sqft,
+     quantity: "house_siding_sqft * condition * (1 + 0.15 * (stories - 1))", show: house_siding_sqft, show_unit: sq ft, price_key: pw_siding_sqft,
      when: "house_siding_sqft > 0"}
   - {id: deck, description: "Deck wash", kind: other, unit: sqft,
-     quantity: "deck_sqft * condition", price_key: pw_deck_sqft, when: "deck_sqft > 0"}
+     quantity: "deck_sqft * condition", show: deck_sqft, show_unit: sq ft, price_key: pw_deck_sqft, when: "deck_sqft > 0"}
   - {id: roof, description: "Roof soft wash", kind: other, unit: sqft,
-     quantity: "roof_sqft * condition * roof_type", price_key: pw_roof_sqft, when: "roof_sqft > 0"}
+     quantity: "roof_sqft * condition * roof_type", show: roof_sqft, show_unit: sq ft, price_key: pw_roof_sqft, when: "roof_sqft > 0"}
   - {id: fence, description: "Fence wash", kind: other, unit: lf,
-     quantity: "fence_lf * condition * fence_type", price_key: pw_fence_lf, when: "fence_lf > 0"}
+     quantity: "fence_lf * condition * fence_type", show: fence_lf, show_unit: ft, price_key: pw_fence_lf, when: "fence_lf > 0"}
   - {id: oil_stains, description: "Oil stain treatment", kind: other, unit: ea,
      quantity: "oil_stains", price_key: pw_oil_stain_ea, when: "oil_stains > 0"}
   - {id: sealer, description: "Driveway sealing", kind: other, unit: sqft,
-     quantity: "driveway_sqft", price_key: pw_sealer_sqft, when: "seal_driveway and driveway_sqft > 0"}
+     quantity: "driveway_sqft", show: driveway_sqft, show_unit: sq ft, price_key: pw_sealer_sqft, when: "seal_driveway and driveway_sqft > 0"}
   - {id: gutters, description: "Gutter cleaning and brightening", kind: other, unit: lf,
-     quantity: "gutters_lf * (1 + 0.3 * (stories - 1))", price_key: pw_gutter_lf, when: "gutters_lf > 0"}
+     quantity: "gutters_lf * (1 + 0.3 * (stories - 1))", show: gutters_lf, show_unit: ft, price_key: pw_gutter_lf, when: "gutters_lf > 0"}
   - {id: windows, description: "Exterior window washing", kind: other, unit: ea,
      quantity: "windows", price_key: pw_window_ea, when: "windows > 0"}
   - {id: solar, description: "Solar panel cleaning", kind: other, unit: ea,

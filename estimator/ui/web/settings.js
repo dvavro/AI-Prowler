@@ -78,7 +78,7 @@ function taxGuideCard(s) {
   const modName = new Map((s.modules || []).map(m => [m.id, m.name]));
   const box = el("div", { id: "set-tax-guide-body" }, el("p", { class: "muted" }, "Loading the tax guide…"));
   const card = el("div", { class: "card section", id: "set-tax-guide" }, el("h3", {}, "🧾 Tax guide (looked up by the tax agent)"),
-    el("p", { class: "muted" }, "Cached per zip code and trade until next January 1st. A job in a new zip is looked up when you press Price it."), box);
+    el("p", { class: "muted" }, "Cached per zip code and trade until next January 1st. A job in a new zip is looked up when you press Price it."), aiCaution("tax"), box);
   const pct = r => (Number(r) * 100).toFixed(3).replace(/\.?0+$/, "") + "%";
   const WHO = { contractor: "You pay it on materials (in your price)", customer: "Charged to the customer", none: "No sales tax" };
   async function lookAgain(zip, btn) {
@@ -275,7 +275,7 @@ function settingsData(s) {
       el("p", {}, el("code", { id: "set-folder" }, s.data_folder)),
       el("p", { class: "muted small" }, "Plans, bids, exports and backups are kept here. To move it, use the Estimator tab on this PC (Data folder).")),
     el("div", { class: "card section", id: "set-backups" }, el("h3", {}, "Backups"),
-      el("p", {}, s.backup_count + " backup(s) kept (the newest 30)."),
+      el("p", {}, s.backup_count + " backup(s) kept. " + (s.auto_backup || "")),
       s.backups.length ? el("ul", { class: "small" }, s.backups.map(b => el("li", {}, b.file + " · " + mb(b.size)))) : null,
       el("div", { class: "row" }, btn), msg,
       el("p", { class: "muted small" }, "Restoring a backup is done on this PC, in the Estimator tab, so nothing is replaced from a phone."))];

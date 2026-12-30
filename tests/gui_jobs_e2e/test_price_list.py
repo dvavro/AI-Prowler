@@ -287,7 +287,7 @@ def test_PR_13_delete_removes_the_row(pricing, app, api):
     _add(app, page, "ZTEST-GONE", Name="delete me", **{"Base Price ($)": "50"})
     expect(page.locator("#jobFormModal")).to_be_hidden(timeout=20_000)
     msg = _delete(app, page, "ZTEST-GONE", accept=True)
-    assert re.search(r"backup", msg, re.I), f"no safety-backup path in the message: {msg!r}"
+    assert not re.search(r"backup", msg, re.I), f"a delete makes no copy any more: {msg!r}"
     expect(_row(page, "ZTEST-GONE")).to_have_count(0, timeout=15_000)
     assert _price(api, "ZTEST-GONE") is None
 

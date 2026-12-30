@@ -746,7 +746,7 @@ def _make_page(browser, server, request, extra_init="",
               modalPresent: !!document.getElementById('hearOverlay') ||
                 !!document.querySelector('.lx-hear-overlay') ||
                 !!document.querySelector('[aria-modal="true"]'),
-              minimized: document.body.classList.contains('minimized'),
+              talking: document.body.classList.contains('talking'),
               transcript: (document.getElementById('transcript') ||
                            document.querySelector('.lx-turns') || {})
                             .innerText || '',
@@ -831,12 +831,6 @@ def autoplay_page(autoplay_browser, lexi_server, request):
     yield from _make_page(autoplay_browser, lexi_server, request,
                           block_autoplay=False)
 
-
-@pytest.fixture
-def minimized_page(browser, lexi_server, request):
-    yield from _make_page(
-        browser, lexi_server, request,
-        extra_init="localStorage.setItem('lexi_panel_minimized', '1');")
 
 # ---- Fidelity fixtures (2026-12-19 silent-open) -------------------
 # Real browser, real autoplay policy, persistent profile, service

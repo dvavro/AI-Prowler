@@ -134,6 +134,13 @@ def recent_backups(limit: int = 5) -> list[str]:
         return []
 
 
+def auto_backup() -> dict:
+    """The automatic backup's switch, how often, and one line about the last one (💾 Data and backups)."""
+    from estimator.database import auto_backup as ab
+    s = ab.settings()
+    return {"enabled": bool(s["enabled"]), "frequency": s["frequency"], "line": ab.status_line()}
+
+
 # ---------------------------------------------------------------- saving
 
 def _try(fn) -> tuple[bool, str]:
@@ -286,6 +293,46 @@ def backup_now() -> tuple[bool, str]:
         path = backup_database()
         prune_backups()
         return f"Backed up to {Path(path).name}"
+    return _try(go)
+
+
+def save_auto_backup(enabled: bool, frequency: str) -> tuple[bool, str]:
+    from estimator.database import auto_backup as ab
+
+    def go():
+        ab.save(enabled=bool(enabled), frequency=frequency, problem="", last_try="")
+        return f"Automatic backups on, {frequency}." if enabled else "Automatic backups off. Nothing is copied unless you press Back up now."
+    return _try(go)
+
+
+def backup_details(path) -> tuple[bool, str]:
+    """What is in a backup, before it's put back: (True, "12 estimates, saved Dec 26, 7:00 AM") or (False, why not)."""
+    import sqlite3
+    from datetime import datetime
+
+    from estimator.database.backup import integrity_ok
+    p = Path(path)
+    if not p.is_file() or not integrity_ok(p):
+        return False, "That file is damaged or isn't a database."
+    try:
+        with closing(sqlite3.connect(str(p))) as c:
+            n = c.execute("SELECT COUNT(*) FROM estimates").fetchone()[0]
+    except sqlite3.DatabaseError:
+        return False, "That isn't an Estimator backup."
+    return True, f"{n} estimate{'' if n == 1 else 's'}, saved {datetime.fromtimestamp(p.stat().st_mtime):%b %d %Y, %I:%M %p}"
+
+
+def restore_backup(path) -> tuple[bool, str]:
+    from estimator.database.backup import restore_database
+
+    def go():
+        ok, what = backup_details(path)
+        if not ok:
+            raise EstimatorError(what)
+        restore_database(path)
+        with _open():                        # an older copy is brought up to today's layout
+            pass
+        return f"Restored: {what}. What was there before is kept as {config.db_path().name}.before_restore"
     return _try(go)
 
 

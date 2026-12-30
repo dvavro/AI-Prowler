@@ -307,6 +307,10 @@ def _check_text(res: dict) -> str:
     return "\n".join(lines)
 
 
+CAUTION = ("⚠️ License and permit rules are looked up by AI, which can make mistakes. Check them with the licensing agency and the building "
+           "department before you bid or start work.")
+
+
 def crm_compliance_check(work_type: str = "", address: str = "", zip_code: str = "", job_value: float = 0,
                          property_type: str = "unknown", flood_zone: str = "", county_fips: str = "") -> str:
     """CRM License & permit check - for one kind of work at a job's address
@@ -363,6 +367,7 @@ def crm_compliance_check(work_type: str = "", address: str = "", zip_code: str =
             out.append("Not researched yet for: " + ", ".join(sorted(needs))
                        + (f" - added to the License Research list ({queued} new)" if queued else
                           " - already on the License Research list" if not site.get("needs_choice") else ""))
+        out.append(CAUTION)
         return "\n".join(out)
     finally:
         conn.close()

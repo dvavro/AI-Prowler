@@ -570,8 +570,8 @@
  "rig_assets": {
   "stage_js": {
    "file": "web/stage.js",
-   "bytes": 96081,
-   "sha256": "d19fc90f8033150b8f3174089d6cb4971055d3afa9cf97048c67af343b5ed973"
+   "bytes": 114742,
+   "sha256": "0c21d08ac7a06e679ef9a845eec171c9e37c7625062e62bf6a1280ad35bc9e05"
   },
   "base_image": {
    "file": "media/lexi-stage-base.jpg",

@@ -23,7 +23,7 @@ SERVER_ROLE_MIN = {
     "crm_credentials": "owner", "crm_software_account": "owner", "crm_license_rules": "owner",
     # whole-install settings
     "tickets_settings": "owner", "est_setup_step": "owner", "est_data_import": "owner", "import_tickets": "owner",
-    "create_setting": "manager", "mileage_settings": "manager", "manage_vehicles": "manager",
+    "create_setting": "manager", "mileage_settings": "manager",
     "crm_sales_settings": "manager", "crm_set_response_targets": "manager", "crm_bid_sources": "manager",
     "crm_message_templates": "manager", "est_server_compute": "manager",
     "pricebook_import": "manager", "pricebook_update": "manager",
@@ -34,6 +34,50 @@ SERVER_ROLE_MIN = {
     # other people's calls and texts
     "voice_calls": "manager", "get_call_transcript": "manager",
 }
+# The other way round (2026-12-25): on a personal install these never mattered (one owner), and the catalog's cautious role
+# kept staff from things the server itself lets them do from Claude, Grok or Muse. The tool still checks the person.
+SERVER_ROLE_LOWER = {n: "staff" for n in (
+    "send_sms", "send_whatsapp", "send_email", "get_sms_thread", "reply_to_customer", "create_invoice", "email_invoice", "text_invoice",
+    "email_receipt", "text_receipt", "email_route_now", "suggest_route_schedule", "unapprove_route_schedule", "build_daily_route",
+    "delete_route", "delete_route_stop", "manage_vehicles")}
+
+# Field crew: only tools where the server itself keeps each person to their own jobs, route, time, trips, texts and tickets, or to the
+# documents they may search (checked one by one in the code, 2026-12-25; tests/mcp_tests/test_lexi_crew_tools.py). NOT here on purpose:
+# get_daily_mileage, check_sms_replies, check_whatsapp_replies and list_sms_contacts_with_replies can show other people's; create_job
+# can book anyone; invoices, prices, the CRM and other people's HR records aren't the crew's.
+CREW_TOOLS = frozenset({
+    # their jobs
+    "read_job_spreadsheet", "get_board_updates", "get_sheet_columns", "update_job_spreadsheet", "pause_job", "job_cancelled_on_arrival",
+    "schedule_next_recurring_job", "log_time_entry", "get_working_days", "list_team_members", "get_weather", "geocode_address",
+    # their route
+    "get_approved_route_stops", "prescreen_route_jobs", "suggest_route_schedule", "approve_route_schedule", "unapprove_route_schedule",
+    "apply_route_order", "reorder_route_stop", "pin_route_stop", "delete_route_stop", "replan_route_day", "email_route_now",
+    "get_route_drive_matrix", "optimize_route", "build_maps_url",
+    # their trips
+    "add_mileage_trip", "update_mileage_trip", "get_mileage_log", "get_mileage_report", "build_mileage_log", "review_mileage_log",
+    "fix_mileage_gap", "apply_mileage_review_fix", "manage_vehicles",
+    # messages they send, and the answers to them
+    "send_sms", "send_whatsapp", "send_email", "get_sms_thread", "check_sms_configured", "check_email_configured", "save_contact",
+    # their tickets
+    "my_tickets", "create_ticket", "get_ticket", "list_tickets", "search_tickets", "add_ticket_note", "update_ticket",
+    "set_ticket_state", "assign_ticket", "reply_to_customer",
+    # the documents and learnings they may search
+    "search_documents", "multi_query_search", "search_within_directory", "expand_search_result", "read_document", "list_indexed_documents",
+    "get_knowledge_base_overview", "search_learnings", "list_learnings", "get_learning", "check_ai_prowler_status",
+    # estimates and plans to look at, never costs or margins (2026-12-27; est_tools.py FIELD_TOOLS says and keeps the same)
+    "est_list_estimates", "est_get_estimate", "est_project_status", "est_jobs_board", "est_job_status", "est_list_change_orders",
+    "est_get_change_order", "plan_status", "plan_get_sheets", "plan_get_schedules", "plan_get_legends", "symbol_detections_list",
+    # their own time off, hours and papers
+    "hr_my_clock", "hr_my_hours", "hr_my_info", "hr_my_message", "hr_my_time_off", "hr_my_time_off_request"})
+
+
+def arg_refusal(identity, name: str, args: dict) -> str:
+    """Why this person can't use the tool this way, or ''."""
+    if on_server(identity) and role_of(identity) == "field_crew" and name == "send_email" and str((args or {}).get("attachment_path") or "").strip():
+        return "Field crew can't email the server's files through Lexi. Send the message without the file, or ask the office to send it."
+    return ""
+
+
 # In the catalog for both kinds of install, but there's nothing for Lexi to do with them on the server itself.
 SERVER_NEVER = frozenset({"plan_publish_to_server"})
 
@@ -71,16 +115,28 @@ def can_setup(identity) -> bool:
 
 def tool_role_min(name: str, base: str) -> str:
     """The least role for a tool on a server: the policy's, or the server's when that is higher."""
+    base = SERVER_ROLE_LOWER.get(name, base)
     mine = SERVER_ROLE_MIN.get(name, "field_crew")
     return mine if ROLE_RANK[mine] > ROLE_RANK.get(base, 99) else base
 
 
 def app_on(app: str) -> bool:
     """Is this app switched on for this server? Can't tell counts as on (the app says so itself)."""
+    return _on(app, "server")
+
+
+def app_on_here(app: str) -> bool:
+    """The same for a personal AI-Prowler."""
+    return _on(app, "personal")
+
+
+def _on(app: str, mode: str) -> bool:
     try:
         import tool_config_store as tcs
         if app in _APP_GROUP:
-            return bool(tcs.group_enabled("server", _APP_GROUP[app]))
+            return bool(tcs.group_enabled(mode, _APP_GROUP[app]))
+        if app == "remote":                                   # it only works through Remote Access
+            return bool(tcs.feature_on("phone"))
         if app == "estimator":
             return bool(tcs.feature_on("estimator"))
         if app.startswith("hr"):
@@ -91,21 +147,34 @@ def app_on(app: str) -> bool:
 
 
 def app_block(identity, app: str) -> str:
-    """Why Lexi won't open this app for this person on a server, or ''."""
+    """Why Lexi won't open this app for this person, or ''. Then nothing is opened: a page that isn't there helps nobody (2026-12-26)."""
     if not on_server(identity):
+        if app.startswith("hr"):
+            return ("The HR apps belong to AI-Prowler Server, for companies with a team. This personal AI-Prowler doesn't have them, "
+                    "so I'll stay right here.")
+        if (app in _APP_NAME or app == "remote") and not app_on_here(app):
+            return (f"{_APP_NAME.get(app, 'The Remote app')} is switched off on this AI-Prowler, so I'll stay right here. "
+                    "You can switch it on with Add a service, on the Home tab of the AI-Prowler window.")
         return ""
     if app == "remote":
         return ("The Remote app is only for a personal AI-Prowler; this server doesn't have it. Ask me to search your "
                 "company documents instead.")
     if app == "hr_admin" and not at_least(identity, "manager"):
         return "HR Admin is for the owner and managers. Your own HR page is the HR Portal: say 'open HR portal'."
-    if app in ("crm", "estimator") and not at_least(identity, "staff"):
+    if app == "estimator" and str((identity.get("account") or {}).get("estimator_role") or "").strip().lower() == "none":
+        return "You don't have access to the Estimator. Ask the owner if you need it."
+    if app == "crm" and not at_least(identity, "staff"):                 # the Estimator they may look at, as in the app itself (2026-12-27)
         return f"{_APP_NAME[app]} isn't part of the field crew role. Ask the owner if you need it."
     if app in _APP_NAME and not app_on(app):
         return (f"{_APP_NAME[app]} is switched off on this server." + (
             " You can switch it on with Add a service, on the Server tab of the AI-Prowler window."
             if can_setup(identity) else " The owner can switch it on."))
     return ""
+
+
+def apps_not_here(identity) -> dict:
+    """{app: why} of the apps a link of hers must not open for this person."""
+    return {a: why for a in ("jobs", "crm", "desk", "estimator", "hr_admin", "hr_portal", "remote") if (why := app_block(identity, a))}
 
 
 def persona_note(identity) -> str:
@@ -124,19 +193,26 @@ def persona_note(identity) -> str:
     elif role == "staff":
         note += "HR, server settings, AI keys, users and backups belong to the owner or managers: say so if asked."
     else:
-        note += ("Only their own jobs, route, time and tickets are theirs to see. Never talk about other crews' work, "
-                 "prices, invoices, HR or settings; tell them to ask the office.")
+        note += ("Only their own jobs, route, time, mileage, texts and tickets are theirs to see, and the documents they may search. "
+                 "Estimates and plans they may look at: read them the scope, quantities and totals, never costs or margins, and change nothing "
+                 "there. For HR they have only what is their own (the hr_my_ tools): time off, hours, clocking in, a message to HR. 'Clock me in' "
+                 "for a job is log_time_entry; for the working day it is hr_my_clock; ask when it isn't clear. "
+                 "Never talk about other crews' work, the price list, invoices, other people's HR or settings; tell them to ask the office. To see a customer's "
+                 "answer to a text they sent, look up that conversation by the customer's name.")
     return note
 
 
-def help_text(identity) -> str:
+def help_text(identity, setup=True) -> str:
     role = role_of(identity)
     if role == "field_crew":
         return ("Here's what I can do for you. Ask 'what's pending' or 'what's on today' for your own jobs and tickets, "
-                "'what's my route', 'what's the weather', or tell me to log your time. Ask me how to do something in "
-                "AI-Prowler, or say 'open Jobs'. I show you an exact card before anything is changed.")
+                "'what's my route', 'what's the weather', or tell me to log your time or a trip. I can add notes to your jobs, text "
+                "or email a customer, file and update your tickets, and search the company's documents and manuals for you. I can look up an estimate "
+                "or its plans, tell you your vacation days and hours, ask HR for time off, and clock you in. Attach a photo "
+                "or a file and ask me about it. Ask me how to do something in AI-Prowler, or say 'open Jobs'. I show you an exact card "
+                "before anything important is changed or sent.")
     bits = ["Here's how I can help. "]
-    if role == "owner":
+    if role == "owner" and setup:                  # only in the AI-Prowler window, never in an app (2026-12-29)
         bits.append("Setup: say 'help me set up' and I'll walk you through setting up this server, one step at a time. ")
     bits.append("Pending work: ask 'what's pending', 'what needs me', 'CRM pending', 'morning briefing' or 'end of day'. "
                 "Get things done: ask me to look something up, create, schedule or send — I show an exact confirmation "
@@ -150,11 +226,11 @@ def help_text(identity) -> str:
     return "".join(bits)
 
 
-def help_spoken(identity) -> str:
+def help_spoken(identity, setup=True) -> str:
     if role_of(identity) == "field_crew":
         return "I can tell you about your own jobs, route and tickets, log your time, and show you how to use the apps."
     return ("I can tell you what's pending, get things done in AI-Prowler with your approval, and answer how-to questions"
-            + (", and walk you through setting up this server" if can_setup(identity) else "") + ".")
+            + (", and walk you through setting up this server" if setup and can_setup(identity) else "") + ".")
 
 
 def provider_words(ready: bool) -> str:

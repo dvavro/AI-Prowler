@@ -64,7 +64,8 @@ setlocal
 
 REM ── Path configuration ───────────────────────────────────────────────────
 REM Edit these lines if you move any repo.
-set "AIPROWLER_ROOT=C:\Users\david\AI-Prowler_V812_to_V900_work\AI-Prowler"
+REM (2026-12-27) this folder itself: it still pointed at an older version's work folder and would have tested that.
+for %%I in ("%~dp0.") do set "AIPROWLER_ROOT=%%~fI"
 set "SUBS_ROOT=C:\Users\david\AI-Prowler-ADMIN-V9\ai-prowler-subs"
 set "SUBSCRIPTION_ROOT=C:\Users\david\AI-Prowler-ADMIN-V9\ai-prowler-subscription"
 set "TELEMETRY_ROOT=C:\Users\david\AI-Prowler-ADMIN-V9\ai-prowler-telemetry"

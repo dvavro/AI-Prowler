@@ -267,6 +267,7 @@ class TestHRAppsGuideIntegration:
         assert "HR Portal" in body
         assert "hr_list_employees" in body
         assert "hr_send_notification" in body
+        assert all(n in body for n in mcp_mod._HR_TOOLS - {"hr_agent"} if n.startswith("hr_my_"))
         assert "server only" in body.lower()
         assert "fifteen tool families" in body    # 2026-10-25: + mileage tracker; 2026-11-14: + the Estimator
 
@@ -317,10 +318,10 @@ class TestHRAppsGuideIntegration:
         assert "fourteen" not in result and "question-answering\\n" not in result
 
     def test_hr_catalog_category_is_server_only(self, mcp_mod):
-        """All 21 hr_* tools (20 + hr_agent, 2026-10-31) sit in the 'hr' catalog category, SERVER mode."""
+        """All 27 hr_* tools (20 + hr_agent, 2026-10-31, + 6 hr_my_ ones, 2026-12-27) sit in the 'hr' catalog category, SERVER mode."""
         cat = mcp_mod._tool_catalog
         hr_tools = cat.tools_in_category("hr")
-        assert len(hr_tools) == 21
+        assert len(hr_tools) == 27
         assert set(hr_tools) == set(mcp_mod._HR_TOOLS)
         avail_server = cat.tools_available_in_mode("server")
         avail_personal = cat.tools_available_in_mode("personal")

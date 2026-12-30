@@ -86,7 +86,7 @@ def most_recent_scheduled_backup_date(frequency, day_of_week, month_position, to
     against the last recorded run date.
 
     Args:
-        frequency:     'weekly' or 'monthly'.
+        frequency:     'daily', 'weekly' or 'monthly'.
         day_of_week:   0 (Monday) .. 6 (Sunday) — used only for 'weekly'.
         month_position: 'start' or 'end' — used only for 'monthly'.
         today:         a datetime.date to compute relative to.
@@ -95,6 +95,8 @@ def most_recent_scheduled_backup_date(frequency, day_of_week, month_position, to
         A datetime.date — the most recent scheduled occurrence.
     """
     import datetime as _sdt
+    if frequency == 'daily':
+        return today
     if frequency == 'weekly':
         days_since = (today.weekday() - day_of_week) % 7
         return today - _sdt.timedelta(days=days_since)
@@ -109,6 +111,25 @@ def most_recent_scheduled_backup_date(frequency, day_of_week, month_position, to
     if today >= this_month_end:
         return this_month_end
     return today.replace(day=1) - _sdt.timedelta(days=1)
+
+
+def scheduled_backup_is_due(cfg, today):
+    """Is the automatic Jobs backup due? On, and daily, unless the owner chose otherwise (2026-12-26: it was off
+    until switched on, and a real install had gone two months without one)."""
+    import datetime as _sdt
+    if not cfg.get('db_backup_schedule_enabled', True):
+        return False
+    try:
+        last = _sdt.date.fromisoformat(str(cfg.get('db_backup_schedule_last_run') or ''))
+    except ValueError:
+        return True
+    try:
+        day = int(cfg.get('db_backup_schedule_day_of_week', 6))
+    except (TypeError, ValueError):
+        day = 6
+    due = most_recent_scheduled_backup_date(cfg.get('db_backup_schedule_frequency', 'daily'), day,
+                                            cfg.get('db_backup_schedule_month_position', 'end'), today)
+    return last < due or last > today          # a date in the future: the PC's clock was wrong that day
 
 # ── Bulletproof stdout/stderr UTF-8 fix ──────────────────────────────────────
 # Tkinter apps on Windows can have stdout/stderr in any of three broken states:
@@ -2996,7 +3017,7 @@ fits what you actually need done.
 
 For handing data to an accountant, or a one-time bring-into-QuickBooks
 pass without setting up a live connector, use the **Export to Excel** or
-**Export to CSV** buttons in the "Your Business Jobs Data" panel above.
+**Export to CSV** buttons in **🗄️ Jobs App — Data & Backups** (🏢 Small Business tab).
 
 - **For an accountant or tax preparer:** hand over the Excel export (or
   the whole CSV folder) as-is. `Invoices` and `Customers` are the two
@@ -3750,6 +3771,8 @@ or from the Help menu."""
             text="↻  Refresh Status",
             command=self._refresh_server_status
         ).pack(anchor='center', pady=(8, 0))
+        ttk.Label(container, text="AI can make mistakes. Please check important information.",
+                  font=('Arial', 9), foreground='gray').pack(anchor='center', pady=(20, 0))
 
         # Initial populate after mainloop starts
         self.root.after(500, self._refresh_server_status)
@@ -4035,6 +4058,9 @@ or from the Help menu."""
         self._ad_footer_label = ttk.Label(container, text=ad.get('footer', ''),
                                            font=('Arial', 8), foreground='gray')
         self._ad_footer_label.pack(anchor='center', pady=(10, 0))
+        # 2026-12-27: at the very bottom of Home, as other AI apps have it. Its own label: the one above is replaced from the web.
+        ttk.Label(container, text="AI can make mistakes. Please check important information.",
+                  font=('Arial', 9), foreground='gray').pack(anchor='center', pady=(8, 0))
 
         # Store current ad data and link URL for updates
         self._current_ad = dict(ad)
@@ -15560,8 +15586,9 @@ or from the Help menu."""
              followed by the Jobs App (PWA) mobile URL panel (moved here
              2026-09-14 — the link crew members actually need, right where
              someone reads what the tools can do)
-          2. Your Business Data panel — database folder, export, backup/
-             restore, scheduled backups
+             Right under it, 🗄️ Jobs App — Data & Backups: export, backup/
+             restore, automatic backups (the CRM's too: one database).
+          2. Service Desk, CRM and HR, each with its own backups in it
           3. Online Payment Links panel — real config (Stripe/Square keys,
              writes to config.json), not documentation
 
@@ -15811,590 +15838,10 @@ or from the Help menu."""
             ttk.Label(banner, text=f"Jobs agent settings unavailable: {_e_jag}",
                       font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
 
-        # ── Service Desk app (PWA) + customer request page — 2026-10-28, David ──
-        # "In AI-Prowler business tab make sure you provide the URL for the PWA
-        # install on cell phones like the copy and the QR code like the other PWA
-        # apps." Both modes (personal = Solo edition, server = team edition).
-        # Same tunnel_domain as the Jobs row; same shared QR window.
-        desk_lf = ttk.LabelFrame(banner,
-                                 text="🎫 Service Desk — Mobile URL for Tickets",
-                                 padding=(8, 4))
-        desk_lf.pack(fill='x', pady=(8, 0))
-        try:
-            import desk_gui_links as _dgl
-            self._desk_url_vars = _dgl.build_desk_url_rows(self, desk_lf)
-        except Exception as _e_dgl:
-            ttk.Label(desk_lf, text=f"Service Desk links unavailable: {_e_dgl}",
-                      font=('Arial', 8), foreground='gray').pack(anchor='w')
-
-        # ── Service Desk Agent & settings — 2026-10-29/30, David ─────────────────
-        # Every Service Desk setting (General, Data & backups, Team, 🤖 Agent) in both
-        # modes; on a server it's the ONLY place (the app has no Settings tab there).
-        # Shows "(not enabled)" and nothing else until Service Desk is switched on;
-        # "Show settings" hides/shows the rest (desk_gui_settings.py).
-        try:
-            import desk_gui_settings as _dgs
-            self._desk_settings = _dgs.build_section(self, banner)
-        except Exception as _e_dgs:
-            ttk.Label(banner, text=f"Service Desk settings unavailable: {_e_dgs}",
-                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
-
-        # ── 🤝 CRM app (PWA) link + CRM settings — 2026-12-06, Jamie ─────────────
-        # "Add a new section in the business tab" (not a new tab): the /crm/ app's
-        # address (Copy / Email / QR) and its settings, both modes. Built in
-        # crm\crm_gui_links.py; a CRM problem never stops the GUI.
-        self._crm_links = None
-        try:
-            import sys as _crml_sys
-            _crml_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crm")
-            if os.path.isdir(_crml_dir) and _crml_dir not in _crml_sys.path:
-                _crml_sys.path.append(_crml_dir)
-            import crm_gui_links as _crml
-            self._crm_links = _crml.build_section(self, banner)
-            # 2026-12-10 (David): the section says (not enabled) and folds up while the CRM switch is off
-            # (Setup AI-Prowler / Settings → MCP Tool Configuration "CRM"), like the Jobs app's section.
-            try:
-                import setup_wizard as _sw_g
-                _sw_g.gate_section(self.root, self._crm_links["frame"], _sw_g.crm_switched_on)
-            except Exception:
-                pass
-        except Exception as _e_crml:
-            ttk.Label(banner, text=f"CRM app link unavailable: {_e_crml}",
-                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
-
-        # ── 🤝 CRM Agent & settings — 2026-12-10, David (CRM spec 9.15): the same card as the Jobs agent's, right
-        # under the CRM app link; it follows the CRM switch the same way.
-        try:
-            import desk_gui_agent as _dga_c
-            self._crm_agent_section = _dga_c.build_standalone_section(self, banner, "crm")
-            self._crm_agent_section["frame"].pack(fill='x', pady=(8, 0))
-            try:
-                import setup_wizard as _sw_g
-                _sw_g.gate_section(self.root, self._crm_agent_section["frame"], _sw_g.crm_switched_on)
-            except Exception:
-                pass
-        except Exception as _e_cag:
-            ttk.Label(banner, text=f"CRM agent settings unavailable: {_e_cag}",
-                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
-
-        # ── 🤝 CRM — Licenses, insurance & bonds — 2026-12-16, David: the credentials the Bid Scout checks every bid's
-        # requirements against (they rank bids in the CRM app). Settings only; "Can we bid?" is on the CRM app's
-        # Public bids page (2026-12-17). Built in crm\crm_gui_credentials.py; follows the CRM switch like the above.
-        try:
-            import crm_gui_credentials as _crmc
-            self._crm_credentials = _crmc.build_section(self, banner)
-            try:
-                import setup_wizard as _sw_g
-                _sw_g.gate_section(self.root, self._crm_credentials["frame"], _sw_g.crm_switched_on)
-            except Exception:
-                pass
-        except Exception as _e_crmc:
-            ttk.Label(banner, text=f"Licenses, insurance & bonds unavailable: {_e_crmc}",
-                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
-
-        ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
-
-        # ── HR Admin Application ──────────────────────────────────────────────
-        # Mobile/desktop URL for the HR Admin PWA (hr_admin folder).
-        # Located at: AI-Prowler\hr_admin
-        hr_admin_lf = ttk.LabelFrame(f,
-                                text="👥 HR Admin — Mobile URL for HR Admin Portal",
-                                padding=(8, 4))
-        # 2026-10-11 (David): the HR apps are AI-Prowler SERVER only — the
-        # section is built but only shown on a server.
-        if self._is_business_server_mode():
-            hr_admin_lf.pack(fill='x', padx=16, pady=(0, 6))
-
-        def _load_hr_admin_url():
-            try:
-                import json as _jm, pathlib as _pl
-                _cfg = _jm.loads(
-                    (_pl.Path.home() / '.ai-prowler' / 'config.json')
-                    .read_text(encoding='utf-8'))
-                d = (_cfg.get('tunnel_domain', '')
-                     .strip().replace('https://','').replace('http://','')
-                     .rstrip('/'))
-                return f"https://{d}/hr_admin/" if d else ""
-            except Exception:
-                return ""
-
-        _hr_admin_url_var = tk.StringVar(value=_load_hr_admin_url())
-        hr_admin_url_row = ttk.Frame(hr_admin_lf)
-        hr_admin_url_row.pack(fill='x')
-        ttk.Entry(hr_admin_url_row, textvariable=_hr_admin_url_var, width=44,
-                  state='readonly', font=('Courier New', 9)
-                  ).pack(side='left', padx=(0, 4))
-
-        def _copy_hr_admin_url():
-            url = _hr_admin_url_var.get()
-            if not url:
-                messagebox.showwarning("No URL",
-                    "Activate Remote Access in Settings tab first.")
-                return
-            self.root.clipboard_clear()
-            self.root.clipboard_append(url)
-            self.root.update()
-            self.status_var.set(f"📋  Copied: {url}")
-            self.root.after(3000, lambda: self.status_var.set("Ready"))
-
-        def _email_hr_admin_url():
-            import json as _jm, pathlib as _pl, base64 as _b64
-            import smtplib, ssl
-            from email.mime.text import MIMEText
-            url = _hr_admin_url_var.get()
-            if not url:
-                messagebox.showwarning("No URL",
-                    "Activate Remote Access in Settings tab first.")
-                return
-            cfg_path = _pl.Path.home() / '.ai-prowler' / 'email_config.json'
-            if not cfg_path.exists():
-                messagebox.showwarning("No Email Config",
-                    "Configure your email in Settings → Email first.")
-                return
-            try:
-                ecfg = _jm.loads(cfg_path.read_text(encoding='utf-8'))
-                host     = ecfg.get('smtp_host', '')
-                port     = int(ecfg.get('smtp_port', 587))
-                username = ecfg.get('username', '')
-                password = _b64.b64decode(ecfg.get('_password_b64', '')).decode()
-                from_name = ecfg.get('from_name', username)
-                to_addr  = ecfg.get('default_to', username)
-                use_tls  = ecfg.get('use_tls', True)
-            except Exception as _e:
-                messagebox.showerror("Email Config Error", str(_e))
-                return
-            body = (
-                f"Open this link to access the HR Admin Application:\n\n"
-                f"  {url}\n\n"
-                f"Tip: on a phone, tap the browser menu and choose 'Add to Home Screen' "
-                f"to install it as an app icon."
-            )
-            msg = MIMEText(body, 'plain')
-            msg['Subject'] = "AI-Prowler HR Admin Application"
-            msg['From']    = f"{from_name} <{username}>"
-            msg['To']      = to_addr
-            try:
-                if use_tls:
-                    ctx = ssl.create_default_context()
-                    with smtplib.SMTP(host, port) as srv:
-                        srv.ehlo()
-                        srv.starttls(context=ctx)
-                        srv.login(username, password)
-                        srv.sendmail(username, to_addr, msg.as_string())
-                else:
-                    with smtplib.SMTP_SSL(host, port) as srv:
-                        srv.login(username, password)
-                        srv.sendmail(username, to_addr, msg.as_string())
-                messagebox.showinfo("Email Sent",
-                    f"HR Admin Application link sent to {to_addr}")
-                self.status_var.set(f"📧  HR Admin Application link emailed to {to_addr}")
-                self.root.after(4000, lambda: self.status_var.set("Ready"))
-            except Exception as _e:
-                messagebox.showerror("Send Failed", str(_e))
-
-        ttk.Button(hr_admin_url_row, text="📋 Copy",
-                   command=_copy_hr_admin_url).pack(side='left', padx=(0, 4))
-        ttk.Button(hr_admin_url_row, text="📧 Email to user",
-                   command=_email_hr_admin_url).pack(side='left', padx=(0, 4))
-
-        def _qr_hr_admin_url():
-            # 2026-10-12 (David): same shared QR window as the Jobs app row.
-            try:
-                import setup_wizard as _sw_q
-                _sw_q.show_qr_window(self.root, "HR Admin — scan with your phone",
-                                     _hr_admin_url_var.get().strip(),
-                                     "Opens AI-Prowler HR Admin (owners and managers).")
-            except Exception as _e_q:
-                messagebox.showerror("QR code", f"Couldn't show the QR code:\n{_e_q}")
-
-        ttk.Button(hr_admin_url_row, text="📱 QR",
-                   command=_qr_hr_admin_url).pack(side='left', padx=(0, 8))
-
-        ttk.Label(hr_admin_url_row, text="← send to managers/admins",
-                  font=('Arial', 8), foreground='gray').pack(side='left')
-
-        if self._is_business_server_mode():          # HR sections are server only
-            ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
-        # ── end HR Admin Application ──────────────────────────────────────────
-
-        # ── HR Portal (Employee Self-Service) ─────────────────────────────────
-        # Mobile/desktop URL for the Employee HR Portal PWA (hr_portal folder).
-        # Located at: AI-Prowler\hr_portal
-        hr_portal_lf = ttk.LabelFrame(f,
-                                text="🧑‍💼 HR Portal — Mobile URL for Employee Self-Service",
-                                padding=(8, 4))
-        if self._is_business_server_mode():          # 2026-10-11: HR is server only
-            hr_portal_lf.pack(fill='x', padx=16, pady=(0, 6))
-
-        def _load_hr_portal_url():
-            try:
-                import json as _jm, pathlib as _pl
-                _cfg = _jm.loads(
-                    (_pl.Path.home() / '.ai-prowler' / 'config.json')
-                    .read_text(encoding='utf-8'))
-                d = (_cfg.get('tunnel_domain', '')
-                     .strip().replace('https://','').replace('http://','')
-                     .rstrip('/'))
-                return f"https://{d}/hr_portal/" if d else ""
-            except Exception:
-                return ""
-
-        _hr_portal_url_var = tk.StringVar(value=_load_hr_portal_url())
-        hr_portal_url_row = ttk.Frame(hr_portal_lf)
-        hr_portal_url_row.pack(fill='x')
-        ttk.Entry(hr_portal_url_row, textvariable=_hr_portal_url_var, width=44,
-                  state='readonly', font=('Courier New', 9)
-                  ).pack(side='left', padx=(0, 4))
-
-        def _copy_hr_portal_url():
-            url = _hr_portal_url_var.get()
-            if not url:
-                messagebox.showwarning("No URL",
-                    "Activate Remote Access in Settings tab first.")
-                return
-            self.root.clipboard_clear()
-            self.root.clipboard_append(url)
-            self.root.update()
-            self.status_var.set(f"📋  Copied: {url}")
-            self.root.after(3000, lambda: self.status_var.set("Ready"))
-
-        def _email_hr_portal_url():
-            import json as _jm, pathlib as _pl, base64 as _b64
-            import smtplib, ssl
-            from email.mime.text import MIMEText
-            url = _hr_portal_url_var.get()
-            if not url:
-                messagebox.showwarning("No URL",
-                    "Activate Remote Access in Settings tab first.")
-                return
-            cfg_path = _pl.Path.home() / '.ai-prowler' / 'email_config.json'
-            if not cfg_path.exists():
-                messagebox.showwarning("No Email Config",
-                    "Configure your email in Settings → Email first.")
-                return
-            try:
-                ecfg = _jm.loads(cfg_path.read_text(encoding='utf-8'))
-                host     = ecfg.get('smtp_host', '')
-                port     = int(ecfg.get('smtp_port', 587))
-                username = ecfg.get('username', '')
-                password = _b64.b64decode(ecfg.get('_password_b64', '')).decode()
-                from_name = ecfg.get('from_name', username)
-                to_addr  = ecfg.get('default_to', username)
-                use_tls  = ecfg.get('use_tls', True)
-            except Exception as _e:
-                messagebox.showerror("Email Config Error", str(_e))
-                return
-            body = (
-                f"Open this link to access the HR Employee Portal:\n\n"
-                f"  {url}\n\n"
-                f"Tip: on a phone, tap the browser menu and choose 'Add to Home Screen' "
-                f"to install it as an app icon."
-            )
-            msg = MIMEText(body, 'plain')
-            msg['Subject'] = "AI-Prowler HR Employee Portal"
-            msg['From']    = f"{from_name} <{username}>"
-            msg['To']      = to_addr
-            try:
-                if use_tls:
-                    ctx = ssl.create_default_context()
-                    with smtplib.SMTP(host, port) as srv:
-                        srv.ehlo()
-                        srv.starttls(context=ctx)
-                        srv.login(username, password)
-                        srv.sendmail(username, to_addr, msg.as_string())
-                else:
-                    with smtplib.SMTP_SSL(host, port) as srv:
-                        srv.login(username, password)
-                        srv.sendmail(username, to_addr, msg.as_string())
-                messagebox.showinfo("Email Sent",
-                    f"HR Employee Portal link sent to {to_addr}")
-                self.status_var.set(f"📧  HR Employee Portal link emailed to {to_addr}")
-                self.root.after(4000, lambda: self.status_var.set("Ready"))
-            except Exception as _e:
-                messagebox.showerror("Send Failed", str(_e))
-
-        ttk.Button(hr_portal_url_row, text="📋 Copy",
-                   command=_copy_hr_portal_url).pack(side='left', padx=(0, 4))
-        ttk.Button(hr_portal_url_row, text="📧 Email to user",
-                   command=_email_hr_portal_url).pack(side='left', padx=(0, 4))
-
-        def _qr_hr_portal_url():
-            # 2026-10-12 (David): same shared QR window as the Jobs app row.
-            try:
-                import setup_wizard as _sw_q
-                _sw_q.show_qr_window(self.root, "HR Portal — scan with your phone",
-                                     _hr_portal_url_var.get().strip(),
-                                     "Opens the AI-Prowler HR Portal (employees sign in with "
-                                     "their AI-Prowler account).")
-            except Exception as _e_q:
-                messagebox.showerror("QR code", f"Couldn't show the QR code:\n{_e_q}")
-
-        ttk.Button(hr_portal_url_row, text="📱 QR",
-                   command=_qr_hr_portal_url).pack(side='left', padx=(0, 8))
-
-        ttk.Label(hr_portal_url_row, text="← send to employees",
-                  font=('Arial', 8), foreground='gray').pack(side='left')
-
-        # ── 👥 HR Agent & settings — 2026-10-31, Vicki (server only, like the HR apps) ──
-        if self._is_business_server_mode():
-            _hr_ag_wrap = ttk.Frame(f)
-            _hr_ag_wrap.pack(fill='x', padx=16, pady=(0, 6))
-            try:
-                import desk_gui_agent as _dga_h
-                self._hr_agent_section = _dga_h.build_standalone_section(self, _hr_ag_wrap, "hr")
-                self._hr_agent_section["frame"].pack(fill='x')
-            except Exception as _e_hag:
-                ttk.Label(_hr_ag_wrap, text=f"HR agent settings unavailable: {_e_hag}",
-                          font=('Arial', 8), foreground='gray').pack(anchor='w')
-
-        if self._is_business_server_mode():          # HR sections are server only
-            ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
-        # ── end HR Portal ─────────────────────────────────────────────────────
-
-        # ── Employee Backups ────────────────────────────────────────────────
-        # Reads/writes the SAME hr_db.json config["employee_backup"] block the
-        # hr_get_backup_settings / hr_set_backup_settings / hr_backup_now /
-        # hr_list_backups / hr_restore_employee MCP tools use (ai_prowler_mcp.py)
-        # -- so a setting saved here or in chat shows up in the other. "Back Up
-        # Now" re-implements _hr_run_employee_backup()'s algorithm locally
-        # (plain json/os/shutil) rather than importing ai_prowler_mcp, so a
-        # button click here never has to pull in that module's full dependency
-        # set (torch/chromadb/etc.) just to copy some folders. If that backend
-        # algorithm changes, mirror the change in _bk_run_backup_now() below.
-        backup_lf = ttk.LabelFrame(f,
-                                text="🗄️ Employee Backups — full record + documents, auto-pruned",
-                                padding=(8, 6))
-        if self._is_business_server_mode():          # 2026-10-11: HR is server only
-            backup_lf.pack(fill="x", padx=16, pady=(0, 6))
-
-        ttk.Label(backup_lf, justify="left", font=("Arial", 8), foreground="gray",
-                  text=("Recurring, scheduled backup of every actively-employed employee's "
-                        "full folder (profile, tasks, document index, and all uploaded "
-                        "documents) to a separate location — so their data survives a "
-                        "computer failure, not just accidental deletion. Restoring a "
-                        "snapshot is done via chat (\"restore EMP-00001 from backup\").")
-                  ).pack(anchor="w", pady=(0, 8))
-
-        _BK_WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-
-        def _bk_state_dir():
-            import os as _bos
-            return (_bos.environ.get("AIPROWLER_TEST_STATE_DIR", "").strip()
-                    or str(Path.home() / ".ai-prowler" / "hr"))
-
-        def _bk_db_path():
-            import os as _bos
-            return _bos.path.join(_bk_state_dir(), "hr_db.json")
-
-        def _bk_load_db():
-            import json as _bjson
-            try:
-                with open(_bk_db_path(), "r", encoding="utf-8-sig") as _f:
-                    return _bjson.load(_f)
-            except Exception:
-                return {}
-
-        def _bk_save_db(_db):
-            import json as _bjson, os as _bos
-            path = _bk_db_path()
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as _f:
-                _bjson.dump(_db, _f, indent=2, ensure_ascii=False)
-            _bos.replace(tmp, path)
-
-        _bk_db = _bk_load_db()
-        _bk_cfg = (_bk_db.get("config", {}) or {}).get("employee_backup", {}) or {}
-
-        _bk_enabled_var   = tk.BooleanVar(value=bool(_bk_cfg.get("enabled", False)))
-        _bk_dir_var       = tk.StringVar(value=_bk_cfg.get("backup_dir", ""))
-        _bk_schedule_var  = tk.StringVar(value=_bk_cfg.get("schedule", "weekly"))
-        _bk_weekday_var   = tk.StringVar(value=_BK_WEEKDAYS[max(0, min(6, int(_bk_cfg.get("weekday", 6))))])
-        _bk_dom_var       = tk.StringVar(value=str(max(1, min(28, int(_bk_cfg.get("day_of_month", 1))))))
-        _bk_hour_var      = tk.StringVar(value=f"{max(0, min(23, int(_bk_cfg.get('hour', 2)))):02d}")
-        _bk_minute_var    = tk.StringVar(value=f"{max(0, min(59, int(_bk_cfg.get('minute', 0)))):02d}")
-        _bk_retention_var = tk.StringVar(value=str(max(1, int(_bk_cfg.get("retention_count", 3)))))
-
-        ttk.Checkbutton(backup_lf, text="Enable recurring backup",
-                        variable=_bk_enabled_var).pack(anchor="w")
-
-        bk_dir_row = ttk.Frame(backup_lf)
-        bk_dir_row.pack(fill="x", pady=(6, 0))
-        ttk.Label(bk_dir_row, text="Backup destination folder:",
-                  font=("Arial", 9), width=26, anchor="w").pack(side="left")
-        ttk.Entry(bk_dir_row, textvariable=_bk_dir_var, width=38).pack(side="left", padx=4)
-
-        def _bk_browse_dir():
-            from tkinter import filedialog as _fd
-            path = _fd.askdirectory(title="Select employee backup destination folder")
-            if path:
-                _bk_dir_var.set(path.replace('/', '\\'))
-
-        ttk.Button(bk_dir_row, text="Browse…", command=_bk_browse_dir).pack(side="left")
-
-        ttk.Label(backup_lf,
-                  text="Tip: put this on a different drive/device than the live install "
-                       "so one failure doesn't take out both copies.",
-                  font=("Arial", 8), foreground="gray", justify="left"
-                  ).pack(anchor="w", pady=(2, 6))
-
-        bk_sched_row = ttk.Frame(backup_lf)
-        bk_sched_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(bk_sched_row, text="Schedule:", font=("Arial", 9),
-                  width=26, anchor="w").pack(side="left")
-        ttk.Radiobutton(bk_sched_row, text="Weekly", value="weekly",
-                         variable=_bk_schedule_var).pack(side="left")
-        ttk.Radiobutton(bk_sched_row, text="Monthly", value="monthly",
-                         variable=_bk_schedule_var).pack(side="left", padx=(8, 0))
-
-        bk_weekday_row = ttk.Frame(backup_lf)
-        bk_weekday_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(bk_weekday_row, text="If weekly, on:", font=("Arial", 9),
-                  width=26, anchor="w").pack(side="left")
-        ttk.Combobox(bk_weekday_row, textvariable=_bk_weekday_var, width=11,
-                     state="readonly", values=_BK_WEEKDAYS).pack(side="left")
-
-        bk_dom_row = ttk.Frame(backup_lf)
-        bk_dom_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(bk_dom_row, text="If monthly, day of month:", font=("Arial", 9),
-                  width=26, anchor="w").pack(side="left")
-        ttk.Spinbox(bk_dom_row, from_=1, to=28, width=4, textvariable=_bk_dom_var).pack(side="left")
-        ttk.Label(bk_dom_row, text="(capped at 28 so it always exists)",
-                  font=("Arial", 8), foreground="gray").pack(side="left", padx=(6, 0))
-
-        bk_time_row = ttk.Frame(backup_lf)
-        bk_time_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(bk_time_row, text="Time (UTC):", font=("Arial", 9),
-                  width=26, anchor="w").pack(side="left")
-        ttk.Spinbox(bk_time_row, from_=0, to=23, width=3, format="%02.0f",
-                    textvariable=_bk_hour_var).pack(side="left")
-        ttk.Label(bk_time_row, text=":").pack(side="left")
-        ttk.Spinbox(bk_time_row, from_=0, to=59, width=3, format="%02.0f",
-                    textvariable=_bk_minute_var).pack(side="left")
-
-        bk_ret_row = ttk.Frame(backup_lf)
-        bk_ret_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(bk_ret_row, text="Keep per employee:", font=("Arial", 9),
-                  width=26, anchor="w").pack(side="left")
-        ttk.Spinbox(bk_ret_row, from_=1, to=20, width=4,
-                    textvariable=_bk_retention_var).pack(side="left")
-        ttk.Label(bk_ret_row, text="most recent backups (older ones auto-deleted)",
-                  font=("Arial", 8), foreground="gray").pack(side="left", padx=(6, 0))
-
-        def _bk_save_settings():
-            if _bk_enabled_var.get() and not _bk_dir_var.get().strip():
-                messagebox.showwarning("No Destination Folder",
-                    "Set a backup destination folder before enabling recurring backup.")
-                return
-            db = _bk_load_db()
-            cfg = db.setdefault("config", {}).setdefault("employee_backup", {})
-            cfg["enabled"] = bool(_bk_enabled_var.get())
-            cfg["backup_dir"] = _bk_dir_var.get().strip()
-            cfg["schedule"] = _bk_schedule_var.get()
-            cfg["weekday"] = _BK_WEEKDAYS.index(_bk_weekday_var.get())
-            cfg["day_of_month"] = max(1, min(28, int(_bk_dom_var.get() or 1)))
-            cfg["hour"] = max(0, min(23, int(_bk_hour_var.get() or 0)))
-            cfg["minute"] = max(0, min(59, int(_bk_minute_var.get() or 0)))
-            cfg["retention_count"] = max(1, int(_bk_retention_var.get() or 3))
-            _bk_save_db(db)
-            self.status_var.set("✅  Employee backup settings saved")
-            self.root.after(3000, lambda: self.status_var.set("Ready"))
-
-        def _bk_open_dir():
-            import os as _bos
-            path = _bk_dir_var.get().strip()
-            if path and _bos.path.isdir(path):
-                _bos.startfile(path)
-            else:
-                messagebox.showinfo("No Backup Folder",
-                    "Set and save a backup destination folder first.")
-
-        def _bk_run_backup_now():
-            # Mirror of ai_prowler_mcp.py's _hr_run_employee_backup() -- see
-            # the module-level comment above this section for why this is a
-            # local re-implementation rather than an import.
-            import os as _bos, shutil as _bshutil, json as _bjson, datetime as _bdt
-            db = _bk_load_db()
-            cfg = (db.get("config", {}) or {}).get("employee_backup", {}) or {}
-            backup_dir = (cfg.get("backup_dir") or "").strip()
-            if not backup_dir:
-                messagebox.showwarning("No Destination Folder",
-                    "Set and save a backup destination folder first.")
-                return
-            retention = max(1, int(cfg.get("retention_count") or 3))
-            active_statuses = {"Pre-Start", "Onboarding", "Active", "On Leave"}
-            employees = [e for e in db.get("employees", []) if e.get("status") in active_statuses]
-            doc_root = db.get("config", {}).get("doc_root", "./hr_documents")
-            base = doc_root if _bos.path.isabs(doc_root) else _bos.path.join(_bk_state_dir(), doc_root)
-            backed_up, skipped, errors = 0, 0, []
-            for emp in employees:
-                emp_id = emp.get("id", "?")
-                try:
-                    folder_name = emp.get("doc_folder") or emp_id
-                    src = _bos.path.join(base, folder_name)
-                    # Re-sync record.json before copying, exactly like the
-                    # scheduled/chat-triggered backup does, so a GUI-triggered
-                    # backup is never stale relative to the last HR save.
-                    _bos.makedirs(src, exist_ok=True)
-                    record = {
-                        "_meta": {"description": "Self-contained snapshot of this employee's "
-                                                  "record -- regenerated automatically; do not "
-                                                  "edit by hand.",
-                                  "synced_at": _bdt.datetime.utcnow().isoformat() + "Z"},
-                        "employee": emp,
-                        "tasks": [t for t in db.get("tasks", []) if t.get("employee_id") == emp_id],
-                        "documents": [d for d in db.get("documents", []) if d.get("employee_id") == emp_id],
-                        "audit_log": [a for a in db.get("audit_log", []) if a.get("employee_id") == emp_id],
-                    }
-                    rec_tmp = _bos.path.join(src, "record.json.tmp")
-                    with open(rec_tmp, "w", encoding="utf-8") as _f:
-                        _bjson.dump(record, _f, indent=2, ensure_ascii=False)
-                    _bos.replace(rec_tmp, _bos.path.join(src, "record.json"))
-
-                    if not _bos.path.isdir(src):
-                        skipped += 1
-                        continue
-                    ts = _bdt.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
-                    emp_backup_root = _bos.path.join(backup_dir, folder_name)
-                    dest = _bos.path.join(emp_backup_root, ts)
-                    _bshutil.copytree(src, dest)
-                    backed_up += 1
-                    snaps = sorted(d for d in _bos.listdir(emp_backup_root)
-                                    if _bos.path.isdir(_bos.path.join(emp_backup_root, d)))
-                    for old in snaps[:max(0, len(snaps) - retention)]:
-                        _bshutil.rmtree(_bos.path.join(emp_backup_root, old), ignore_errors=True)
-                except Exception as exc:
-                    errors.append(f"{emp_id}: {exc}")
-            msg = f"Backed up {backed_up} of {len(employees)} active employee(s) to:\n{backup_dir}"
-            if skipped:
-                msg += f"\n\n{skipped} skipped (no document folder yet)."
-            if errors:
-                msg += "\n\nErrors:\n" + "\n".join(errors[:5])
-                messagebox.showwarning("Backup Completed With Errors", msg)
-            else:
-                messagebox.showinfo("Backup Complete", msg)
-            self.status_var.set(f"🗄️  Employee backup: {backed_up} backed up")
-            self.root.after(4000, lambda: self.status_var.set("Ready"))
-
-        bk_btn_row = ttk.Frame(backup_lf)
-        bk_btn_row.pack(fill="x", pady=(8, 0))
-        ttk.Button(bk_btn_row, text="💾  Save Backup Settings",
-                   command=_bk_save_settings).pack(side="left", padx=(0, 8))
-        ttk.Button(bk_btn_row, text="▶  Back Up Now",
-                   command=_bk_run_backup_now).pack(side="left", padx=(0, 8))
-        ttk.Button(bk_btn_row, text="📂  Open Backup Folder",
-                   command=_bk_open_dir).pack(side="left")
-
-        ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
-        # ── end Employee Backups ────────────────────────────────────────────
-
-        # ── 2. FREE TOOLS PANEL ───────────────────────────────────────────────
-        # v9.1.x: removed — this duplicated content now covered by the
-        # "Free Tools — No API Key or Setup Required" section of the popup
-        # opened from the "View All Service Tools & Example Prompts" button
-        # above (see get_service_tools_guide_content()). Keeping the tab
-        # itself short is the point of that popup existing.
-
-        # ── 3. YOUR BUSINESS DATA ────────────────────────────────────────────
+        # ── 🗄️ Jobs & CRM data: share, back up, restore ─────────────────────
+        # 2026-12-26: moved here, right under the Jobs App's own settings. It was below Service Desk, the CRM and HR,
+        # where nothing said which app it was for. The CRM keeps its records in this same database, so its section
+        # shows the same backup line and leads here. Service Desk and HR have their backups in their own sections.
         # 2026-09-13 redesign (Job Board Architecture Spec §12): this panel
         # used to be "Job Spreadsheet Updater", describing update_job_
         # spreadsheet()'s now-obsolete openpyxl/.xlsx mental model — every
@@ -16404,14 +15851,15 @@ or from the Help menu."""
         # of what users actually need now that the .xlsx file is gone:
         # sharing data with an accountant/QuickBooks, backing it up, and
         # moving it to a new computer (spec §12.1-§12.6).
-        xl_outer = ttk.LabelFrame(f,
-                                  text="🗄️ Your Business Jobs Data",
-                                  padding=(12, 8))
-        xl_outer.pack(fill='x', padx=16, pady=(0, 6))
+        xl_outer = ttk.LabelFrame(banner,
+                                  text="🗄️ Jobs App — Data & Backups (also covers the CRM)",
+                                  padding=(8, 6))
+        xl_outer.pack(fill='x', pady=(8, 0))
 
         ttk.Label(xl_outer, justify='left', font=('Arial', 8), foreground='gray',
-                  text=("AI-Prowler stores everything in a local database. Use these tools\n"
-                        "to share your data, back it up, or move it to a new computer.")
+                  text=("Your customers, jobs, quotes, invoices, routes and time clock, and everything in the CRM, are in "
+                        "one database on this PC. Share it, back it up, or move it to a new computer here."),
+                  wraplength=700
                   ).pack(anchor='w', pady=(0, 6))
 
         # 2026-10-09: the default_spreadsheet_path bootstrap that used to sit
@@ -16691,117 +16139,137 @@ or from the Help menu."""
         # important as "back up my data on a schedule": it should keep working
         # even if the Autonomous AI Task Queue toggle is off, or no AI call
         # succeeds that day. This reuses backup_job_database() directly instead.
-        sched_lf = ttk.LabelFrame(xl_outer, text="Scheduled Backups", padding=(8, 6))
+        sched_lf = ttk.LabelFrame(xl_outer, text="⏰ Automatic Backups", padding=(8, 6))
         sched_lf.pack(fill='x', pady=(10, 0))
 
+        _DOW_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
         _sched_cfg = _load_cfg()
-        _sched_enabled_var = tk.BooleanVar(value=bool(_sched_cfg.get('db_backup_schedule_enabled', False)))
-        _sched_freq_var = tk.StringVar(value=_sched_cfg.get('db_backup_schedule_frequency', 'weekly'))
-        _sched_dow_var = tk.StringVar(value=str(_sched_cfg.get('db_backup_schedule_day_of_week', 6)))  # default Sunday
+        _sched_enabled_var = tk.BooleanVar(value=bool(_sched_cfg.get('db_backup_schedule_enabled', True)))
+        _sched_freq_var = tk.StringVar(value=_sched_cfg.get('db_backup_schedule_frequency', 'daily'))
+        try:
+            _dow_name = _DOW_NAMES[int(_sched_cfg.get('db_backup_schedule_day_of_week', 6))]
+        except (TypeError, ValueError, IndexError):
+            _dow_name = 'Sunday'
+        _sched_dow_var = tk.StringVar(value=_dow_name)
         _sched_month_pos_var = tk.StringVar(value=_sched_cfg.get('db_backup_schedule_month_position', 'end'))
 
-        _DOW_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-
-        sched_top_row = ttk.Frame(sched_lf)
-        sched_top_row.pack(fill='x')
-        ttk.Checkbutton(sched_top_row, text="Enable scheduled backups",
-                         variable=_sched_enabled_var).pack(side='left')
+        ttk.Checkbutton(sched_lf, text="Back up my jobs and CRM automatically",
+                         variable=_sched_enabled_var).pack(anchor='w')
 
         sched_opts_row = ttk.Frame(sched_lf)
         sched_opts_row.pack(fill='x', pady=(6, 0))
-        ttk.Label(sched_opts_row, text="Frequency:").pack(side='left')
-        _freq_combo = ttk.Combobox(sched_opts_row, textvariable=_sched_freq_var,
-                                    values=['weekly', 'monthly'], state='readonly', width=10)
-        _freq_combo.pack(side='left', padx=(4, 12))
-
-        _dow_combo = ttk.Combobox(sched_opts_row, textvariable=_sched_dow_var,
-                                   values=[str(i) for i in range(7)], state='readonly', width=4)
-        _dow_label_var = tk.StringVar()
-        _dow_display = ttk.Label(sched_opts_row, textvariable=_dow_label_var, width=10)
-
-        _month_pos_combo = ttk.Combobox(sched_opts_row, textvariable=_sched_month_pos_var,
-                                         values=['start', 'end'], state='readonly', width=8)
-
-        def _update_dow_label(*_a):
-            try:
-                _dow_label_var.set(_DOW_NAMES[int(_sched_dow_var.get())])
-            except (ValueError, IndexError):
-                _dow_label_var.set('')
-        _sched_dow_var.trace_add('write', _update_dow_label)
-        _update_dow_label()
+        ttk.Label(sched_opts_row, text="How often:").pack(side='left')
+        ttk.Combobox(sched_opts_row, textvariable=_sched_freq_var, values=['daily', 'weekly', 'monthly'],
+                     state='readonly', width=10).pack(side='left', padx=(4, 12))
+        _dow_row = ttk.Frame(sched_opts_row)
+        ttk.Label(_dow_row, text="Day:").pack(side='left')
+        ttk.Combobox(_dow_row, textvariable=_sched_dow_var, values=_DOW_NAMES,
+                     state='readonly', width=11).pack(side='left', padx=(4, 4))
+        _month_row = ttk.Frame(sched_opts_row)
+        ttk.Label(_month_row, text="When:").pack(side='left')
+        ttk.Combobox(_month_row, textvariable=_sched_month_pos_var, values=['start', 'end'],
+                     state='readonly', width=8).pack(side='left', padx=(4, 4))
+        ttk.Label(_month_row, text="of month").pack(side='left')
 
         def _refresh_sched_controls(*_a):
-            for w in (_dow_combo, _dow_display, _month_pos_combo):
-                w.pack_forget()
+            _dow_row.pack_forget()
+            _month_row.pack_forget()
             if _sched_freq_var.get() == 'weekly':
-                ttk.Label(sched_opts_row, text="Day:").pack(side='left')
-                _dow_combo.pack(side='left', padx=(4, 4))
-                _dow_display.pack(side='left')
-            else:
-                ttk.Label(sched_opts_row, text="When:").pack(side='left')
-                _month_pos_combo.pack(side='left', padx=(4, 4))
-                ttk.Label(sched_opts_row, text="of month").pack(side='left')
+                _dow_row.pack(side='left')
+            elif _sched_freq_var.get() == 'monthly':
+                _month_row.pack(side='left')
         _sched_freq_var.trace_add('write', _refresh_sched_controls)
         _refresh_sched_controls()
+
+        _sched_state_var = tk.StringVar(value="")
+
+        def _jobs_db():
+            """The Jobs database, without making one where there is none."""
+            _folder = _xl_path_var.get().strip()
+            return os.path.join(_folder, "ai_prowler_jobs.db") if os.path.isdir(_folder) else ""
+
+        def _refresh_sched_state(problem=""):
+            """One line: when the last one was made and how many are kept."""
+            import datetime as _sdt
+            try:
+                import db_backup_ops as _dbo
+                _made = _dbo.db_list_backups(os.path.join(os.path.dirname(_jobs_db()), "backup"), _dbo.AUTO)
+            except Exception:
+                _made = []
+            if problem:
+                _txt = "⚠️ The last automatic backup didn't work. It is tried again every hour. " + problem
+            elif _made:
+                _at = _made[0][0]
+                _day = {0: "today", 1: "yesterday"}.get((_sdt.date.today() - _at.date()).days, _at.strftime("%b %d, %Y"))
+                _txt = (f"✅ Last automatic backup: {_day} at {_at.strftime('%I:%M %p').lstrip('0')}. "
+                        f"{len(_made)} kept.")
+            else:
+                _txt = "No automatic backup yet."
+            if not _sched_enabled_var.get():
+                _txt = "⚠️ Automatic backups are OFF. " + _txt
+            _sched_state_var.set(_txt)
 
         def _save_schedule():
             _save_cfg({
                 'db_backup_schedule_enabled': _sched_enabled_var.get(),
                 'db_backup_schedule_frequency': _sched_freq_var.get(),
-                'db_backup_schedule_day_of_week': int(_sched_dow_var.get()),
+                'db_backup_schedule_day_of_week': (_DOW_NAMES.index(_sched_dow_var.get())
+                                                   if _sched_dow_var.get() in _DOW_NAMES else 6),
                 'db_backup_schedule_month_position': _sched_month_pos_var.get(),
             })
+            _refresh_sched_state()
             self.status_var.set("✅  Backup schedule saved")
             self.root.after(3000, lambda: self.status_var.set("Ready"))
 
-        ttk.Button(sched_lf, text="💾  Save Schedule", command=_save_schedule
-                   ).pack(anchor='w', pady=(8, 0))
+        def _open_backups():
+            _d = os.path.join(os.path.dirname(_jobs_db()), "backup")
+            if not os.path.isdir(_d):
+                messagebox.showinfo("Backups", "There are no backups yet.")
+                return
+            try:
+                os.startfile(_d)
+            except Exception as _exc:
+                messagebox.showerror("Backups", f"Could not open {_d}:\n\n{_exc}")
+
+        ttk.Label(sched_lf, textvariable=_sched_state_var, justify='left', wraplength=520
+                  ).pack(anchor='w', pady=(8, 0))
+        _sched_btns = ttk.Frame(sched_lf)
+        _sched_btns.pack(fill='x', pady=(6, 0))
+        ttk.Button(_sched_btns, text="💾  Save Schedule", command=_save_schedule).pack(side='left', padx=(0, 8))
+        ttk.Button(_sched_btns, text="📂  Open backups folder", command=_open_backups).pack(side='left')
         ttk.Label(sched_lf,
-                  text="Runs a Backup Now to the database folder automatically. If AI-Prowler "
-                       "wasn't open on the scheduled day, it catches up the next time it opens.",
+                  text="AI-Prowler must be open. If it was closed on the day, it catches up the next time it opens. "
+                       "Kept: the last 14 days, 8 weeks and 12 months. Copies you make yourself with "
+                       "Backup Now are never deleted. Deleting a customer or a job makes no copy first, so keep "
+                       "this on. All of this is on this PC: now and then, save a Backup Now "
+                       "to a USB drive or another computer.",
                   font=('Arial', 8), foreground='gray', justify='left', wraplength=520
                   ).pack(anchor='w', pady=(4, 0))
 
-        # ── Scheduled-backup check — runs at startup and hourly thereafter ──────
-        # Date-due logic lives in the module-level most_recent_scheduled_backup_date()
-        # below (not nested here) specifically so it's unit-testable independent
-        # of the Tkinter GUI construction.
+        # ── The check itself — shortly after opening, then every hour ─────────
+        # What is due is decided in scheduled_backup_is_due() and the copy is made in
+        # db_backup_ops.py, so both are tested without a window.
         def _check_scheduled_backup():
             import datetime as _sdt
             try:
-                cfg = _load_cfg()
-                if not cfg.get('db_backup_schedule_enabled', False):
+                if not scheduled_backup_is_due(_load_cfg(), _sdt.date.today()):
+                    _refresh_sched_state()
                     return
-                today = _sdt.date.today()
-                due_date = most_recent_scheduled_backup_date(
-                    cfg.get('db_backup_schedule_frequency', 'weekly'),
-                    int(cfg.get('db_backup_schedule_day_of_week', 6)),
-                    cfg.get('db_backup_schedule_month_position', 'end'),
-                    today,
-                )
-                last_run_str = cfg.get('db_backup_schedule_last_run', '')
-                try:
-                    last_run = _sdt.date.fromisoformat(last_run_str) if last_run_str else _sdt.date.min
-                except ValueError:
-                    last_run = _sdt.date.min
-                if due_date <= last_run:
-                    return  # already backed up for this scheduled occurrence
-
-                import ai_prowler_mcp as _mcp
-                import db_backup_ops  # noqa: F401
-                result = _mcp.backup_job_database(filepath="", destination_path="", ctx=None)
-                _save_cfg({'db_backup_schedule_last_run': today.isoformat()})
-                if result.startswith("✅"):
-                    self.status_var.set("✅  Scheduled backup completed")
+                import db_backup_ops as _dbo
+                _ok, _msg = _dbo.db_scheduled_backup(_jobs_db())
+                if _ok:
+                    _save_cfg({'db_backup_schedule_last_run': _sdt.date.today().isoformat()})
+                    self.status_var.set("✅  Automatic backup of your jobs and CRM made")
                     self.root.after(4000, lambda: self.status_var.set("Ready"))
-                else:
-                    print(f"[scheduled backup] did not complete cleanly: {result}")
+                _refresh_sched_state(_msg if _ok is False else "")      # a failed one stays due
             except Exception as _e:
                 print(f"[scheduled backup] check failed (non-fatal): {_e}")
+                _refresh_sched_state(str(_e))
+        self._check_jobs_backup = _check_scheduled_backup               # for the tests
+        self._jobs_backup_state = _sched_state_var
+        self._jobs_backup_frame = sched_lf
+        _refresh_sched_state()
 
-        # First check shortly after the tab is built (not immediately — let
-        # the rest of the GUI finish laying out first), then every hour so a
-        # long-running session still catches the scheduled day arriving.
         self.root.after(10000, _check_scheduled_backup)
 
         def _recurring_sched_check():
@@ -16809,7 +16277,615 @@ or from the Help menu."""
             self.root.after(3600000, _recurring_sched_check)
         self.root.after(3600000, _recurring_sched_check)
 
+        # ── Service Desk app (PWA) + customer request page — 2026-10-28, David ──
+        # "In AI-Prowler business tab make sure you provide the URL for the PWA
+        # install on cell phones like the copy and the QR code like the other PWA
+        # apps." Both modes (personal = Solo edition, server = team edition).
+        # Same tunnel_domain as the Jobs row; same shared QR window.
+        desk_lf = ttk.LabelFrame(banner,
+                                 text="🎫 Service Desk — Mobile URL for Tickets",
+                                 padding=(8, 4))
+        desk_lf.pack(fill='x', pady=(8, 0))
+        try:
+            import desk_gui_links as _dgl
+            self._desk_url_vars = _dgl.build_desk_url_rows(self, desk_lf)
+        except Exception as _e_dgl:
+            ttk.Label(desk_lf, text=f"Service Desk links unavailable: {_e_dgl}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w')
+
+        # ── Service Desk Agent & settings — 2026-10-29/30, David ─────────────────
+        # Every Service Desk setting (General, Data & backups, Team, 🤖 Agent) in both
+        # modes; on a server it's the ONLY place (the app has no Settings tab there).
+        # Shows "(not enabled)" and nothing else until Service Desk is switched on;
+        # "Show settings" hides/shows the rest (desk_gui_settings.py).
+        try:
+            import desk_gui_settings as _dgs
+            self._desk_settings = _dgs.build_section(self, banner)
+        except Exception as _e_dgs:
+            ttk.Label(banner, text=f"Service Desk settings unavailable: {_e_dgs}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
+        # ── 🤝 CRM app (PWA) link + CRM settings — 2026-12-06, Jamie ─────────────
+        # "Add a new section in the business tab" (not a new tab): the /crm/ app's
+        # address (Copy / Email / QR) and its settings, both modes. Built in
+        # crm\crm_gui_links.py; a CRM problem never stops the GUI.
+        self._crm_links = None
+        try:
+            import sys as _crml_sys
+            _crml_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crm")
+            if os.path.isdir(_crml_dir) and _crml_dir not in _crml_sys.path:
+                _crml_sys.path.append(_crml_dir)
+            import crm_gui_links as _crml
+            self._crm_links = _crml.build_section(self, banner)
+            # 2026-12-10 (David): the section says (not enabled) and folds up while the CRM switch is off
+            # (Setup AI-Prowler / Settings → MCP Tool Configuration "CRM"), like the Jobs app's section.
+            try:
+                import setup_wizard as _sw_g
+                _sw_g.gate_section(self.root, self._crm_links["frame"], _sw_g.crm_switched_on)
+            except Exception:
+                pass
+        except Exception as _e_crml:
+            ttk.Label(banner, text=f"CRM app link unavailable: {_e_crml}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
+        # ── 🤝 CRM Agent & settings — 2026-12-10, David (CRM spec 9.15): the same card as the Jobs agent's, right
+        # under the CRM app link; it follows the CRM switch the same way.
+        try:
+            import desk_gui_agent as _dga_c
+            self._crm_agent_section = _dga_c.build_standalone_section(self, banner, "crm")
+            self._crm_agent_section["frame"].pack(fill='x', pady=(8, 0))
+            try:
+                import setup_wizard as _sw_g
+                _sw_g.gate_section(self.root, self._crm_agent_section["frame"], _sw_g.crm_switched_on)
+            except Exception:
+                pass
+        except Exception as _e_cag:
+            ttk.Label(banner, text=f"CRM agent settings unavailable: {_e_cag}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
+        # ── 🤝 CRM — Licenses, insurance & bonds — 2026-12-16, David: the credentials the Bid Scout checks every bid's
+        # requirements against (they rank bids in the CRM app). Settings only; "Can we bid?" is on the CRM app's
+        # Public bids page (2026-12-17). Built in crm\crm_gui_credentials.py; follows the CRM switch like the above.
+        try:
+            import crm_gui_credentials as _crmc
+            self._crm_credentials = _crmc.build_section(self, banner)
+            try:
+                import setup_wizard as _sw_g
+                _sw_g.gate_section(self.root, self._crm_credentials["frame"], _sw_g.crm_switched_on)
+            except Exception:
+                pass
+        except Exception as _e_crmc:
+            ttk.Label(banner, text=f"Licenses, insurance & bonds unavailable: {_e_crmc}",
+                      font=('Arial', 8), foreground='gray').pack(anchor='w', pady=(8, 0))
+
+        # ── 🤝 CRM — Backups (2026-12-26): one database with the Jobs app, so one backup; said here too ──
+        crm_bk = ttk.LabelFrame(banner, text="🤝 CRM — Backups", padding=(8, 4))
+        crm_bk.pack(fill='x', pady=(8, 0))
+        ttk.Label(crm_bk, justify='left', wraplength=700, font=('Arial', 8), foreground='gray',
+                  text="The CRM's customers, leads, deals, bids and settings are in the same database as your jobs, so one "
+                       "backup covers both. Downloaded bid documents are separate files and aren't in it.").pack(anchor='w')
+        ttk.Label(crm_bk, textvariable=self._jobs_backup_state, justify='left', wraplength=700).pack(anchor='w', pady=(4, 0))
+
+        def _go_to_backups():
+            """Scroll up to the one place where the backups are set."""
+            box = inner = self._jobs_backup_frame
+            while box is not None and box.winfo_class() != 'Canvas':
+                inner, box = box, box.master
+            if box is None:
+                return
+            box.update_idletasks()
+            box.yview_moveto(max(0.0, (self._jobs_backup_frame.winfo_rooty() - inner.winfo_rooty() - 12)
+                                 / max(1, inner.winfo_height())))
+        self._go_to_jobs_backups = _go_to_backups
+        ttk.Button(crm_bk, text="⏰  Backup settings (with the Jobs App, above)", command=_go_to_backups
+                   ).pack(anchor='w', pady=(4, 0))
+        self._crm_backup_frame = crm_bk
+        try:
+            import setup_wizard as _sw_g
+            _sw_g.gate_section(self.root, crm_bk, _sw_g.crm_switched_on)
+        except Exception:
+            pass
+
         ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
+
+        # ── HR Admin Application ──────────────────────────────────────────────
+        # Mobile/desktop URL for the HR Admin PWA (hr_admin folder).
+        # Located at: AI-Prowler\hr_admin
+        hr_admin_lf = ttk.LabelFrame(f,
+                                text="👥 HR Admin — Mobile URL for HR Admin Portal",
+                                padding=(8, 4))
+        # 2026-10-11 (David): the HR apps are AI-Prowler SERVER only — the
+        # section is built but only shown on a server.
+        if self._is_business_server_mode():
+            hr_admin_lf.pack(fill='x', padx=16, pady=(0, 6))
+
+        def _load_hr_admin_url():
+            try:
+                import json as _jm, pathlib as _pl
+                _cfg = _jm.loads(
+                    (_pl.Path.home() / '.ai-prowler' / 'config.json')
+                    .read_text(encoding='utf-8'))
+                d = (_cfg.get('tunnel_domain', '')
+                     .strip().replace('https://','').replace('http://','')
+                     .rstrip('/'))
+                return f"https://{d}/hr_admin/" if d else ""
+            except Exception:
+                return ""
+
+        _hr_admin_url_var = tk.StringVar(value=_load_hr_admin_url())
+        hr_admin_url_row = ttk.Frame(hr_admin_lf)
+        hr_admin_url_row.pack(fill='x')
+        ttk.Entry(hr_admin_url_row, textvariable=_hr_admin_url_var, width=44,
+                  state='readonly', font=('Courier New', 9)
+                  ).pack(side='left', padx=(0, 4))
+
+        def _copy_hr_admin_url():
+            url = _hr_admin_url_var.get()
+            if not url:
+                messagebox.showwarning("No URL",
+                    "Activate Remote Access in Settings tab first.")
+                return
+            self.root.clipboard_clear()
+            self.root.clipboard_append(url)
+            self.root.update()
+            self.status_var.set(f"📋  Copied: {url}")
+            self.root.after(3000, lambda: self.status_var.set("Ready"))
+
+        def _email_hr_admin_url():
+            import json as _jm, pathlib as _pl, base64 as _b64
+            import smtplib, ssl
+            from email.mime.text import MIMEText
+            url = _hr_admin_url_var.get()
+            if not url:
+                messagebox.showwarning("No URL",
+                    "Activate Remote Access in Settings tab first.")
+                return
+            cfg_path = _pl.Path.home() / '.ai-prowler' / 'email_config.json'
+            if not cfg_path.exists():
+                messagebox.showwarning("No Email Config",
+                    "Configure your email in Settings → Email first.")
+                return
+            try:
+                ecfg = _jm.loads(cfg_path.read_text(encoding='utf-8'))
+                host     = ecfg.get('smtp_host', '')
+                port     = int(ecfg.get('smtp_port', 587))
+                username = ecfg.get('username', '')
+                password = _b64.b64decode(ecfg.get('_password_b64', '')).decode()
+                from_name = ecfg.get('from_name', username)
+                to_addr  = ecfg.get('default_to', username)
+                use_tls  = ecfg.get('use_tls', True)
+            except Exception as _e:
+                messagebox.showerror("Email Config Error", str(_e))
+                return
+            body = (
+                f"Open this link to access the HR Admin Application:\n\n"
+                f"  {url}\n\n"
+                f"Tip: on a phone, tap the browser menu and choose 'Add to Home Screen' "
+                f"to install it as an app icon."
+            )
+            msg = MIMEText(body, 'plain')
+            msg['Subject'] = "AI-Prowler HR Admin Application"
+            msg['From']    = f"{from_name} <{username}>"
+            msg['To']      = to_addr
+            try:
+                if use_tls:
+                    ctx = ssl.create_default_context()
+                    with smtplib.SMTP(host, port) as srv:
+                        srv.ehlo()
+                        srv.starttls(context=ctx)
+                        srv.login(username, password)
+                        srv.sendmail(username, to_addr, msg.as_string())
+                else:
+                    with smtplib.SMTP_SSL(host, port) as srv:
+                        srv.login(username, password)
+                        srv.sendmail(username, to_addr, msg.as_string())
+                messagebox.showinfo("Email Sent",
+                    f"HR Admin Application link sent to {to_addr}")
+                self.status_var.set(f"📧  HR Admin Application link emailed to {to_addr}")
+                self.root.after(4000, lambda: self.status_var.set("Ready"))
+            except Exception as _e:
+                messagebox.showerror("Send Failed", str(_e))
+
+        ttk.Button(hr_admin_url_row, text="📋 Copy",
+                   command=_copy_hr_admin_url).pack(side='left', padx=(0, 4))
+        ttk.Button(hr_admin_url_row, text="📧 Email to user",
+                   command=_email_hr_admin_url).pack(side='left', padx=(0, 4))
+
+        def _qr_hr_admin_url():
+            # 2026-10-12 (David): same shared QR window as the Jobs app row.
+            try:
+                import setup_wizard as _sw_q
+                _sw_q.show_qr_window(self.root, "HR Admin — scan with your phone",
+                                     _hr_admin_url_var.get().strip(),
+                                     "Opens AI-Prowler HR Admin (owners and managers).")
+            except Exception as _e_q:
+                messagebox.showerror("QR code", f"Couldn't show the QR code:\n{_e_q}")
+
+        ttk.Button(hr_admin_url_row, text="📱 QR",
+                   command=_qr_hr_admin_url).pack(side='left', padx=(0, 8))
+
+        ttk.Label(hr_admin_url_row, text="← send to managers/admins",
+                  font=('Arial', 8), foreground='gray').pack(side='left')
+
+        if self._is_business_server_mode():          # HR sections are server only
+            ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
+        # ── end HR Admin Application ──────────────────────────────────────────
+
+        # ── HR Portal (Employee Self-Service) ─────────────────────────────────
+        # Mobile/desktop URL for the Employee HR Portal PWA (hr_portal folder).
+        # Located at: AI-Prowler\hr_portal
+        hr_portal_lf = ttk.LabelFrame(f,
+                                text="🧑‍💼 HR Portal — Mobile URL for Employee Self-Service",
+                                padding=(8, 4))
+        if self._is_business_server_mode():          # 2026-10-11: HR is server only
+            hr_portal_lf.pack(fill='x', padx=16, pady=(0, 6))
+
+        def _load_hr_portal_url():
+            try:
+                import json as _jm, pathlib as _pl
+                _cfg = _jm.loads(
+                    (_pl.Path.home() / '.ai-prowler' / 'config.json')
+                    .read_text(encoding='utf-8'))
+                d = (_cfg.get('tunnel_domain', '')
+                     .strip().replace('https://','').replace('http://','')
+                     .rstrip('/'))
+                return f"https://{d}/hr_portal/" if d else ""
+            except Exception:
+                return ""
+
+        _hr_portal_url_var = tk.StringVar(value=_load_hr_portal_url())
+        hr_portal_url_row = ttk.Frame(hr_portal_lf)
+        hr_portal_url_row.pack(fill='x')
+        ttk.Entry(hr_portal_url_row, textvariable=_hr_portal_url_var, width=44,
+                  state='readonly', font=('Courier New', 9)
+                  ).pack(side='left', padx=(0, 4))
+
+        def _copy_hr_portal_url():
+            url = _hr_portal_url_var.get()
+            if not url:
+                messagebox.showwarning("No URL",
+                    "Activate Remote Access in Settings tab first.")
+                return
+            self.root.clipboard_clear()
+            self.root.clipboard_append(url)
+            self.root.update()
+            self.status_var.set(f"📋  Copied: {url}")
+            self.root.after(3000, lambda: self.status_var.set("Ready"))
+
+        def _email_hr_portal_url():
+            import json as _jm, pathlib as _pl, base64 as _b64
+            import smtplib, ssl
+            from email.mime.text import MIMEText
+            url = _hr_portal_url_var.get()
+            if not url:
+                messagebox.showwarning("No URL",
+                    "Activate Remote Access in Settings tab first.")
+                return
+            cfg_path = _pl.Path.home() / '.ai-prowler' / 'email_config.json'
+            if not cfg_path.exists():
+                messagebox.showwarning("No Email Config",
+                    "Configure your email in Settings → Email first.")
+                return
+            try:
+                ecfg = _jm.loads(cfg_path.read_text(encoding='utf-8'))
+                host     = ecfg.get('smtp_host', '')
+                port     = int(ecfg.get('smtp_port', 587))
+                username = ecfg.get('username', '')
+                password = _b64.b64decode(ecfg.get('_password_b64', '')).decode()
+                from_name = ecfg.get('from_name', username)
+                to_addr  = ecfg.get('default_to', username)
+                use_tls  = ecfg.get('use_tls', True)
+            except Exception as _e:
+                messagebox.showerror("Email Config Error", str(_e))
+                return
+            body = (
+                f"Open this link to access the HR Employee Portal:\n\n"
+                f"  {url}\n\n"
+                f"Tip: on a phone, tap the browser menu and choose 'Add to Home Screen' "
+                f"to install it as an app icon."
+            )
+            msg = MIMEText(body, 'plain')
+            msg['Subject'] = "AI-Prowler HR Employee Portal"
+            msg['From']    = f"{from_name} <{username}>"
+            msg['To']      = to_addr
+            try:
+                if use_tls:
+                    ctx = ssl.create_default_context()
+                    with smtplib.SMTP(host, port) as srv:
+                        srv.ehlo()
+                        srv.starttls(context=ctx)
+                        srv.login(username, password)
+                        srv.sendmail(username, to_addr, msg.as_string())
+                else:
+                    with smtplib.SMTP_SSL(host, port) as srv:
+                        srv.login(username, password)
+                        srv.sendmail(username, to_addr, msg.as_string())
+                messagebox.showinfo("Email Sent",
+                    f"HR Employee Portal link sent to {to_addr}")
+                self.status_var.set(f"📧  HR Employee Portal link emailed to {to_addr}")
+                self.root.after(4000, lambda: self.status_var.set("Ready"))
+            except Exception as _e:
+                messagebox.showerror("Send Failed", str(_e))
+
+        ttk.Button(hr_portal_url_row, text="📋 Copy",
+                   command=_copy_hr_portal_url).pack(side='left', padx=(0, 4))
+        ttk.Button(hr_portal_url_row, text="📧 Email to user",
+                   command=_email_hr_portal_url).pack(side='left', padx=(0, 4))
+
+        def _qr_hr_portal_url():
+            # 2026-10-12 (David): same shared QR window as the Jobs app row.
+            try:
+                import setup_wizard as _sw_q
+                _sw_q.show_qr_window(self.root, "HR Portal — scan with your phone",
+                                     _hr_portal_url_var.get().strip(),
+                                     "Opens the AI-Prowler HR Portal (employees sign in with "
+                                     "their AI-Prowler account).")
+            except Exception as _e_q:
+                messagebox.showerror("QR code", f"Couldn't show the QR code:\n{_e_q}")
+
+        ttk.Button(hr_portal_url_row, text="📱 QR",
+                   command=_qr_hr_portal_url).pack(side='left', padx=(0, 8))
+
+        ttk.Label(hr_portal_url_row, text="← send to employees",
+                  font=('Arial', 8), foreground='gray').pack(side='left')
+
+        # ── 👥 HR Agent & settings — 2026-10-31, Vicki (server only, like the HR apps) ──
+        if self._is_business_server_mode():
+            _hr_ag_wrap = ttk.Frame(f)
+            _hr_ag_wrap.pack(fill='x', padx=16, pady=(0, 6))
+            try:
+                import desk_gui_agent as _dga_h
+                self._hr_agent_section = _dga_h.build_standalone_section(self, _hr_ag_wrap, "hr")
+                self._hr_agent_section["frame"].pack(fill='x')
+            except Exception as _e_hag:
+                ttk.Label(_hr_ag_wrap, text=f"HR agent settings unavailable: {_e_hag}",
+                          font=('Arial', 8), foreground='gray').pack(anchor='w')
+
+        # (2026-12-26: no line here any more. The HR backups just below are part of HR.)
+        # ── end HR Portal ─────────────────────────────────────────────────────
+
+        # ── Employee Backups ────────────────────────────────────────────────
+        # Reads/writes the SAME hr_db.json config["employee_backup"] block the
+        # hr_get_backup_settings / hr_set_backup_settings / hr_backup_now /
+        # hr_list_backups / hr_restore_employee MCP tools use (ai_prowler_mcp.py)
+        # -- so a setting saved here or in chat shows up in the other. "Back Up
+        # Now" re-implements _hr_run_employee_backup()'s algorithm locally
+        # (plain json/os/shutil) rather than importing ai_prowler_mcp, so a
+        # button click here never has to pull in that module's full dependency
+        # set (torch/chromadb/etc.) just to copy some folders. If that backend
+        # algorithm changes, mirror the change in _bk_run_backup_now() below.
+        backup_lf = ttk.LabelFrame(f,
+                                text="👥 HR — Backups (every employee's record and documents)",
+                                padding=(8, 6))
+        if self._is_business_server_mode():          # 2026-10-11: HR is server only
+            backup_lf.pack(fill="x", padx=16, pady=(0, 6))
+
+        ttk.Label(backup_lf, justify="left", font=("Arial", 8), foreground="gray",
+                  text=("Recurring, scheduled backup of every actively-employed employee's "
+                        "full folder (profile, tasks, document index, and all uploaded "
+                        "documents) to a separate location — so their data survives a "
+                        "computer failure, not just accidental deletion. Restoring a "
+                        "snapshot is done via chat (\"restore EMP-00001 from backup\").")
+                  ).pack(anchor="w", pady=(0, 8))
+
+        _BK_WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+        def _bk_state_dir():
+            import os as _bos
+            return (_bos.environ.get("AIPROWLER_TEST_STATE_DIR", "").strip()
+                    or str(Path.home() / ".ai-prowler" / "hr"))
+
+        def _bk_db_path():
+            import os as _bos
+            return _bos.path.join(_bk_state_dir(), "hr_db.json")
+
+        def _bk_load_db():
+            import json as _bjson
+            try:
+                with open(_bk_db_path(), "r", encoding="utf-8-sig") as _f:
+                    return _bjson.load(_f)
+            except Exception:
+                return {}
+
+        def _bk_save_db(_db):
+            import json as _bjson, os as _bos
+            path = _bk_db_path()
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as _f:
+                _bjson.dump(_db, _f, indent=2, ensure_ascii=False)
+            _bos.replace(tmp, path)
+
+        _bk_db = _bk_load_db()
+        _bk_cfg = (_bk_db.get("config", {}) or {}).get("employee_backup", {}) or {}
+
+        _bk_enabled_var   = tk.BooleanVar(value=bool(_bk_cfg.get("enabled", False)))
+        _bk_dir_var       = tk.StringVar(value=_bk_cfg.get("backup_dir", ""))
+        _bk_schedule_var  = tk.StringVar(value=_bk_cfg.get("schedule", "weekly"))
+        _bk_weekday_var   = tk.StringVar(value=_BK_WEEKDAYS[max(0, min(6, int(_bk_cfg.get("weekday", 6))))])
+        _bk_dom_var       = tk.StringVar(value=str(max(1, min(28, int(_bk_cfg.get("day_of_month", 1))))))
+        _bk_hour_var      = tk.StringVar(value=f"{max(0, min(23, int(_bk_cfg.get('hour', 2)))):02d}")
+        _bk_minute_var    = tk.StringVar(value=f"{max(0, min(59, int(_bk_cfg.get('minute', 0)))):02d}")
+        _bk_retention_var = tk.StringVar(value=str(max(1, int(_bk_cfg.get("retention_count", 3)))))
+
+        ttk.Checkbutton(backup_lf, text="Enable recurring backup",
+                        variable=_bk_enabled_var).pack(anchor="w")
+
+        bk_dir_row = ttk.Frame(backup_lf)
+        bk_dir_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(bk_dir_row, text="Backup destination folder:",
+                  font=("Arial", 9), width=26, anchor="w").pack(side="left")
+        ttk.Entry(bk_dir_row, textvariable=_bk_dir_var, width=38).pack(side="left", padx=4)
+
+        def _bk_browse_dir():
+            from tkinter import filedialog as _fd
+            path = _fd.askdirectory(title="Select employee backup destination folder")
+            if path:
+                _bk_dir_var.set(path.replace('/', '\\'))
+
+        ttk.Button(bk_dir_row, text="Browse…", command=_bk_browse_dir).pack(side="left")
+
+        ttk.Label(backup_lf,
+                  text="Tip: put this on a different drive/device than the live install "
+                       "so one failure doesn't take out both copies.",
+                  font=("Arial", 8), foreground="gray", justify="left"
+                  ).pack(anchor="w", pady=(2, 6))
+
+        bk_sched_row = ttk.Frame(backup_lf)
+        bk_sched_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(bk_sched_row, text="Schedule:", font=("Arial", 9),
+                  width=26, anchor="w").pack(side="left")
+        ttk.Radiobutton(bk_sched_row, text="Weekly", value="weekly",
+                         variable=_bk_schedule_var).pack(side="left")
+        ttk.Radiobutton(bk_sched_row, text="Monthly", value="monthly",
+                         variable=_bk_schedule_var).pack(side="left", padx=(8, 0))
+
+        bk_weekday_row = ttk.Frame(backup_lf)
+        bk_weekday_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(bk_weekday_row, text="If weekly, on:", font=("Arial", 9),
+                  width=26, anchor="w").pack(side="left")
+        ttk.Combobox(bk_weekday_row, textvariable=_bk_weekday_var, width=11,
+                     state="readonly", values=_BK_WEEKDAYS).pack(side="left")
+
+        bk_dom_row = ttk.Frame(backup_lf)
+        bk_dom_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(bk_dom_row, text="If monthly, day of month:", font=("Arial", 9),
+                  width=26, anchor="w").pack(side="left")
+        ttk.Spinbox(bk_dom_row, from_=1, to=28, width=4, textvariable=_bk_dom_var).pack(side="left")
+        ttk.Label(bk_dom_row, text="(capped at 28 so it always exists)",
+                  font=("Arial", 8), foreground="gray").pack(side="left", padx=(6, 0))
+
+        bk_time_row = ttk.Frame(backup_lf)
+        bk_time_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(bk_time_row, text="Time (UTC):", font=("Arial", 9),
+                  width=26, anchor="w").pack(side="left")
+        ttk.Spinbox(bk_time_row, from_=0, to=23, width=3, format="%02.0f",
+                    textvariable=_bk_hour_var).pack(side="left")
+        ttk.Label(bk_time_row, text=":").pack(side="left")
+        ttk.Spinbox(bk_time_row, from_=0, to=59, width=3, format="%02.0f",
+                    textvariable=_bk_minute_var).pack(side="left")
+
+        bk_ret_row = ttk.Frame(backup_lf)
+        bk_ret_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(bk_ret_row, text="Keep per employee:", font=("Arial", 9),
+                  width=26, anchor="w").pack(side="left")
+        ttk.Spinbox(bk_ret_row, from_=1, to=20, width=4,
+                    textvariable=_bk_retention_var).pack(side="left")
+        ttk.Label(bk_ret_row, text="most recent backups (older ones auto-deleted)",
+                  font=("Arial", 8), foreground="gray").pack(side="left", padx=(6, 0))
+
+        def _bk_save_settings():
+            if _bk_enabled_var.get() and not _bk_dir_var.get().strip():
+                messagebox.showwarning("No Destination Folder",
+                    "Set a backup destination folder before enabling recurring backup.")
+                return
+            db = _bk_load_db()
+            cfg = db.setdefault("config", {}).setdefault("employee_backup", {})
+            cfg["enabled"] = bool(_bk_enabled_var.get())
+            cfg["backup_dir"] = _bk_dir_var.get().strip()
+            cfg["schedule"] = _bk_schedule_var.get()
+            cfg["weekday"] = _BK_WEEKDAYS.index(_bk_weekday_var.get())
+            cfg["day_of_month"] = max(1, min(28, int(_bk_dom_var.get() or 1)))
+            cfg["hour"] = max(0, min(23, int(_bk_hour_var.get() or 0)))
+            cfg["minute"] = max(0, min(59, int(_bk_minute_var.get() or 0)))
+            cfg["retention_count"] = max(1, int(_bk_retention_var.get() or 3))
+            _bk_save_db(db)
+            self.status_var.set("✅  Employee backup settings saved")
+            self.root.after(3000, lambda: self.status_var.set("Ready"))
+
+        def _bk_open_dir():
+            import os as _bos
+            path = _bk_dir_var.get().strip()
+            if path and _bos.path.isdir(path):
+                _bos.startfile(path)
+            else:
+                messagebox.showinfo("No Backup Folder",
+                    "Set and save a backup destination folder first.")
+
+        def _bk_run_backup_now():
+            # Mirror of ai_prowler_mcp.py's _hr_run_employee_backup() -- see
+            # the module-level comment above this section for why this is a
+            # local re-implementation rather than an import.
+            import os as _bos, shutil as _bshutil, json as _bjson, datetime as _bdt
+            db = _bk_load_db()
+            cfg = (db.get("config", {}) or {}).get("employee_backup", {}) or {}
+            backup_dir = (cfg.get("backup_dir") or "").strip()
+            if not backup_dir:
+                messagebox.showwarning("No Destination Folder",
+                    "Set and save a backup destination folder first.")
+                return
+            retention = max(1, int(cfg.get("retention_count") or 3))
+            active_statuses = {"Pre-Start", "Onboarding", "Active", "On Leave"}
+            employees = [e for e in db.get("employees", []) if e.get("status") in active_statuses]
+            doc_root = db.get("config", {}).get("doc_root", "./hr_documents")
+            base = doc_root if _bos.path.isabs(doc_root) else _bos.path.join(_bk_state_dir(), doc_root)
+            backed_up, skipped, errors = 0, 0, []
+            for emp in employees:
+                emp_id = emp.get("id", "?")
+                try:
+                    folder_name = emp.get("doc_folder") or emp_id
+                    src = _bos.path.join(base, folder_name)
+                    # Re-sync record.json before copying, exactly like the
+                    # scheduled/chat-triggered backup does, so a GUI-triggered
+                    # backup is never stale relative to the last HR save.
+                    _bos.makedirs(src, exist_ok=True)
+                    record = {
+                        "_meta": {"description": "Self-contained snapshot of this employee's "
+                                                  "record -- regenerated automatically; do not "
+                                                  "edit by hand.",
+                                  "synced_at": _bdt.datetime.utcnow().isoformat() + "Z"},
+                        "employee": emp,
+                        "tasks": [t for t in db.get("tasks", []) if t.get("employee_id") == emp_id],
+                        "documents": [d for d in db.get("documents", []) if d.get("employee_id") == emp_id],
+                        "audit_log": [a for a in db.get("audit_log", []) if a.get("employee_id") == emp_id],
+                    }
+                    rec_tmp = _bos.path.join(src, "record.json.tmp")
+                    with open(rec_tmp, "w", encoding="utf-8") as _f:
+                        _bjson.dump(record, _f, indent=2, ensure_ascii=False)
+                    _bos.replace(rec_tmp, _bos.path.join(src, "record.json"))
+
+                    if not _bos.path.isdir(src):
+                        skipped += 1
+                        continue
+                    ts = _bdt.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+                    emp_backup_root = _bos.path.join(backup_dir, folder_name)
+                    dest = _bos.path.join(emp_backup_root, ts)
+                    _bshutil.copytree(src, dest)
+                    backed_up += 1
+                    snaps = sorted(d for d in _bos.listdir(emp_backup_root)
+                                    if _bos.path.isdir(_bos.path.join(emp_backup_root, d)))
+                    for old in snaps[:max(0, len(snaps) - retention)]:
+                        _bshutil.rmtree(_bos.path.join(emp_backup_root, old), ignore_errors=True)
+                except Exception as exc:
+                    errors.append(f"{emp_id}: {exc}")
+            msg = f"Backed up {backed_up} of {len(employees)} active employee(s) to:\n{backup_dir}"
+            if skipped:
+                msg += f"\n\n{skipped} skipped (no document folder yet)."
+            if errors:
+                msg += "\n\nErrors:\n" + "\n".join(errors[:5])
+                messagebox.showwarning("Backup Completed With Errors", msg)
+            else:
+                messagebox.showinfo("Backup Complete", msg)
+            self.status_var.set(f"🗄️  Employee backup: {backed_up} backed up")
+            self.root.after(4000, lambda: self.status_var.set("Ready"))
+
+        bk_btn_row = ttk.Frame(backup_lf)
+        bk_btn_row.pack(fill="x", pady=(8, 0))
+        ttk.Button(bk_btn_row, text="💾  Save Backup Settings",
+                   command=_bk_save_settings).pack(side="left", padx=(0, 8))
+        ttk.Button(bk_btn_row, text="▶  Back Up Now",
+                   command=_bk_run_backup_now).pack(side="left", padx=(0, 8))
+        ttk.Button(bk_btn_row, text="📂  Open Backup Folder",
+                   command=_bk_open_dir).pack(side="left")
+
+        ttk.Separator(f, orient='horizontal').pack(fill='x', padx=16, pady=6)
+        # ── end Employee Backups ────────────────────────────────────────────
+
+        # ── 2. FREE TOOLS PANEL ───────────────────────────────────────────────
+        # v9.1.x: removed — this duplicated content now covered by the
+        # "Free Tools — No API Key or Setup Required" section of the popup
+        # opened from the "View All Service Tools & Example Prompts" button
+        # above (see get_service_tools_guide_content()). Keeping the tab
+        # itself short is the point of that popup existing.
 
         # ── 4. AI ROUTING (2026-10-22, David) ────────────────────────────────
         # The 🧭 AI Route Optimizer Task (a Links & Analysis custom task) and the
@@ -26273,6 +26349,14 @@ or from the Help menu."""
                             pass
             except Exception as e:
                 print(f"Warning: could not stop {name}: {e}")
+
+        # ── Lexi's page over this window: first, or it stays behind on the screen as a shadow (2026-12-26) ──
+        try:
+            _lexi = getattr(self, "_lexi_floating", None)
+            if _lexi is not None:
+                _lexi.leave()
+        except Exception as e:
+            print(f"Warning: could not close Lexi's page: {e}")
 
         # ── Ollama (only if AI-Prowler started it) ───────────────────────────
         if self._ollama_process is not None:

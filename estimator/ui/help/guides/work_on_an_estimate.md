@@ -12,6 +12,7 @@ The estimate page shows every trade, its lines and the total. Here you change an
 ## After it's approved
 - **✏️ Reopen for changes…** (approved or sent, not yet won): edit the same estimate. The next approval shows only what changed, and a sent quote is replaced by a new one that says what changed.
 - **➕ Change order…** (won): extra or different work after the customer said yes, priced and quoted on its own — see "Turn a won quote into a job".
+- **➕ Add a service or trade**: quote more than one thing together, for example pressure washing and window cleaning. It asks before it reopens an approved estimate.
 - **New version…** makes a separate copy (v2) and leaves this one unchanged.
 
 ## Good to know

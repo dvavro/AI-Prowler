@@ -43,15 +43,17 @@ def key_line(cfg: dict) -> tuple:
     """(text, ok) for the default AI's key / model."""
     try:
         import desk_agent_providers as prov
-        name = tqa.PROVIDER_LABELS[cfg.get("provider", "claude")]
+        name = tqa.PROVIDER_LABELS[tqa.provider_of(cfg)]
         if not tqa.has_key(cfg):
+            if prov.agent_key_off(tqa.runner(cfg)):
+                return f"⚠ The {name} API key is saved but not in use — tick Use beside it in 🔑 Agent API Key", False
             return (f"⚠ No {name} API key saved — add it in 🔑 Agent API Key at the top of the Small Business "
                     f"tab", False)
         model = tqa.model_for(cfg)
         labels = dict(prov.AGENT_MODELS.get(tqa.runner(cfg), ()))
         shown = labels.get(model, model).split(" — ")[0]
         extra = " (the agents' complex & customer model)" if tqa.runner(cfg) == "claude_api" else ""
-        return f"🔑 {name} key saved — tasks run on {shown}{extra} unless a task picks its own AI", True
+        return f"🔑 {name} key saved and in use — every task runs on {shown}{extra}. Change it with Use in 🔑 Agent API Key", True
     except Exception as e:  # noqa: BLE001
         return f"⚠ Key status unknown: {e}", False
 
@@ -191,11 +193,11 @@ def build_section(parent, root=None, messagebox=None, run_fn=None, legacy_check_
     r1.pack(fill="x")
     btn_toggle = tk.Button(r1, font=("Arial", 9, "bold"), relief="raised", bd=2, padx=10, pady=4, cursor="hand2")
     btn_toggle.pack(side="left", padx=(0, 10))
-    tk.Label(r1, text="Default AI:", bg=BB, fg=DIM, font=("Arial", 9)).pack(side="left")
-    provider_var = tk.StringVar(value=cfg.get("provider", "claude"))
+    tk.Label(r1, text="AI (follows the key in use):", bg=BB, fg=DIM, font=("Arial", 9)).pack(side="left")
+    provider_var = tk.StringVar(value=tqa.provider_of(cfg))
     for val, lab in (("claude", "Claude"), ("grok", "Grok"), ("muse", "Muse")):
-        tk.Radiobutton(r1, text=lab, variable=provider_var, value=val, bg=BB, fg=FG, selectcolor=BB,
-                       activebackground=BB, font=("Arial", 9)).pack(side="left", padx=(4, 0))
+        tk.Radiobutton(r1, text=lab, variable=provider_var, value=val, bg=BB, fg=FG, selectcolor=BB, state="disabled",
+                       disabledforeground=DIM, activebackground=BB, font=("Arial", 9)).pack(side="left", padx=(4, 0))
     key_var = tk.StringVar()
     key_lbl = tk.Label(bi, textvariable=key_var, bg=BB, fg="#6ab86a", font=("Arial", 8), anchor="w",
                        wraplength=680, justify="left")
@@ -209,7 +211,7 @@ def build_section(parent, root=None, messagebox=None, run_fn=None, legacy_check_
     ttk.Combobox(r2, textvariable=method_var, values=["sms", "whatsapp"], width=9, state="readonly").pack(
         side="left", padx=(4, 0))
     web_var = tk.BooleanVar(value=bool(cfg.get("web_search", True)))
-    tk.Checkbutton(r2, text="Claude may search the web (1¢ per search)", variable=web_var, bg=BB, fg=FG,
+    tk.Checkbutton(r2, text="May search the web (1¢ Claude, ½¢ Grok, ¼¢ Muse a search)", variable=web_var, bg=BB, fg=FG,
                    selectcolor=BB, activebackground=BB, font=("Arial", 8)).pack(side="left", padx=(10, 0))
     sched_var, budget_var, last_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
     sched_lbl = tk.Label(bi, textvariable=sched_var, bg=BB, fg="#6ab86a", font=("Arial", 9), anchor="w",
@@ -244,6 +246,8 @@ def build_section(parent, root=None, messagebox=None, run_fn=None, legacy_check_
         c = tqa.load_config()
         cfg.clear()
         cfg.update(c)
+        if provider_var.get() != tqa.provider_of(c):         # another key was put in use
+            provider_var.set(tqa.provider_of(c))
         t, ok = key_line(c)
         key_var.set(t)
         key_lbl.config(fg="#6ab86a" if ok else "#cc8800")
@@ -591,7 +595,7 @@ def build_section(parent, root=None, messagebox=None, run_fn=None, legacy_check_
         # which AI
         arow = tk.Frame(pad)
         arow.pack(fill="x", pady=(4, 8))
-        tk.Label(arow, text="AI:", font=("Arial", 9, "bold")).pack(side="left")
+        tk.Label(arow, text="AI (when its key is the one in use):", font=("Arial", 9, "bold")).pack(side="left")
         ai_labels = [lab for _, lab in AI_CHOICES]
         ai_key = {lab: k for k, lab in AI_CHOICES}
         ai_var = tk.StringVar(value=dict(AI_CHOICES).get(t.get("ai_provider") or "", "Default AI"))

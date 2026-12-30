@@ -78,16 +78,20 @@ def test_three_employees_clock_in_and_out_at_the_same_time(hr_sandbox):
         await page.wait_for_timeout(800)
         return ctx, page, errs
 
+    async def clock(page, then):
+        """Press it and wait until the page says the server has it: a busy PC takes longer than any fixed pause."""
+        await page.click("#clock-btn")
+        await page.wait_for_function("t => { const b = document.querySelector('#clock-btn'); return !b.disabled && b.textContent.trim() === t; }",
+                                     arg=then, timeout=30000)
+
     async def main():
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
             b = await p.chromium.launch(headless=True)
             sessions = await asyncio.gather(*[one(b, w) for w in names])          # sign in together
-            await asyncio.gather(*[s[1].click("#clock-btn") for s in sessions])    # clock in together
-            await asyncio.sleep(1.5)
+            await asyncio.gather(*[clock(s[1], "Clock Out") for s in sessions])    # clock in together
             result["open"] = hr_sandbox.api("GET", "/timeclock/today")[1].get("entries", [])
-            await asyncio.gather(*[s[1].click("#clock-btn") for s in sessions])    # clock out together
-            await asyncio.sleep(1.5)
+            await asyncio.gather(*[clock(s[1], "Clock In") for s in sessions])     # clock out together
             for who, (ctx, page, errs) in zip(names, sessions):
                 await page.evaluate("loadTimeClockEntries()")
                 await asyncio.sleep(0.8)

@@ -32,12 +32,14 @@ def test_E2E_new_project_picks_its_trades(page):
     page.uncheck("#director-trades input[data-trade='framing']")
     page.click("#director-trades-save")
     page.wait_for_function("() => !document.querySelector(\"#director-todo li[data-key='price_framing']\")")
-    assert page.locator("#director-todo li[data-key='price_concrete']").count() == 1
+    page.wait_for_selector("#director-todo li[data-key='price_concrete']")
+    page.wait_for_function("() => document.querySelector('#tile-trades .num').innerText === '1'")
     assert page.inner_text("#tile-trades .num") == "1"
     page.click("#director-trades-edit > summary")
     page.check("#director-trades input[data-trade='plumbing']")
     page.click("#director-trades-save")
     page.wait_for_selector("#director-todo li[data-key='price_plumbing']")
+    page.wait_for_function("() => document.querySelector('#tile-trades .num').innerText === '2'")
     assert page.inner_text("#tile-trades .num") == "2"
 
 

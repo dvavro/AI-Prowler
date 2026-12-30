@@ -48,6 +48,9 @@ def _company_address(conn, company_id: str) -> str | None:
     return (row["address"] if row else None) or None
 
 
+CAUTION = ("License and permit rules are looked up by AI, which can make mistakes. Check them with the licensing agency and the building department before you bid or start work.")
+
+
 def _place(loc: dict) -> dict:
     return {k: loc.get(k) for k in ("verified", "zip", "state_code", "county_name", "county_fips", "place_name",
                                      "place_fips", "needs_choice", "counties", "notes")}

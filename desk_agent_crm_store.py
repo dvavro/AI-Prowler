@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS desk_settings (
     last_edited_by TEXT NOT NULL
 );
 """
-SHARED_KEYS = ("agent_provider", "agent_name", "agent_label", "agent_hours", "agent_monthly_budget_usd",
+SHARED_KEYS = ("agent_provider", "agent_name", "agent_label", "agent_hours", "agent_monthly_budget_usd", "agent_budget_on",
                "agent_budget_alert_pct", "agent_batch_seconds", "agent_max_items", "agent_reply_signoff")
 
 

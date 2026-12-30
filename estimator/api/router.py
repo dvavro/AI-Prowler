@@ -492,6 +492,22 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
             raise _Refuse(400, "invalid_input", "trades must be a list of trade ids")
         return _json(200, _no_paths(redact(director.set_project_trades(conn, ctx, int(mm.group(1)), b["trades"]), see)))
 
+    mm = re.match(r"^/estimates/(\d+)/(work|reprice-pictures|keep-price)$", sub)
+    if mm and m == "POST":
+        # 2026-12-29: what the project is made of ({trades: [...]}; asks first when a price goes or it has to be reopened), the new sizes on the
+        # pictures into the price ({rev}; asks first), or the price left as it is.
+        from estimator.director import engine as director
+        from estimator.estimating import picture_prices
+        eid, b = int(mm.group(1)), _body(req)
+        confirm = b.get("confirm") is True
+        if mm.group(2) == "work":
+            if not isinstance(b.get("trades"), list):
+                raise _Refuse(400, "invalid_input", "trades must be a list of trade ids")
+            return _ask_first(lambda: _no_paths(redact(director.change_work(conn, ctx, eid, b["trades"], confirm=confirm), see)))
+        if mm.group(2) == "keep-price":
+            return _ok(**picture_prices.keep(conn, ctx, eid))
+        return _ask_first(lambda: picture_prices.reprice(conn, ctx, eid, _int_opt(b.get("rev")), confirm=confirm))
+
     if sub == "/director/intake" and m == "POST":
         # The Dashboard's "Start a new quote or estimate": what's the job, who's it for, are there plans; then the right
         # job is started and the page says where to go next (2026-11-12, David).
@@ -574,7 +590,12 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
         est = service.get_estimate(conn, ctx, eid)
         status = runner.project_status(conn, ctx, eid)
         plans = store.list_plan_sets(conn, ctx, eid)["plan_sets"]
+        from estimator.director import engine as director_engine
+        from estimator.estimating import reopen
         return _ok(estimate=redact(est, see), status=redact(status, see), plan_sets=plans,
+                   work=director_engine.work_on(conn, ctx, eid),
+                   can_reopen=ctx.role in service.EDIT_ROLES and reopen.can_reopen(conn, est),
+                   services=director_engine.service_trades(conn, ctx, eid),        # not empty: a service job, no plans to upload
                    can_upload=ctx.role in store.UPLOAD_ROLES, can_quick=ctx.role in service.QUICK_ROLES,
                    editable=est["status"] in service.EDITABLE_STATUSES,
                    can_edit=ctx.role in store.EDIT_ROLES)
@@ -660,7 +681,7 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
         b = _body(req)
         eid = b.get("estimate_id")
         return _json(200, photo_fill.fill(conn, ctx, str(b.get("module_id") or "").strip(), b.get("images"),
-                                          str(b.get("note") or ""), int(eid) if eid else None))
+                                          str(b.get("note") or ""), int(eid) if eid else None, facts=str(b.get("facts") or "")))
 
     # ---------------------------------------------------------- Sprint 3: Price Book screen (basic)
     if sub.startswith("/price-book"):
@@ -707,6 +728,11 @@ def _api_data(m: str, sub: str, req: Request, caller: auth.Caller, conn) -> Resp
     from estimator.api import workspace_api
     if workspace_api.handles(sub):
         return workspace_api.route(m, sub, req, ctx, conn)
+
+    # ---------------------------------------------------------- 2026-12-28: a job's pictures and the satellite map
+    from estimator.api import job_pictures_api
+    if job_pictures_api.handles(sub):
+        return job_pictures_api.route(m, sub, req, ctx, conn)
 
     # ---------------------------------------------------------- 2026-12-23: spec check (spec revisions and addenda)
     from estimator.api import spec_check_api
@@ -1062,7 +1088,7 @@ _GUIDE = re.compile(r"^/help/guides/([a-z0-9_]{1,64})$")
 # What the page may hand est_director_next. Flags must be literal true/false (never "yes" or 1).
 # 2026-12-04 (UX review U1): scenarios / choose_scenario / scenario_module - the job page's good / better / best button
 NEXT_FLAGS = ("approve", "confirm_sample_prices", "checklist_done", "reviewed", "send", "convert", "ready",
-              "without_scope", "skip_audit", "scenarios")
+              "without_scope", "skip_audit", "scenarios", "new_quote")
 NEXT_TEXT = ("module_id", "send_to", "outcome", "service_date", "choose_scenario", "scenario_module")
 NEXT_KEYS = set(NEXT_FLAGS) | set(NEXT_TEXT) | {"answers", "customer", "rev", "confirm"}
 # Where the bid files live on the PC or server: the browser gets them through /bids/<id>/file, never the path.
@@ -1199,7 +1225,11 @@ def _bids(m: str, sub: str, req: Request, ctx, conn, see: bool) -> Response:
         return _json(200, _no_paths(redact(out, see)))
     mm = _BID.match(sub)
     if mm and m == "GET":
-        return _json(200, _no_paths(redact(bids.preview(conn, ctx, int(mm.group(1))), see)))
+        out = bids.preview(conn, ctx, int(mm.group(1)))
+        if out["status"] in ("draft", "sent", "viewed") and out["estimate_id"]:
+            from estimator.estimating import picture_prices
+            out["pictures_changed"] = picture_prices.pending(conn, ctx, out["estimate_id"])
+        return _json(200, _no_paths(redact(out, see)))
     mm = _BID_ACT.match(sub)
     if not mm:
         return _fail(404, "not_found", f"no such Estimator API call: {m} {sub}")

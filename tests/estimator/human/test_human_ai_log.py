@@ -60,7 +60,8 @@ def test_human_ai_log_lists_the_call(page, db, tmp_path):
         page.wait_for_selector("#quick-drawing-box")
         assert page.locator("#quick-drawing-off").count() == 0
         page.set_input_files("#quick-drawing", _photo(tmp_path))
-        w.click("#quick-drawing-go", None, "✨ Get my estimate from the drawing", "drawing box")
+        page.wait_for_selector(".jp-one img[src]")
+        w.click("#quick-drawing-go", None, "✨ Run AI design", "drawing box")
         page.wait_for_function("() => !document.querySelector('#quick-drawing-go').disabled", timeout=30000)
         assert page.locator("#quick-drawing-status .error").count() == 0, page.inner_text("#quick-drawing-status")
         assert "✨" in page.inner_text("#main")                                # the AI's answers are marked

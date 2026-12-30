@@ -54,14 +54,22 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _shape(role: str, row) -> dict:
+def _shape(role: str, row, chosen: bool = False) -> dict:
+    """chosen: for the settings screen, which shows and saves the owner's choice. Everything else gets the provider that
+    does the work now: the one whose key is in use (2026-12-27)."""
     meta = ROLES[role]
     provider = row["provider"] if row else "off"
     fallback = row["fallback_provider"] if row else None
-    ok, why = providers.ready(provider)
+    now = providers.in_use(provider)
+    ok, why = providers.ready(now)
+    if not chosen:
+        provider = now
+        fallback = providers.in_use(fallback) if fallback else None
+        fallback = None if fallback == provider else fallback
     out = {"role": role, "label": meta["label"], "does": meta["does"], "works_now": meta["works_now"],
            "provider": provider, "provider_label": providers.PROVIDER_LABELS[provider],
-           "model": (row["model"] if row else None) or (providers.model_for(provider) if ok else None),
+           "model": ((row["model"] if row and provider == row["provider"] else None)
+                     or (providers.model_for(provider) if ok else None)),
            "fallback_provider": fallback, "ready": ok, "why_not": "" if ok else why,
            # The model this agent was set to itself (2026-11-13), or None = its group's model from the top of the
            # Small Business tab (complex & customer, or internal steps).
@@ -97,8 +105,19 @@ def spent(conn, company_id: str, now: datetime | None = None) -> dict:
     return {"today": total(day), "this_month": total(month)}
 
 
+def limits_off() -> bool:
+    """The owner switched AI-Prowler's own budgets off (Small Business tab, Agent API Key, Monthly budget; 2026-12-25)."""
+    try:
+        import desk_agent_budget
+        return not desk_agent_budget.saved_budget_on()
+    except Exception:  # noqa: BLE001 - the limits stay when it can't be told
+        return False
+
+
 def budget_left(conn, company_id: str, now: datetime | None = None) -> tuple[bool, str]:
     """(True, '') while both limits have room, else (False, which limit was reached)."""
+    if limits_off():
+        return True, ""
     b, s = get_budget(conn, company_id), spent(conn, company_id, now)
     if s["this_month"]["micros"] >= b["monthly_cents"] * 10_000:
         return False, f"the monthly AI budget (${b['monthly_cents'] / 100:.2f}) is used up"
@@ -109,10 +128,10 @@ def budget_left(conn, company_id: str, now: datetime | None = None) -> tuple[boo
 
 def overview(conn, company_id: str) -> dict:
     rows = {r["role"]: r for r in conn.execute("SELECT * FROM agent_roles WHERE company_id = ?", (company_id,))}
-    roles = [_shape(r, rows.get(r)) for r in ROLES]
+    roles = [_shape(r, rows.get(r), chosen=True) for r in ROLES]
     b, s = get_budget(conn, company_id), spent(conn, company_id)
     keys = {p: providers.ready(p)[0] for p in providers.API_PROVIDERS}
-    return {"ok": True, "roles": roles, "budget": b, "spent": s, "api_keys_saved": keys,
+    return {"ok": True, "roles": roles, "budget": b, "spent": s, "api_keys_saved": keys, "budget_off": limits_off(),
             "providers": list(providers.PROVIDERS),
             "where_keys_go": "🔑 Agent API Key at the top of AI-Prowler's Small Business tab"}
 

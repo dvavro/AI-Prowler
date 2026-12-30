@@ -28,6 +28,8 @@
 .crm-app-msg{max-width:420px;margin:40px auto;text-align:center;color:var(--muted);font-size:15px;line-height:1.6}
 .crm-app-msg b{display:block;color:#fff;font-size:18px;margin-bottom:8px}
 </style>
+<script>/* 2026-12-29: the font comes after the page. It used to be waited for, so with slow internet the page stayed blank until Google answered. */
+addEventListener('load', () => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap'; document.head.append(l); });</script>
 </head>
 <body>
 <!--@@VERSION_BADGE@@-->
@@ -36,9 +38,9 @@
   <img src="@@LOGO@@" alt="AI-Prowler" style="width:96px;height:96px;border-radius:20px;object-fit:cover;">
   <h1 class="auth-title">AI-Prowler CRM</h1>
   <p class="auth-sub" id="authSub">Enter your Bearer Token from AI-Prowler Settings &rarr; Remote Access.</p>
-  <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none">
+  <input id="authName" class="auth-input" type="text" placeholder="Your name" maxlength="128" autocomplete="username" style="display:none" onkeydown="if(event.key==='Enter')document.getElementById('authCode').focus()">
   <div class="auth-input-wrap">
-    <input id="authCode" class="auth-input" type="password" placeholder="Your token" maxlength="128" autocomplete="current-password" oninput="clearAuthError()" onkeydown="if(event.key==='Enter')doAuth()">
+    <input id="authCode" class="auth-input" type="password" placeholder="Your token" maxlength="128" autocomplete="current-password" enterkeyhint="go" oninput="clearAuthError()" onkeydown="if(event.key==='Enter'&&!event.repeat)doAuth()">
     <button type="button" id="authEyeBtn" data-testid="auth-eye" class="auth-eye-btn" onclick="toggleAuthPasswordVisibility()" aria-label="Show password" tabindex="-1">&#x1F441;&#xFE0F;</button>
   </div>
   <button class="auth-btn" data-testid="auth-unlock" onclick="doAuth()">&#x1F513; Unlock</button>
@@ -305,5 +307,7 @@ function _refreshForUpdate() { window.location.reload(); }
 </script>
 
 <!--@@CRM_BLOCK@@-->
+<!-- Lexi floating widget (Sprint 1.5): one logical Lexi, shared asset -->
+<script src="/lexi/widget.js?v=sprint15" data-lexi-app="crm" defer></script>
 </body>
 </html>

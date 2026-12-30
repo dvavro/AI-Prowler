@@ -396,9 +396,7 @@ def test_no_screen_switch_blank_picture_minimize():
         assert status == 200 and len(body) > 1000, rel
     # 3. Obvious minimize: 48px button, Esc, persisted, aria.
     for token in ("lx-minimize", "Minimize Lexi", "Escape",
-                  "lexi_widget_expanded_", "aria-expanded", "minimize"):
+                  "lexi_widget_expanded", "aria-expanded", "minimize"):
         assert token in widget, token
     assert "min-width:48px" in widget and "min-height:48px" in widget
-    for token in ("minimizeBtn", "Minimize Lexi", "Escape",
-                  "lexi_panel_minimized"):
-        assert token in html, token
+    assert "Escape" in html and "minimiz" not in html.lower()   # her own app has nothing to minimize to (2026-12-25)

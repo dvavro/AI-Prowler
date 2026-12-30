@@ -79,10 +79,18 @@ def ask(page, words=None):
     if not page.locator("#lexiWidget .lx-whatnext").is_visible():
         page.click("#lexiWidget .lx-bubble")
     if words:
-        page.fill("#lexiWidget input[type=text]", words)
+        page.fill("#lexiWidget .lx-bar textarea", words)
         page.click("#lexiWidget .lx-send")
     else:
         page.click("#lexiWidget .lx-whatnext")
+
+
+def pointed(page, node):
+    """Lexi's own ring (lexi/web/tour.js, since 2026-12-26) is around this button, and the button is in view."""
+    page.wait_for_function("""id => { const r = document.querySelector('.lt-ring'), b = document.getElementById(id);
+      if (!r || !b || !r.classList.contains('lt-on')) return false;
+      const x = r.getBoundingClientRect(), y = b.getBoundingClientRect();
+      return Math.abs(x.left + 4 - y.left) < 3 && Math.abs(x.top + 4 - y.top) < 3 && y.top >= 0 && y.top < innerHeight; }""", arg=node)
 
 
 def test_ask_on_the_plans_page_then_show_me(page, db, job, with_lexi):
@@ -97,7 +105,7 @@ def test_ask_on_the_plans_page_then_show_me(page, db, job, with_lexi):
     assert "lx-next-here" in first.get_attribute("class") and "Show me" in first.locator("button").inner_text()
     shot(page, "lexi_next_plans")
     first.locator("button").click()
-    page.wait_for_function("() => document.querySelector('#scales-start').style.outline !== ''")
+    pointed(page, "scales-start")
     box, h = page.locator("#scales-start").bounding_box(), page.viewport_size["height"]
     assert 0 <= box["y"] < h
     page.wait_for_timeout(700)
@@ -131,7 +139,7 @@ def test_on_a_phone_the_panel_steps_aside(phone, db, job, with_lexi):
     phone.wait_for_selector(".lx-next")
     shot(phone, "lexi_next_phone")
     phone.locator(".lx-next button").first.click()
-    phone.wait_for_function("() => document.querySelector('#scales-start').style.outline !== ''")
+    pointed(phone, "scales-start")
     assert not phone.locator("#lexiWidget .lx-whatnext").is_visible()
 
 
@@ -169,4 +177,4 @@ def test_the_directors_link_goes_where_lexi_points(page, db, job, with_lexi):
     page.wait_for_selector(".lx-next button")
     page.locator(".lx-next button").first.click()
     page.wait_for_url(plans)
-    lit(page, "scales-start")
+    pointed(page, "scales-start")

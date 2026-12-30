@@ -11,7 +11,7 @@ to, so keep the first words stable):
     🤖 AI agents and budget   which AI runs each agent, its backup, the daily and monthly budget
     🧑‍💼 Director              review limit, quick-send limit, follow-ups, daily briefing, watcher
     📦 Modules               every installed trade and service, its version and how it's priced
-    💾 Data and backups       where estimator.db lives, back up now
+    💾 Data and backups       where estimator.db lives, automatic backups, back up now, restore
       🔧 CAD and tools          DXF support, the DWG converter and OCR status
     📱 Phone and web app      the web app address on this PC and your phone, and who can sign in
     ❓ Help                   what to ask your AI
@@ -443,12 +443,12 @@ class EstimatorTab:
         small = ("Arial", 8)
         box = self._box("🤖 AI agents and budget  (hover for details)", "agents")
         ov = model.agents()
-        keys = ov["api_keys_saved"]
+        sign = {"in use": "✅ in use", "saved": "saved, not in use", "not saved": "— not saved"}
+        keys = {p: sign[providers.key_state(p)] for p in providers.API_PROVIDERS}
         krow = ttk.Frame(box)
         krow.pack(fill="x")
-        ttk.Label(krow, text=("Agent API keys:  Claude " + ("✅ saved" if keys.get("claude_api") else "— not saved")
-                              + "   ·   Grok " + ("✅ saved" if keys.get("grok_api") else "— not saved")
-                              + "   ·   Muse " + ("✅ saved" if keys.get("muse_api") else "— not saved"))
+        ttk.Label(krow, text=("Agent API keys:  Claude " + keys["claude_api"] + "   ·   Grok " + keys["grok_api"]
+                              + "   ·   Muse " + keys["muse_api"])
                   ).pack(side="left")
         ttk.Button(krow, text="🔑 Open Agent API Key", command=lambda: self._go_to_tab("🏢 Small Business")
                    ).pack(side="left", padx=10)
@@ -463,11 +463,10 @@ class EstimatorTab:
         first_api = next((r for r in ov["roles"] if r["provider"] in providers.API_PROVIDERS), None)
         runners = {"claude_api": "Claude (API key)", "grok_api": "Grok (API key)", "muse_api": "Muse (API key)"}
         back_runner = {v: k for k, v in runners.items()}
-        v = {"runner": tk.StringVar(value=runners[(first_api or {}).get("provider") or "claude_api"]),
-             "backup": tk.StringVar(value=runners.get((first_api or {}).get("fallback_provider") or "", "None"))}
+        start_runner = providers.in_use((first_api or {}).get("provider") or "claude_api")      # one key at a time runs everything
+        v = {"runner": tk.StringVar(value=runners[start_runner]), "backup": tk.StringVar(value="None")}
         mode_label = dict(af.MODES)
         back_mode = {lab: m for m, lab in af.MODES}
-        start_runner = (first_api or {}).get("provider") or "claude_api"
 
         def model_labels(runner):
             return [af.GROUP_DEFAULT] + [lab for _m, lab in af.model_choices(runner)]
@@ -493,9 +492,8 @@ class EstimatorTab:
         ttk.Label(row, text="Which AI runs them", font=small).pack(side="left")
         combo = ttk.Combobox(row, textvariable=v["runner"], state="readonly", width=16, values=list(runners.values()))
         combo.pack(side="left", padx=(6, 10))
-        ttk.Label(row, text="Backup", font=small).pack(side="left")
-        ttk.Combobox(row, textvariable=v["backup"], state="readonly", width=16,
-                     values=["None"] + list(runners.values())).pack(side="left", padx=(6, 0))
+        combo.state(["disabled"])
+        ttk.Label(row, text="the key in use (🏢 Small Business → 🔑 Agent API Key → Use)", font=small, foreground=GREY).pack(side="left")
         stages = ttk.LabelFrame(left, text="What the agents do", padding=(6, 4))
         stages.pack(fill="x", pady=(6, 0))
         group_lbls, model_boxes = {}, {}
@@ -539,6 +537,9 @@ class EstimatorTab:
         ttk.Label(left, text=(f"Spent today ${s['today']['micros'] / 1_000_000:.2f}  ·  this month "
                               f"${s['this_month']['micros'] / 1_000_000:.2f} ({s['this_month']['calls']} calls)"),
                   foreground=GREY, font=small).pack(anchor="w", pady=(2, 0))
+        if ov.get("budget_off"):
+            self._note(left, "These limits aren't used now: the monthly budget is switched off on the Small Business tab "
+                             "(Agent API Key). Only the AI company's own spend limit applies.", GREY, 8)
         self._note(left, "Agents only make proposals and drafts: they never approve, change prices or send "
                          "anything. Nothing runs or costs money while a step is Off.", GREY, 8)
 
@@ -718,6 +719,31 @@ class EstimatorTab:
         box = self._box("💾 Data and backups", "data")
         from estimator import config
         self._note(box, f"Estimates, bids and settings are kept in {config.db_path()}", "#444")
+        import tkinter as tk
+        now = model.auto_backup()
+        auto = ttk.Frame(box)
+        auto.pack(fill="x", pady=(8, 0))
+        on, often = tk.BooleanVar(value=now["enabled"]), tk.StringVar(value=now["frequency"].capitalize())
+        self.auto_backup_vars = (on, often)
+        auto_line = None
+
+        def show():
+            now = model.auto_backup()
+            on.set(now["enabled"])
+            often.set(now["frequency"].capitalize())
+            auto_line.config(text=now["line"], foreground=RED if now["line"].startswith("⚠") else GREY)
+            listing.config(text="Recent backups: " + (", ".join(model.recent_backups()) or "none yet"))
+
+        def save_auto(_e=None):
+            self._say(msg, model.save_auto_backup(on.get(), often.get().lower()))
+            show()
+        ttk.Checkbutton(auto, text="⏰ Back up automatically", variable=on, command=save_auto).pack(side="left")
+        pick = ttk.Combobox(auto, textvariable=often, values=("Daily", "Weekly", "Monthly"), state="readonly", width=9)
+        pick.pack(side="left", padx=6)
+        pick.bind("<<ComboboxSelected>>", save_auto)
+        auto_line = self._note(box, now["line"], RED if now["line"].startswith("⚠") else GREY, 8)
+        self._note(box, "Made while AI-Prowler is open. Kept: one a day for 14 days, one a week for 8 weeks, one a month for "
+                        "12 months. The plan files themselves are not in a backup.", GREY, 8)
         row = ttk.Frame(box)
         row.pack(fill="x", pady=(6, 0))
         msg = None
@@ -725,8 +751,13 @@ class EstimatorTab:
 
         def backup():
             self._say(msg, model.backup_now())
-            listing.config(text="Recent backups: " + (", ".join(model.recent_backups()) or "none yet"))
+            show()
+
+        def restore():
+            if self._data_restore(msg):
+                show()
         ttk.Button(row, text="💾 Back up now", command=backup).pack(side="left")
+        ttk.Button(row, text="♻️ Restore a backup…", command=restore).pack(side="left", padx=(6, 0))
         ttk.Button(row, text="📂 Open the folder", command=lambda: _open_folder(config.data_dir())).pack(side="left",
                                                                                                      padx=6)
         listing = self._note(box, "Recent backups: " + (", ".join(model.recent_backups()) or "none yet"), GREY, 8)
@@ -738,6 +769,26 @@ class EstimatorTab:
         ttk.Label(move, text="Moves everything to AI-Prowler Server or another PC in one .zip.", foreground=GREY,
                   font=("Arial", 8)).pack(side="left", padx=6)
         msg = self._note(box, "")
+        box.bind("<Map>", lambda e: show(), add="+")          # the tab is opened: the last backup as it is now
+
+    def _data_restore(self, msg) -> bool:
+        from tkinter import filedialog, messagebox
+
+        from estimator import config
+        path = filedialog.askopenfilename(parent=self.root, title="Restore which Estimator backup?",
+                                          initialdir=str(config.backups_dir()), filetypes=[("Estimator backup", "*.db")])
+        if not path:
+            return False
+        ok, what = model.backup_details(path)
+        if not ok:
+            return self._say(msg, (ok, what))
+        if not messagebox.askyesno("Restore this backup?", f"{what}\n\nEverything in the Estimator goes back to how it was then. "
+                                   "Whatever was added or changed since is replaced. One copy of today's data is kept beside it.\n\n"
+                                   "Restore it now?", icon="warning", default="no", parent=self.root):
+            return False
+        done = self._say(msg, model.restore_backup(path))
+        self.refresh_setup()
+        return done
 
     def _data_import(self, msg):
         from tkinter import filedialog, messagebox

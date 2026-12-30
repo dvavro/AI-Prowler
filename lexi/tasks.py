@@ -138,6 +138,11 @@ class TaskEngine:
             result = self.operate.run(session, step["text"],
                                       surface_id=surface_id)
             plan.spent_usd += float(result.get("cost_usd") or 0)
+            if result.get("budget_stop"):            # this month's AI money is used up: this step waits
+                step["status"] = "pending"
+                plan.status = "paused"
+                self._audit(session, plan, "task_budget_pause", step["text"])
+                return {"text": intro + result["text"] + " " + plan.summary_text(), "card": plan.card()}
             if result.get("pending"):
                 step["status"] = "held"
                 self._audit(session, plan, "task_step_held", step["text"])

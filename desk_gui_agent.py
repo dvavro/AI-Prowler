@@ -19,7 +19,7 @@ INT_KEYS = ("agent_monthly_budget_usd", "agent_wait_hours", "agent_bk_confirm_pe
 STR_KEYS = ("agent_name", "agent_reply_signoff", "agent_ask_context_file")
 CHOICE_KEYS = (("agent_provider", "agent_label", "agent_ask_who", "agent_ask_style") + tuple(f"agent_stage_{k}" for k, _ in das.STAGES)
                + tuple(f"agent_bk_stage_{k}" for k, _ in das.BK_STAGES))
-BOOL_KEYS = ("agent_enabled", "agent_shadow", "agent_include_service_link", "agent_ask_services", "agent_ask_products",
+BOOL_KEYS = ("agent_enabled", "agent_shadow", "agent_budget_on", "agent_include_service_link", "agent_ask_services", "agent_ask_products",
              "agent_bk_enabled", "agent_bk_shadow", "agent_bk_can_confirm", "agent_bk_weather")
 
 
@@ -160,7 +160,7 @@ def live_sync(widget, v: dict, stored, on_change=None) -> dict:
 
 
 KEY_PROVIDERS = (                                   # (provider, label, what the key looks like)
-    ("anthropic", "Claude API key", "sk-ant-api03-…  (console.anthropic.com → API Keys)"),
+    ("anthropic", "Claude API key", "sk-ant-api03-…  (platform.claude.com → API Keys)"),
     ("grok", "Grok API key", "xai-…  (console.x.ai → API Keys)"),
     ("muse", "Muse API key", "(dev.meta.ai → API Keys)"),
 )
@@ -171,7 +171,7 @@ KEYS_WHERE = "Small Business tab → Service Desk Agent → 🔑 AI keys for the
 def key_status(provider: str) -> str:
     """'Saved' / 'Not saved' — never the key itself."""
     import desk_agent_providers as prov
-    return "✅ Saved" if prov.has_agent_key(provider) else "Not saved"
+    return "✅ Saved" if prov.has_saved_key(provider) else "Not saved"
 
 
 def save_agent_key(provider: str, key: str) -> tuple[bool, str]:
@@ -183,7 +183,7 @@ def save_agent_key(provider: str, key: str) -> tuple[bool, str]:
         return False, "Paste the key first."
     if provider == "anthropic" and key.startswith("sk-ant-oat"):
         return False, ("That's a Claude subscription (CLI) token, not an API key. The agents need an API key "
-                       "(starts with sk-ant-api) from console.anthropic.com → API Keys.")
+                       "(starts with sk-ant-api) from platform.claude.com → API Keys.")
     if provider == "anthropic" and key.startswith("xai-"):
         return False, "That looks like a Grok (xAI) key — paste it in the Grok row."
     if provider == "grok" and key.startswith("sk-ant-"):
@@ -194,7 +194,7 @@ def save_agent_key(provider: str, key: str) -> tuple[bool, str]:
 
 def clear_agent_key(provider: str) -> tuple[bool, str]:
     import desk_agent_providers as prov
-    if not prov.has_agent_key(provider):
+    if not prov.has_saved_key(provider):
         return True, "No key was saved."
     prov.delete_agent_key(provider)
     return True, _PROVIDER_NAMES.get(provider, provider) + " API key removed from this PC."
@@ -202,21 +202,55 @@ def clear_agent_key(provider: str) -> tuple[bool, str]:
 
 AGENT_KEY_TITLE = "🔑 Agent API Key"
 AGENT_KEY_NOTE = ("The agents (Service Desk, Jobs App and HR) need a saved API key (Claude, Grok or Muse), and run "
-                  "on their own with it; without one they don't run. Save the key for the AI chosen in Service Desk "
-                  "Agent & settings → 🤖 Agent → \"Which AI runs it\". Billed by the AI company per use (the "
+                  "on their own with it; without one they don't run. One key is in use at a time: the one with "
+                  "Use ticked. Billed by the AI company per use (the "
                   "agents' monthly budget caps it). Kept on this PC only; never shown again after saving.")
 
 
-AGENT_KEY_NOTE_PERSONAL = ("Needed when an agent (Service Desk, Jobs App) runs on its own on the Claude API, the "
-                           "Grok bot or Muse — chosen in Service Desk Agent & settings → 🤖 Agent → \"Which AI runs it\" — and "
-                           "for the 🤖 Autonomous AI Task Queue, which runs on these same keys. Not needed "
-                           "for chat runs. Billed by the AI company per use. Kept on this PC only; never shown again "
+AGENT_KEY_NOTE_PERSONAL = ("Needed when an agent (Service Desk, Jobs App) runs on its own, and for AI tasks, look-ups "
+                           "and Lexi. You can save a key for each AI; one is in use at a time, the one with Use ticked, and everything "
+                           "runs on these same keys. Not needed for chat runs. Billed by the AI company per use. Kept on this PC only; never shown again "
                            "after saving.")
-BUDGET_HELP = ("AI-Prowler's own monthly cap for every agent together (Service Desk, Jobs App, HR) and the Autonomous AI "
-               "Task Queue. When this month's estimated API spend reaches it, they stop running on their own until next "
-               "month; 0 = they don't run on their own. It's worked out from the tokens each run used, so it's an "
+BUDGET_HELP = ("AI-Prowler's own monthly cap for every agent together (Service Desk, Jobs App, HR, CRM), the Autonomous AI "
+               "Task Queue and Lexi. When this month's estimated API spend reaches it, they stop running on their own until next "
+               "month, and Lexi gives only the help that doesn't use the AI; 0 = the agents don't run on their own (Lexi still "
+               "answers when asked). The Estimator's agents have their own budget in the Estimator. It's worked out from the tokens each run used, so it's an "
                "estimate — for a hard stop also set a spend limit with the AI company (Claude Console → Billing → Spend "
-               "limits; xAI console → Billing; dev.meta.ai → Billing). Runs from a chat don't count.")
+               "limits; xAI console → Billing; dev.meta.ai → Billing). Runs from a chat don't count.\n\n"
+               "Untick it to switch AI-Prowler's own limit off and use only the AI company's. Nothing in AI-Prowler then stops "
+               "at a monthly amount (the Estimator's daily and monthly budget included), and no budget alerts are sent. The spend is still "
+               "shown. The per-question and per-run ceilings, and Lexi's limit per person if you set one, stay.")
+BUDGET_OFF_MSG = ("AI-Prowler's own monthly budget is off, for the agents, AI tasks, Lexi and the Estimator. Nothing here stops them "
+                  "at a monthly amount, and there are no budget alerts.\n\nSet your limit with the AI company:\n"
+                  "• Claude: platform.claude.com → Settings → Spend limits (it can email you too). Prepaid credits with auto-reload "
+                  "off are a hard stop as well.\n• Grok: the xAI console → Billing\n• Muse: dev.meta.ai → Billing")
+
+
+def budget_is_on() -> bool:
+    import desk_agent_budget as agent_budget
+    return agent_budget.saved_budget_on()
+
+
+def save_budget_switch(on: bool, edition: str) -> tuple:
+    """Switch AI-Prowler's own monthly budget on or off for everything that shares it, at once."""
+    import desk_agent_crm_store
+    import desk_agent_hr_store
+    import desk_agent_store
+    import desk_db
+    try:
+        tdb = desk_db.default_db_path()
+        desk_db.init_db(tdb)
+        desk_db.set_settings(tdb, {"agent_budget_on": bool(on)}, edition=edition)
+    except (ValueError, desk_db.DeskError) as e:
+        return False, str(e)
+    from pathlib import Path
+    for mod in (desk_agent_store, desk_agent_hr_store, desk_agent_crm_store):      # each also copies it before its runs
+        try:
+            if mod is desk_agent_store or Path(mod.path()).exists():
+                mod.sync_shared(tdb)
+        except Exception:  # noqa: BLE001
+            pass
+    return True, ("The monthly budget is on again." if on else BUDGET_OFF_MSG)
 
 
 def load_agent_budget() -> tuple:
@@ -271,14 +305,17 @@ def save_agent_budget(value, edition: str, warn_pct=None) -> tuple:
     warn = ("" if pct is None else
             (" No budget alerts." if pct == 0 else f" You'll be alerted at {min(pct, 100)}% and at 100%."))
     if amount == 0:
-        return True, "Saved — $0 means the agents don't run on their own." + warn
-    return True, f"Saved — every agent stops running on its own once this month's AI spend reaches ${amount}." + warn
+        return True, "Saved — $0 means the agents don't run on their own. Lexi still answers when asked." + warn
+    return True, (f"Saved — every agent stops running on its own, and Lexi stops using the AI, once this month's AI spend "
+                  f"reaches ${amount}.") + warn
 
 
 FORECAST_REFRESH_MS = 60_000          # the "Spent this month" line re-reads the run records this often
 
 
 def _spent_text(spent, budget) -> str:
+    if spent is not None and not budget_is_on():
+        return f"Spent this month: about ${spent:.2f} (monthly budget off)"
     return "" if spent is None else f"Spent this month: ${spent:.2f} of ${budget}"
 
 
@@ -323,7 +360,7 @@ def build_agent_key_section(parent, edition: str | None = None):
     out = build_api_keys_panel(parent, title=AGENT_KEY_TITLE, note=note,
                                pack=dict(fill="x", padx=16, pady=(10, 0)), wrap=900)
     import desk_agent_providers as prov
-    box, small, row = out["frame"], ("Arial", 8), len(KEY_PROVIDERS) + 1
+    box, small, row = out["frame"], ("Arial", 8), out["next_row"]
 
     # ── AI models (2026-11-01, David: "add controls which AI Model is used in the API" and "use expensive
     # models on complex jobs like routing and lower cost models on lower complex agent calls")
@@ -331,8 +368,7 @@ def build_agent_key_section(parent, edition: str | None = None):
 
     def model_row(title, runner, choices, cur, save, tip):
         r = ttk.Frame(box)
-        r.grid(row=model_row.n, column=0, columnspan=5, sticky="w", pady=(4 if model_row.n > len(KEY_PROVIDERS) + 1
-                                                                          else 6, 0))
+        r.grid(row=model_row.n, column=0, columnspan=5, sticky="w", pady=(4 if model_row.n > row else 6, 0))
         model_row.n += 1
         mvar = tk.StringVar(value=_label_for(choices, cur) if any(m == cur for m, _ in choices) else cur)
         ttk.Label(r, text=title, font=small, width=30).pack(side="left")
@@ -385,7 +421,8 @@ def build_agent_key_section(parent, edition: str | None = None):
     fvar = tk.StringVar(value=forecast_line(edition))
     brow = ttk.Frame(box)
     brow.grid(row=row, column=0, columnspan=5, sticky="w", pady=(6, 0))
-    lbl = ttk.Label(brow, text="Monthly budget $", font=small)
+    onv = tk.BooleanVar(value=budget_is_on())
+    lbl = ttk.Checkbutton(brow, text="Monthly budget $", variable=onv, command=lambda: do_switch())
     lbl.pack(side="left")
     ent = ttk.Spinbox(brow, from_=0, to=10000, increment=5, textvariable=bvar, width=8)
     ent.pack(side="left", padx=(4, 12))
@@ -402,6 +439,26 @@ def build_agent_key_section(parent, edition: str | None = None):
         _tooltip(w, "The owner gets an email (and a text when a mobile is set) once a month when the agents' "
                     "spend reaches this % of the budget, and again at 100% when they stop. 0 = no budget alerts.")
 
+    def show_switch():
+        for w in (ent, went, save_btn):
+            w.state(["!disabled"] if onv.get() else ["disabled"])
+
+    def do_switch():
+        ok, msg = save_budget_switch(onv.get(), edition)
+        if not ok:
+            onv.set(not onv.get())
+            messagebox.showwarning("Agent budget", msg)
+            return
+        show_switch()
+        try:
+            c, s2 = load_agent_budget()
+            spent_var.set(_spent_text(s2, c))
+            fvar.set(forecast_line(edition))
+        except Exception:  # noqa: BLE001
+            pass
+        if not onv.get():
+            messagebox.showinfo("Agent budget", msg)
+
     def do_save_budget():
         ok, msg = save_agent_budget(bvar.get(), edition, wvar.get())
         if ok:
@@ -416,7 +473,10 @@ def build_agent_key_section(parent, edition: str | None = None):
         else:
             messagebox.showwarning("Agent budget", msg)
 
-    ttk.Button(brow, text="Save", width=6, command=do_save_budget).pack(side="left", padx=(12, 0))
+    save_btn = ttk.Button(brow, text="Save", width=6, command=do_save_budget)
+    save_btn.pack(side="left", padx=(12, 0))
+    show_switch()
+
     def _open_costs():
         try:
             open_cost_analysis(box, edition, on_close=lambda: fvar.set(forecast_line(edition)))
@@ -424,6 +484,16 @@ def build_agent_key_section(parent, edition: str | None = None):
             messagebox.showerror("Agent cost analysis", f"The cost analysis couldn't open:\n{e}")
 
     ttk.Button(brow, text="📊 Cost analysis…", command=_open_costs).pack(side="left", padx=(8, 0))
+
+    def _open_people():       # 2026-12-25: what each person's questions to Lexi cost, and the one limit per person; servers only (one person here)
+        try:
+            from lexi import gui_costs
+            return gui_costs.open_people(box, on_close=lambda: fvar.set(forecast_line(edition)))
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("Lexi by person", f"Lexi's costs couldn't open:\n{e}")
+            return None
+    if edition == "business":
+        ttk.Button(brow, text="Lexi by person…", command=_open_people).pack(side="left", padx=(8, 0))
     row += 1
     ttk.Label(box, textvariable=fvar, font=("Arial", 8, "bold"), wraplength=900, justify="left").grid(
         row=row, column=0, columnspan=5, sticky="w", pady=(4, 0))
@@ -431,9 +501,11 @@ def build_agent_key_section(parent, edition: str | None = None):
     ttk.Label(box, font=small, foreground="gray", wraplength=900, justify="left",
               text=("The forecast is worked out by AI-Prowler from the agents' own run records (no AI call, no "
                     "cost): this month's pace, when the budget runs out at that pace, and about how many tokens are "
-                    "left on the chosen model. Shared by every agent — they stop running on their own at 100%. For a "
+                    "left on the chosen model. Shared by every agent and Lexi — they stop using the AI at 100%. For a "
                     "hard stop, also set a spend limit with the AI company: Claude Console → Billing → Spend limits, "
-                    "the xAI console → Billing, or dev.meta.ai → Billing. " + alert_recipients_text(edition))
+                    "the xAI console → Billing, or dev.meta.ai → Billing. " + alert_recipients_text(edition) +
+                    f" The dollars are an estimate: the tokens are what the AI company reports, priced from a list last checked "
+                    f"{prov.PRICES_CHECKED}. The AI company's bill is the real number.")
               ).grid(row=row, column=0, columnspan=5, sticky="w", pady=(2, 0))
     # 2026-11-03 (David: "check if the spent this much value is real time updated, because I dont see these cost
     # added to the number"): the line was worked out once when the tab was built and only again after a model
@@ -446,6 +518,9 @@ def build_agent_key_section(parent, edition: str | None = None):
         except tk.TclError:
             return
         try:
+            if onv.get() != budget_is_on():              # switched in the Service Desk app or its Agent tab
+                onv.set(not onv.get())
+                show_switch()
             c2, s3 = load_agent_budget()
             spent_var.set(_spent_text(s3, c2))
             fvar.set(forecast_line(edition))
@@ -457,7 +532,8 @@ def build_agent_key_section(parent, edition: str | None = None):
             pass
     box.after(FORECAST_REFRESH_MS, _refresh_forecast)
     out["budget"] = {"var": bvar, "warn": wvar, "save": do_save_budget, "spent": spent_var, "forecast": fvar,
-                     "refresh": _refresh_forecast}
+                     "refresh": _refresh_forecast, "people": _open_people, "on": onv, "switch": do_switch,
+                     "boxes": (ent, went, save_btn)}
     return out
 
 
@@ -508,35 +584,53 @@ def open_cost_analysis(parent, edition: str | None, on_close=None, *, analysis_f
     sample_fn = sample_fn or (lambda: ab.sample_items(3, edition or "solo"))
     measure_fn = measure_fn or ab.measure
     win = tk.Toplevel(parent)
-    win.title("📊 Agent cost analysis")
-    win.geometry("1000x700")
+    win.title("📊 AI cost analysis")
+    # 2026-12-27: sized for the screen's text scale; rows and headings were cut off on a PC with larger text.
+    from tkinter import font as tkfont
+    k = max(1.0, win.winfo_fpixels("1i") / 96.0)
+    wide = min(int(1060 * k), win.winfo_screenwidth() - 40)
+    win.geometry(f"{wide}x{min(int(760 * k), win.winfo_screenheight() - 90)}")
+    body = tkfont.nametofont("TkDefaultFont", root=win)
+    ttk.Style(win).configure("Cost.Treeview", rowheight=body.metrics("linespace") + 6)
     state = {"measured": None, "busy": False}
     small = ("Arial", 9)
-    head = tk.StringVar()
-    ttk.Label(win, textvariable=head, font=("Arial", 10, "bold"), wraplength=960, justify="left").pack(
+    head = tk.StringVar(master=win)
+    ttk.Label(win, textvariable=head, font=("Arial", 10, "bold"), wraplength=wide - 40, justify="left").pack(
         anchor="w", padx=10, pady=(10, 4))
-    info = tk.StringVar()
-    ttk.Label(win, textvariable=info, font=small, foreground="gray", wraplength=960, justify="left").pack(
+    info = tk.StringVar(master=win)
+    status = tk.StringVar(master=win)
+    ttk.Label(win, textvariable=status, font=small, wraplength=wide - 40, justify="left").pack(side="bottom", anchor="w", padx=10)
+    btns = ttk.Frame(win)
+    btns.pack(side="bottom", fill="x", padx=10, pady=8)          # before the tables: always in view on a small screen
+    ttk.Label(win, textvariable=info, font=small, foreground="gray", wraplength=wide - 40, justify="left").pack(
         anchor="w", padx=10)
 
-    def table(title, cols, widths, height):
-        ttk.Label(win, text=title, font=("Arial", 9, "bold")).pack(anchor="w", padx=10, pady=(8, 2))
-        tv = ttk.Treeview(win, columns=cols, show="headings", height=height)
+    def table(title, cols, widths, height, show=True, grow=False):
+        part = ttk.Frame(win)
+        ttk.Label(part, text=title, font=("Arial", 9, "bold")).pack(anchor="w", pady=(8, 2))
+        tv = ttk.Treeview(part, columns=cols, show="headings", height=height, style="Cost.Treeview")
+        bar = ttk.Scrollbar(part, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=bar.set)
         for c, w in zip(cols, widths):
             tv.heading(c, text=c)
-            tv.column(c, width=w, anchor="w" if c in (cols[0],) else "e")
-        tv.pack(fill="x", padx=10)
+            tv.column(c, width=max(int(w * k), body.measure(c) + 24), minwidth=body.measure(c) + 24,
+                      anchor="w" if c in (cols[0], "Busiest day", "Answer") else "e", stretch=c == cols[0])
+        bar.pack(side="right", fill="y")
+        tv.pack(side="left", fill="both", expand=True)
+        tv.part = part
+        if show:
+            part.pack(fill="both", expand=grow, padx=10)
         return tv
 
-    t_agents = table("This month, by agent", ("Agent", "Runs", "Items", "Tokens in", "Tokens out", "Cost"),
-                     (260, 90, 90, 140, 140, 120), 4)
-    t_est = table("What it would cost at your volume", ("Model", "Per call", "Per day", "Per month (30 days)", "Measured"),
-                  (520, 110, 110, 150, 90), 7)
+    t_agents = table("This month, by what used the AI",
+                     ("Used by", "Runs", "Items", "Tokens in", "Tokens out", "Cost", "Busiest day"),
+                     (250, 60, 60, 110, 100, 80, 240), 8)
+    t_est = table("What a month costs: the agents' own queue on each model, then the rest of your AI work",
+                  ("Model", "Per call", "Per day", "Per month (30 days)", "Measured"), (520, 90, 90, 150, 80), 12, grow=True)
     t_live = table("Last live analysis (real calls, nothing submitted)",
-                   ("Model / item", "Step", "Tokens in", "Tokens out", "Cost", "Answer"), (300, 80, 90, 90, 90, 330), 6)
-    btns = ttk.Frame(win)
-    btns.pack(fill="x", padx=10, pady=8)
-    status = tk.StringVar()
+                   ("Model / item", "Step", "Tokens in", "Tokens out", "Cost", "Answer"), (300, 80, 90, 90, 90, 330), 6, show=False)
+    for tv in (t_agents, t_est):
+        tv.tag_configure("total", font=(body.actual("family"), abs(int(body.actual("size"))), "bold"))
     has_key = _live_runner(edition) is not None
 
     def fill():
@@ -549,8 +643,8 @@ def open_cost_analysis(parent, edition: str | None, on_close=None, *, analysis_f
         head.set(f.get("text") or "No agent runs this month yet.")
         cpd = a["calls_per_day"]
         tk_ = a.get("tasks") or {}
-        info.set((f"Your volume: about {cpd:.1f} agent items a day — what the agents queued in the last "
-                  f"{a.get('window_days') or 30:g} day(s), one AI call each" if cpd else
+        info.set((f"The agents' own queue: about {cpd:.1f} item(s) a day over the last "
+                  f"{a.get('window_days') or 30:.0f} day(s), one AI call each" if cpd else
                   f"Nothing queued for the agents in the last 30 days — the estimates assume "
                   f"{a['calls_per_day_used']:.0f} items a day")
                  + (f" · AI Analysis Tasks: {tk_['runs_per_month']:g} scheduled run(s) a month at about "
@@ -564,14 +658,21 @@ def open_cost_analysis(parent, edition: str | None, on_close=None, *, analysis_f
                  + "agent_prices).")
         for tv in (t_agents, t_est):
             tv.delete(*tv.get_children())
-        for g in a["agents"]:
+        rows = sorted(a["agents"], key=lambda g: -g["cost"])
+        for g in rows:
             t_agents.insert("", "end", values=(g["name"], g["runs"], g["items"], f"{g['input']:,}", f"{g['output']:,}",
-                                               _money(g["cost"])))
+                                               _money(g["cost"]), g.get("busiest", "")))
+        if len(rows) > 1:
+            tot = {x: sum(g[x] for g in rows) for x in ("runs", "items", "input", "output", "cost")}
+            t_agents.insert("", "end", tags=("total",), values=("Total this month", tot["runs"], tot["items"], f"{tot['input']:,}",
+                                                                f"{tot['output']:,}", _money(tot["cost"]), ""))
+        t_agents.configure(height=min(max(len(t_agents.get_children()), 3), 12))
         for e in a["estimates"]:
-            t_est.insert("", "end", values=(("★ " if e.get("smart") else "") + e["label"], _money(e["per_call"]),
+            t_est.insert("", "end", tags=("total",) if e.get("total") else (), values=(("★ " if e.get("smart") else "") + e["label"], _money(e["per_call"]),
                                             _money(e["per_day"]), _money(e["per_month"]), "yes" if e["measured"] else ""))
 
     def show_live(res):
+        t_live.part.pack(fill="x", padx=10)
         t_live.delete(*t_live.get_children())
         for r in res["rows"]:
             if "error" in r:
@@ -649,7 +750,6 @@ def open_cost_analysis(parent, edition: str | None, on_close=None, *, analysis_f
                 pass
         win.destroy()
     ttk.Button(btns, text="Close", command=close).pack(side="right")
-    ttk.Label(win, textvariable=status, font=small, wraplength=960, justify="left").pack(anchor="w", padx=10)
     win.protocol("WM_DELETE_WINDOW", close)
     fill()
     return {"win": win, "fill": fill, "run_live": run_live, "state": state, "tables": (t_agents, t_est, t_live),
@@ -657,6 +757,10 @@ def open_cost_analysis(parent, edition: str | None, on_close=None, *, analysis_f
 
 
 KEY_LIGHT_SAVED, KEY_LIGHT_NONE, KEY_NOT_SAVED, KEY_REFRESH_MS = "#2e7d32", "#9e9e9e", "Not saved", 2000
+USE_HELP = ("One key is in use at a time, or none. Tick Use on the AI you want: the other one is unticked by itself, stays saved, and "
+            "nothing uses it or spends on it.\n\nThe agents, AI tasks, look-ups with their web searches, Lexi and the Estimator all "
+            "run on the ticked one. With none ticked, everything that needs an AI waits.")
+FOLLOWS_KEY = "This is the AI whose Use box is ticked in 🔑 Agent API Key, at the top of the Small Business tab. One key is in use at a time, for everything; change it there."
 
 
 def build_api_keys_panel(parent, title: str = AGENT_KEY_TITLE, note: str = AGENT_KEY_NOTE,
@@ -672,7 +776,7 @@ def build_api_keys_panel(parent, title: str = AGENT_KEY_TITLE, note: str = AGENT
               text=note).grid(row=0, column=0, columnspan=5, sticky="w")
     out = {"frame": box}
     for i, (prov, label, hint) in enumerate(KEY_PROVIDERS, start=1):
-        var, status = tk.StringVar(), tk.StringVar(value=key_status(prov))
+        var, status = tk.StringVar(master=box), tk.StringVar(master=box, value=key_status(prov))   # this window's own
         cell = ttk.Frame(box)
         light = ttk.Label(cell, text="●", font=("Arial", 12))
         light.pack(side="left")
@@ -686,6 +790,7 @@ def build_api_keys_panel(parent, title: str = AGENT_KEY_TITLE, note: str = AGENT
             if ok:
                 var.set("")
                 status.set(key_status(prov))
+                show_keys()
                 messagebox.showinfo("AI keys", msg)
             else:
                 messagebox.showwarning("AI keys", msg)
@@ -695,24 +800,58 @@ def build_api_keys_panel(parent, title: str = AGENT_KEY_TITLE, note: str = AGENT
                 return
             _ok, msg = clear_agent_key(prov)
             status.set(key_status(prov))
+            show_keys()
             messagebox.showinfo("AI keys", msg)
 
         ttk.Button(box, text="Save", width=6, command=do_save).grid(row=i, column=2, padx=(4, 0), pady=(3, 0))
         ttk.Button(box, text="Remove", width=8, command=do_clear).grid(row=i, column=3, padx=(4, 0), pady=(3, 0))
         ttk.Label(cell, textvariable=status, font=small).pack(side="left", padx=(3, 0))
+        use = tk.BooleanVar(master=box, value=False)
+
+        def do_use(prov=prov, use=use):
+            import desk_agent_providers as dap
+            try:
+                dap.set_agent_key_use(prov, use.get())
+            except OSError as e:
+                messagebox.showwarning("AI keys", f"That couldn't be saved: {e}")
+            show_keys()
+
+        use_box = ttk.Checkbutton(cell, text="Use", variable=use, command=do_use)
+        use_box.pack(side="left", padx=(10, 0))
+        _tooltip(use_box, USE_HELP)
         cell.grid(row=i, column=4, sticky="w", padx=(6, 0), pady=(3, 0))
-        out[prov] = {"entry": ent, "var": var, "status": status, "save": do_save, "clear": do_clear, "light": light}
+        out[prov] = {"entry": ent, "var": var, "status": status, "save": do_save, "clear": do_clear, "light": light,
+                     "use": use, "use_box": use_box, "set_use": do_use}
 
     # 2026-11-04 (David): a green light shows at a glance that a key is saved. Grey, not red: one AI's key is enough.
     # The row reads the saved state itself, so a key saved or removed elsewhere (the Setup popup) shows here too.
+    # 2026-12-27: green only while the key is in use; the line under the rows says what a switched-off key means.
+    note_var = tk.StringVar(master=box)
+    note_lbl = ttk.Label(box, textvariable=note_var, font=small, wraplength=wrap, justify="left")
+    out["use_note"], out["next_row"] = note_var, len(KEY_PROVIDERS) + 2
+
+    def show_keys():
+        import desk_agent_providers as dap
+        for p, _label, _hint in KEY_PROVIDERS:
+            now, using = key_status(p), dap.has_agent_key(p)
+            out[p]["status"].set(now)
+            out[p]["light"].configure(foreground=KEY_LIGHT_SAVED if using else KEY_LIGHT_NONE)
+            if out[p]["use"].get() != using:
+                out[p]["use"].set(using)
+            out[p]["use_box"].state(["disabled"] if now == KEY_NOT_SAVED else ["!disabled"])
+        say, well = dap.keys_note()
+        note_var.set(say)
+        note_lbl.configure(foreground="gray" if well else "#b35900")
+        if say:
+            note_lbl.grid(row=len(KEY_PROVIDERS) + 1, column=0, columnspan=5, sticky="w", pady=(3, 0))
+        else:
+            note_lbl.grid_remove()
+
     def refresh_keys():
         try:
             if not box.winfo_exists():
                 return
-            for p, _label, _hint in KEY_PROVIDERS:
-                now = key_status(p)
-                out[p]["status"].set(now)
-                out[p]["light"].configure(foreground=KEY_LIGHT_NONE if now == KEY_NOT_SAVED else KEY_LIGHT_SAVED)
+            show_keys()
             box.after(KEY_REFRESH_MS, refresh_keys)
         except tk.TclError:
             pass
@@ -930,6 +1069,8 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
     ttk.Label(row, text="Which AI runs it", width=16, font=small).pack(side="left")
     calm(ttk.Combobox(row, textvariable=v["agent_provider"], state="readonly", width=58,
                       values=[lab for _, lab in providers])).pack(side="left")
+    row.winfo_children()[-1].state(["disabled"])                  # it follows the key in use (2026-12-27)
+    _tooltip(row.winfo_children()[-1], FOLLOWS_KEY)
 
     stages = ttk.LabelFrame(parent, text="What the agent does  (hover for details)", padding=(6, 4))
     stages.pack(fill="x", pady=(6, 0))
@@ -1037,6 +1178,9 @@ def build_agent_settings(app, parent, on_saved=None) -> dict:
     spin(r, v["h1"], 1, 24, 3).pack(side="left", padx=(4, 12))
     ttk.Label(r, text="Monthly AI budget $", font=small).pack(side="left")
     spin(r, v["agent_monthly_budget_usd"], 0, 10000, 6).pack(side="left", padx=(4, 0))
+    cb = ttk.Checkbutton(r, text="Stop at this amount", variable=v["agent_budget_on"])
+    cb.pack(side="left", padx=(8, 0))
+    _tooltip(cb, BUDGET_HELP)
     r = ttk.Frame(tim); r.pack(fill="x", pady=(2, 0))
     ttk.Label(r, text="Nudge after a customer waits (hours)", font=small).pack(side="left")
     spin(r, v["agent_wait_hours"], 1, 168, 4).pack(side="left", padx=(4, 0))
@@ -2061,9 +2205,8 @@ def build_standalone_section(app, parent, which: str) -> dict:
         ttk.Label(row, text="Which AI runs it", font=small).pack(side="left")
         combo = calm(ttk.Combobox(row, textvariable=pv, state="readonly", width=60, values=[lab for _, lab in provs]))
         combo.pack(side="left", padx=(8, 4))
-        _tooltip(combo, das.HR_RUNNER_HELP if which == "hr" else
-                 "One AI runs every agent. Keys go in "
-                 + "🔑 Agent API Key at the top of the Small Business tab.")
+        combo.state(["disabled"])                                 # it follows the key in use (2026-12-27)
+        _tooltip(combo, FOLLOWS_KEY + ("\n\n" + das.HR_RUNNER_HELP if which == "hr" else ""))
 
         runner = {"saved": cur}
 

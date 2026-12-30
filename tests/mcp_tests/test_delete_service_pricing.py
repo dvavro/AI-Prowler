@@ -76,7 +76,7 @@ def test_deletes_pricing_entry(db_path):
     code = _make_pricing(db_path)
     result = db_delete_service_pricing(db_path, code, confirm=True)
     assert result.startswith("✅")
-    assert "Safety backup saved first" in result
+    assert "ackup" not in result
     conn = get_connection(db_path)
     row = conn.execute(
         "SELECT * FROM service_pricing WHERE service_code = ?", (code,)
@@ -85,12 +85,11 @@ def test_deletes_pricing_entry(db_path):
     assert row is None
 
 
-def test_safety_backup_file_actually_created(db_path):
+def test_no_copy_of_the_database_is_made(db_path):
     code = _make_pricing(db_path)
     result = db_delete_service_pricing(db_path, code, confirm=True)
-    backup_line = [l for l in result.splitlines() if "Safety backup saved first" in l][0]
-    backup_path = backup_line.split(":", 1)[1].strip()
-    assert os.path.exists(backup_path)
+    assert result.startswith("✅")
+    assert not os.path.exists(os.path.join(os.path.dirname(db_path), "backup"))
 
 
 # ── No cascade needed — a job that already used this price is untouched ──

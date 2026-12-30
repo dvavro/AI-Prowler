@@ -317,6 +317,7 @@ def test_manual_indexed_answer_cited_with_offers(tmp_path):
     import datetime
     fresh = datetime.datetime(2026, 12, 13, 12).timestamp()
     s, eng = _manual_sess(tmp_path, GUIDE_SEARCH, guide_mtime=fresh)
+    s._howto = lambda *a: None                            # as for a question without a walk-through (howto.py)
     events = s.message("How do I create a job?")
     text = " ".join(_texts(events))
     assert "New Job" in text
@@ -332,6 +333,7 @@ def test_manual_indexed_answer_cited_with_offers(tmp_path):
 
 def test_manual_not_indexed_offers_index_card_no_model(tmp_path):
     s, eng = _manual_sess(tmp_path, NO_GUIDE_SEARCH)
+    s._howto = lambda *a: None                            # as for a question without a walk-through (howto.py)
     events = s.message("How do I create a job?")
     text = " ".join(_texts(events))
     assert "isn't indexed" in text and "tap Approve" in text
@@ -349,6 +351,7 @@ def test_manual_stale_answers_and_offers_refresh(tmp_path):
     import datetime
     newer = datetime.datetime(2026, 12, 19, 12).timestamp()
     s, eng = _manual_sess(tmp_path, GUIDE_SEARCH, guide_mtime=newer)
+    s._howto = lambda *a: None                            # as for a question without a walk-through (howto.py)
     events = s.message("How do I create a job?")
     text = " ".join(_texts(events))
     assert "New Job" in text and "stale" in text
@@ -443,13 +446,13 @@ def test_spanish_app_offers_gated_english_offers_stay():
                "aprobar la ruta", "enviar la cotización",
                "editar un empleado",
                "crear un trabajo para un cliente"):
-        assert manual._app_offer(es) == ("/lexi/", "Lexi"), es
+        assert manual._app_offer(es) == ("", ""), es
     assert manual._app_offer("create a new job") == ("/jobs/", "Jobs")
     assert manual._app_offer("add customers") == ("/crm/", "CRM")
     assert manual._app_offer("send an invoice") == ("/jobs/", "Jobs")
     assert manual._app_offer("send the estimate") == \
         ("/estimator/", "Estimator")
-    assert manual._app_offer("edit an employee") == ("/hr/", "HR")
+    assert manual._app_offer("edit an employee") == ("/hr_admin/", "HR")
 
 
 def test_chunk_relevance_gate():
@@ -472,6 +475,7 @@ def test_howto_relevant_citation_jobs_offer_one_search(tmp_path):
     eng.operate.provider = lambda *a: {
         "text": "1. Open Jobs. 2. Tap New Job. 3. Save.",
         "tool_calls": []}
+    s._howto = lambda *a: None                            # as for a question without a walk-through (howto.py)
     events = s.message("How do I create a new job?")
     text = " ".join(_texts(events))
     assert "Source: COMPLETE_USER_GUIDE.md" in text and "Jobs" in text
@@ -500,6 +504,7 @@ def test_irrelevant_chunk_honest_english_no_citation_no_model(tmp_path):
         calls.append(a)
         return {"text": "invented", "tool_calls": []}
     eng.operate.provider = provider
+    s._howto = lambda *a: None                            # as for a question without a walk-through (howto.py)
     events = s.message("How do I create a new job?")
     text = " ".join(_texts(events))
     assert "couldn't find that in the AI-Prowler manual" in text, text

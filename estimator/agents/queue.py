@@ -81,10 +81,13 @@ def _estimate_pack(conn, ctx, estimate_id: int, reg) -> dict:
     sections = []
     for s in est["sections"]:
         mod = reg.modules.get(s["module_id"])
+        # the real size, as on the quote; priced_as when dirt, height or size factors make it count as more (2026-12-29)
+        size = {ln["id"]: service.shown(ln) for ln in s["lines"]}
         sections.append({"trade": mod.name if mod else s["module_id"], "module_id": s["module_id"],
                          "subtotal": format_cents(s["subtotal_cents"]),
                          "answers": s.get("answers") or {},
-                         "lines": [{"description": ln["description"], "quantity": ln["quantity"], "unit": ln["unit"],
+                         "lines": [{"description": ln["description"], "quantity": size[ln["id"]][0], "unit": size[ln["id"]][1],
+                                    **({"priced_as": f"{ln['quantity']} {ln['unit']}"} if size[ln["id"]] != (ln["quantity"], ln["unit"]) else {}),
                                     "unit_cost": format_cents(ln["unit_cost_cents"] or 0),
                                     "total": format_cents(ln["total_cents"] or 0)} for ln in s["lines"]]})
     totals = est["totals"] or {}

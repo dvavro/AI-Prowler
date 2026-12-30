@@ -26,7 +26,7 @@ def test_S1_customer_request_reply_confirm_rate(solo, people):
     cust.type("#fPhone", "386-555-0100")
     cust.type("#fTitle", "Streaks on the front windows")
     cust.click("#fSend")
-    code_msg = solo.wait_message(lambda m: m["kind"] == "sms" and "code" in m["body"])
+    code_msg = solo.wait_message(lambda m: m["kind"] == "sms" and "code" in m["body"] and "5550100" in str(m).replace("-", ""))   # hers, not another test's
     code = re.search(r"\b(\d{6})\b", code_msg["body"]).group(1)
     cust.type("#fCode", code)
     cust.click("#fVerify")

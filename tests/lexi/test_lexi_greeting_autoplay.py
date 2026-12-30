@@ -150,10 +150,13 @@ def test_greet_once_per_open_transcript_once(tmp_path, monkeypatch):
     assert not [t for t in s.turns if t["role"] == "user"]
 
 
-def test_greet_no_mode_no_greeting(tmp_path, monkeypatch):
+def test_greet_no_mode_asks_for_it_first(tmp_path, monkeypatch):
+    """Her very first hello (2026-12-27): it was an empty popup. No recording plays before voice was chosen."""
     monkeypatch.setenv("LEXI_SETTINGS_PATH", str(tmp_path / "s.json"))
     s = LexiSession({"id": "owner", "role": "owner"})
-    assert s.greet(open_id="open-1") == []
+    evs = s.greet(open_id="open-1")
+    assert any((e.get("card") or {}).get("type") == "mode_choice" for e in evs)
+    assert not [e for e in evs if e.get("clip")]
 
 
 def test_panel_greet_endpoint(tmp_path, monkeypatch):

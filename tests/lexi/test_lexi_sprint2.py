@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from lexi import gui_bridge, session as lexi_session  # noqa: E402
@@ -17,6 +19,13 @@ from lexi.setup_engine import SetupEngine, parse_command  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 OWNER = {"id": "owner", "name": "Owner", "role": "owner", "mode": "personal"}
+
+
+@pytest.fixture(autouse=True)
+def _a_key_is_saved(monkeypatch):
+    """Without an AI key that step comes first (2026-12-27, test_lexi_no_key.py)."""
+    from lexi import key_help
+    monkeypatch.setattr(key_help, "which", lambda cfg=None: "claude")
 
 
 def _mod(mid, title, detect=None):
@@ -66,6 +75,27 @@ class FakeProgress:
 def _engine(tmp_path, progress):
     return SetupEngine(progress_loader=lambda: progress,
                        flow_path=tmp_path / "flow.json")
+
+
+def test_the_setup_is_over_when_nothing_is_left(tmp_path):
+    """2026-12-28: "0 still to do", and it stayed in progress: "fix that" and "take me there" went on meaning the last setup step."""
+    prog = FakeProgress([_mod("index", "Index your first folder", detect=lambda: True)], {"index": True})
+    eng = _engine(tmp_path, prog)
+    eng._agent_key_step = lambda flow: {"id": "agent_key", "title": "Your AI key", "state": "done"}
+    eng._save_flow("owner", {"active": True, "current_id": "index"})
+    eng.status = lambda uid: {"complete": True}
+    assert "0 still to do" in eng.action("owner", "check")["text"]
+    assert eng.flow("owner")["active"] is False and eng.flow("owner")["current_id"] == ""
+
+
+def test_a_step_that_is_gone_ends_it_too(tmp_path):
+    """2026-12-29: at the AI key, which isn't in the list any more once all is done; "repeat" gave the summary and stayed in progress."""
+    prog = FakeProgress([_mod("index", "Index your first folder", detect=lambda: True)], {"index": True})
+    eng = _engine(tmp_path, prog)
+    eng._save_flow("owner", {"active": True, "current_id": "agent_key"})
+    assert eng.running("owner") is False and eng.flow("owner")["active"] is False
+    eng._save_flow("owner", {"active": True, "current_id": "agent_key"})
+    assert "0 still to do" in eng.action("owner", "repeat")["text"] and eng.flow("owner")["active"] is False
 
 
 def _partial(tmp_path):

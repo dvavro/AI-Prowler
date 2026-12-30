@@ -1,6 +1,6 @@
 AI-Prowler Software License & Terms of Service
 ================================================
-Version 9.0 — Effective August 2026
+Version 9.1 — Effective December 27, 2026
 
 Copyright (C) 2026 David Kevin Vavro. All rights reserved.
 Contact: david.vavro1@gmail.com
@@ -26,6 +26,12 @@ PLAIN-LANGUAGE SUMMARY
     freely under the Apache 2.0 terms in Part 1 below. You may NOT
     resell or replicate AI-Prowler's managed remote-access
     infrastructure (Part 2).
+
+  - AI can make mistakes:  Tax rates, estimates, bids, takeoffs,
+    inspection reviews, license and permit checks, and anything else
+    AI-Prowler produces with AI can be wrong or incomplete. Check it
+    before you rely on it. It is not tax, legal, engineering or
+    building-code advice. See disclaimers (e) through (i) in Part 1.
 
   - Your data:  AI-Prowler stores nothing on its servers. Indexed
     documents, queries, and LLM responses stay on your machine and
@@ -237,16 +243,22 @@ The following disclaimers apply IN ADDITION to the Apache 2.0 warranty
 and liability sections above, to the maximum extent permitted by
 applicable law:
 
-  a) NO LLM CONTROL. AI-Prowler does not provide a Large Language Model
-     (LLM). It exposes tools to an external LLM (such as Anthropic's
-     Claude) over the MCP protocol. The Licensor does not control, and
-     is not responsible for, ANY action that an LLM takes through the
-     AI-Prowler interface — including but not limited to reading,
-     modifying, deleting, moving, or transmitting files; running
-     commands; sending emails; geocoding, scheduling, or invoicing
-     operations; or any data the LLM may include in its outputs. You
-     are solely responsible for reviewing and approving which tools
-     and directories you expose to any LLM.
+  a) NO CONTROL OVER AI SERVICES. AI-Prowler works with third-party
+     large language models ("AI Services"), such as Anthropic's Claude,
+     xAI's Grok and Meta's Muse, in two ways: (1) it offers tools to an
+     AI app that you use, over the MCP protocol; and (2) its own
+     features, including its agents, the Lexi assistant, the Estimator
+     and its look-ups, send requests to an AI Service with an API key
+     that you supply. The Licensor does not own, operate or control any
+     AI Service, and is not responsible for ANY output an AI Service
+     gives or ANY action it takes through AI-Prowler, including but not
+     limited to reading, modifying, deleting, moving, or transmitting
+     files; running commands; sending emails or other messages;
+     geocoding, scheduling, estimating, bidding, or invoicing
+     operations; or any data it may include in its outputs. You are
+     solely responsible for reviewing and approving which tools,
+     directories and automatic features you allow an AI Service to use,
+     and for the fees an AI Service charges you.
 
   b) NO RESPONSIBILITY FOR DATA LOSS. The Licensor is not liable for
      deletion, corruption, alteration, or loss of any file, document,
@@ -269,6 +281,74 @@ applicable law:
      data providers, and any LLM, payment, or email provider you choose
      to use. The Licensor is not responsible for the actions, policies,
      outages, data practices, or terms of any third-party service.
+
+  e) AI CAN MAKE MISTAKES; YOU MUST CHECK ITS RESULTS. Anything that
+     AI-Prowler produces, looks up, measures, suggests or decides with
+     the help of AI ("AI Results") can be wrong, incomplete, out of
+     date or made up, even when it looks certain, names a source or was
+     checked by AI-Prowler. AI Results include, without limitation:
+       - sales tax rates, tax rules, and who pays the tax
+       - plan readings, measurements, takeoffs, quantities, material
+         lists, labor hours, costs and prices
+       - estimates, quotes, bids, bid packages and change orders
+       - specification checks and comparisons of documents
+       - inspection and building-code reviews
+       - license, permit and bid requirements
+       - schedules, routes, mileage records, invoices and reports
+       - answers and messages given to you, your employees or your
+         customers by chat, email, text message or phone
+     You must have a qualified person check AI Results before you rely
+     on them, act on them, or send them to anyone else.
+
+  f) NOT PROFESSIONAL ADVICE. AI-Prowler and AI Results are not tax,
+     accounting, legal, engineering, architectural, safety,
+     building-code, insurance or employment advice, and they do not
+     replace a licensed professional, an inspection, or a decision by a
+     government office. Confirm taxes with the revenue department of
+     the state concerned or your tax adviser, code and permits with the
+     building department, and licenses with the licensing agency.
+
+  g) YOU ARE RESPONSIBLE FOR WHAT YOU DO WITH THE RESULTS. You alone
+     are responsible for the prices, estimates, bids and contracts you
+     send or accept; the taxes you charge, collect and pay; the
+     licenses, permits, inspections and insurance your work needs; the
+     quality and safety of your work; and the messages AI-Prowler sends
+     for you, including those you let it send automatically. If you let
+     AI answer your customers, you are responsible for telling them
+     that they are dealing with AI wherever the law requires it.
+
+  h) RULES AND RATES CHANGE. Tax rates, laws, codes, license rules,
+     material prices and public websites change without notice.
+     AI-Prowler may keep a result for a time and may not show the
+     latest change. The Licensor does not promise that any result is
+     current or that it covers every state, county or city.
+
+  i) LIMIT OF LIABILITY FOR THE WHOLE PRODUCT. TO THE MAXIMUM EXTENT
+     PERMITTED BY APPLICABLE LAW, THE LICENSOR IS NOT LIABLE FOR ANY
+     LOSS ARISING FROM AI RESULTS OR FROM THE USE OF AI-PROWLER,
+     INCLUDING A LOST OR UNDERPRICED BID, A WRONG ESTIMATE OR QUANTITY,
+     TAX, PENALTIES OR INTEREST, A FAILED INSPECTION, A MISSING LICENSE
+     OR PERMIT, REWORK, DELAY, OR LOST PROFITS, OR FOR ANY INDIRECT,
+     INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES,
+     EVEN IF ADVISED THAT THEY WERE POSSIBLE. THE LICENSOR'S TOTAL
+     LIABILITY FOR ALL CLAIMS RELATED TO AI-PROWLER, IN CONTRACT, TORT,
+     STRICT LIABILITY OR OTHERWISE, SHALL NOT EXCEED THE TOTAL FEES YOU
+     PAID TO THE LICENSOR FOR AI-PROWLER DURING THE THREE (3) MONTHS
+     IMMEDIATELY PRECEDING THE EVENT GIVING RISE TO THE CLAIM. THIS IS
+     ONE LIMIT TOGETHER WITH SECTION 2.8, NOT IN ADDITION TO IT.
+
+     Some jurisdictions do not allow some of these limits, so they may
+     not apply to you. Nothing in this document limits or excludes
+     liability for fraud, for death or personal injury caused by
+     negligence, or any other liability that cannot be limited or
+     excluded by law.
+
+  "Licensor" in these disclaimers and "Provider" in Part 2 mean David
+  Kevin Vavro and AI-PROWLER LLC. These disclaimers do not take away
+  any right to use, copy, modify or redistribute the desktop software
+  that the Apache License 2.0 gives you. For a subscriber to the Service
+  in Part 2, the changes made in Version 9.1 take effect as Section 2.12
+  provides.
 
 PART 1 covers LOCAL desktop use of AI-Prowler. Use of AI-Prowler over
 the public internet through Provider-managed infrastructure is
@@ -447,9 +527,12 @@ WITHOUT LIMITING THE FOREGOING, PROVIDER MAKES NO WARRANTY THAT:
   e) The Service will be compatible with any specific operating
      system, hardware, network, or third-party software
 
+THE DISCLAIMERS ABOUT AI RESULTS IN PART 1, (e) THROUGH (i), ALSO APPLY
+TO THE SERVICE.
+
 PROVIDER IS NOT AN LLM PROVIDER. PROVIDER DOES NOT CONTROL THE
 BEHAVIOR, OUTPUTS, OR SAFETY OF ANY LLM USED WITH AI-PROWLER. ANY
-ACTION TAKEN BY AN LLM THROUGH THE MCP INTERFACE — INCLUDING BUT NOT
+ACTION TAKEN BY AN LLM THROUGH AI-PROWLER — INCLUDING BUT NOT
 LIMITED TO READING, MODIFYING, OR DELETING FILES, EXECUTING TOOLS,
 SENDING EMAILS, OR PROCESSING SENSITIVE DATA — IS UNDERTAKEN AT YOUR
 OWN RISK. YOU ARE RESPONSIBLE FOR REVIEWING AND APPROVING THE TOOLS

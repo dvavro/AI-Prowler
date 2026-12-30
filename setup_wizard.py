@@ -908,8 +908,9 @@ def agent_key_status() -> dict:
     try:
         import desk_agent_providers as prov
         import task_queue_automation as tqa
-        provider = tqa.load_config().get("provider", "claude")
-        st = {"claude": prov.has_agent_key("anthropic"), "grok": prov.has_agent_key("grok"), "provider": provider}
+        provider = tqa.provider_of(tqa.load_config())
+        st = {"claude": prov.has_agent_key("anthropic"), "grok": prov.has_agent_key("grok"),
+              "muse": prov.has_agent_key("muse"), "provider": provider}
         st["ready"] = st[provider]
         return st
     except Exception as e:
@@ -1242,7 +1243,7 @@ def detect_estimator() -> Optional[bool]:
 class Module:
     id: str
     title: str
-    minutes: int
+    minutes: int                          # not shown anywhere (2026-12-29: how long it takes is subjective)
     why: str
     tab: str = ""                         # the real tab where this is set up (Phase 1 target)
     requires: tuple = ()
@@ -2009,9 +2010,8 @@ class SetupCenterPanel:
             ttk.Button(r, text="Show how", command=lambda: guided(m.id)(self)).pack(side="right")
             self._leader(r)
             return
-        ttk.Label(r, text=f"≈ {m.minutes} min", foreground="#888").pack(side="left", padx=8)
         if not m.info_only and self.progress.light(m) == YELLOW:
-            ttk.Label(r, text="partly done", foreground=LIGHT_COLOR[YELLOW]).pack(side="left")
+            ttk.Label(r, text="partly done", foreground=LIGHT_COLOR[YELLOW]).pack(side="left", padx=8)
         if m.info_only:
             ttk.Button(r, text="Learn more", command=lambda: self.show_info(m)).pack(side="right")
             self._leader(r)
@@ -3058,7 +3058,7 @@ class LinksFlow(_SimpleFlow):
 
     def _show_cli_status(self, st: dict):
         self.cli_ready = bool(st.get("ready"))
-        have = [n for n, k in (("Claude", "claude"), ("Grok", "grok")) if st.get(k)]
+        have = [n for n, k in (("Claude", "claude"), ("Grok", "grok"), ("Muse", "muse")) if st.get(k)]
         self.cli_lbl.config(
             text=("✅ Agent API Key saved (" + ", ".join(have) + ")" if have
                   else "❌ No Agent API Key saved yet"),
@@ -3077,6 +3077,8 @@ class LinksFlow(_SimpleFlow):
                 cfg = tqa.load_config()
                 cfg["provider"] = prov
                 tqa.save_config(cfg)
+                import desk_agent_providers as dap
+                dap.set_agent_key_use("anthropic" if prov == "claude" else "grok", True)      # the AI just chosen here
                 self.key_var.set("")
         except Exception as e:
             ok, msg = False, str(e)

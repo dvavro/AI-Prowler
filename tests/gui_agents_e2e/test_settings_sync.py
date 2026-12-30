@@ -115,11 +115,12 @@ def test_sync_03_shared_budget_and_runner_reach_every_agent(solo, person, deskto
     a = Agent(desktop)
     a.v["agent_monthly_budget_usd"].set("77")
     assert a.save()[0] == "ok"
-    a.v["agent_provider"].set(dict(das.providers_for("solo"))["grok_api"])
-    assert a.save()[0] == "ok"
+    # 2026-12-27: "Which AI runs it" only shows the AI whose key is in use, so it can't be picked here any more.
+    assert dict(das.providers_for("solo"))[das.effective_provider({"agent_provider": "claude_api"}, "solo")] == a.v["agent_provider"].get()
+    solo.settings(desk={"agent_provider": "grok_api"})
     st, d = solo.desk("GET", "/agent")
     assert st == 200 and d["settings"]["agent_monthly_budget_usd"] == 77
-    assert card.stored("agent_provider") == "grok_api"
+    assert card.stored("agent_provider") == "claude_api"                      # the page shows the AI in use, whatever is named
     # Copied to the Jobs agent's database before each run: after one pass it agrees.
     solo.agents_pass()
     assert shared_value(store.path(), "agent_monthly_budget_usd") == "77"

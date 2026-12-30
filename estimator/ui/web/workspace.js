@@ -69,7 +69,7 @@ async function workspaceSet(kind, id, token) {
 }
 
 function workspaceInfo(r) {
-  const next = { ...r.project, counts: r.counts, job_id: r.job_id };
+  const next = { ...r.project, counts: r.counts, job_id: r.job_id, service_job: !!r.service_job };
   if (JSON.stringify(next) === JSON.stringify(WS.info)) return;
   WS.info = next;
   workspaceKeep();
@@ -95,12 +95,13 @@ window.addEventListener("estimator:changed", ev => {
 function workspaceSteps() {
   const p = WS.info, c = p.counts || {}, at = "#/projects/" + p.id;
   const plans = c.plan_sets === undefined || c.plan_sets > 0;
+  const paper = !p.service_job || c.plan_sets > 0;             // a service job (pressure washing, windows) has no plans to measure (2026-12-28)
   return [
     { step: "home", screen: "projects", icon: "🏗", label: "Project home", href: at },
-    { step: "plans", screen: "plans", icon: "📐", label: "Plans & drawings", href: at + "/plans", n: c.sheets },
+    { step: "plans", screen: "plans", icon: "📐", label: "Plans & drawings", href: at + "/plans", n: c.sheets, show: paper },
     { step: "trades", screen: "takeoffs", icon: "🧱", label: "Trade by trade", href: "#/plan-estimate/" + p.id, show: plans,
       title: "Estimate from the plans, one trade at a time: its sheets, measure, approve, price" },
-    { step: "measure", screen: "takeoffs", icon: "📏", label: "Measure", href: "#/takeoffs/" + p.id, todo: c.to_approve, todoWord: "to approve" },
+    { step: "measure", screen: "takeoffs", icon: "📏", label: "Measure", href: "#/takeoffs/" + p.id, todo: c.to_approve, todoWord: "to approve", show: paper },
     { step: "quantities", screen: "takeoffs", icon: "🔢", label: "Plan quantities", href: "#/quantities/" + p.id, show: plans },
     { step: "symbols", screen: "reviews", icon: "✅", label: "Plan symbol check", href: at + "/symbols", show: plans, todo: c.symbols_to_check, todoWord: "to check" },
     { step: "estimate", screen: "estimates", icon: "🧮", label: "Estimate", href: "#/estimates/" + p.id },

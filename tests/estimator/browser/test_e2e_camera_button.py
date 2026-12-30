@@ -22,8 +22,7 @@ def test_E2E_camera_button_adds_the_photo_to_the_quick_estimate(page, db):
     # one picture from the ordinary chooser, then one "from the camera": both are kept
     page.set_input_files("#quick-drawing", {"name": "yard.png", "mimeType": "image/png", "buffer": RED_PNG})
     cam.set_input_files({"name": "camera.png", "mimeType": "image/png", "buffer": RED_PNG})
-    page.wait_for_function("() => document.getElementById('quick-drawing').files.length === 2")
-    assert page.eval_on_selector("#quick-drawing", "i => [...i.files].map(f => f.name)") == ["yard.png", "camera.png"]
-    assert page.is_enabled("#quick-drawing-view")                    # the page saw the new picture
-    page.click("#quick-drawing-view")
+    page.wait_for_function("() => document.querySelectorAll('.jp-one img[src]').length === 2")      # each shown as a small picture (2026-12-28)
+    assert page.eval_on_selector_all(".jp-one img", "i => i.map(x => x.alt)") == ["yard.png", "camera.png"]
+    page.click(".jp-one img")
     page.wait_for_selector(".drawing-viewer img")

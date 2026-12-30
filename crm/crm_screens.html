@@ -2474,7 +2474,7 @@ function _crcAgStatus() {
   var st = CRCAG.data.st, box = document.getElementById('crcAgStatus');
   if (!box) return;
   var runs = st.runs_on_its_own ? 'Runs on its own (' + _crmEsc(st.provider) + ') · $' + Number(st.spent_usd || 0).toFixed(2) +
-    ' of $' + Number(st.budget_usd || 0).toFixed(0) + ' this month (one budget for every agent)' : 'Can\'t run: ' + _crmEsc(st.ready_note || '');
+    (st.budget_on === false ? ' this month' : ' of $' + Number(st.budget_usd || 0).toFixed(0) + ' this month (one budget for every agent)') : 'Can\'t run: ' + _crmEsc(st.ready_note || '');
   var rb = (st.rated_by || {}).crm;
   box.innerHTML = '<b id="crcAgHeadLine">' + _crcAgHead(st) + '</b> · ' + st.waiting + ' waiting in its queue · ' + st.pending +
     ' for your OK<div style="font-size:13px;color:var(--muted);margin-top:4px">' + runs + '</div>' +

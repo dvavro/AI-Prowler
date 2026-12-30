@@ -1493,6 +1493,25 @@ CREATE TABLE takeoff_waivers (
     PRIMARY KEY (company_id, estimate_id, check_key)
 )
 """),
+    # 2026-12-28 (the owner: "we should have that file stay with the estimate for viewing"): photos, screenshots and satellite
+    # pictures of a job, and what was highlighted on them (estimating/job_pictures.py)
+    (53, "pictures of a job, kept with its estimate", """
+CREATE TABLE job_pictures (
+    id          INTEGER PRIMARY KEY,
+    company_id  TEXT NOT NULL,
+    estimate_id INTEGER NOT NULL REFERENCES estimates (id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    picture     BLOB NOT NULL,
+    marked      BLOB,
+    marks_json  TEXT,
+    info_json   TEXT,
+    created_by  TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX ix_job_pictures ON job_pictures (company_id, estimate_id)
+"""),
 ]
 
 

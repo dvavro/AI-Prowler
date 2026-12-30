@@ -1223,20 +1223,38 @@
     /* Live Lexi (David, 2026-12-22): her face, drawn on this PC from her photo
        and this line's voice, shown over the still photo in step with the sound.
        timeSec() is the audio's own clock, so lips and voice can't drift. Call
-       after setExternalTrack; the next line, Stop or the end removes it. */
+       after setExternalTrack; the next line, Stop or the end removes it. Where the
+     pictures begin late or run out, her photo and her face melt into each other. */
     function startFace(newFace, timeSec) {
       if (!speaking || !avatarOn || reduced || !newFace) return false;
       face = newFace;
       if (faceRaf) cancelAnimationFrame(faceRaf);
+      var seen = 0, before = performance.now();
       (function tick() {
         faceRaf = 0;
         if (!speaking || face !== newFace) return;
         var b = newFace.frameAt(timeSec()), m = newFace.meta;
-        if (b && b !== faceShown) {
-          var ctx = canvas.getContext("2d");
-          var ky = STAGE.height / m.canvasH;
-          try { ctx.drawImage(b, m.x * ky, m.y * ky, m.w * ky, m.h * ky);
-                faceShown = b; faceDrawn += 1; } catch (e) {}
+        var t = performance.now(), dt = Math.min(0.1, (t - before) / 1000), ctx = canvas.getContext("2d");
+        before = t;
+        if (b) {
+          var was = seen;
+          seen = newFace.frame < 5 ? 1 : Math.min(1, seen + dt / 0.12);      /* a line's first pictures begin on the photo by themselves */
+          if (b !== faceShown || was < 1) {
+            var ky = STAGE.height / m.canvasH;
+            try { if (seen < 1) drawStillFrame();
+                  ctx.globalAlpha = seen;
+                  ctx.drawImage(b, m.x * ky, m.y * ky, m.w * ky, m.h * ky);
+                  faceShown = b; faceDrawn += 1; } catch (e) {}
+            ctx.globalAlpha = 1;
+          }
+        } else if (seen > 0) {
+          seen = Math.max(0, seen - dt / 0.2); faceShown = null;
+          if (!seen) drawStillFrame();
+          else if (baseImg.complete && baseImg.naturalWidth) {
+            ctx.globalAlpha = 0.3;
+            try { ctx.drawImage(baseImg, 0, 0, STAGE.width, STAGE.height); } catch (e) {}
+            ctx.globalAlpha = 1;
+          }
         }
         faceRaf = requestAnimationFrame(tick);
       })();
@@ -1274,14 +1292,10 @@
       /* Her home-pose photo, exactly as the home layer shows it. */
       var ctx = canvas.getContext("2d");
       if (canvas.width !== STAGE.width) canvas.width = STAGE.width;
-      var cw = container.clientWidth || STAGE.width;
-      var ch = container.clientHeight || STAGE.height;
-      var scale = Math.max(cw / STAGE.width, ch / STAGE.height);
-      var vw = cw / scale, vh = ch / scale;
-      var sx = (STAGE.width - vw) / 2, sy = (STAGE.height - vh) / 2;
+      /* the whole picture: her box can grow while she is talking (Talk in her app, 2026-12-25) */
       ctx.clearRect(0, 0, STAGE.width, STAGE.height);
       var base = (baseImg.complete && baseImg.naturalWidth) ? baseImg : img;
-      try { ctx.drawImage(base, sx, sy, vw, vh, sx, sy, vw, vh); } catch (e) {}
+      try { ctx.drawImage(base, 0, 0, STAGE.width, STAGE.height); } catch (e) {}
       if (!(baseImg.complete && baseImg.naturalWidth))
         baseImg.onload = function () { if (speaking && !lipSync) drawStillFrame(); };
     }
@@ -1570,12 +1584,30 @@
 
   /* ---------- Live Lexi: one line of her moving face (2026-12-22) ----------
    * openFace(request) starts request(signal) -> fetch Response and reads the
-   * frames as the PC draws them (format: lexi/face/face_server.py). A line is
-   * shown moving only if its frames will keep up with the sound: ready(maxMs)
+   * frames as the PC draws them (format: lexi/face/face_server.py). ready(maxMs)
    * waits until the frames still to come, at the speed they are arriving, will
-   * be there in time - or gives up, and that line shows the still photo. The
-   * voice is never held longer than maxMs. Pictures are decoded a few ahead and
-   * closed when passed, so a long line doesn't fill the memory. */
+   * be there in time, but never holds the voice longer than maxMs. Not enough by
+   * then? She starts talking, and her face moves for as much of the line as there
+   * are pictures for: from the start until they run out, or from where they catch
+   * up (faceMoves). Until 2026-12-28 the whole line showed her still photo then.
+   * Pictures are decoded a few ahead and closed when passed, so a long line
+   * doesn't fill the memory. */
+  function faceMoves(moving, sec, got, total, fps, ratePerSec) {
+    /* may the picture move at this second of the sound? To start: enough for a while. Once it does: a short hitch holds the last picture
+       (they come in bursts), only a third of a second without one is the end of it */
+    if (got >= total) return true;
+    var ahead = got / fps - sec;
+    if (moving) return ahead > -0.35;
+    if (got < 6 || ahead < 0.12) return false;
+    var slower = 1 - ratePerSec / fps;
+    return slower <= 0 || ahead / slower >= Math.min(1.2, total / fps - sec);
+  }
+  function faceTooLate(sec, got, total, fps) {
+    /* not moving now: could it still, for a second at least, if the rest came at the card's best pace (FACE_BEST times her talking)?
+       It speeds up once her voice for the whole answer is made. If not, the next line gets the card. */
+    var FACE_BEST = 1.7, behind = Math.max(0, sec - got / fps) + 0.12;
+    return got < total && sec + behind / (FACE_BEST - 1) > total / fps - 1;
+  }
   function facePlan(got, total, fps, ratePerSec) {
     /* seconds still to wait before starting now would never run dry */
     if (got >= total) return 0;
@@ -1586,7 +1618,7 @@
   function openFace(request) {
     var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var buf = new Uint8Array(0), blobs = [], pics = {}, asked = {}, low = 0;
-    var f = { meta: null, failed: false, done: false, aborted: false };
+    var f = { meta: null, failed: false, done: false, aborted: false, moving: false, frame: -1 };
     var t0 = 0, g0 = 0;
     function now() { return performance.now() / 1000; }
     function take(chunk) {
@@ -1640,18 +1672,21 @@
           });
         })();
       }).catch(function () { f.failed = true; });
+    function speed() {                                  /* pictures a second, over all of the line so far: they come in bursts */
+      var el = now() - t0;
+      return t0 && el > 0.15 ? (blobs.length - g0) / el : 0;
+    }
     f.ready = function (maxMs) {
       var end = now() + (maxMs || 0) / 1000;
       return new Promise(function (res) {
         (function check() {
           if (f.aborted || f.failed) { res(false); return; }
           if (f.meta) {
-            var el = now() - t0, got = blobs.length;
-            var rate = t0 && el > 0.15 ? (got - g0) / el : 0;
-            if (got >= f.meta.frames || facePlan(got, f.meta.frames, f.meta.fps, rate) === 0) {
+            var got = blobs.length;
+            if (got >= f.meta.frames || facePlan(got, f.meta.frames, f.meta.fps, speed()) === 0) {
               decode(0); res(true); return; }
           }
-          if (now() >= end) { f.abort(); res(false); return; }
+          if (now() >= end) { decode(0); res(true); return; }          /* as far as it goes: frameAt */
           setTimeout(check, 40);
         })();
       });
@@ -1659,12 +1694,23 @@
     f.frameAt = function (sec) {
       if (!f.meta || f.aborted) return null;
       var want = Math.max(0, Math.min(f.meta.frames - 1, Math.floor(sec * f.meta.fps)));
+      var got = blobs.length, fps = f.meta.fps, rate = speed();
+      f.moving = !f.failed && faceMoves(f.moving, sec, got, f.meta.frames, fps, rate);
+      if (!f.moving) {
+        if (f.failed || (sec > 0 && faceTooLate(sec, got, f.meta.frames, fps))) { f.abort(); return null; }
+        low = Math.max(low, Math.min(want, got));
+        for (var o in pics) if (+o < low) { pics[o].close(); delete pics[o]; }
+        for (var q = 0; q < low; q++) blobs[q] = null;
+        decode(low);
+        return null;
+      }
       decode(want);
       var best = -1;
       for (var k in pics) if (+k <= want && +k > best) best = +k;
       if (best < 0) return null;
       for (var j in pics) if (+j < best) { pics[j].close(); delete pics[j]; blobs[j] = null; }
       low = Math.max(low, best);
+      f.frame = best;
       return pics[best];
     };
     f.abort = function () {
@@ -1962,7 +2008,246 @@
     return null;
   }
 
-  var api = { MIC: MIC, STAGE: STAGE, createDeviceVoice: createDeviceVoice, createNowPlaying: createNowPlaying, voiceChoices: voiceChoices, chosenVoice: chosenVoice, CLIPS: CLIPS, LOOPS: LOOPS, BASE_IMG: BASE_IMG,
+  /* ---- a photo or file attached to the conversation (David, 2026-12-25), shared by the panel and the widget ----
+     o: {button, list, input (the text box), token(), surface(), state(text)}. The phone's own menu offers the camera. */
+  var FILE_TYPES = "image/*,.heic,.pdf,.docx,.xlsx,.xlsm,.csv,.txt,.md,.log";
+  function smaller(file) {
+    /* A phone photo is 3 to 12 MB. Shrunk here to 2600 dots, about 1 MB, it goes quickly on mobile data and is still good to keep with a job. */
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900000 || !window.createImageBitmap) return Promise.resolve(file);
+    return createImageBitmap(file, { imageOrientation: "from-image" }).then(function (bmp) {
+      var k = Math.min(1, 2600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      var g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      return new Promise(function (done) {
+        c.toBlob(function (b) { done(b && b.size < file.size ? b : file); }, "image/jpeg", 0.88); });
+    }).catch(function () { return file; });
+  }
+  function fileTray(o) {
+    var pick = document.createElement("input"), sending = 0, items = [];
+    pick.type = "file"; pick.multiple = true; pick.accept = FILE_TYPES; pick.className = "lexi-pick";
+    pick.style.display = "none"; pick.setAttribute("aria-hidden", "true"); pick.tabIndex = -1;
+    o.button.parentNode.insertBefore(pick, o.button.nextSibling);
+    /* On a phone or tablet one tap opens the camera itself; the paper clip is for a picture or file that is there already. */
+    var shoot = null;
+    if (window.matchMedia && matchMedia("(pointer: coarse)").matches) {
+      var cam = document.createElement("button");
+      shoot = document.createElement("input");
+      shoot.type = "file"; shoot.accept = "image/*"; shoot.setAttribute("capture", "environment"); shoot.className = "lexi-shoot";
+      shoot.style.display = "none"; shoot.setAttribute("aria-hidden", "true"); shoot.tabIndex = -1;
+      cam.type = "button"; cam.className = "lexi-cam";
+      cam.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/>' +
+        '<circle cx="12" cy="13" r="3.5"/></svg><span>Camera</span>';
+      cam.title = "Take a picture"; cam.setAttribute("aria-label", "Take a picture");
+      o.button.parentNode.insertBefore(cam, o.button); o.button.parentNode.insertBefore(shoot, o.button);
+      cam.addEventListener("click", function () { shoot.value = ""; shoot.click(); });
+      shoot.addEventListener("change", function () { add(shoot.files); });
+    }
+    function ask(path, headers, body) {
+      return fetch(path, { method: "POST", headers: Object.assign({ "Authorization": "Bearer " + o.token() }, headers), body: body })
+        .then(function (r) { return r.json().catch(function () { return { ok: false }; }); });
+    }
+    var problem = "", drawn = "";
+    function draw(list) {
+      if (list) items = list;
+      var now = JSON.stringify([items, sending, problem]);
+      if (now === drawn) return;              /* the pages ask every few seconds: a finger on the X keeps its button */
+      drawn = now;
+      o.list.textContent = "";
+      items.forEach(function (f) {
+        var chip = document.createElement("span"), x = document.createElement("button");
+        chip.className = "lexi-file"; chip.title = f.about || "";
+        var name = document.createElement("span");
+        name.textContent = (f.kind === "photo" ? "\uD83D\uDCF7 " : "\uD83D\uDCC4 ") + f.name;
+        x.type = "button"; x.textContent = "\u2715"; x.setAttribute("aria-label", "Remove " + f.name);
+        x.addEventListener("click", function () {
+          ask("/lexi-api/attach-remove", { "Content-Type": "application/json" }, JSON.stringify({ id: f.id }))
+            .then(function (r) { if (r.files) draw(r.files); }).catch(function () { problem = "I couldn't remove that just now. Please try again."; draw(); });
+        });
+        chip.appendChild(name); chip.appendChild(x); o.list.appendChild(chip);
+      });
+      if (sending) { var s = document.createElement("span"); s.className = "lexi-file"; s.textContent = "Reading the file\u2026"; o.list.appendChild(s); }
+      if (problem) { var p = document.createElement("span"); p.className = "lexi-file-no"; p.setAttribute("role", "alert"); p.textContent = problem; o.list.appendChild(p); }
+      o.list.classList.toggle(o.hidden || "hidden", !items.length && !sending && !problem);
+    }
+    function add(files) {
+      files = Array.prototype.slice.call(files || []);
+      if (!files.length) return Promise.resolve();
+      sending += 1; problem = ""; draw();
+      var chain = Promise.resolve();
+      files.forEach(function (f) {
+        chain = chain.then(function () { return smaller(f); }).then(function (blob) {
+          return ask("/lexi-api/attach?surface_id=" + encodeURIComponent(o.surface() || "") + "&name=" + encodeURIComponent(f.name || "photo.jpg"),
+            { "Content-Type": blob.type || "application/octet-stream" }, blob);
+        }).then(function (r) {
+          if (r.files) items = r.files;
+          if (!r.ok) problem = r.message || "I couldn't read that file.";
+        }).catch(function () { problem = "I couldn't send that file. Check your connection and try again."; });
+      });
+      return chain.then(function () {
+        sending -= 1; draw();
+        if (!problem) { o.state("Got it. Ask me about " + (files.length > 1 ? "them" : "it") + ", or say which job or folder to save " + (files.length > 1 ? "them" : "it") + " to."); if (!("ontouchstart" in window)) o.input.focus(); }
+      });
+    }
+    o.button.addEventListener("click", function () { pick.value = ""; pick.click(); });
+    pick.addEventListener("change", function () { add(pick.files); });
+    o.input.addEventListener("paste", function (e) {
+      var f = e.clipboardData && e.clipboardData.files;
+      if (f && f.length) { e.preventDefault(); add(f); }
+    });
+    return { draw: draw, add: add, count: function () { return items.length; }, busy: function () { return sending > 0; } };
+  }
+
+  /* ---- The conversation moves at her speed (David, 2026-12-26: "slow the scroll down as the same speed as lexi so the user can
+     read as it being made") ----
+     A reading line goes down the newest words: with her voice while she talks, else at the speed she would say them. The
+     conversation scrolls only as far as keeps that line a little below the middle. The person's own words show at once.
+     Scrolling back by hand stops it until the next turn, or until they scroll down again; it never pulls anyone back up.
+     o.blocks: the turns and cards, top to bottom; o.busy: she is saying something, or about to; o.rate: speech speed;
+     o.still: reduced motion. */
+  var SAID_PER_SEC = 15, READ_AT = 0.55;
+  function plainText(el) {
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), str = "", map = [], n;
+    while ((n = walk.nextNode()))
+      for (var i = 0; i < n.data.length; i++) {
+        var c = n.data[i].toLowerCase();
+        if (/[a-z0-9]/.test(c)) { str += c; map.push([n, i]); }
+      }
+    return { str: str, map: map };
+  }
+  /* where in el she is reading: {start, end} in pixels from its top, or null when she says it in other words */
+  function findSaid(el, text) {
+    var want = String(text).toLowerCase().replace(/[^a-z0-9]/g, ""), p = plainText(el), i, j, tail;
+    if (!want) return null;
+    i = p.str.indexOf(want.slice(0, 20));
+    if (i < 0 && want.length > 30) { i = p.str.indexOf(want.slice(10, 30)); if (i >= 0) i = Math.max(0, i - 10); }
+    if (i < 0) return null;
+    tail = want.slice(-16); j = p.str.indexOf(tail, i);
+    j = j >= 0 && j - i < want.length * 1.6 ? j + tail.length - 1 : Math.min(i + want.length, p.str.length) - 1;
+    function edge(k, side) {
+      var r = document.createRange(); r.setStart(p.map[k][0], p.map[k][1]); r.setEnd(p.map[k][0], p.map[k][1] + 1);
+      return r.getBoundingClientRect()[side] - el.getBoundingClientRect().top;
+    }
+    return { start: edge(i, "top"), end: edge(j, "bottom") };
+  }
+  function createFollow(box, o) {
+    var at = null, say = null, back = false, held = false, touching = false, pos = -1, high = 0, raf = 0, before = 0;
+    box.style.overflowAnchor = "none";
+    function most() { return Math.max(0, box.scrollHeight - box.clientHeight); }
+    function top(el) { return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop; }
+    function put(y) { box.scrollTop = pos = Math.max(0, Math.min(most(), y)); }
+    function now() { return performance.now() / 1000; }
+    /* the reading line, on something that is still there */
+    function line(list) {
+      if (!list.length) return null;
+      if (!at) at = { el: list[list.length - 1], y: Infinity };
+      var i = list.indexOf(at.el);
+      if (i < 0) { i = Math.min(at.i || 0, list.length - 1); at = { el: list[i], y: Infinity }; }
+      at.i = i; at.y = Math.min(at.y, at.el.offsetHeight);
+      return at;
+    }
+    function read(list) { return at.i === list.length - 1 && at.y >= at.el.offsetHeight - 1; }
+    function want(list) { return read(list) ? most() : Math.min(most(), top(at.el) + at.y - box.clientHeight * READ_AT); }
+    function advance(list, dt) {
+      if (!o.busy()) say = null;
+      else if (!say) return;                                   /* her voice is being made: wait for it */
+      else {
+        if (say.found === undefined) {
+          say.found = null;
+          for (var k = 0; k < list.length + 6 && !say.found; k++) {      /* from the line on, then a little way back */
+            var n = k < list.length - at.i ? at.i + k : at.i - 1 - (k - (list.length - at.i));
+            if (n < 0 || n >= list.length) break;
+            say.found = findSaid(list[n], say.text);
+            if (say.found) say.el = list[n];
+          }
+        }
+        if (say.found && list.indexOf(say.el) >= 0) {
+          var f = Math.max(0, Math.min(1, (now() - say.t) / say.secs)), y = say.found.start + (say.found.end - say.found.start) * f;
+          if (top(say.el) + y > top(at.el) + at.y) at = { el: say.el, y: y, i: list.indexOf(say.el) };
+          return;
+        }
+      }
+      while (dt > 0 && !read(list)) {
+        var h = at.el.offsetHeight, n2 = (at.el.textContent || "").length;
+        var speed = Math.max(20, Math.min(160, SAID_PER_SEC * (o.rate() || 1) * h / Math.max(1, n2))), need = (h - at.y) / speed;
+        if (need > dt || at.i === list.length - 1) { at.y = Math.min(h, at.y + speed * dt); return; }
+        dt -= need; at = { el: list[at.i + 1], y: 0, i: at.i + 1 };
+      }
+    }
+    function tick() {
+      raf = 0;
+      var t = now(), dt = Math.min(0.1, t - before), h = box.clientHeight, list = o.blocks(), fresh = !high;
+      before = t; high = h;
+      if (!h || held || !line(list)) return;
+      advance(list, dt);
+      var to = want(list), cur = Math.abs(box.scrollTop - pos) < 2 ? pos : box.scrollTop, gap = to - cur;
+      if (fresh && !back) put(to);                             /* it was closed: open where she is */
+      else if (!back && !touching && gap > 0) {
+        if (!o.still()) put(gap < 0.5 ? to : cur + gap * (1 - Math.exp(-dt / 0.15)));
+        else if (gap > h * 0.3 || read(list)) put(to);
+      }
+      if (!read(list) || (!back && want(list) - pos >= 0.5 && !(box.scrollTop >= most() - 1))) kick();
+    }
+    function kick() { if (!raf) { if (now() - before > 0.2) before = now(); raf = requestAnimationFrame(tick); } }
+    box.addEventListener("scroll", function () {
+      var y = box.scrollTop;
+      if (!box.clientHeight || Math.abs(y - pos) <= 2) return;             /* this moved it */
+      if (y >= most() - 2) back = false;
+      else if (y < pos) back = true;
+      else if (at && at.el.isConnected && y >= want(o.blocks()) - 4) back = false;
+      pos = y; kick();
+    });
+    box.addEventListener("touchstart", function () { touching = true; }, { passive: true });
+    ["touchend", "touchcancel"].forEach(function (ev) { document.addEventListener(ev, function () { touching = false; kick(); }, { passive: true }); });
+    new MutationObserver(kick).observe(box, { childList: true, subtree: true, characterData: true });
+    if (window.ResizeObserver) new ResizeObserver(kick).observe(box);
+    function jump() { at = null; say = null; back = held = false; if (line(o.blocks())) put(most()); kick(); }
+    return {
+      jump: jump, kick: kick,
+      mine: function (el) {                                    /* the person's own words */
+        if (o.blocks().pop() === el) return jump();
+        at = { el: el, y: Infinity }; say = null; back = held = false; kick();
+      },
+      hers: function (el) {                                    /* her words or a card: read from their start */
+        var list = o.blocks(), i = at ? list.indexOf(at.el) : -1;
+        if (!at || back || held || !box.clientHeight || i > list.indexOf(el)) at = { el: el, y: 0, i: list.indexOf(el) };
+        back = held = false; kick();
+      },
+      saying: function (text, secs) { say = { text: text, secs: secs || Math.max(0.5, String(text).length / (SAID_PER_SEC * (o.rate() || 1))), t: now() }; kick(); },
+      heard: function (part) { if (say && part > 0) say.t = now() - say.secs * part; },      /* the browser's voice tells how far it is */
+      stop: function () { held = true; }
+    };
+  }
+
+  /* Her text box grows line by line, as in Claude chat, then scrolls; sent, cleared or shortened, it shrinks again (2026-12-29, the owner: "will it
+     shrink down after you hit the send button"). Measured on a copy, so the conversation above doesn't jump. A program that sets the text (Send
+     empties it) makes no "input" event, so that is noticed here too. */
+  function growBox(box) {
+    var own = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    function fit() {
+      if (!box.clientWidth) { box.style.height = ""; return; }                    /* not on the screen now */
+      var css = getComputedStyle(box), copy = document.createElement("textarea"), seen = (window.visualViewport || window).height || window.innerHeight, h, most;
+      copy.rows = 1; copy.tabIndex = -1; copy.setAttribute("aria-hidden", "true");
+      copy.style.cssText = "position:fixed;left:-9999px;top:0;visibility:hidden;height:0;min-height:0;max-height:none;margin:0;border:0;overflow:hidden;resize:none;box-sizing:border-box";
+      ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "whiteSpace", "overflowWrap", "wordBreak"].forEach(
+        function (k) { copy.style[k] = css[k]; });
+      copy.style.width = box.clientWidth + "px"; copy.style.minWidth = copy.style.maxWidth = "0"; copy.style.maxWidth = "none";
+      own.set.call(copy, own.get.call(box));
+      document.body.appendChild(copy); h = copy.scrollHeight; copy.remove();
+      most = Math.max(68, Math.min(212, seen * 0.35));                             /* 8 lines, fewer above a phone's keyboard */
+      box.style.height = Math.min(h, most) + "px";
+      box.style.overflowY = h > most ? "auto" : "hidden";
+      if (h > most && box.selectionEnd >= own.get.call(box).length) box.scrollTop = box.scrollHeight;
+    }
+    Object.defineProperty(box, "value", { configurable: true, get: function () { return own.get.call(box); }, set: function (v) { own.set.call(box, v); fit(); } });
+    box.addEventListener("input", fit); box.addEventListener("focus", fit); window.addEventListener("resize", fit);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", fit);
+    fit();
+    return fit;
+  }
+
+  var api = { createFollow: createFollow, growBox: growBox, FILES: { tray: fileTray, smaller: smaller, TYPES: FILE_TYPES }, MIC: MIC, STAGE: STAGE, createDeviceVoice: createDeviceVoice, createNowPlaying: createNowPlaying, voiceChoices: voiceChoices, chosenVoice: chosenVoice, CLIPS: CLIPS, LOOPS: LOOPS, BASE_IMG: BASE_IMG,
       HOME_POSE: HOME_POSE, TRANSITION_MS: TRANSITION_MS,
       CLIP_TRANSITION_MS: CLIP_TRANSITION_MS,
       transitionPlan: transitionPlan,
@@ -1984,7 +2269,7 @@
               normalizeExternalTrack: normalizeExternalTrack,
               visemeAt: visemeAt, stateMedia: stateMedia,
               createStage: createStage,
-              openFace: openFace, facePlan: facePlan,
+              openFace: openFace, facePlan: facePlan, faceMoves: faceMoves, faceTooLate: faceTooLate,
               createSpeechQueue: createSpeechQueue };
   global.LexiStage = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

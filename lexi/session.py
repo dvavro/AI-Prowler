@@ -17,6 +17,7 @@ zero AI credits at runtime.
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import secrets
 import unicodedata
@@ -24,15 +25,17 @@ import threading
 import time
 
 from . import PHASE_CAPABILITY
+from . import in_use
 from .contracts import (BARE_YES, AuditEntry, NavigationIntent,
                         PendingAction, redact, session_event)
-from .actions import OperateEngine, sanitize_user_text
+from .actions import PHASE, OperateEngine, sanitize_user_text
 from .audit import AuditStore
 from .setup_engine import SetupEngine, is_start_request, parse_command
 from .summaries import SummaryEngine, parse_summary_request
 from .settings import SettingsStore
 from .speech import stt_status, tts_status
-from . import answers, debug_log, language, manual, navigation, page_help, server_limits
+from . import answers, app_pages, debug_log, howto, howto_form, key_help, language, manual, navigation, page_help, policy, server_limits, spending
+from . import files as lexi_files
 from .tasks import TaskEngine, is_task_request
 
 _sessions = {}       # (user_id, store_path) -> LexiSession (one per user)
@@ -77,6 +80,10 @@ CANNED = {
     "offline": "I can't reach that right now — but here's what I can "
                "do while we wait.",
 }
+FIRST_HELLO = ("Hi, I'm Lexi. I help you set up AI-Prowler and run it. How would you like to work with me: printed text, voice, or both? "
+               "You can change it at any time.")
+MODE_SAID = re.compile(r"^\s*(?:(?P<both>both|(?:printed )?text (?:and|\+|&|plus) voice|voice (?:and|\+|&|plus) text)|(?P<voice>voice(?: dialog| only)?)|"
+                       r"(?P<printed>printed(?: text| only)?|text(?: only)?|print))(?: please)?\s*[.!]*\s*$")
 CLIP_FILES = {
     "greeting": "/lexi/media/lexi-greeting.mp4",
     "morning_briefing": "/lexi/media/lexi-morning-briefing.mp4",
@@ -197,7 +204,10 @@ def parse_help_request(text):
     return None
 
 
-def help_text(lang="en") -> str:
+def help_text(lang="en", setup=True) -> str:
+    if not setup:                                  # in an app: without the setup, the phases counted from there (2026-12-29)
+        t = re.sub(r"Phase 1, setup: .*?'check my setup'\. ", "", help_text("en"))
+        return re.sub(r"Phase (\d)", lambda m: f"Phase {int(m[1]) - 1}", t)
     if lang == "es" and language.spanish_enabled():
         return (
             "Claro. Puedo ayudarte en cuatro fases. "
@@ -265,12 +275,10 @@ def provider_status() -> dict:
         status["selected"] = tqa.load_config().get("provider", "claude")
     except Exception:
         pass
-    status["ready"] = bool(status.get(status["selected"]))
-    status["note"] = ("Deterministic setup help works without a key. "
-                      "Free-form questions need an Agent API Key "
-                      "(Small Business tab) or Claude/Grok/Muse via MCP."
-                      if not status["ready"] else
-                      "A reasoning provider key is configured.")
+    has = key_help.which({"provider": status["selected"]})      # any saved key will do, not only the chosen one's (2026-12-27)
+    status["selected"] = has or status["selected"]
+    status["ready"] = bool(has)
+    status["note"] = "An AI key is saved." if has else "I can still show you around and tell you what's pending without one."
     return status
 
 
@@ -291,6 +299,10 @@ def sanitize_location(location) -> dict:
     out = {"app": app,
            "route": str(loc.get("route") or "")[:200],
            "screen": str(loc.get("screen") or "")[:120]}
+    if app == "desktop_gui" and loc.get("follow") is True:
+        # Her small window beside AI-Prowler: whichever tab is open there now (2026-12-25)
+        from . import gui_bridge
+        out["screen"] = gui_bridge.open_tab() or out["screen"]
     rec = loc.get("record") if isinstance(loc.get("record"), dict) else {}
     rtype = re.sub(r"[^a-z_]", "", str(rec.get("type") or "").lower())[:40]
     rid = str(rec.get("id") or "")[:80]
@@ -309,7 +321,7 @@ def describe_location(location) -> str:
     if not loc["app"]:
         return "I don't have a current app reported yet."
     text = f"We're in {APP_LABELS.get(loc['app'], loc['app'])}"
-    where = loc["screen"] or loc["route"]
+    where = app_pages.label(loc["app"], loc["screen"]) or loc["screen"] or loc["route"]
     if where:
         text += f", on {where}"
     rec = loc["record"]
@@ -318,6 +330,18 @@ def describe_location(location) -> str:
         if name:
             text += f", looking at {name}"
     return text + "."
+
+
+_FACT = re.compile(r"\d[\d,.:/-]*\d|\S+@\S+\w")
+FILE_WORDS = re.compile(r"\b(?:photos?|pictures?|images?|files?|attach\w*|pdf|spreadsheet|documents? i (?:sent|attached|gave)|page \d+|sheet \d+"
+                        r"|summar\w* (?:this|it|that)|(?:save|put|store|upload|download|add) (?:this|it|that|them|these|those)|(?:this|the) (?:document|contract|letter|receipt|invoice|form|manual|label))\b")
+
+
+TAKE_PICTURE = re.compile(r"^(?:(?:hey|hi|ok|okay|please|lexi|can you|could you|will you|i want to|i need to|let me|let's)[, ]+)*"
+                          r"(?:(?:take|snap|shoot|get) (?:a|another|some|the) (?:new )?(?:pictures?|photos?|pics?)|(?:open|use|start|turn on) (?:the |my )?"
+                          r"(?:phone'?s? )?camera)\b")
+CAMERA_WORDS = ("Tap the camera button beside the box where you type, and take the picture. (On a computer, tap + and pick a picture.) "
+                "Then tell me what to do with it: save it to a job, save it to a folder, or ask me about it.")
 
 
 class LexiSession:
@@ -336,6 +360,9 @@ class LexiSession:
         self.task = None            # current setup step / task plan
         self.pending = None         # (PendingAction, approval_token)
         self.surfaces = {}          # surface_id -> registry entry
+        self.mode_after = ""                     # asked before they had chosen printed, voice or both
+        self.key_wait = self.key_looked = 0      # she explained the AI key: is it saved by now? (key_arrived)
+        self.arrival = None         # for the open page that was brought to the front (take_arrival)
         self.active_surface_id = None
         self.location = sanitize_location(None)
         self.voice_lease = {"surface_id": None, "expires_at": 0.0}
@@ -351,6 +378,12 @@ class LexiSession:
         self.task_plan = None       # Sprint 5 multi-step plan
         self.task_engine = None
         self._operate_continuation = None
+        self.private_reply = False
+        self.there = ("", 0)        # what "take me there" means after an answer from the guide (manual.py, 2026-12-28)
+        self.howto_offer = None     # (guide, when): "do it, show me, or explain?" (howto.py, 2026-12-26)
+        self.howto_form = None      # what "do it for me" is asking for (howto_form.py)
+        self.after = {}             # token -> what to do once she is there: "go to the Customers tab and check who owes me" (2026-12-26)
+        self.files = lexi_files.Tray()          # photos and files attached to this conversation, in memory only
         self.intents = {}           # intent_id -> NavigationIntent
         self._seen_client_msgs = {}  # client_msg_id -> events (idempotency)
         self._greet_open_ids = {}    # open_id -> greeting events (per-open)
@@ -371,15 +404,35 @@ class LexiSession:
             return dict(server_limits.NO_SETUP)
         return setup_status(self.user_id, self.setup_engine)
 
+    # 2026-12-29 (David: "It should only ask for Setup when it's in AI Prowler GUI it should never bring that up in an app"): in an app,
+    # Lexi's own included, she says nothing about the setup by herself. Asked for in so many words, she still helps with it.
+    def _in_an_app(self) -> bool:
+        return (self.location or {}).get("app", "") not in ("", "desktop_gui")
+
+    def _in_setup(self) -> bool:
+        """Do "next", "fix that" and "take me there" mean the setup? In an app only while they are at it there."""
+        if not self.setup_engine.running(self.user_id):
+            return False
+        return not self._in_an_app() or time.time() - (self.setup_engine.flow(self.user_id).get("updated_at") or 0) < 1800
+
     def setup_offer(self):
-        return self.setup_engine.offer_result(self.user_id) if \
-            server_limits.can_setup(self.identity) else None
+        got = self.setup_engine.offer_result(self.user_id) if server_limits.can_setup(self.identity) and not self._in_an_app() else None
+        if got and (got["card"]["setup"]["next"] or {}).get("id") == "agent_key":
+            self.key_wait = time.time()
+        return got
 
     def _help_reply(self, lang="en"):
+        app = self._in_an_app()
         if server_limits.on_server(self.identity):
-            return self._reply(server_limits.help_text(self.identity),
-                               spoken=server_limits.help_spoken(self.identity))
-        return self._reply(help_text(lang), spoken=help_spoken(lang))
+            return self._reply(server_limits.help_text(self.identity, setup=not app),
+                               spoken=server_limits.help_spoken(self.identity, setup=not app))
+        if app:
+            more = "" if provider_status()["ready"] else (" Phase 1 works right away. For phase 2 and for free questions I need an AI key, and there "
+                                                          "isn't one yet: say 'set up my AI key'.")
+            return self._reply(help_text(lang, setup=False) + more, spoken=help_spoken(lang).replace("guide setup, ", ""))
+        more = "" if provider_status()["ready"] else (" Phases 1 and 2 work right away. For phase 3 and for free questions I need an AI key, and there "
+                                                      "isn't one yet: say 'set up my AI key'.")
+        return self._reply(help_text(lang) + more, spoken=help_spoken(lang))
 
     # ---- settings / mode ----
     def settings(self, device_class: str | None = None) -> dict:
@@ -409,9 +462,15 @@ class LexiSession:
 
     def events_since(self, since: int = 0) -> dict:
         since = max(0, int(since or 0))
-        evs = [e for e in self.events if e["seq"] > since]
-        return {"events": evs, "seq": self.seq,
-                "truncated": bool(self.events and since < self.events[0]["seq"] - 1)}
+        with self._lock:              # she may be answering in another thread
+            events, seq = list(self.events), self.seq
+        return {"events": [e for e in events if e["seq"] > since], "seq": seq,
+                "truncated": bool(events and since < events[0]["seq"] - 1)}
+
+    def diagnostics(self) -> dict:
+        """The last manual question's facts: on a company server only this person's own."""
+        return debug_log.last_diagnostics(
+            self.user_id if server_limits.on_server(self.identity) else "")
 
     def clear_transcript(self) -> list | None:
         """Empty the conversation on every open Lexi window (David, 2026-12-22). Lexi starts
@@ -422,8 +481,11 @@ class LexiSession:
         try:
             with self._lock:
                 self.turns = []
+                self.howto_offer = self.howto_form = None
+                self.files.remove()
                 self.events = [e for e in self.events
                                if e["type"] not in ("transcript", "caption", "progress")]
+            self._emit("files", files=[])
             return [self._emit("cleared")]
         finally:
             self._message_lock.release()
@@ -567,13 +629,13 @@ class LexiSession:
 
     def _prune_surfaces(self, now=None):
         now = time.time() if now is None else now
-        stale = [sid for sid, e in self.surfaces.items()
+        stale = [sid for sid, e in list(self.surfaces.items())
                  if now - e.get("last_seen", now) > SURFACE_STALE_SEC
                  and float(e.get("busy_until") or 0) <= now]
         for sid in stale:
-            del self.surfaces[sid]
+            self.surfaces.pop(sid, None)
             if _surface_owners.get(sid) == self.user_id:
-                del _surface_owners[sid]
+                _surface_owners.pop(sid, None)
             if self.active_surface_id == sid:
                 self.active_surface_id = None
             # Lease holder closing mid-line: speech stops there; the line
@@ -761,10 +823,163 @@ class LexiSession:
         return self._tag_reply_events(
             self._reply(result["text"], card=card), surface_id)
 
-    def open_record(self, req, surface_id=None):
+    def _tab_asked_for(self, text, surface_id) -> str:
+        """"Go to the Settings tab", said beside the AI-Prowler window."""
+        if self.pending or (self.location or {}).get("app") != "desktop_gui" or \
+                (self.surfaces.get(surface_id or "") or {}).get("device_class") == "phone" or \
+                not server_limits.can_setup(self.identity):
+            return ""
+        return navigation.parse_tab_command(text, server_limits.on_server(self.identity))
+
+    def open_tab(self, tab, show="", surface_id=None, rest=""):
+        """Open a tab of the AI-Prowler window on this PC (gui_bridge.enqueue_show)."""
+        from . import gui_bridge
+        got = gui_bridge.enqueue_show(self.user_id, tab, show)
+        p = app_pages.page("desktop_gui", tab)
+        if got["ok"]:
+            self.location = sanitize_location({"app": "desktop_gui", "screen": tab})
+            say = f"Here's {p['label']}. {p['about']}" + ("" if rest else " Ask me what to do next if you'd like the steps.")
+        else:
+            say = f"I can't reach the AI-Prowler window just now. Click {p['label'].replace('the ', 'its ', 1)} there."
+        self._audit("open_tab", "ok" if got["ok"] else got["error"], tab)
+        return self._tag_reply_events(self._reply(say, card=self._then_card(rest, self.location) if got["ok"] else None), surface_id)
+
+    def _later(self, rest, location=None, keep=180) -> str:
+        """Keeps what is to be done after a move; the page asks for it by this token when it's there. '' when there is nothing."""
+        if not rest:
+            return ""
+        now = time.time()
+        self.after = {k: v for k, v in self.after.items() if now - v["at"] < v.get("keep", 180)}
+        token = secrets.token_urlsafe(12)
+        self.after[token] = {"text": rest, "at": now, "location": location, "keep": keep}
+        return token
+
+    def _then_card(self, rest, location=None):
+        """For a move that this page doesn't make itself (a tab of the AI-Prowler window): the rest follows a moment later."""
+        return {"type": "then", "then": self._later(rest, location)} if rest else None
+
+    def take_arrival(self, surface_id, focused=False):
+        """What the page that was just brought to the front still has to do; once, and only for that page (open_tab.py, 2026-12-27)."""
+        a, s = self.arrival, self.surfaces.get(surface_id or "") or {}
+        if not a:
+            return None
+        age = time.time() - a["at"]
+        if age > 30:
+            self.arrival = None
+            return None
+        if s.get("app") != a["app"] or s.get("kind") != "widget" or surface_id == a["from"] or not (focused or age > 2.5):
+            return None
+        self.arrival = None
+        return {"route": a["route"], "popup": a["popup"]}
+
+    def open_window(self, tab="", surface_id=None, rest=""):
+        """Bring the AI-Prowler window to the front, from any app (2026-12-26: "Lexi should be able to go ... to/from AI-Prowler GUI")."""
+        from . import gui_bridge
+        server = server_limits.on_server(self.identity)
+        surface = self.surfaces.get(surface_id or "") or {}
+        where = "the server PC" if server else "your PC"
+        if not server_limits.can_setup(self.identity):
+            say = "The AI-Prowler window is on the server PC, and only the owner uses it."
+        elif self._on_phone(surface_id):
+            say = f"The AI-Prowler window is on {where}, so I can't show it on this phone. Click me there and I'll take you to any of its tabs."
+        else:
+            got = gui_bridge.enqueue_show(self.user_id, tab, "", front=True, popup=surface.get("popup"))
+            self._audit("open_window", "ok" if got["ok"] else got["error"], tab)
+            if got["ok"]:
+                p = app_pages.page("desktop_gui", tab) if tab else None
+                self.location = sanitize_location({"app": "desktop_gui", "screen": tab or gui_bridge.open_tab()})
+                say = (f"Here's {p['label']} of the AI-Prowler window" + (" on the server PC. " if server else ". ") + p["about"]) if p else \
+                    ("I've brought the AI-Prowler window to the front" + (" on the server PC." if server else "."))
+                return self._tag_reply_events(self._reply(say, card=self._then_card(rest, self.location)), surface_id)
+            say = f"The AI-Prowler window isn't open on {where}. Open AI-Prowler there, and I'll be in it."
+        return self._tag_reply_events(self._reply(say), surface_id)
+
+    def _on_phone(self, surface_id) -> bool:
+        return (self.surfaces.get(surface_id or "") or {}).get("device_class") == "phone" or ":assistant-" in str(surface_id or "")
+
+    def places(self, surface_id=None) -> str:
+        """Where she can take them from here. The AI-Prowler window is a program on the PC: never offered on a phone, nor to who doesn't use it
+        (2026-12-29, the owner: "that is not possible on a cell phone")."""
+        return "any app, any of its tabs, or my own Lexi app" + (
+            "" if self._on_phone(surface_id) or not server_limits.can_setup(self.identity) else ", or the AI-Prowler window")
+
+    def open_lexi(self, surface_id=None, rest=""):
+        """Her own page, /lexi/: the Lexi app on a phone, of this same AI-Prowler. The conversation goes along (2026-12-29)."""
+        surface = self.surfaces.get(surface_id or "") or {}
+        if ":assistant-" in str(surface_id or ""):
+            return self._tag_reply_events(self._reply("I can't open an app from here. Open Lexi from your phone's home screen."), surface_id)
+        if surface.get("kind") in ("panel", "phone_pwa"):
+            return self._tag_reply_events(self._reply("You're in the Lexi app already.", card=self._then_card(rest)), surface_id)
+        route = "/lexi/?intent=here" + (f"&lexi_then={self._later(rest)}" if rest else "")
+        intent = NavigationIntent.create(user_id=self.user_id, target_id="app.lexi", session_id=self.session_id, origin_surface_id=surface_id or "",
+                                         origin_app=surface.get("app", ""), destination_app="lexi", destination_route=route)
+        self.intents[intent.intent_id] = intent
+        return self._tag_reply_events(self._reply("Opening the Lexi app.", card={
+            "type": "navigation", "app": "lexi", "route": route, "exact": False, "record_type": "", "record_id": "", "highlight": False, "fallback": "",
+            "intent": {"intent_id": intent.intent_id, "surface_id": surface_id or "", "expires_at": intent.expires_at, "route": route}}), surface_id)
+
+    # ---- going somewhere: any app, any tab, the AI-Prowler window (2026-12-26) ----
+    def _where_to(self, text, surface_id):
+        """What this asks to be taken to: ("tab", its name) of the window, ("window", tab or ""), ("app", app), ("place", howto.place) or None."""
+        tab = self._tab_asked_for(text, surface_id)
+        if tab:
+            return "tab", tab
+        app = navigation.parse_app(text)
+        if app:
+            return ("window", "") if app == "desktop_gui" else ("app", app)
+        here, server = (self.location or {}).get("app") or "", server_limits.on_server(self.identity)
+        m = re.search(r"(?i)^(.*?)\s+(?:in|on|of|from)\s+(?:the\s+)?(?:ai[- ]?prowler(?:'s)?(?: (?:gui|window|program|app))?|gui|main window)[\s.!?]*$", text)
+        if m:                                                 # "the Settings tab in the AI-Prowler window"
+            tab = navigation.parse_tab_command(m[1] if re.search(r"\b(?:tab|page)\b", m[1]) else m[1] + " tab", server)
+            if tab:
+                return "window", tab
+        p = howto.place(text, here)
+        if p and (here not in howto.PAGES or p["app"] == here or server_limits.app_block(self.identity, p["app"]) == ""):
+            return "place", p
+        tab = navigation.parse_tab_command(text, server) if server_limits.can_setup(self.identity) else ""
+        if tab:                                               # a tab that only the window has: Smart Scan, Index Docs, Small Business ...
+            return "window", tab
+        return ("place", p) if p else None
+
+    def _go(self, text, surface_id=None, rest=""):
+        """Takes them there, then does the rest of the sentence there. None: this asks for something else."""
+        d = self._where_to(text, surface_id)
+        if d is None and not rest:
+            for first, after in navigation.split_go(text):
+                d = self._where_to(first, surface_id)
+                if d:
+                    rest = after
+                    break
+        if d is None:
+            none = howto.no_such_tab(text, (self.location or {}).get("app") or "")
+            return self._howto_say(none, surface_id) if none else None
+        kind, what = d
+        if rest and ":assistant-" in str(surface_id or ""):      # Hey Siri: nothing to move, so just what was asked
+            return self._message_impl(rest, surface_id, rest={"text": rest})
+        if kind == "tab":
+            return self.open_tab(what, surface_id=surface_id, rest=rest)
+        if kind == "window":
+            if (self.location or {}).get("app") == "desktop_gui" and self._beside_window(surface_id):
+                if what:
+                    return self.open_tab(what, surface_id=surface_id, rest=rest)
+                return self._tag_reply_events(self._reply("You're in the AI-Prowler window already.", card=self._then_card(rest, self.location)), surface_id)
+            return self.open_window(what, surface_id, rest)
+        if kind == "app":
+            if what == "lexi":
+                return self.open_lexi(surface_id, rest)
+            if what == "hr":
+                what = "hr_portal"                        # HR Admin only when it's asked for by name (2026-12-29, the owner)
+            return self.open_record({"app": what}, surface_id=surface_id, rest=rest)
+        return self._howto_go(what, surface_id, rest)
+
+    def open_record(self, req, surface_id=None, rest=""):
         blocked = server_limits.app_block(self.identity, req.get("app", ""))
         if blocked:
             return self._tag_reply_events(self._reply(blocked), surface_id)
+        here = (self.location or {}).get("app") or ""
+        if req.get("app") == here and not req.get("record_id") and (self.surfaces.get(surface_id or "") or {}).get("kind") == "widget":
+            say = f"You're in {navigation.APP_LABELS.get(here, here)} already."
+            return self._tag_reply_events(self._reply(say, card=self._then_card(rest)), surface_id)
         land = navigation.landing(req.get("app", ""),
                                   record_type=req.get("record_type", ""),
                                   record_id=req.get("record_id", ""))
@@ -790,11 +1005,15 @@ class LexiSession:
                          "surface_id": surface_id or "",
                          "expires_at": intent.expires_at,
                          "route": land["route"]}}
+        if rest:
+            card["route"] = card["intent"]["route"] = land["route"] + ("&" if "?" in land["route"] else "?") + "lexi_then=" + self._later(rest)
+            card["fallback"] = ""
         if land["exact"]:
             text = (f"Opening {land['record_type'].replace('_', ' ')} "
                     f"{land['record_id']} in {label}, highlighted.")
         else:
-            text = f"Opening {label}. {land['fallback']}"
+            text = f"Opening {label}."
+            card["fallback"] = ""
         return self._tag_reply_events(
             self._reply(text, card=card), surface_id)
 
@@ -813,6 +1032,8 @@ class LexiSession:
                 self._reply(server_limits.SETUP_OWNER_ONLY), surface_id)
         result = self.setup_engine.action(self.user_id, action, step_id)
         card = result.get("card") or {}
+        if (card.get("step") or {}).get("id") == "agent_key" and card["step"]["state"] == "not_started":
+            self.key_wait = time.time()
         target = result.pop("target", None)
         if target is not None:
             origin = self.surfaces.get(surface_id or "", {})
@@ -877,6 +1098,8 @@ class LexiSession:
         role = server_limits.role_of(self.identity)
         extra = {"identity": self.identity} if \
             server_limits.on_server(self.identity) else {}
+        if self._in_an_app() and kind != "setup":
+            extra["setup"] = False
         card = self.summary_engine.build(
             kind=kind, role=role, user_id=self.user_id, **extra)
         self.last_summary = card
@@ -983,8 +1206,19 @@ class LexiSession:
                               if getattr(self, "task_plan", None)
                               else None),
                 "setup_flow": self.setup_engine.flow(self.user_id),
-                "diagnostics": debug_log.last_diagnostics(),
+                "diagnostics": self.diagnostics(),
+                "files": self.files.public(),
                 "turns": self.turns[-50:]}
+
+    def attach_file(self, name: str, data: bytes) -> dict:
+        got = self.files.add(name, data)
+        self._audit("attach", "ok", f"{got['kind']}, {len(data)} bytes")       # never its name or what it says
+        self._emit("files", files=self.files.public())
+        return got
+
+    def remove_file(self, fid: str = "") -> None:
+        self.files.remove(fid)
+        self._emit("files", files=self.files.public())
 
     def capabilities(self, device_class: str | None = None,
                      surface_id=None) -> dict:
@@ -1013,7 +1247,7 @@ class LexiSession:
                                         "threshold",
                         "commands": ["undo", "fix that",
                                      "what did you do today"]},
-            "diagnostics": debug_log.last_diagnostics(),
+            "diagnostics": self.diagnostics(),
             "provider": provider_status(),
             "stt": stt_status(), "tts": tts_status(),
             "avatar": {"clips": "pre-rendered, zero runtime AI credits",
@@ -1055,13 +1289,15 @@ class LexiSession:
                      if t.get("role") == "lexi"), None)
         if last:
             full = last.get("text") or ""
+            if last.get("private"):
+                self.private_reply = True
             return self._reply(
                 "Sure. Here's what I said:\n\n" + full,
                 spoken="Sure. " + answers.speech_text(full))
         return self._reply("I haven't said anything yet to repeat.")
 
     def _transcript_reply(self, lang="en"):
-        prior = [t for t in self.turns[:-1]
+        prior = [dict(t, text=t["spoken_text"]) if t.get("private") else t for t in self.turns[:-1]
                  if str(t.get("text") or "").strip()]
         chunks = answers.transcript_chunks(prior, lang)
         printed = "\n\n".join(chunks)
@@ -1077,7 +1313,7 @@ class LexiSession:
         if kind == "help":
             return self._help_reply("en")
         if kind == "last_error":
-            diag = debug_log.last_diagnostics()
+            diag = self.diagnostics()
             return self._reply(
                 diag["summary"],
                 card={"type": "diagnostics", "summary": diag["summary"],
@@ -1085,6 +1321,13 @@ class LexiSession:
                       "last": diag.get("last")})
         if kind == "next_steps":
             return self.next_steps(surface_id=surface_id)
+        if kind == "go_to":
+            args = result.get("args") or {}
+            where, rest = str(args.get("place") or "")[:80], str(args.get("then") or "")[:500]
+            got = self._go(f"go to {where}", surface_id, rest)
+            return got if got is not None else self._reply(
+                f"I don't know a page called {where or 'that'}. I can go to {self.places(surface_id)}. "
+                "For example: \"go to the Customers tab in the CRM\".")
         if kind == "howto":
             question = str(result.get("question") or text)
             return self._howto_reply(question, "en", surface_id)
@@ -1118,8 +1361,15 @@ class LexiSession:
                            spoken=result.get("spoken"))
 
     # ---- conversation ----
+    def follow_on(self, token, surface_id=None) -> list | None:
+        """She is there: now the rest of what was asked. Once, and only by the token this session gave out."""
+        got = self.after.pop(str(token or ""), None)
+        if got is None or time.time() - got["at"] > got.get("keep", 180):
+            return None
+        return self.message(got["text"], surface_id, rest=got)
+
     def message(self, text: str, surface_id=None,
-                client_msg_id=None) -> list:
+                client_msg_id=None, rest=None) -> list:
         """Idempotent wrapper: a retried/double-submitted turn (same
         client_msg_id) returns the original events without recording
         the turn or running anything again (2026-12-19 duplicate fix).
@@ -1139,7 +1389,7 @@ class LexiSession:
             self.touch_surface(surface_id, busy=True)
             try:
                 events = self._tag_reply_events(
-                    self._message_impl(text, surface_id=surface_id),
+                    self._message_impl(text, surface_id=surface_id, **({"rest": rest} if rest else {})),
                     surface_id)
             finally:
                 self.touch_surface(surface_id)
@@ -1161,9 +1411,10 @@ class LexiSession:
                         next(iter(self._seen_client_msgs)))
             return events
 
-    def _message_impl(self, text: str, surface_id=None) -> list:
+    def _message_impl(self, text: str, surface_id=None, rest=None) -> list:
         """Deterministic replies as sequenced session events. The acting
-        surface becomes last-active and takes the voice lease."""
+        surface becomes last-active and takes the voice lease. rest: the second half of a sentence that is in the
+        transcript already ("go to ... and ..."), done in the place it names."""
         text = (text or "").strip()
         low = text.lower()
         if surface_id and surface_id in self.surfaces:
@@ -1172,6 +1423,8 @@ class LexiSession:
             loc = self.surfaces[surface_id].get("location") or {}
             if loc.get("app"):
                 self.location = loc
+        if rest and rest.get("location"):
+            self.location = dict(rest["location"])
         # LEX-034: a secret pasted/spoken to Lexi is never stored or
         # echoed. Redact before the turn/transcript exist.
         if redact(text) != text:
@@ -1188,16 +1441,21 @@ class LexiSession:
                 "setting box in AI-Prowler; I only check whether one "
                 "is present. If that secret was real, consider "
                 "rotating it where you got it.")
-        self.turns.append({"role": "user", "text": text})
-        del self.turns[:-MAX_TURNS]
-        self._emit("transcript", role="user", text=text,
-                   surface_id=surface_id)
+        if not rest:
+            self.turns.append({"role": "user", "text": text})
+            del self.turns[:-MAX_TURNS]
+            self._emit("transcript", role="user", text=text,
+                       surface_id=surface_id)
         s = self.settings()
         if not s["enabled"]:
             return self._reply(
                 "Lexi is switched off for you. Turn her on from the "
                 "Home tab card or the settings here — direct app use "
                 "and Claude/Grok/Muse still work as always.")
+        # The answer to what "do it for me" just asked: a name can be Spanish, "today" is a day here (2026-12-26).
+        _form = self._howto_answer(text, surface_id)
+        if _form is not None:
+            return _form
         # English only (2026-12-20, lexi/language.py): Spanish
         # input gets one deterministic English reply here, before
         # help/transcript/summaries/manual/operate/model -- zero
@@ -1205,6 +1463,13 @@ class LexiSession:
         _en_only = language.english_only_reply(text)
         if _en_only:
             return self._reply(_en_only)
+        # A photo or file attached with this question, or a question about one still attached: it goes to the AI with the
+        # file, never to the fixed answers ("summarize this", "how do I fix it") (2026-12-25).
+        if s["mode"] is not None and not self.pending and (
+                self.files.fresh() or (FILE_WORDS.search(low) and self.files.public())):
+            return self._operate_reply(text, surface_id)
+        if s["mode"] is not None and not self.pending and TAKE_PICTURE.match(low):
+            return self._reply(CAMERA_WORDS)
         help_lang = parse_help_request(text)
         if help_lang:
             return self._help_reply(help_lang)
@@ -1226,13 +1491,29 @@ class LexiSession:
         _tx_lang = answers.parse_transcript_request(text)
         if _tx_lang:
             return self._transcript_reply(_tx_lang)
-        if s["mode"] is None:
+        # Someone lost on a page gets the help first, whatever they still have to choose (2026-12-25).
+        if s["mode"] is None and not page_help.parse_next_request(text):
+            _mode = MODE_SAID.match(low)
+            if _mode:                                            # typed instead of tapped
+                m = next(k for k, v in _mode.groupdict().items() if v)
+                return self._reply("Good.", card={"type": "mode_choice", "chosen": m, "then": self._later(self.mode_after)})
+            self.mode_after = text                               # answered as soon as they have chosen
             return self._reply(
-                "How would you like to work with Lexi? Printed text, "
-                "Voice dialog, or Both (text + voice)?",
-                card={"type": "mode_choice",
-                      "options": ["printed", "voice", "both"],
-                      "highlight": "both"})
+                "One thing first: how would you like to work with me? "
+                "Printed text, voice, or both?", card=self._mode_card(text))
+        # No AI key yet: what one is, why, where to get it and where it goes, in her own words (key_help.py, 2026-12-27).
+        _key = "" if self.pending else key_help.asks(text)
+        if _key and not provider_status()["ready"]:
+            return self._key_reply(_key, surface_id)
+        # "Go back to the Jobs app", "go to the Customers tab and check who owes me" (2026-12-26): first there, then the rest.
+        _go = self._go(text, surface_id)
+        if _go is not None:
+            return _go
+        # "How do I add a customer?", "show me", "take me to the Customers tab" (2026-12-26): her own walk-throughs, no AI.
+        # Before a waiting card's words: "how do I send ..." is not "send it".
+        _howto = self._howto(text, surface_id)
+        if _howto is not None:
+            return _howto
         # Pending card by voice/text: decline means decline; an
         # action-bound phrase may approve where tap is not required;
         # bare yes never sends/charges/deletes.
@@ -1291,11 +1572,14 @@ class LexiSession:
                                   "donde estas", "dónde estás")):
             return self._reply(describe_location(self.location))
         # "What do I do next?" on the open page (2026-12-23, David): the
-        # Director's own answer, no AI. A setup in progress keeps its steps.
-        if page_help.parse_next_request(text) and not (
-                self.setup_engine.flow(self.user_id)["active"] and
-                self.location.get("app") != "estimator"):
-            return self.next_steps(surface_id=surface_id)
+        # Director's own answer, no AI. In the AI-Prowler window a setup in
+        # progress keeps its steps; in an app it's always about the page.
+        if page_help.parse_next_request(text):
+            if self._in_an_app() or not self.setup_engine.running(self.user_id):
+                return self.next_steps(surface_id=surface_id)
+            return self.setup_action("repeat", surface_id=surface_id)      # in the middle of the setup: its step
+        if spending.asked(text):               # what she has cost, from her own records: no AI (2026-12-25)
+            return self._reply(spending.words(self.identity))
         m = re.search(r"\bthis (estimate|job|customer|ticket|invoice|"
                       r"employee|record)\b", low)
         if m:
@@ -1334,13 +1618,13 @@ class LexiSession:
         if low.strip(".!") in ("undo", "undo that"):
             return self.operate_action("undo", surface_id=surface_id)
         if low.strip(".!") in ("fix that", "fix it") and not \
-                self.setup_engine.flow(self.user_id)["active"]:
+                self._in_setup():
             return self.operate_action("fix", surface_id=surface_id)
         if low.strip(".!?") in ("what went wrong", "what just went wrong",
                                 "why did that fail", "why did it fail",
                                 "last error", "diagnostics",
                                 "show diagnostics", "lexi diagnostics"):
-            diag = debug_log.last_diagnostics()
+            diag = self.diagnostics()
             return self._reply(
                 diag["summary"],
                 card={"type": "diagnostics",
@@ -1363,6 +1647,9 @@ class LexiSession:
         if low_clean in ("task status", "what is the task status",
                          "how is the task going"):
             return self.task_action("status", surface_id=surface_id)
+        tab = self._tab_asked_for(text, surface_id)
+        if tab:
+            return self.open_tab(tab, surface_id=surface_id)
         open_req = navigation.parse_open_command(text)
         if open_req and not self.pending:
             return self.open_record(open_req, surface_id=surface_id)
@@ -1376,16 +1663,15 @@ class LexiSession:
         # Printed, Voice, and Text+Voice; voice lease already claimed
         # by the acting surface above.
         cmd = parse_command(text)
-        flow = self.setup_engine.flow(self.user_id)
         if is_start_request(text) or "help me set" in low:
             if "check my setup" in low or "setup status" in low:
                 return self.setup_action("check", surface_id=surface_id)
             if "review setup" in low:
                 return self.setup_action("review", surface_id=surface_id)
             return self.setup_action("start", surface_id=surface_id)
-        if cmd and (flow["active"] or cmd in ("resume",)):
+        if cmd and (cmd in ("resume",) or self._in_setup()):
             return self.setup_action(cmd, surface_id=surface_id)
-        if server_limits.can_setup(self.identity) and any(
+        if server_limits.can_setup(self.identity) and not self._in_an_app() and any(
                 w in low for w in ("set up", "setup", "install",
                                    "get started")):
             return self.setup_action("check", surface_id=surface_id)
@@ -1401,7 +1687,7 @@ class LexiSession:
             return self._reply(
                 ("Agent API Key configured for: " + ", ".join(have) +
                  f". Selected provider: {p['selected']}. " if have else
-                 "No Agent API Key is configured yet. ") + p["note"],
+                 "No AI key is saved yet. ") + p["note"],
                 card={"type": "provider_status", "provider": p})
         if parse_help_request(text):
             _hl = parse_help_request(text)
@@ -1427,6 +1713,220 @@ class LexiSession:
             self.avatar_state = "thinking"
             return self.task_action("start_task", surface_id=surface_id,
                                     goal=goal)
+        return self._operate_reply(text, surface_id)
+
+    # ---- the very first time: printed, voice or both? ----
+    def _mode_card(self, after=""):
+        return {"type": "mode_choice", "options": ["printed", "voice", "both"], "highlight": "both", "then": self._later(after, keep=3600)}
+
+    # ---- no AI key yet (key_help.py, 2026-12-27) ----
+    def _setup_open(self) -> bool:
+        return server_limits.can_setup(self.identity) and not self._in_an_app() and bool(self.setup_engine.status(self.user_id).get("offer"))
+
+    def _key_reply(self, kind, surface_id=None):
+        if not server_limits.can_setup(self.identity):
+            return self._reply(key_help.NOT_OWNER)
+        self.key_wait = time.time()
+        if kind == "show":
+            return self.howto_action("show", "win_key", surface_id)
+        got = key_help.answer(kind, self._setup_open())
+        return self._reply(got["text"], card=got["card"], spoken=got["spoken"])
+
+    def no_key(self) -> dict:
+        """For something that needs the AI, while there is no key (actions.py)."""
+        if not server_limits.can_setup(self.identity):
+            return {"text": key_help.NOT_OWNER, "deterministic": True}
+        self.key_wait = time.time()
+        return key_help.needed(self._setup_open())
+
+    def key_arrived(self, surface_id=None) -> None:
+        """She was asked for the key's place and waits: is it saved now? Then she says so, and goes on with the setup if that was open.
+        Looked at every few seconds at most, for three hours. Only whether there is a key, never the key."""
+        now = time.time()
+        if not self.key_wait or now - self.key_looked < 3:
+            return
+        self.key_looked = now
+        if now - self.key_wait > 3 * 3600:
+            self.key_wait = 0
+            return
+        p = provider_status()
+        if not p["ready"] or not self._message_lock.acquire(blocking=False):
+            return
+        try:
+            self.key_wait = 0
+            flow = self.setup_engine.flow(self.user_id)
+            if flow["active"] and flow["current_id"] == "agent_key" and self._in_setup():
+                self._tag_reply_events(self._reply(key_help.saved(p["selected"], False)["text"]), surface_id)
+                self.setup_action("done", surface_id=surface_id)
+            else:
+                got = key_help.saved(p["selected"], self._setup_open())
+                self._tag_reply_events(self._reply(got["text"], card=got["card"], spoken=got["spoken"]), surface_id)
+        finally:
+            self._message_lock.release()
+
+    # ---- "How do I ...?": do it, show it, explain it (howto.py, howto_form.py, 2026-12-26) ----
+    def _howto(self, text, surface_id=None):
+        """Events, or None when it isn't about this."""
+        offer, now = self.howto_offer, time.time()
+        if offer and now - offer[1] > 600:
+            offer = self.howto_offer = None
+        want = howto.choice(text) if offer and not self.pending else ""
+        if want:
+            return self.howto_action(want, offer[0]["id"], surface_id)
+        go, at = self.there
+        if go and now - at < 600 and not self.pending and \
+                re.fullmatch(r"(?:yes |yeah |sure |ok |okay |please |lexi )*take me (?:there|to it)(?: please| now)*", re.sub(r"[^a-z ]", "", text.lower()).strip()) and \
+                not (self.setup_engine.flow(self.user_id).get("updated_at", 0) > at and self.setup_engine.running(self.user_id)):      # else: the setup's own step
+            self.there = ("", 0)
+            return self._go(go, surface_id)
+        app = (self.location or {}).get("app") or ""
+        g = howto.match(text, app, server_limits.on_server(self.identity))
+        return self._howto_ask(g, surface_id) if g else None
+
+    def _beside_window(self, surface_id) -> bool:
+        """Is this her popup in the AI-Prowler window itself?"""
+        return (self.location or {}).get("app") == "desktop_gui" and (self.surfaces.get(surface_id or "") or {}).get("device_class") != "phone" and \
+            server_limits.can_setup(self.identity)
+
+    def _howto_say(self, text, surface_id, card=None):
+        self._audit("howto", (card or {}).get("type", "said"), (card or {}).get("title", "")[:80])
+        return self._tag_reply_events(self._reply(text, card=card, spoken=text), surface_id)
+
+    def _howto_can_do(self, g) -> bool:
+        if g["do"]:
+            return policy.is_offered(howto_form.FORMS[g["do"]]["tool"], mode=self.settings().get("mode") or "printed", role=server_limits.role_of(self.identity),
+                                     phase=PHASE, install_mode="server" if server_limits.on_server(self.identity) else "personal")
+        return bool(g["example"]) and bool(provider_status()["ready"])
+
+    def _howto_ask(self, g, surface_id):
+        why = howto.not_for(self.identity, g)
+        if why:
+            return self._howto_say(why, surface_id)
+        where = howto.APP_NAME[g["app"]]
+        if ":assistant-" in str(surface_id or ""):              # Hey Siri: no screen of hers to show it on
+            return self._howto_say(howto.explain(g), surface_id)
+        self.howto_offer, can = (g, time.time()), self._howto_can_do(g)
+        if g["app"] == "desktop_gui" and not self._beside_window(surface_id):
+            from . import gui_bridge
+            phone = (self.surfaces.get(surface_id or "") or {}).get("device_class") == "phone"
+            if phone or not gui_bridge.open_tab():               # nothing to show it on: the words, and doing it when she can
+                say = howto.explain(g) + "\nThat's on the PC AI-Prowler runs on. Click me there and I can show you."
+                return self._howto_say(say, surface_id, {"type": "howto_choice", "title": g["title"][0].upper() + g["title"][1:], "id": g["id"],
+                                                         "options": [{"id": "do", "label": "Do it for me"}]} if can else None)
+        # Showing is the standard way (2026-12-26: "I like the cursor movements and light up buttons ... make that the default"); the other
+        # two stay one tap away in her popup.
+        more = "I can also do it for you, or just explain it." if can else "I can also just explain it."
+        return self._howto_show(g, surface_id, f"Here's how to {g['title']}{'' if g['app'] == 'desktop_gui' else ' in ' + where}. Watch my cursor. {more}")
+
+    def _howto_show(self, g, surface_id, say):
+        if g["app"] == "desktop_gui":
+            return self._howto_window(g, surface_id, say)
+        return self._howto_say(say, surface_id, self._howto_card(self.howto_tour(g)))
+
+    def howto_action(self, want, gid, surface_id=None):
+        """One of the three buttons, or the same in words."""
+        g = howto.GUIDES.get(gid)
+        why = howto.not_for(self.identity, g) if g else "I don't have that one any more. Please ask me again."
+        if why:
+            return self._howto_say(why, surface_id)
+        self.howto_offer = (g, time.time())
+        if want == "explain":
+            return self._howto_say(howto.explain(g), surface_id, {"type": "howto_choice", "title": "Want to see it?", "id": g["id"],
+                                                                  "options": [{"id": "show", "label": "Show me"}]})
+        if want == "show":
+            self.howto_form = None
+            return self._howto_show(g, surface_id, "Watch my cursor. Pause, Back and Stop are on the bar, and I won't save or send anything.")
+        if not self._howto_can_do(g):
+            return self._howto_say("I can't do that one for you here, but I can show you.", surface_id,
+                                   {"type": "howto_choice", "title": g["title"], "id": g["id"], "options": [{"id": "show", "label": "Show me"}]})
+        self.howto_offer = None
+        if not g["do"]:
+            return self._howto_say(f"Just tell me in one sentence, with the name and the details. For example: \"{g['example']}\". "
+                                   "I'll show you what I'm about to change before I change it.", surface_id)
+        self.howto_form = howto_form.Form(g["do"], self._howto_list, time.time())
+        return self._howto_next({"state": "ask", "text": "Happy to. " + self.howto_form.field["ask"]}, surface_id)
+
+    def _howto_window(self, g, surface_id, say):
+        """The AI-Prowler window walks it itself (gui_tour.py); her popup steps aside and speaks along (widget.js)."""
+        from . import gui_bridge
+        surface, beside = self.surfaces.get(surface_id or "") or {}, self._beside_window(surface_id)
+        if not beside and (surface.get("device_class") == "phone" or not server_limits.can_setup(self.identity)):
+            return self._howto_say(howto.explain(g), surface_id)
+        got = gui_bridge.enqueue_tour(self.user_id, g["id"], voice=(self.settings().get("mode") or "printed") != "printed",
+                                      front=not beside, popup=None if beside else surface.get("popup"))
+        if not got["ok"]:
+            return self._howto_say("I can't reach the AI-Prowler window just now, so here it is in words. " + howto.explain(g), surface_id)
+        return self._howto_say(say if beside else f"Here's how to {g['title']}. It's in the AI-Prowler window: I've brought it to the front. Watch my cursor there.",
+                               surface_id, {"type": "howto_window", "title": g["title"], "id": g["id"], "at": got["at"], "beside": beside,
+                                            "options": self._howto_options(g, "show")})
+
+    def _howto_go(self, p, surface_id, rest=""):
+        why = howto.place_block(self.identity, p)
+        if why:
+            return self._howto_say(why, surface_id)
+        if ":assistant-" in str(surface_id or ""):
+            return self._howto_say(f"I can't open a page from here. Open {howto.APP_NAME[p['app']]} on your phone and ask me there.", surface_id)
+        t = howto.place_tour(p)
+        return self._howto_say(t["say"], surface_id, self._howto_card(t, rest))
+
+    def _howto_card(self, t, rest="") -> dict:
+        then = self._later(rest)
+        return {"type": "howto_tour", "title": t["title"], "tour": t, "then": then, "options": t.get("options") or [],
+                "route": navigation.APP_ROUTES[t["app"]] + "?lexi_show=" + t["id"] + (f"&lexi_then={then}" if then else "")}
+
+    def howto_tour(self, g) -> dict:
+        """The walk-through with what else she can do about it, for her popup beside it."""
+        return dict(howto.tour(g), options=self._howto_options(g, "show"))
+
+    def _howto_options(self, g, but="") -> list:
+        out = ([("do", "Do it for me")] if self._howto_can_do(g) else []) + [("show", "Show me"), ("explain", "Just explain")]
+        return [{"id": i, "label": t} for i, t in out if i != but]
+
+    def _howto_list(self, sheet) -> str:
+        """The person's own customers or jobs, read as that person."""
+        eng = self._operate()
+        ex = eng._executor_for(self.identity)
+        try:
+            return str(ex.call_tool("read_job_spreadsheet", {"sheet_name": sheet, "max_rows": 5000}))
+        except Exception as e:  # noqa: BLE001
+            return f"ERROR {e}"
+        finally:
+            if eng.executor is None:
+                ex.close()
+
+    def _howto_answer(self, text, surface_id=None):
+        """The open form takes this as its answer. None: no form, or it's a question about something else."""
+        form, now = self.howto_form, time.time()
+        if form is None or self.pending:
+            return None
+        if form.over(now):
+            self.howto_form = None
+            return None
+        said = howto_form.plain(text)
+        ours = said in howto_form._CANCEL | howto_form._GO_ON | howto_form._BACK
+        if not ours and (form.paused or form.field is None or text.rstrip().endswith("?") or howto.match(text, "", server_limits.on_server(self.identity)) or self._where_to(text, surface_id) or
+                         page_help.parse_next_request(text) or self.files.fresh()):
+            form.paused = True                                   # answered as always; "go on" comes back here
+            return None
+        return self._howto_next(form.answer(text, now), surface_id)
+
+    def _howto_next(self, got, surface_id):
+        form = self.howto_form
+        if got["state"] == "cancelled":
+            self.howto_form = None
+            return self._howto_say(got["text"], surface_id, {"type": "howto_over"})
+        if got["state"] == "new_customer":                       # the job is for someone who isn't in the list yet
+            first = howto_form.Form("customer", self._howto_list, time.time())
+            first.then, self.howto_form = form, first
+            return self._howto_next(first.answer(got["name"], time.time()), surface_id)
+        if got["state"] == "ask":
+            return self._howto_say(got["text"], surface_id, form.card())
+        name, args = form.spec["tool"], form.args()
+        card = self.create_pending(tool=name, summary=form.summary(), payload={"args": args})
+        self._operate_continuation = {"howto": form, "call": {"name": name, "args": args}, "messages": [], "executed": [], "failures": []}
+        return self._tag_reply_events(self._reply(f"Here it is. {form.summary()} Press Approve and I'll save it.", card=card), surface_id)
+
+    def _operate_reply(self, text, surface_id=None) -> list:
         # Phase 3 operate: reasoning loop on the user's own key with a
         # policy-filtered catalog; confirmation pauses return the card.
         self.avatar_state = "thinking"
@@ -1527,6 +2027,13 @@ class LexiSession:
                 if due:     # opt-in only, once per period, quiet hours win
                     events += self.summary_action(
                         due, surface_id=surface_id, scheduled=True)
+        elif s["enabled"]:
+            # The very first time (2026-12-27: a new user saw an empty popup, and was asked "printed or voice?" only after a question).
+            self.mode_after = "check my setup" if self.setup_offer() else ""
+            if any(t.get("text") == FIRST_HELLO for t in self.turns):
+                events = [self._emit("card", card=self._mode_card(self.mode_after))]
+            else:
+                events = self._reply(FIRST_HELLO, card=self._mode_card(self.mode_after))
         events = self._tag_reply_events(events, surface_id)
         if oid:
             self._greet_open_ids[oid] = list(events)
@@ -1534,6 +2041,12 @@ class LexiSession:
                 self._greet_open_ids.pop(
                     next(iter(self._greet_open_ids)))
         return events
+
+    def _repeats_private(self, text) -> bool:
+        """A follow-up answered from the conversation ("what was his pay again?"): it says a figure, date or address that was
+        shown in a private answer, so it isn't read out either."""
+        shown = " ".join(t.get("text") or "" for t in self.turns[-30:] if t.get("private"))
+        return bool(shown) and bool(set(_FACT.findall(shown)) & set(_FACT.findall(text)))
 
     def _reply(self, text, card=None, clip=None, spoken=None,
                **event_extra):
@@ -1550,6 +2063,11 @@ class LexiSession:
         # errors never reach a transcript turn, caption, or TTS,
         # whatever path produced the text (2026-12-20 leak).
         text = sanitize_user_text(text)
+        private, self.private_reply = self.private_reply or self._repeats_private(text), False
+        if private:            # an employee's record, a phone call: on the screen only, in every mode and on every path
+            event_extra.pop("speech_chunks", None)
+            clip = None
+            spoken = policy.SCREEN_ONLY_CARD if card and card.get("type") == "confirmation_card" else policy.SCREEN_ONLY_WORDS
         speech_chunks = event_extra.pop("speech_chunks", None)
         if speech_chunks:
             speech_chunks = [sanitize_user_text(c)
@@ -1575,7 +2093,7 @@ class LexiSession:
                                 for x in card[_k]]
         self.turns.append({"role": "lexi", "text": printed,
                            "spoken_text": spoken_text,
-                           "caption_text": caption})
+                           "caption_text": caption, **({"private": True} if private else {})})
         del self.turns[:-MAX_TURNS]
         self.avatar_state = "speaking"
         events = [self._emit("state", state="speaking"),
@@ -1614,9 +2132,33 @@ def get_or_create_session(identity: dict, device_class: str = "browser",
             _sessions[key] = sess
         else:
             sess.identity = identity
-            sess.device_class = device_class
-            sess.store = store
+            # While she is answering, the same person's other window may ask for news: that
+            # must not change the device the answer is being made for (2026-12-25).
+            if not _answering.get(key) or getattr(_this_thread, "answering", False):
+                sess.device_class = device_class
+                sess.store = store
     return sess
+
+
+_answering = {}                       # session key -> turns being answered now
+_this_thread = threading.local()
+
+
+@contextlib.contextmanager
+def answering(identity: dict, store):
+    """Around one turn (a question, an approval, a card button)."""
+    key = _key(str(identity.get("id") or identity.get("name") or "owner"), store)
+    with _lock:
+        _answering[key] = _answering.get(key, 0) + 1
+    _this_thread.answering = True
+    try:
+        yield
+    finally:
+        _this_thread.answering = False
+        with _lock:
+            _answering[key] -= 1
+            if not _answering[key]:
+                del _answering[key]
 
 
 # Sprint 1 name kept; it now get-or-creates instead of minting per call.
@@ -1655,8 +2197,27 @@ def anyone_wants(predicate) -> bool:
         live = [s for s in _sessions.values() if not s.locked]
     for sess in live:
         devices = {sess.device_class} | {str(e.get("device_class") or "")
-                                         for e in sess.surfaces.values()}
+                                         for e in list(sess.surfaces.values())}
         for dc in sorted(d for d in devices if d):
+            try:
+                if predicate(sess.settings(dc)):
+                    return True
+            except Exception:  # noqa: BLE001 - a broken store never keeps the GPU busy
+                continue
+    return False
+
+
+def anyone_uses(predicate, now=None, phones=True) -> bool:
+    """anyone_wants, but only where Lexi is open now or was a moment ago (in_use.py, 2026-12-27)."""
+    now = time.time() if now is None else now
+    with _lock:
+        live = [s for s in _sessions.values() if not s.locked]
+    for sess in live:
+        devices = {str(e.get("device_class") or "") for e in list(sess.surfaces.values()) if in_use.until(e) > now}
+        spoke = getattr(sess, "spoke", None)              # (when, device): a line of hers was asked for
+        if spoke and now - spoke[0] < in_use.KEEP_CLOSED:
+            devices.add(spoke[1])
+        for dc in sorted(d for d in devices if d and (phones or d != "phone")):
             try:
                 if predicate(sess.settings(dc)):
                     return True
