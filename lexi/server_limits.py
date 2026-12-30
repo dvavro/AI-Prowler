@@ -146,6 +146,16 @@ def _on(app: str, mode: str) -> bool:
     return True
 
 
+def app_name(app: str) -> str:
+    return _APP_NAME.get(app, app)
+
+
+def switched_off(identity, app: str) -> bool:
+    """Is it only the switch that keeps this app away? (The HR apps are not on a personal AI-Prowler at all.)"""
+    server = on_server(identity)
+    return app in _APP_NAME and (server or not app.startswith("hr")) and not (app_on(app) if server else app_on_here(app))
+
+
 def app_block(identity, app: str) -> str:
     """Why Lexi won't open this app for this person, or ''. Then nothing is opened: a page that isn't there helps nobody (2026-12-26)."""
     if not on_server(identity):
@@ -154,7 +164,7 @@ def app_block(identity, app: str) -> str:
                     "so I'll stay right here.")
         if (app in _APP_NAME or app == "remote") and not app_on_here(app):
             return (f"{_APP_NAME.get(app, 'The Remote app')} is switched off on this AI-Prowler, so I'll stay right here. "
-                    "You can switch it on with Add a service, on the Home tab of the AI-Prowler window.")
+                    "You can switch it on with Change my choices (or Add a service), on the Home tab of the AI-Prowler window.")
         return ""
     if app == "remote":
         return ("The Remote app is only for a personal AI-Prowler; this server doesn't have it. Ask me to search your "
@@ -167,7 +177,7 @@ def app_block(identity, app: str) -> str:
         return f"{_APP_NAME[app]} isn't part of the field crew role. Ask the owner if you need it."
     if app in _APP_NAME and not app_on(app):
         return (f"{_APP_NAME[app]} is switched off on this server." + (
-            " You can switch it on with Add a service, on the Server tab of the AI-Prowler window."
+            " You can switch it on with Change my choices (or Add a service), on the Server tab of the AI-Prowler window."
             if can_setup(identity) else " The owner can switch it on."))
     return ""
 

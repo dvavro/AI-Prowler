@@ -469,7 +469,7 @@
    "codec": "H.264 (silent)",
    "transcript_verified": true,
    "viseme_status": "n/a (silent)",
-   "shipping_plan": "lexi_eval/idle_make.py at 540x960, 25 fps, libx264 CRF16, bt709",
+   "shipping_plan": "drawn by Live Lexi's program at 540x960, 25 fps, libx264 CRF16, bt709",
    "mouth_motion": {
     "method": "mean abs frame-diff in mouth box y588-648 x222-342 (540x960 stage), dark-frac openness proxy y600-640 x240-325",
     "before": {

@@ -406,6 +406,9 @@ Source: "lexi\voice_pack.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\assistant_keys.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\voice\voice_server.py"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
 Source: "lexi\voice\lexi_ref.wav"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
+; 2026-12-30: "Download Lexi's voice" on the Home tab. Its software and models (several GB) are never shipped.
+Source: "lexi\voice\install_voice.py"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
+Source: "lexi\voice\voice_requirements.txt"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
 Source: "lexi\voice\lexi_hi.wav"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
 Source: "lexi\voice\lexi_hi.json"; DestDir: "{app}\lexi\voice"; Flags: ignoreversion
 ; Live Lexi (2026-12-22): only the small programs that download and run it. Ditto itself
@@ -1031,6 +1034,7 @@ Source: "desk_*.py"; DestDir: "{app}"; Flags: ignoreversion
 ; service_link.py (2026-10-29): the "request service" link on invoices and receipts
 ; (email_invoice / email_receipt / text_invoice / text_receipt import it).
 Source: "service_link.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "package_check.py"; DestDir: "{app}"; Flags: ignoreversion
 ; booking_*.py (2026-10-30, booking-spec.md): service booking — the availability engine
 ; (booking_slots.py) and its Jobs-database layer (booking_db.py).
 Source: "booking_slots.py"; DestDir: "{app}"; Flags: ignoreversion

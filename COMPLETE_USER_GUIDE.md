@@ -71,6 +71,18 @@ Beyond core document search, AI-Prowler includes:
 - **Agentic analysis task queue** — schedule recurring or one-off AI analysis tasks (e.g. "check overdue invoices every Monday") that run autonomously and record their findings as learnings. See **Section 10** and **Section 26**.
 - **Proactive email alerts** — background jobs (morning briefing, overdue invoices, weather watch, etc.) with independent per-job scheduling. See **Section 17**.
 
+### What's New in 10.0.0
+
+Three new apps, on personal and server installs:
+
+- **Lexi** — your AI-Prowler assistant, in every app and in the AI-Prowler window. She's there from the first start; talk or type. Her own voice and Live Lexi, her moving face, are downloads you start on the **Home** tab, because each is several GB. See **Lexi — your AI-Prowler assistant**.
+- **Estimator** — estimates, takeoffs from plans, service jobs measured on a satellite map, quotes and bids. It's on from the start. See **Section 29**.
+- **CRM** — customers, leads, marketing and public bids. Turn it on in **Home → 🧭 Set up AI-Prowler → Change my choices**. See **Section 30**.
+
+**Download Lexi's voice (Home tab, new on December 30)** — installs the voice Lexi answers with, so she no longer has to use your device's. Live Lexi needs it, and says so before you download it. See **Lexi's own voice** in Lexi's section.
+
+**Updating from 9.7.1 inside AI-Prowler** — an update brings the new files but not the Python packages they need. The first time you open the new version it lists what's missing, for example for DXF drawings in the Estimator, and installs it when you say yes. Then close AI-Prowler and open it again.
+
 ### What's New — December 29, 2026
 
 **Lexi and the Estimator on a phone** — what went wrong from a home-screen icon are fixed:
@@ -4575,16 +4587,26 @@ AI-Prowler still work exactly as before.
   right away, in every open Lexi window; no need to reopen Lexi. If she is playing a
   recorded clip, the change shows when it ends. Live Lexi, if installed, needs up to about
   a minute to load again after you switch it off.
+- **Lexi's own voice (recommended, since 2026-12-30):** the voice of her greeting, for all her answers. On the **Home** tab, in the
+  Lexi card, click **⬇ Download Lexi's voice**. It asks once before it starts. You can
+  keep working, and a stopped download continues where it left off. **Remove** deletes it.
+  - With an NVIDIA graphics card of 6 GB or more: about 7 GB to download, 9 GB of disk space (15 GB free while it installs).
+    While Lexi is open it uses about 4 GB of graphics memory and 5 GB of memory (RAM).
+  - Without one: about 4 GB to download and 6 GB of disk space (10 GB free while it installs). It works, but slowly: until a new
+    sentence is ready you hear your device's voice. Sentences she has said before play in her own.
+  - It isn't part of AI-Prowler's installer. It runs only on your PC: no AI credits, nothing is sent out. On a company server, install
+    it on the server PC; everyone hears it.
+  - Lexi isn't a real person: her picture, her clips and her voice are made with AI.
 - **Live Lexi (optional):** makes Lexi's face move while she talks, instead of her still
   photo. On the **Home** tab, in the Lexi card, click **⬇ Download Live Lexi** (about 6 GB
   to download, 8 GB of disk space, 15 GB free while it installs; AI-Prowler stays usable and a stopped download
   continues where it left off). It isn't part of AI-Prowler's installer. When it is done,
   the **Live Lexi** box switches it on or off, and **Remove** deletes the download.
-  - **Is my PC good enough?** AI-Prowler checks once and shows the answer under the Live Lexi box: recommended, can run
-    but memory is tight, not recommended, or can't run, and why. It checks again when you press Download. While Lexi is
+  - **Is my PC good enough?** the last lines of the Lexi card show what your PC has and a mark for her voice and for Live Lexi: ✅ recommended,
+    🟡 works but could be better, ⚠️ not recommended, or ⛔ can't run, with the reason. AI-Prowler checks each time it starts. While Lexi is
     open, Live Lexi and her voice together use about 8 GB of graphics memory and up to 8 GB of memory (RAM).
   - It needs an NVIDIA graphics card with **12 GB** of memory, at least 16 GB of RAM (32 GB is better) and Lexi's own voice on
-    this PC. It runs only on your PC: no AI credits, nothing is sent out.
+    this PC; without it, **Download Live Lexi** sends you to **Download Lexi's voice** first. It runs only on your PC: no AI credits, nothing is sent out.
   - It loads after her voice, usually within a minute of opening Lexi.
   - **Need the memory for another program? Just close Lexi's pop-up** (tap her picture, or the line at its top right). About half a
     minute later her voice and Live Lexi are out of memory; that frees about 8 GB of graphics memory. If you leave her open
@@ -4920,6 +4942,8 @@ Ask Lexi, typed or spoken, *How do I add a new customer?* She starts showing you
 - **Just explain** — the same steps in words.
 
 What she can show in the Jobs app: add or change a customer; add, move, pause or repeat a job; put a crew member on it; make a quote; make or send an invoice; mark a job paid; who still owes you; add a service and its price; clock in and out; today's route and sending it; photos; texting a customer; a mileage trip; the calendar; revenue; customers you haven't seen in a while; and the business settings.
+
+**Turning an app on or off.** The CRM and the Service Desk are installed with AI-Prowler and start switched off. Say **"turn on the CRM"** (or "turn on the Service Desk", "turn off the Estimator", "change my choices", "what apps can I use?"). In the AI-Prowler window her cursor goes to **Change my choices** on the Home tab (the Server tab on a server) and she tells you which box to tick. While the list is closed, the same button says **Add a service**. Ticking the box, **Save** and the restart are yours to press. She doesn't need an AI key for this. On a phone she tells you the steps, because the button is on the PC.
 
 In the other apps:
 

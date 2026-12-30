@@ -28,6 +28,7 @@ import hashlib
 import json
 import math
 import os
+import tempfile
 import struct
 
 import numpy as np
@@ -35,8 +36,10 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import map_coordinates
 from scipy.signal import fftconvolve
 
-W = r"C:\Users\david\AI-Prowler_V971_to_V1000_work"
-A = os.path.join(W, "AI-Prowler")
+# AI-Prowler's own folder is where this file is; the proof pictures go to the temp folder, never next to the program (2026-12-30).
+A = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+W = os.path.join(tempfile.gettempdir(), "lexi_keyshapes")
+os.makedirs(W, exist_ok=True)
 MEDIA = os.path.join(A, "lexi", "web", "media")
 VIS = ["sil", "PP", "FF", "TH", "DD", "kk", "CH", "SS",
        "nn", "RR", "aa", "E", "I", "O", "U"]
@@ -538,7 +541,7 @@ man.setdefault("rig_assets", {})["keyshapes_v3"] = {
                "superellipse mask excluding nose/chin/jaw + "
                "35ms weight low-pass + amplitude caps "
                "(stage.js ?v=key3). Builder: "
-               "lexi/build_keyshapes_v3.py; proof/metrics in "
+               "lexi/build_keyshapes_v3.py; proof/metrics in the temp folder "
                "work root lexi_lipsync_v3_*"),
     "landmarks_v2": metrics["landmarks_v2"],
     "landmarks_v3_atlas": metrics["landmarks_v3_atlas"],

@@ -167,6 +167,38 @@ def split_go(text: str):
     return [(a, b) for a, b in out if a and len(b) > 2]
 
 
+# "Turn on the CRM", "change my choices" (2026-12-30, the owner: "let the user decide to use it using Lexi by the change my choices button").
+# What each app's box says in that list (setup_wizard's choices; a test compares them).
+SWITCH_BOX = {"crm": "Keep in touch with customers and find new work (CRM)", "desk": "File and track tickets (customer requests, to-dos)",
+              "estimator": "Estimate and bid jobs (construction trades, service quotes)", "jobs": "service business (jobs, invoices, crew routes)",
+              "hr": "Employee records, forms and time off (HR apps)"}
+_SWITCH_APP = {"crm": r"crm", "desk": r"service desk|tickets|ticketing(?: system)?", "estimator": r"estimator|estimating", "jobs": r"jobs? (?:app|tracker)|jobs",
+               "hr": r"hr|hr portal|hr admin", "": r"apps?|services?|other apps?|another app|more apps|new apps?"}
+_SWITCH_ASK = re.compile(r"^(?:(?:lexi|please|hey|ok|okay|can you|could you|can i|will you|would you|how do i|how can i|how would i|how to|show me how to|where do i|where can i|"
+                         r"i want to|i d like to|i would like to|i need to|let s|help me|now|just) )*")
+_SWITCH_CHOICES = re.compile(r"(?:change|open|show(?: me)?|see|edit|update|go to|where is|find)(?: me)?(?: the| my)? ?(?:change my )?(?:choices|chosen services|services i chose)(?: button)?")
+_SWITCH_LIST = re.compile(r"(?:what|which) (?:other )?apps (?:can i (?:use|turn on|add|get|have)|are (?:there|on|off|installed)|do (?:i|you) have)")
+
+
+def parse_switch(text: str):
+    """"Turn on the CRM" -> (app, "on" / "off" / "use" / "list" / "", its app or "" for all of them), or None. "use": only means switching when it's off. Pure."""
+    low = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", str(text or "").lower().replace("h.r.", "hr"))).strip()
+    low = re.sub(r"(?: (?:please|for me|now|again|lexi))+$", "", _SWITCH_ASK.sub("", low))
+    if _SWITCH_CHOICES.fullmatch(low):
+        return "", ""
+    if _SWITCH_LIST.fullmatch(low):
+        return "", "list"
+    for app, names in _SWITCH_APP.items():
+        x = rf"(?:(?:the|an?|my|some) )?(?:{names})(?: (?:app|apps|program))?(?: (?:on|or) off)?"
+        for way, pattern in (("on", rf"(?:turn|switch) on {x}|(?:turn|switch) {x} (?:back )?on|(?:enable|activate|install) {x}|(?:turn|switch) back on {x}"),
+                             ("off", rf"(?:turn|switch) off {x}|(?:turn|switch) {x} off|(?:disable|deactivate) {x}"),
+                             ("", rf"(?:turn|switch) {x} on (?:or|and) off|(?:turn|switch) on (?:or|and) off {x}"),
+                             ("use", rf"(?:start using|use|start|add|get) {x}")):
+            if re.fullmatch(pattern, low) and (app or way != "use" or low.startswith("add ")):
+                return app, way
+    return None
+
+
 def parse_open_command(text: str):
     """'open job 42' / 'show me estimate 18' / 'open CRM' -> landing
     request dict, or None. Deterministic; no model spend."""

@@ -51,7 +51,7 @@ REC = Path(__file__).resolve().parents[1] / "human" / "recordings"
 
 # trade -> (plan-set group, sheet_no, {feeds: known answer}). The known
 # answers are the readings the seed recordings produce, probed through the
-# real readers (coder2_scratch/probe_setb_qty.txt, 2026-12-05).
+# real readers (2026-12-05).
 TRADES = {
     "concrete": ("S", "S-101", {"area_sqft": 1120.0, "perimeter_lf": 136.0,
                                 "footing_lf": 132.0, "footing_section_sqft": 1.0}),

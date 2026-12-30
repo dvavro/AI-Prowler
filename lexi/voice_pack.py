@@ -8,10 +8,10 @@ a small on-disk cache. Zero credits, nothing leaves the PC.
 Optional and invisible when absent: with no voice pack installed (phones, PCs without it,
 any failure) the page keeps using the browser voice exactly as before.
 
-Where the pack's Python is found (first that exists):
-  1. ~/.ai-prowler/lexi_voice_pack.json  {"python": "...\\python.exe", "port": 8767,
+The Home tab downloads it (2026-12-30, lexi/voice/install_voice.py). Where the pack's Python is found (first that exists):
+  1. the finished download: ~/AI-Prowler/lexi_voice_pack/venv/Scripts/python.exe + installed.json
+  2. ~/.ai-prowler/lexi_voice_pack.json  {"python": "...\\python.exe", "port": 8767,
                                            "enabled": true}
-  2. ~/AI-Prowler/lexi_voice_pack/venv/Scripts/python.exe
 LEXI_VOICE_PACK_CONFIG / LEXI_VOICE_CACHE override the paths (tests).
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ import contextvars
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -68,20 +69,47 @@ def load_config() -> dict:
         return {}
 
 
+def root_dir() -> Path:
+    """Where the Home tab's download goes."""
+    if os.environ.get("LEXI_VOICE_PACK_CONFIG"):       # tests: next to the config file
+        return config_path().parent / "lexi_voice_pack"
+    return Path.home() / "AI-Prowler" / "lexi_voice_pack"
+
+
+def _pack_python(root: Path) -> Path:
+    return root / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def downloaded() -> bool:
+    """The Home tab's download is complete (its Python is there long before the rest is)."""
+    root = root_dir()
+    try:
+        return (root / "installed.json").is_file() and _pack_python(root).is_file()
+    except OSError:
+        return False
+
+
 def python_path(cfg: dict | None = None) -> Path | None:
+    if downloaded():
+        return _pack_python(root_dir())
     cfg = load_config() if cfg is None else cfg
-    cands = []
-    if cfg.get("python"):
-        cands.append(Path(str(cfg["python"])))
-    if not os.environ.get("LEXI_VOICE_PACK_CONFIG"):   # tests: config file only
-        cands.append(Path.home() / "AI-Prowler" / "lexi_voice_pack" / "venv" / "Scripts" / "python.exe")
-    for p in cands:
-        try:
-            if p.is_file():
-                return p
-        except OSError:
-            continue
-    return None
+    try:
+        p = Path(str(cfg["python"])) if cfg.get("python") else None
+        return p if p and p.is_file() else None
+    except OSError:
+        return None
+
+
+def _server_args() -> list:
+    """What the voice program needs to know about the download: its model folder and what it runs on."""
+    if not downloaded():
+        return []
+    root = root_dir()
+    try:
+        device = str(json.loads((root / "installed.json").read_text(encoding="utf-8")).get("device") or "")
+    except (OSError, ValueError, AttributeError):
+        device = ""
+    return ["--models", str(root / "models")] + (["--device", device] if device in ("cuda", "cpu") else [])
 
 
 def installed(cfg: dict | None = None) -> bool:
@@ -339,7 +367,7 @@ class VoicePack:
                 # TQDM_DISABLE: Chatterbox prints a progress bar per line (megabytes of log).
                 env = dict(os.environ, TQDM_DISABLE="1")
                 self.proc = subprocess.Popen(
-                    [str(py), "-u", str(SERVER), "--port", str(self.port())],
+                    [str(py), "-u", str(SERVER), "--port", str(self.port()), *_server_args()],
                     stdout=logf, stderr=subprocess.STDOUT, cwd=str(VOICE_DIR),
                     creationflags=flags, env=env)
             except OSError as e:
@@ -503,3 +531,99 @@ class VoicePack:
 
 
 PACK = VoicePack()
+
+
+# ---- download (Home tab, 2026-12-30) -------------------------------------------------
+INSTALLER = VOICE_DIR / "install_voice.py"
+MIN_GPU_MB = 5500            # her voice takes about 4 GB of graphics memory
+NEEDS = {"cuda": (15, 9, 7), "cpu": (10, 6, 4)}      # GB free while it installs, GB it keeps, GB to download
+
+
+def device_for(gpu: dict) -> str:
+    return "cuda" if (gpu or {}).get("total_mb", 0) >= MIN_GPU_MB else "cpu"
+
+
+def judge(gpu: dict, ram: float, disk: float) -> dict:
+    """{"verdict": good | ok | not_recommended | cannot, "short": for the Lexi card, "text": why it can't, "gb": to download}. Pure."""
+    free, _keeps, gb = NEEDS[device_for(gpu)]
+    if 0 <= disk < free:
+        return {"verdict": "cannot", "short": f"needs {free} GB of free disk space", "gb": gb,
+                "text": f"Installing her voice needs {free} GB of free disk space. This PC has {disk:.0f} GB free."}
+    if 0 < ram < 7.5:
+        return {"verdict": "not_recommended", "short": "not recommended (needs 8 GB RAM)", "text": "", "gb": gb}
+    if device_for(gpu) == "cuda":
+        return {"verdict": "good", "short": "recommended", "text": "", "gb": gb}
+    return {"verdict": "ok", "short": "works, but slowly (no NVIDIA card with 6 GB)", "text": "", "gb": gb}
+
+
+def check_pc() -> dict:
+    from . import face_pack
+    p = root_dir()
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        disk = -1.0 if downloaded() else shutil.disk_usage(p).free / 1e9         # installed: its space is taken
+    except OSError:
+        disk = -1.0
+    return judge(face_pack.gpu_info(), face_pack.ram_gb(), disk)
+
+
+def progress_path() -> Path:
+    return config_path().with_name("lexi_voice_install.json")
+
+
+def progress() -> dict:
+    """What the download is doing: {"state": "" | working | done | failed, "step", ...}."""
+    from . import face_pack
+    try:
+        d = json.loads(progress_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"state": ""}
+    if d.get("state") == "working" and not face_pack._alive(d.get("pid") or 0):
+        d.update(state="failed", step="Download stopped", message="It was interrupted")
+    return d
+
+
+def start_download() -> tuple:
+    """(started, message). Runs in its own process; AI-Prowler stays usable."""
+    from . import face_pack
+    if progress().get("state") == "working":
+        return False, "The download is already running."
+    if downloaded():
+        return False, "Lexi's own voice is already installed."
+    if not (VOICE_DIR / "lexi_ref.wav").is_file():
+        return False, "Her voice sample is missing from this AI-Prowler. Install AI-Prowler again with the full installer, then try once more."
+    log = config_path().parent / "logs" / "lexi_voice_install.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    progress_path().write_text(json.dumps({"state": "working", "step": "Starting", "percent": 0, "message": "",
+                                           "pid": os.getpid(), "time": time.time()}), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HF_", "TRANSFORMERS_"))}
+    py = Path(sys.executable)
+    if py.name.lower() == "pythonw.exe" and py.with_name("python.exe").is_file():
+        py = py.with_name("python.exe")
+    with open(log, "a", encoding="utf-8") as logf:
+        p = subprocess.Popen([str(py), "-u", str(INSTALLER), "--root", str(root_dir()), "--progress", str(progress_path()),
+                              "--device", device_for(face_pack.gpu_info(fresh=True))],
+                             stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+    threading.Thread(target=p.wait, daemon=True).start()
+    return True, "Downloading Lexi's own voice."
+
+
+def remove() -> tuple:
+    """Delete the download (Home tab, after the user confirms). Only what the download made."""
+    if progress().get("state") == "working":
+        return False, "The download is still running."
+    PACK.stop()
+    root = root_dir()
+    try:
+        (root / "installed.json").unlink(missing_ok=True)
+        for n in ("venv", "models"):
+            if (root / n).is_dir():
+                shutil.rmtree(root / n)
+        if root.is_dir() and not any(root.iterdir()):
+            root.rmdir()
+        progress_path().unlink(missing_ok=True)
+    except OSError as e:
+        return False, f"Couldn't remove everything: {e}"
+    return True, "Lexi's own voice was removed. She speaks with your device's voice."

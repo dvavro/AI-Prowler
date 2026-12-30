@@ -974,6 +974,8 @@ class LexiSession:
 
     def open_record(self, req, surface_id=None, rest=""):
         blocked = server_limits.app_block(self.identity, req.get("app", ""))
+        if blocked and self._beside_window(surface_id) and server_limits.switched_off(self.identity, req.get("app", "")):
+            return self._switch(req["app"], "on", surface_id)      # in the AI-Prowler window she shows where it is switched on
         if blocked:
             return self._tag_reply_events(self._reply(blocked), surface_id)
         here = (self.location or {}).get("app") or ""
@@ -1505,6 +1507,12 @@ class LexiSession:
         _key = "" if self.pending else key_help.asks(text)
         if _key and not provider_status()["ready"]:
             return self._key_reply(_key, surface_id)
+        # "Turn on the CRM", "change my choices" (2026-12-30): the button in the AI-Prowler window. No AI, and she never presses it.
+        _turn = None if self.pending else navigation.parse_switch(text)
+        if _turn is not None:
+            _done = self._switch(*_turn, surface_id)
+            if _done is not None:
+                return _done
         # "Go back to the Jobs app", "go to the Customers tab and check who owes me" (2026-12-26): first there, then the rest.
         _go = self._go(text, surface_id)
         if _go is not None:
@@ -1798,29 +1806,63 @@ class LexiSession:
                                      phase=PHASE, install_mode="server" if server_limits.on_server(self.identity) else "personal")
         return bool(g["example"]) and bool(provider_status()["ready"])
 
-    def _howto_ask(self, g, surface_id):
+    def _switch(self, app, way, surface_id=None):
+        """An app is turned on or off with Change my choices, by the person. None: this asks for something else."""
+        server, beside = server_limits.on_server(self.identity), self._beside_window(surface_id)
+        g = howto.GUIDES["win_apps_server" if server else "win_apps"]
+        if not app:
+            if way == "use" and not beside:                       # "add a service" in the Jobs app is one with a price
+                return None
+            if way == "list" and not (beside and server_limits.can_setup(self.identity)):      # in an app: only the answer, nothing about setting up
+                return self._howto_say(self._apps_now(), surface_id)
+            return self._howto_ask(g, surface_id, self._apps_now() if beside else "")
+        if app == "hr" and not server:
+            return None if way == "use" else self._howto_say(server_limits.app_block(self.identity, "hr_portal"), surface_id)
+        off = server_limits.switched_off(self.identity, "hr_portal" if app == "hr" else app)
+        if way == "use" and not off:                              # "how do I use the CRM" while it's there: that's about the app
+            return None
+        name = "The HR apps" if app.startswith("hr") else server_limits.app_name(app)
+        be = "are" if name.endswith("apps") else "is"
+        if server_limits.can_setup(self.identity):
+            if way == "on" and not off:
+                return self._howto_say(f"{name} {be} on already. If you turned it on just now, restart AI-Prowler first.", surface_id)
+            if way == "off" and off:
+                return self._howto_say(f"{name} {be} off already.", surface_id)
+        box = navigation.SWITCH_BOX["hr" if app.startswith("hr") else app]
+        return self._howto_ask(g, surface_id, f"{name} {be} installed, but switched off. The box to tick is \"{box}\"." if off else
+                               f"{name} {be} on. The box is \"{box}\".")
+
+    def _apps_now(self) -> str:
+        here = ["jobs", "crm", "desk", "estimator"] + (["hr_portal"] if server_limits.on_server(self.identity) else [])
+        say = {True: [], False: []}
+        for a in here:
+            n = "the HR apps" if a == "hr_portal" else server_limits.app_name(a)
+            say[server_limits.switched_off(self.identity, a)].append(n[0].lower() + n[1:])
+        return " ".join(f"{w}: {', '.join(x)}." for w, x in (("On now", say[False]), ("Switched off", say[True])) if x)
+
+    def _howto_ask(self, g, surface_id, first=""):
         why = howto.not_for(self.identity, g)
         if why:
             return self._howto_say(why, surface_id)
         where = howto.APP_NAME[g["app"]]
         if ":assistant-" in str(surface_id or ""):              # Hey Siri: no screen of hers to show it on
-            return self._howto_say(howto.explain(g), surface_id)
+            return self._howto_say(f"{first}\n{howto.explain(g)}".strip(), surface_id)
         self.howto_offer, can = (g, time.time()), self._howto_can_do(g)
         if g["app"] == "desktop_gui" and not self._beside_window(surface_id):
             from . import gui_bridge
             phone = (self.surfaces.get(surface_id or "") or {}).get("device_class") == "phone"
             if phone or not gui_bridge.open_tab():               # nothing to show it on: the words, and doing it when she can
-                say = howto.explain(g) + "\nThat's on the PC AI-Prowler runs on. Click me there and I can show you."
+                say = f"{first}\n{howto.explain(g)}".strip() + "\nThat's on the PC AI-Prowler runs on. Click me there and I can show you."
                 return self._howto_say(say, surface_id, {"type": "howto_choice", "title": g["title"][0].upper() + g["title"][1:], "id": g["id"],
                                                          "options": [{"id": "do", "label": "Do it for me"}]} if can else None)
         # Showing is the standard way (2026-12-26: "I like the cursor movements and light up buttons ... make that the default"); the other
         # two stay one tap away in her popup.
         more = "I can also do it for you, or just explain it." if can else "I can also just explain it."
-        return self._howto_show(g, surface_id, f"Here's how to {g['title']}{'' if g['app'] == 'desktop_gui' else ' in ' + where}. Watch my cursor. {more}")
+        return self._howto_show(g, surface_id, f"{first} Here's how to {g['title']}{'' if g['app'] == 'desktop_gui' else ' in ' + where}. Watch my cursor. {more}".strip(), first)
 
-    def _howto_show(self, g, surface_id, say):
+    def _howto_show(self, g, surface_id, say, first=""):
         if g["app"] == "desktop_gui":
-            return self._howto_window(g, surface_id, say)
+            return self._howto_window(g, surface_id, say, first)
         return self._howto_say(say, surface_id, self._howto_card(self.howto_tour(g)))
 
     def howto_action(self, want, gid, surface_id=None):
@@ -1846,7 +1888,7 @@ class LexiSession:
         self.howto_form = howto_form.Form(g["do"], self._howto_list, time.time())
         return self._howto_next({"state": "ask", "text": "Happy to. " + self.howto_form.field["ask"]}, surface_id)
 
-    def _howto_window(self, g, surface_id, say):
+    def _howto_window(self, g, surface_id, say, first=""):
         """The AI-Prowler window walks it itself (gui_tour.py); her popup steps aside and speaks along (widget.js)."""
         from . import gui_bridge
         surface, beside = self.surfaces.get(surface_id or "") or {}, self._beside_window(surface_id)
@@ -1855,8 +1897,8 @@ class LexiSession:
         got = gui_bridge.enqueue_tour(self.user_id, g["id"], voice=(self.settings().get("mode") or "printed") != "printed",
                                       front=not beside, popup=None if beside else surface.get("popup"))
         if not got["ok"]:
-            return self._howto_say("I can't reach the AI-Prowler window just now, so here it is in words. " + howto.explain(g), surface_id)
-        return self._howto_say(say if beside else f"Here's how to {g['title']}. It's in the AI-Prowler window: I've brought it to the front. Watch my cursor there.",
+            return self._howto_say(f"{first} I can't reach the AI-Prowler window just now, so here it is in words. ".lstrip() + howto.explain(g), surface_id)
+        return self._howto_say(say if beside else f"{first} Here's how to {g['title']}. It's in the AI-Prowler window: I've brought it to the front. Watch my cursor there.".strip(),
                                surface_id, {"type": "howto_window", "title": g["title"], "id": g["id"], "at": got["at"], "beside": beside,
                                             "options": self._howto_options(g, "show")})
 

@@ -180,42 +180,32 @@ def free_disk_gb() -> float:
         return -1.0
 
 
-def judge(gpu: dict, ram: float, disk: float, voice: bool, have: bool = False) -> dict:
-    """{"verdict": good | ok | not_recommended | cannot, "text"}. Pure. have: already installed (its disk space is taken)."""
+def pc_words(gpu: dict, ram: float, disk: float) -> str:
+    """What this PC has, in one line. Pure."""
     size = next((n for n in RAM_SIZES if 0 <= n - ram <= max(1.0, n * 0.08)), round(ram))
-    pc = ", ".join(x for x in (f"{gpu['name']} with {gpu['total_mb'] / 1024:.0f} GB of graphics memory" if gpu else "", f"{size} GB of memory (RAM)" if ram else "",
-                               f"{disk:.0f} GB of free disk space" if disk >= 0 and not have else "") if x)
+    return " · ".join(x for x in (f"{gpu['name']} with {gpu['total_mb'] / 1024:.0f} GB" if gpu else "no NVIDIA graphics card", f"{size} GB RAM" if ram else "",
+                                  f"{disk:.0f} GB disk space free" if disk >= 0 else "") if x)
+
+
+def judge(gpu: dict, ram: float, disk: float, have: bool = False) -> dict:
+    """{"verdict": good | ok | not_recommended | cannot, "short": for the Lexi card, "text": why it can't}. Pure. have: installed (its disk space is taken)."""
     fits, why = can_run(gpu)
-    if fits and not have and 0 <= disk < DISK_FREE_GB:
-        fits, why = False, f"Installing Live Lexi needs {DISK_FREE_GB} GB of free disk space. This PC has {disk:.0f} GB free."
     if not fits:
-        return {"verdict": "cannot", "text": f"⛔ Live Lexi can't run on this PC. {why}"}
-    if not voice:
-        return {"verdict": "not_recommended", "text": f"⚠️ Not recommended yet: Live Lexi moves only with Lexi's own voice, and that isn't installed on this PC. ({pc}.)"}
+        return {"verdict": "cannot", "short": "can't run here (needs an NVIDIA card with 12 GB)", "text": why}
+    if not have and 0 <= disk < DISK_FREE_GB:
+        return {"verdict": "cannot", "short": f"needs {DISK_FREE_GB} GB of free disk space",
+                "text": f"Installing Live Lexi needs {DISK_FREE_GB} GB of free disk space. This PC has {disk:.0f} GB free."}
     if 0 < ram < RAM_OK_GB:
-        return {"verdict": "not_recommended", "text": f"⚠️ Not recommended: this PC has {size} GB of memory (RAM). Live Lexi needs at least 16 GB, and 32 GB is better. "
-                                                      "The whole PC could get slow."}
-    tip = " Close games and other AI programs while you use her: they share the graphics memory." if gpu["total_mb"] < 15000 else ""
+        return {"verdict": "not_recommended", "short": "not recommended (needs 16 GB RAM)", "text": ""}
     if 0 < ram < RAM_GOOD_GB:
-        return {"verdict": "ok", "text": f"🟡 This PC can run Live Lexi, but memory is tight: {pc}. 32 GB of RAM is better. Expect it to slow down with many programs open.{tip}"}
-    return {"verdict": "good", "text": f"✅ Recommended: this PC can run Live Lexi. It has {pc}.{tip}"}
+        return {"verdict": "ok", "short": "works, but 32 GB RAM is better", "text": ""}
+    return {"verdict": "good", "short": "recommended", "text": ""}
 
 
 def check_pc() -> dict:
-    """Look at this PC now and keep the answer: it's shown in the Live Lexi section from then on. A second or two."""
-    got = judge(gpu_info(fresh=True), ram_gb(), free_disk_gb(), voice_pack.installed(), installed())
-    got["on"] = time.strftime("%Y-%m-%d")
-    try:
-        save_config(pc_check=got)
-    except OSError:
-        pass
-    return got
-
-
-def pc_check() -> dict:
-    """The kept answer, {} before the first check."""
-    got = load_config().get("pc_check")
-    return got if isinstance(got, dict) and got.get("text") and got.get("verdict") else {}
+    """Look at this PC now. A second or two."""
+    gpu, ram, disk = gpu_info(fresh=True), ram_gb(), free_disk_gb()
+    return {**judge(gpu, ram, disk, installed()), "pc": pc_words(gpu, ram, disk)}
 
 
 # ---- download (Home tab) -----------------------------------------------------

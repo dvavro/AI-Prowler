@@ -24,6 +24,9 @@ def tab(name, show, say):
     return {"do": "look", "tab": name, "at": show, "say": say, "wait": "", "missing": "", "has": "", "skip": False}
 
 
+CHOICES = "➕ Add a service|Change my choices"           # one button: its words change when the list under it is open
+
+
 def G(title, asks, *steps, who="", do="", example="", says="", server=None):
     """title: "add a new customer" (after "how to"). asks: groups of words, one of each group must be in the question; a word with - in
     front must not. do: the form of howto_form.py. example: what to tell her when there is no form (then the AI does it).
@@ -637,6 +640,18 @@ WINDOW = {
     "win_desk": G(
         "change the Service Desk's settings", ("set change turn make who start back use", "queue queues alerts alert booking bookings desk", "-answer -close -assign -file -report -folder -out"),
         tab("small business", "🎫 Service Desk", "On a company server, the Service Desk's settings are here, on the Small Business tab: alerts, bookings, who gets new tickets, and backups. Saving is yours."),
+        who="owner", server=True),
+    "win_apps": G(
+        "turn an app on or off", ("change", "choices"),
+        tab("home", "", "The Home tab."),
+        tab("home", CHOICES, "This button is Change my choices. While the list is closed it says Add a service. Press it, tick what you want to use, and press Save. Those are yours to press."),
+        tab("home", CHOICES, "Then AI-Prowler asks to restart. When it's back, what you ticked is on. What you untick keeps everything you saved."),
+        who="owner", server=False),
+    "win_apps_server": G(
+        "turn an app on or off", ("change", "choices"),
+        tab("server", "", "The Server tab."),
+        tab("server", CHOICES, "This button is Change my choices. While the list is closed it says Add a service. Press it, tick what you want to use, and press Save. Those are yours to press."),
+        tab("server", CHOICES, "Then AI-Prowler asks to restart, which stops everyone's apps for a moment. What you untick keeps everything you saved."),
         who="owner", server=True),
     "win_suspend": G(
         "stop someone's access", ("stop suspend remove block take", "user users access someone someone's login", "-folder"),

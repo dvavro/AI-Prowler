@@ -562,8 +562,7 @@ def test_download_button_asks_first(monkeypatch):
     _c, button, said, settle = _row(monkeypatch, yes=False)
     button.kw["command"]()
     settle()
-    assert started == [] and len(said) == 1 and "Recommended: this PC can run" in said[0][1]
-    assert all(x in said[0][1] for x in ("6 GB", "8 GB", "12 GB", "16 GB", "Graphics memory", "Memory (RAM)")) and said[0][1].endswith("Download it now?")
+    assert started == [] and len(said) == 1 and said[0][1].startswith("Download Live Lexi now?") and "6 GB" in said[0][1]
     _c, button, said, settle = _row(monkeypatch, yes=True)
     button.kw["command"]()
     settle()
@@ -609,36 +608,27 @@ def test_stream_header_matches_the_page_reader():
 
 
 # ---- what it takes, and is this PC good enough (2026-12-27) ----------------------------------------
-@pytest.mark.parametrize("gpu, ram, disk, voice, have, verdict, says", [
-    (12227, 31.4, 500, True, False, "good", ["RTX with 12 GB of graphics memory", "32 GB of memory", "500 GB of free disk", "Close games"]),
-    (24564, 63.7, 500, True, False, "good", ["24 GB of graphics memory", "64 GB of memory"]),
-    (12227, 15.7, 500, True, False, "ok", ["memory is tight", "16 GB of memory", "32 GB of RAM is better"]),
-    (12227, 7.8, 500, True, False, "not_recommended", ["8 GB of memory", "at least 16 GB"]),
-    (12227, 31.4, 500, False, False, "not_recommended", ["Lexi's own voice", "isn't installed"]),
-    (12227, 31.4, 9, True, False, "cannot", ["15 GB of free disk space", "9 GB free"]),
-    (12227, 31.4, 9, True, True, "good", ["Recommended"]),                                  # installed already: its space is taken
-    (6144, 31.4, 500, True, False, "cannot", ["This PC has 6 GB"]),
-    (0, 31.4, 500, True, False, "cannot", ["no NVIDIA graphics card"]),
-    (12227, 0, -1, True, False, "good", ["Recommended"])])                                    # couldn't be read: not held against it
-def test_the_recommendation_for_this_pc(gpu, ram, disk, voice, have, verdict, says):
-    got = face_pack.judge({"name": "RTX", "total_mb": gpu, "free_mb": gpu} if gpu else {}, ram, disk, voice, have)
-    assert got["verdict"] == verdict and all(s in got["text"] for s in says), got
+@pytest.mark.parametrize("gpu, ram, disk, have, verdict, short", [
+    (12227, 31.4, 500, False, "good", "recommended"), (24564, 63.7, 500, False, "good", "recommended"),
+    (12227, 15.7, 500, False, "ok", "works, but 32 GB RAM is better"), (12227, 7.8, 500, False, "not_recommended", "not recommended (needs 16 GB RAM)"),
+    (12227, 31.4, 9, False, "cannot", "needs 15 GB of free disk space"),
+    (12227, 31.4, 9, True, "good", "recommended"),                                           # installed already: its space is taken
+    (6144, 31.4, 500, False, "cannot", "can't run here (needs an NVIDIA card with 12 GB)"), (0, 31.4, 500, False, "cannot", "can't run here (needs an NVIDIA card with 12 GB)"),
+    (12227, 0, -1, False, "good", "recommended")])                                           # couldn't be read: not held against it
+def test_the_recommendation_for_this_pc(gpu, ram, disk, have, verdict, short):
+    got = face_pack.judge({"name": "RTX", "total_mb": gpu, "free_mb": gpu} if gpu else {}, ram, disk, have)
+    assert (got["verdict"], got["short"]) == (verdict, short) and bool(got["text"]) == (verdict == "cannot")
 
 
-def test_this_pc_is_checked_once_and_the_answer_is_kept(monkeypatch):
-    looked = []
-    monkeypatch.setattr(face_pack, "gpu_info", lambda fresh=False: (looked.append(1), dict(GPU12))[1])
-    assert face_pack.pc_check() == {}
-    for _ in range(3):
-        _c, _b, said, settle = _row(monkeypatch)
-        settle()
-    assert looked == [1] and said == [] and face_pack.pc_check()["verdict"] == "good"
-    face_pack.PACK.set_enabled(False)
-    assert face_pack.pc_check()["verdict"] == "good"                                           # the switch doesn't lose it
-    _c, button, said, settle = _row(monkeypatch, yes=False)
-    button.kw["command"]()
-    settle()
-    assert looked == [1, 1]                                                                    # again before a download
+def test_the_line_about_this_pc():
+    gpu = {"name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU", "total_mb": 12227}
+    live = {**face_pack.judge(gpu, 31.4, 620), "pc": face_pack.pc_words(gpu, 31.4, 620)}
+    assert gui_card.pc_line(voice_pack.judge(gpu, 31.4, 620), live) == (
+        "This PC: NVIDIA GeForce RTX 5070 Ti Laptop GPU with 12 GB · 32 GB RAM · 620 GB disk space free\n✅ Lexi's voice: recommended\n✅ Live Lexi: recommended")
+    live = {**face_pack.judge({}, 7.8, 40), "pc": face_pack.pc_words({}, 7.8, 40)}
+    text = gui_card.pc_line(voice_pack.judge({}, 7.8, 40), live)
+    assert "no NVIDIA graphics card · 8 GB RAM" in text and "🟡 Lexi's voice: works, but slowly" in text and "⛔ Live Lexi: can't run here" in text
+    assert gui_card.pc_line({}, {}) == "This PC: couldn't be checked."
 
 
 def test_not_recommended_can_still_be_chosen_but_cannot_is_never_offered(monkeypatch):
@@ -648,29 +638,20 @@ def test_not_recommended_can_still_be_chosen_but_cannot_is_never_offered(monkeyp
     _c, button, said, settle = _row(monkeypatch)
     button.kw["command"]()
     settle()
-    assert "Download it anyway?" in said[0][1] and started == [1]
+    assert "ecommended" not in said[0][1] and started == [1]                                  # the card says that; the question doesn't again
     monkeypatch.setattr(face_pack, "free_disk_gb", lambda: 3.0)
     _c, button, said, settle = _row(monkeypatch)
     button.kw["command"]()
     settle()
-    assert "can't run on this PC" in said[-1][1] and started == [1]
+    assert "This PC has 3 GB free" in said[-1][1] and started == [1]
 
 
-def test_what_it_takes_and_the_advice_are_in_the_section(monkeypatch):
-    made = []
-    real = gui_card.advice_line
-    monkeypatch.setattr(gui_card, "advice_line", lambda got: (made.append(real(got)), made[-1])[1])
-    _c, _b, _s, settle = _row(monkeypatch)
-    settle()
-    assert made[0] == "This PC: checking…" and made[-1].startswith("This PC: ✅ Recommended")
-    assert "8 GB of graphics memory" in gui_card.LIVE_TAKES and "RAM" in gui_card.LIVE_TAKES
-    assert face_pack.DISK_FREE_GB == install_face.DISK_NEEDED_GB
-
-
-def test_a_damaged_answer_is_checked_again():
-    for bad in ("x", 3, {}, {"text": "a"}, {"verdict": "good"}, None):
-        face_pack.save_config(pc_check=bad)
-        assert face_pack.pc_check() == {}
+def test_what_it_takes_is_short_and_true():
+    for words in (gui_card.LIVE_TAKES, gui_card.VOICE_TAKES):
+        assert words.startswith("Needs: ") and len(words) < 125
+    assert f"{install_face.DISK_NEEDED_GB} GB free disk" in gui_card.LIVE_TAKES and face_pack.DISK_FREE_GB == install_face.DISK_NEEDED_GB
+    free, _k, gb = voice_pack.NEEDS["cuda"]
+    assert f"{free} GB free disk" in gui_card.VOICE_TAKES and f"{gb} GB download" in gui_card.VOICE_TAKES
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

@@ -180,10 +180,18 @@ class WindowTour:
                 return self.nb.winfo_rootx() + sum(xs) / len(xs), self.nb.winfo_rooty() + y
         return self.nb.winfo_rootx() + 40, self.nb.winfo_rooty() + 12
 
+    def _dark(self):
+        """The orange frame goes. The button may be gone already: the set-up list is drawn again when it's opened or saved (2026-12-30)."""
+        off, self.unlight = self.unlight, lambda: None
+        try:
+            off()
+        except Exception:  # noqa: BLE001
+            pass
+
     def step(self, i):
         self.run += 1
-        self.unlight()
-        self.unlight, self.at, self.paused = (lambda: None), i, False
+        self._dark()
+        self.at, self.paused = i, False
         if i >= len(self.steps):
             self.end("done")
             return
@@ -204,8 +212,7 @@ class WindowTour:
             self._after(1100 if self.quiet else 350, then)
 
         def then():
-            self.unlight()
-            self.unlight = lambda: None
+            self._dark()
             if self.quiet:
                 self.end("done")
             else:
@@ -236,6 +243,11 @@ class WindowTour:
         self._after(80, go)
 
     def _there(self, w, s):
+        if not w.winfo_exists():                                  # drawn again while her cursor was on its way: the new one
+            w = gui_help.find(self.root.nametowidget(self.nb.select()), s["at"])
+            if w is None:
+                self._stuck("That button is gone right now, so I'll stop here.")
+                return
         r, lexi, b = self.root, getattr(self.app, "_lexi_floating", None), self.bar
         if lexi is not None and self.g["id"] == "show":
             lexi.not_in_the_way(w)

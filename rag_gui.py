@@ -26598,6 +26598,11 @@ def main():
         pass
     
     app = RAGGui(root)
+    try:                                 # 2026-12-30: the in-app update brings new files but not the packages they need
+        import package_check
+        root.after(6000, lambda: package_check.offer(root, app.status_var.set))
+    except Exception as _pc_exc:
+        print(f"package check not started: {_pc_exc}")
     _slog.step("RAGGui initialized — entering mainloop ✅")
     root.mainloop()
     try:

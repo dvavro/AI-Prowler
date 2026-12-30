@@ -1,6 +1,6 @@
 """E2E (Playwright, human mode): "Make it a job in AI-Prowler…" asks who the customer is (2026-11-14).
 
-    coder2_scratch\\browser_failed.bat style:  pytest tests\\estimator\\browser -k customer_picker
+    pytest tests\\estimator\\browser -k customer_picker
 
 Pick an existing AI-Prowler customer (no new customer is made), or fill in a new one like the Jobs app's form.
 AI-Prowler's tools are a stand-in host (tests/estimator/conftest.py FakeHost) with a small customer list.

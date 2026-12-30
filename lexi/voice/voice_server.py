@@ -189,7 +189,7 @@ def nvidia_smi_mb(pid: int):
 
 
 class Voice:
-    def __init__(self, device: str = ""):
+    def __init__(self, device: str = "", models: str = ""):
         import numpy as np
         import soundfile as sf
         import torch
@@ -198,7 +198,9 @@ class Voice:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self._free0 = self._gpu_free()          # GPU memory free before loading anything
         self._mem = (0.0, {})
-        self.model = ChatterboxTTS.from_pretrained(device=self.device)
+        # `models`: the folder the Home tab's download made (install_voice.py); nothing is looked up online then.
+        self.model = ChatterboxTTS.from_local(Path(models) / "chatterbox", self.device) if models else \
+            ChatterboxTTS.from_pretrained(device=self.device)
         self.sr = self.model.sr
         self.model.prepare_conditionals(str(HERE / "lexi_ref.wav"),
                                         exaggeration=SETTINGS["exaggeration"])
@@ -209,7 +211,7 @@ class Voice:
         self.aligner = None
         try:
             from faster_whisper import WhisperModel
-            self.aligner = WhisperModel(ALIGN_MODEL, device=self.device,
+            self.aligner = WhisperModel(str(Path(models) / "whisper") if models else ALIGN_MODEL, device=self.device,
                                         compute_type="float16" if self.device == "cuda" else "int8")
         except Exception as e:  # noqa: BLE001 -- no word times: page falls back to a guess
             print(f"word timing off: {type(e).__name__}: {e}", flush=True)
@@ -414,11 +416,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8767)
     ap.add_argument("--device", default="")
+    ap.add_argument("--models", default="")
     a = ap.parse_args()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)   # local only
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"lexi voice server on 127.0.0.1:{a.port}, loading...", flush=True)
-    VOICE = Voice(a.device)
+    VOICE = Voice(a.device, a.models)
     print(f"lexi voice ready on {VOICE.device}, word timing "
           f"{'on' if VOICE.aligner else 'off'}", flush=True)
     try:

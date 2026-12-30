@@ -3,7 +3,7 @@ buttons … I want a complete list of tabs and sections under the small business
 
 Builds the real tab in the test sandbox, plus the Service Desk settings as a personal install and as a server, runs
 save-as-you-go over them, and writes every sub-tab, section and Save button - and what save-as-you-go did with it -
-to coder2_scratch/small_business_inventory.md. Also checks no Save button is left in a section that saves as you go.
+to test_logs/small_business_inventory.md. Also checks no Save button is left in a section that saves as you go.
 """
 import re
 from pathlib import Path
@@ -12,7 +12,7 @@ import pytest
 
 import gui_autosave as gas
 
-OUT = Path(__file__).resolve().parents[3] / "coder2_scratch" / "small_business_inventory.md"
+OUT = Path(__file__).resolve().parents[2] / "test_logs" / "small_business_inventory.md"
 TEAM = [{"id": "david", "name": "David Vavro", "role": "owner", "phone": "+14807470358", "email": "d@x.test"},
         {"id": "vicki", "name": "Vicki Vavro", "role": "manager", "phone": "", "email": "v@x.test"}]
 

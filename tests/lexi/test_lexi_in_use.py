@@ -239,7 +239,7 @@ def test_the_popup_says_open_or_closed_at_once_and_the_words_are_true():
     body = js[js.index("function expand(open, save)"):js.index("function minimize()")]
     assert re.search(r"if \(changed\) heartbeat\(false\)", body)
     assert "about half a minute" in (REPO / "lexi/web/index.html").read_text(encoding="utf-8")
-    assert "about half a minute" in (REPO / "lexi/gui_card.py").read_text(encoding="utf-8")
+    assert "about half a minute" in (REPO / "COMPLETE_USER_GUIDE.md").read_text(encoding="utf-8")      # not on the Home card: short there (2026-12-30)
     assert in_use.KEEP_CLOSED == 30
     for f in ("AI-Prowler-Setup.iss", "scripts/release.py"):
         assert re.search(r"lexi[\\/]in_use\.py", (REPO / f).read_text(encoding="utf-8")), f

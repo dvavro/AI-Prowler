@@ -184,3 +184,32 @@ def test_how_it_looks(window, monkeypatch):
             ImageGrab.grab(window=h).convert("RGB").save(                        # that window's own picture, never the screen behind it
                 os.path.join(os.environ["LEXI_SHOT"], f"win_{mode}_{gid}_{n + 1}.jpg"), quality=70)
         t.end("stopped")
+
+
+def test_change_my_choices_open_or_closed(window):
+    """One button with two names (2026-12-30): she finds it either way, also when the list is drawn again meanwhile."""
+    from lexi import gui_help, howto_apps
+    gui, mode = window
+    gid = "win_apps_server" if mode == "server" else "win_apps"
+    said, how = _walk(gui, gid)
+    assert how == "done" and any("Change my choices" in x for x in said)
+    names, page = set(), gui.root.nametowidget(gui.app.notebook.select())
+
+    def buttons(w):
+        for c in w.winfo_children():
+            if str(c.winfo_class()) in ("Button", "TButton") and "Set up AI-Prowler" in str(c.cget("text")):
+                return c
+            got = buttons(c)
+            if got is not None:
+                return got
+    for _ in range(2):
+        gui.pump(5)
+        names.add(gui_help.find(page, howto_apps.CHOICES).cget("text").split("  ")[0])
+        t = gui_tour.start(gui.app, gid)
+        gui.wait_until(lambda: t.at == 1 and t.words.cget("text") == t.steps[1]["say"])
+        buttons(page).invoke()                                   # opened or closed while she points at it
+        gui.pump(5)
+        t.next_b.invoke()
+        gui.wait_until(lambda: t.words.cget("text") == t.steps[2]["say"])
+        t.end("done")
+    assert "➕ Add a service" in names

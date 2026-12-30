@@ -13,13 +13,13 @@ def current_tab(notebook) -> str:
 
 
 def find(page, show: str):
-    """The showing widget a step points at: '@email' is a set-up section, anything else the start of its words."""
+    """The showing widget a step points at: '@email' is a set-up section, anything else the start of its words ("a|b": either)."""
     if not show:
         return None
     if show.startswith("@"):
         import setup_wizard as sw
         return sw.find_section(page, show[1:])
-    want, todo = " ".join(show.split()), [page]
+    want, todo = tuple(" ".join(s.split()) for s in show.split("|")), [page]
     while todo:
         w = todo.pop(0)
         try:

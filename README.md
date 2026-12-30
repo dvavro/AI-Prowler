@@ -259,7 +259,10 @@ Found a bug? Open an **[Issue](https://github.com/dvavro/AI-Prowler/issues)** an
 
 ## 📝 Changelog
 
-### v9.7.1 (current — December 2026 updates)
+### v10.0.0 (December 2026)
+- 🆕 **Three new apps: Lexi, the Estimator and the CRM** — on personal and server installs
+- 🗣 **Download Lexi's voice** — a button on the Home tab installs her own voice; Live Lexi, her moving face, is a second, optional download
+- 📦 **Updating from an older version** — AI-Prowler offers to install the Python packages the new version needs
 - 📱 **Lexi on the phone** — goes to another app in the same window, stays on top of it (also after a company server was started again), and works with the keyboard's microphone; her text box grows as you talk
 - 🛰 **Estimator: service jobs** — highlight and measure on a satellite map or photos, several services and trades in one quote, pictures of the job in the quote
 - 🗺 **Marked-up maps and plan sheets on the phone** — in the Estimator and on the job in the Jobs app, for the crew too

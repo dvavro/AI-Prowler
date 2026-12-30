@@ -10,7 +10,7 @@ project_overview() shows this file at the start of every coding session. Keep it
 - Use apply_patch for code edits (2-3 context lines per hunk; dry_run=True for big changes).
 - Before changing a function's signature or behaviour: find_references, and call_graph for anything with callers in other files.
 - Before a multi-file change: checkpoint_files.
-- Shell commands (deletes etc.): write a small .py or .bat helper in coder2_scratch, run it, then delete it. Python is %LocalAppData%\Programs\Python\Python311\python.exe.
+- Shell commands (deletes etc.): write a small .py or .bat helper in a scratch folder outside this one, run it, then delete it. Python is %LocalAppData%\Programs\Python\Python311\python.exe.
 
 ## Testing
 - tests_for_file → run_tests with those paths only.

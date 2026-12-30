@@ -73,7 +73,7 @@ LOCAL_CONFIG = REPO_ROOT / ".release-config.json"  # gitignored, admin-repo path
 # release_gate.bat hardcodes; override any of them via LOCAL_CONFIG
 # (.release-config.json, gitignored) with keys "subs_root", "subscription_root",
 # "telemetry_root" if your machine's layout differs.
-_ADMIN_ROOT_DEFAULT = Path(r"C:\Users\david\AI-Prowler-ADMIN-V8")
+_ADMIN_ROOT_DEFAULT = Path(r"C:\Users\david\AI-Prowler-ADMIN-V9")   # as in release_gate.bat
 SUBS_ROOT_DEFAULT = _ADMIN_ROOT_DEFAULT / "ai-prowler-subs"
 SUBSCRIPTION_ROOT_DEFAULT = _ADMIN_ROOT_DEFAULT / "ai-prowler-subscription"
 TELEMETRY_ROOT_DEFAULT = _ADMIN_ROOT_DEFAULT / "ai-prowler-telemetry"
@@ -108,6 +108,7 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 APP_VERSION_LINE_RE = re.compile(r'^APP_VERSION\s*=\s*"(\d+\.\d+\.\d+)"', re.M)
 ISS_APPVERSION_RE = re.compile(r"^AppVersion=(\d+\.\d+\.\d+)", re.M)
 GUIDE_VERSION_RE = re.compile(r"^##\s+Version\s+(\d+\.\d+\.\d+)", re.M)
+README_VERSION_RE = re.compile(r"^(\*\*Version\s+)\d+\.\d+\.\d+", re.M)
 
 # Inno Setup compiler — standard locations. Override via env ISCC_EXE.
 ISCC_CANDIDATES = [
@@ -355,6 +356,16 @@ def bump_changes(new_version: str) -> list[tuple[Path, str]]:
     else:
         warn("COMPLETE_USER_GUIDE.md not found — skipping.")
 
+    # README.md: the "**Version X.Y.Z**" line at the top (2026-12-30: it kept the old number after a release)
+    readme = REPO_ROOT / "README.md"
+    if readme.exists():
+        text = readme.read_text(encoding="utf-8")
+        new_text, n = README_VERSION_RE.subn(rf"\g<1>{new_version}", text, count=1)
+        if n == 0:
+            warn("README.md has no `**Version X.Y.Z**` line to update.")
+        elif new_text != text:
+            changes.append((readme, new_text))
+
     # If rag_gui.py still has a hardcoded APP_VERSION (refactor not done yet),
     # bump that line too so this script works pre-refactor as well.
     gui_text = RAG_GUI.read_text(encoding="utf-8")
@@ -542,6 +553,7 @@ MANIFEST_FILES = [
     "rag_gui.py",
     "rag_preprocessor.py",
     "ai_prowler_mcp.py",
+    "package_check.py",           # 2026-12-30: rag_gui.py's main() offers the packages an in-app update doesn't install
     "mcp_diagnostics.py",
     # Added 2026-09-24: single source of truth for the Settings tab's MCP
     # Tool Configuration panel (categories, descriptions, locked/PWA-
@@ -695,6 +707,8 @@ MANIFEST_FILES = [
     "lexi/assistant_keys.py",
     "lexi/voice/voice_server.py",
     "lexi/voice/lexi_ref.wav",
+    "lexi/voice/install_voice.py",
+    "lexi/voice/voice_requirements.txt",
     "lexi/voice/lexi_hi.wav",
     "lexi/voice/lexi_hi.json",
     "lexi/face_pack.py",
@@ -899,6 +913,15 @@ MANIFEST_FILES = [
 ]
 
 
+def not_in_git(paths: list) -> list:
+    """The ones git doesn't track. [] when git can't be asked (no repository: nothing to compare with)."""
+    r = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True)
+    if r.returncode:
+        return []
+    have = set(r.stdout.decode("utf-8", "replace").split("\0"))
+    return [p for p in paths if p not in have]
+
+
 def write_update_manifest(new_version: str) -> None:
     step("Writing update manifest")
     import hashlib
@@ -969,6 +992,13 @@ def write_update_manifest(new_version: str) -> None:
             "sha256": digest,
             "bytes": len(normalized),
         })
+
+    # 2026-12-30: an update stops as a whole when one listed file can't be downloaded. A file git doesn't have
+    # (lexi_ref.wav was in .gitignore) is never on GitHub, so nobody could have updated.
+    absent = not_in_git([e["path"] for e in entries])
+    if absent:
+        fatal("These files are in the update list but not in git, so they wouldn't be on GitHub and NO in-app update would work:\n"
+              + "\n".join(f"      {f}" for f in absent) + "\n    Add them (check .gitignore), or take them out of MANIFEST_FILES.")
 
     if missing:
         for m in missing:

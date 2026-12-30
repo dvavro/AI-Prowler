@@ -100,28 +100,18 @@ def card_status(user_id: str = "owner", store=None) -> dict:
 LIVE_DOWNLOAD = "⬇ Download Live Lexi"
 LIVE_REMOVE = "Remove"
 LIVE_BUSY = "Downloading…"
-# What it takes: measured (face_pack.py, "is this PC good enough?"). "With her voice": both are loaded while she talks.
-LIVE_TAKES = ("What Live Lexi takes: about 6 GB to download and 8 GB of disk space (15 GB free while it installs). While Lexi is open, she and her "
-              "voice use about 8 GB of graphics memory and up to 8 GB of memory (RAM). Close her pop-up and that memory is free for other programs in about half a minute; it loads again when you open her. "
-              "Needs an NVIDIA card with 12 GB and at least 16 GB of RAM; 32 GB is better.")
+# Measured (face_pack.py). Short on purpose (2026-12-30, the owner: "the requirements wording is too long"); the guide has the rest.
+LIVE_TAKES = "Needs: her voice · NVIDIA card with 12 GB · 16 GB RAM (32 is better) · 15 GB free disk · 6 GB download"
+MARK = {"good": "✅", "ok": "🟡", "not_recommended": "⚠️", "cannot": "⛔"}
+LIVE_ASK = ("Download Live Lexi now?\n\nAbout 6 GB, 10–30 minutes. You can keep working.\nRuns only on this PC: no AI credits, nothing is sent out.\n\n"
+            "Uses Ditto by Ant Group (Apache-2.0 licence).")
 
 
-def live_ask(got: dict) -> str:
-    """The question before the download, with this PC's check."""
-    return ("Live Lexi makes Lexi's face move while she talks.\n\n"
-            + (f"THIS PC\n{got['text']}\n\n" if got.get("text") else "")
-            + "WHAT IT TAKES\n"
-            "• Download: about 6 GB (it can take 10–30 minutes; you can keep working)\n"
-            "• Disk space: about 8 GB, with 15 GB free while it installs\n"
-            "• Graphics memory: an NVIDIA card with 12 GB. She and her voice use about 8 GB while Lexi is open\n"
-            "• Memory (RAM): up to 8 GB while Lexi is open. 16 GB in the PC at least; 32 GB is better\n"
-            "• Runs only on this PC: no AI credits, nothing is sent out\n\n"
-            "It uses Ditto by Ant Group (Apache-2.0 licence), downloaded from GitHub and Hugging Face.\n\n"
-            + ("It isn't recommended on this PC. Download it anyway?" if got.get("verdict") == "not_recommended" else "Download it now?"))
-
-
-def advice_line(got: dict) -> str:
-    return f"This PC: {got['text']}" if got.get("text") else "This PC: checking…"
+def pc_line(voice: dict, live: dict) -> str:
+    """What this PC has, and whether her voice and Live Lexi are recommended on it: the one place that says so. Pure."""
+    if not live.get("pc") or not voice.get("short") or not live.get("short"):
+        return "This PC: couldn't be checked."
+    return (f"This PC: {live['pc']}\n{MARK[voice['verdict']]} Lexi's voice: {voice['short']}\n{MARK[live['verdict']]} Live Lexi: {live['short']}")
 
 
 def live_lexi_view(progress: dict, installed: bool, enabled: bool) -> tuple:
@@ -144,18 +134,131 @@ def live_lexi_view(progress: dict, installed: bool, enabled: bool) -> tuple:
             "her greeting and other recorded clips always play.", LIVE_DOWNLOAD, False)
 
 
+VOICE_DOWNLOAD = "⬇ Download Lexi's voice"
+VOICE_TAKES = "Needs: NVIDIA card with 6 GB (slower without one) · 8 GB RAM · 15 GB free disk · 7 GB download"
+
+
+def voice_ask(gb: int = 7) -> str:
+    """The question before the download. Whether it's a good idea on this PC is on the card already (pc_line)."""
+    return (f"Download Lexi's own voice now?\n\nAbout {gb} GB, 10–30 minutes. You can keep working.\nRuns only on this PC: no AI credits, nothing is sent out.\n\n"
+            "Uses Chatterbox by Resemble AI (MIT licence).")
+
+
+def voice_view(progress: dict, downloaded: bool, installed: bool) -> tuple:
+    """(status line, button label) for the row of her own voice. Pure. installed without downloaded: a voice pack set up by hand."""
+    state = progress.get("state")
+    if state == "working":
+        extra = f" ({progress['message']})" if progress.get("message") else ""
+        return f"Her own voice: {progress.get('step') or 'downloading'}{extra} – {int(progress.get('percent') or 0)}%", LIVE_BUSY
+    if downloaded:
+        return "Her own voice is installed. It loads when you open Lexi with voice on.", LIVE_REMOVE
+    if state == "failed":
+        why = str(progress.get("message") or "").strip().rstrip(".")
+        return (f"Her own voice: {progress.get('step') or 'Download stopped'}. {why + '. ' if why else ''}Press Download to continue where it left off."), VOICE_DOWNLOAD
+    if installed:
+        return "Her own voice works from a folder that was set up by hand. Download it to install it the normal way.", VOICE_DOWNLOAD
+    return "Recommended: Lexi's own voice for her answers. Until then she uses your device's voice.", VOICE_DOWNLOAD
+
+
+def _voice_row(tk, ttk, frame, app):
+    """Lexi's own voice on the Home tab: download or remove (2026-12-30; the owner, 12-23: "her own voice should always be
+    installed"). Never raises, never blocks the window."""
+    try:
+        import threading
+
+        from . import voice_pack
+        from tkinter import messagebox
+
+        root = getattr(app, "root", None) or frame
+        text, label = tk.StringVar(value=""), tk.StringVar(value="")
+        polling = {"on": False}
+
+        def show():
+            p = voice_pack.progress()
+            t, b = voice_view(p, voice_pack.downloaded(), voice_pack.installed())
+            text.set(t)
+            label.set(b)
+            if p.get("state") == "working" and not polling["on"]:
+                polling["on"] = True
+                root.after(1000, poll)
+
+        def poll():
+            polling["on"] = False
+            try:
+                show()
+            except Exception:  # noqa: BLE001 - window closing
+                pass
+
+        def later(work, then):
+            """work() off the window's thread, then then(result) on it."""
+            box = {}
+
+            def job():
+                try:
+                    box["r"] = work()
+                except Exception as e:  # noqa: BLE001
+                    box["r"] = e
+            th = threading.Thread(target=job, daemon=True)
+            th.start()
+
+            def wait():
+                try:
+                    if th.is_alive():
+                        root.after(150, wait)
+                    else:
+                        then(box["r"])
+                except tk.TclError:                      # the window was closed meanwhile
+                    pass
+            root.after(150, wait)
+
+        def result(r):
+            ok, msg = (False, str(r)) if isinstance(r, Exception) else r
+            show()
+            if not ok and msg:
+                messagebox.showwarning("Lexi's voice", msg)
+
+        def ask(got):
+            got = {} if isinstance(got, Exception) else got
+            show()
+            if got.get("verdict") == "cannot":
+                messagebox.showwarning("Lexi's voice", f"{got['text']}\n\nLexi works without it: she uses your device's voice.")
+            elif messagebox.askyesno("Download Lexi's voice", voice_ask(got.get("gb") or 7)):
+                text.set("Starting the download…")
+                later(voice_pack.start_download, result)
+
+        def press():
+            if voice_pack.progress().get("state") == "working":
+                return
+            if voice_pack.downloaded():
+                if messagebox.askyesno("Remove Lexi's voice", "Delete Lexi's own voice from this PC?\n\nShe keeps working with your device's voice, and Live Lexi, her moving face, "
+                                       "stops until her voice is back. You can download it again."):
+                    text.set("Removing her voice…")
+                    later(voice_pack.remove, result)
+                return
+            text.set("One moment…")                      # only so that it isn't started where it can't be installed; nothing about it is shown
+            later(voice_pack.check_pc, ask)
+
+        row = ttk.Frame(frame)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, textvariable=label, command=press).pack(side="left", padx=(0, 8))
+        ttk.Label(row, textvariable=text, foreground="gray", wraplength=560, justify="left").pack(side="left", fill="x")
+        ttk.Label(frame, text=VOICE_TAKES, foreground="gray", wraplength=820, justify="left").pack(anchor="w", pady=(6, 0))
+        show()
+    except Exception as e:  # noqa: BLE001 - this row must never break the Lexi card
+        print(f"Lexi's voice row not loaded: {e}")
+
+
 def _live_lexi_row(tk, ttk, frame, app):
     """Live Lexi on the Home tab (David, 2026-12-22): download, switch on/off, remove.
     Never raises, and never blocks the window: slow work runs in a thread."""
     try:
         import threading
 
-        from . import face_pack
+        from . import face_pack, voice_pack
         from tkinter import messagebox
 
         root = getattr(app, "root", None) or frame
         text, label, on = tk.StringVar(value=""), tk.StringVar(value=""), tk.BooleanVar(value=False)
-        advice = tk.StringVar(value=advice_line(face_pack.pc_check()))
         polling = {"on": False}
 
         def show():
@@ -219,19 +322,23 @@ def _live_lexi_row(tk, ttk, frame, app):
                     text.set("Removing Live Lexi…")
                     later(face_pack.remove)
                 return
-            text.set("Checking this PC…")
+            if not voice_pack.installed():                 # it moves only with her own voice: 6 GB for nothing (2026-12-30)
+                messagebox.showinfo("Live Lexi", "Live Lexi moves with Lexi's own voice, and that isn't installed yet.\n\nPress “Download Lexi's voice” just above first. "
+                                    "When it's done, come back here.")
+                return
+            text.set("One moment…")
             check(ask)
 
         def ask(got):
-            """This PC was just checked: what it takes and whether it's a good idea, then the question."""
+            """The question; not where it can't run. Whether it's a good idea is on the card already (pc_line)."""
             if got.get("verdict") == "cannot":
                 messagebox.showwarning("Live Lexi", f"{got['text']}\n\nLexi works without it: her still photo is shown while she talks.")
-            elif messagebox.askyesno("Download Live Lexi", live_ask(got)):
+            elif messagebox.askyesno("Download Live Lexi", LIVE_ASK):
                 text.set("Starting the download…")
                 later(face_pack.start_download)
 
-        def check(then=None):
-            """Look at this PC off the window's thread, show the answer in this section, then go on."""
+        def check(then):
+            """Look at this PC off the window's thread, then go on."""
             box = {}
 
             def job():
@@ -248,11 +355,9 @@ def _live_lexi_row(tk, ttk, frame, app):
                     if th.is_alive():
                         root.after(150, wait)
                         return
-                    advice.set(advice_line(box["r"]))
                     if show():
                         watch()
-                    if then:
-                        then(box["r"])
+                    then(box["r"])
                 except tk.TclError:                  # the window was closed meanwhile
                     pass
             root.after(150, wait)
@@ -263,14 +368,46 @@ def _live_lexi_row(tk, ttk, frame, app):
         ttk.Button(row, textvariable=label, command=press).pack(side="left", padx=(0, 8))
         ttk.Label(row, textvariable=text, foreground="gray", wraplength=560,
                   justify="left").pack(side="left", fill="x")
-        ttk.Label(frame, text=LIVE_TAKES, foreground="gray", wraplength=820, justify="left").pack(anchor="w", pady=(6, 0))
-        ttk.Label(frame, textvariable=advice, wraplength=820, justify="left").pack(anchor="w", pady=(2, 0))
+        ttk.Label(frame, text=LIVE_TAKES, foreground="gray", wraplength=900, justify="left").pack(anchor="w", pady=(6, 0))
         if show():
             watch()
-        if not face_pack.pc_check():
-            check()                                  # once: the answer is kept, and looked at again only before a download
     except Exception as e:  # noqa: BLE001 - this row must never break the Lexi card
         print(f"Live Lexi row not loaded: {e}")
+
+
+def _pc_row(tk, ttk, frame, app):
+    """This PC: what it has, and the marks for her voice and Live Lexi (2026-12-30, the owner: "keep the PC check for what the user's PC has
+    and keep the check mark, recommended or not"). Looked at off the window's thread each time AI-Prowler starts. Never raises."""
+    try:
+        import threading
+
+        from . import face_pack, voice_pack
+
+        root = getattr(app, "root", None) or frame
+        line, box = tk.StringVar(value="This PC: checking…"), {}
+
+        def job():
+            try:
+                live = face_pack.check_pc()                    # first: it looks at the graphics card anew, her voice uses the same answer
+                box["r"] = pc_line(voice_pack.check_pc(), live)
+            except Exception as e:  # noqa: BLE001
+                print(f"Lexi's check of this PC: {e}")
+                box["r"] = pc_line({}, {})
+        th = threading.Thread(target=job, daemon=True)
+
+        def wait():
+            try:
+                if th.is_alive():
+                    root.after(150, wait)
+                else:
+                    line.set(box["r"])
+            except tk.TclError:                              # the window was closed meanwhile
+                pass
+        ttk.Label(frame, textvariable=line, wraplength=820, justify="left").pack(anchor="w", pady=(8, 0))
+        th.start()
+        root.after(150, wait)
+    except Exception as e:  # noqa: BLE001 - this row must never break the Lexi card
+        print(f"Lexi's check of this PC not shown: {e}")
 
 
 def build_lexi_card(container, app=None, user_id: str = "owner"):
@@ -400,7 +537,9 @@ def build_lexi_card(container, app=None, user_id: str = "owner"):
                        ).pack(side="left", padx=(0, 8))
         ttk.Label(buttons, text="← put Lexi on your phone (Add to Home Screen)",
                   foreground="gray").pack(side="left")
+        _voice_row(tk, ttk, frame, app)
         _live_lexi_row(tk, ttk, frame, app)
+        _pc_row(tk, ttk, frame, app)
         return frame
     except Exception as e:
         print(f"Lexi card not loaded: {e}")
