@@ -1,5 +1,5 @@
 # 🐾 AI-Prowler — Agentic RAG Knowledge Base & Small Business Assistant
-**Version 10.0.0** · Windows 10/11 · Local-first · Agent-powered
+**Version 10.0.0** · Windows 11 · Local-first · Agent-powered
 
 **Connect your documents and your business to Claude, Muse, or Grok — and let AI actively research and run the day-to-day for you.**
 
@@ -170,7 +170,7 @@ A lapsed subscription gets a 30-day grace period before remote access is suspend
 
 | Component | Minimum | Recommended |
 |---|---|---|
-| OS | Windows 10 64-bit | Windows 11 64-bit |
+| OS | Windows 11 64-bit | Windows 11 64-bit |
 | RAM | 4 GB | 16 GB+ |
 | Storage | 3 GB free | 10 GB free |
 | CPU | Any modern 64-bit | Quad-core or better |

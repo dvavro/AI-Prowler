@@ -912,6 +912,80 @@ def _canvas_like_the_page(canvas):
     canvas.bind('<<ThemeChanged>>', match, add='+')
 
 
+# ── GitHub, when the connection gets cut off (2026-12-30, the owner: "there is a bug") ─────────────────
+# Seen on the release of 10.0.0: over IPv6 GitHub's file server cut off one connection in four (WinError 10054), over IPv4 none.
+# The update notice was asked for once a day, once, and Refresh Now showed the old copy without a word.
+_gh_use_ipv4 = False
+
+
+def _was_cut_off(exc) -> bool:
+    """Cut off or timed out: worth another try. Not: no internet at all, or an answer like 404."""
+    import ssl
+    import urllib.error
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    why = getattr(exc, "reason", exc)
+    return isinstance(why, (ConnectionError, TimeoutError, ssl.SSLError))
+
+
+def _urlopen_ipv4(req, timeout):
+    """urlopen over IPv4 only (the older kind of internet address)."""
+    import http.client
+    import socket
+    import urllib.request
+
+    def connect(address, timeout=None, source_address=None, **_k):
+        last = None
+        for *_x, where in socket.getaddrinfo(address[0], address[1], socket.AF_INET, socket.SOCK_STREAM):
+            try:
+                return socket.create_connection(where, timeout, source_address)
+            except OSError as e:
+                last = e
+        raise last or OSError("no IPv4 address")
+
+    class Handler(urllib.request.HTTPSHandler):
+        def https_open(self, r):
+            def make(host, **k):
+                c = http.client.HTTPSConnection(host, **k)
+                c._create_connection = connect
+                return c
+            return self.do_open(make, r)
+    return urllib.request.build_opener(Handler).open(req, timeout=timeout)
+
+
+def _github_open(req, timeout=10):
+    """urlopen for GitHub: when it's cut off, once more over the other kind of address; the one that works is used first from then on."""
+    global _gh_use_ipv4
+    import urllib.request
+    ways = [lambda: urllib.request.urlopen(req, timeout=timeout), lambda: _urlopen_ipv4(req, timeout)]
+    first = 1 if _gh_use_ipv4 else 0
+    try:
+        return ways[first]()
+    except Exception as e:
+        if not _was_cut_off(e):
+            if first == 0:
+                raise
+            _gh_use_ipv4 = False                    # a network without IPv4
+            return ways[0]()
+    got = ways[1 - first]()
+    _gh_use_ipv4 = first == 0
+    return got
+
+
+def _github_json(url, waits=(1, 3, 6), sleep=time.sleep):
+    """A small JSON file from GitHub. Cut off both ways: again after each wait."""
+    import urllib.request
+    for wait in (*waits, None):
+        req = urllib.request.Request(url, headers={"User-Agent": "AI-Prowler/6.0", "Cache-Control": "no-cache"})
+        try:
+            with _github_open(req, timeout=10) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as e:
+            if wait is None or not _was_cut_off(e):
+                raise
+            sleep(wait)
+
+
 class RAGGui:
     def __init__(self, root):
         self.root = root
@@ -1506,6 +1580,17 @@ class RAGGui:
             ("body",  "Your AI-powered knowledge assistant. Index your documents "
                       "once, then ask Claude, Muse, or Grok questions from your desktop or phone."),
 
+            ("head",  "LEXI — YOUR AI ASSISTANT"),
+            ("body",  "• In every app and in this window: talk or type\n"
+                      "• Shows you how, explains it, or does it for you once you approve\n"
+                      "• Her own voice and Live Lexi, her moving face, are optional downloads"),
+
+            ("head",  "ESTIMATOR, CRM AND SERVICE DESK"),
+            ("body",  "• Estimator — takeoffs from plans, service jobs measured on a satellite map, quotes and bids\n"
+                      "• CRM — customers, leads, deals, marketing and public bids\n"
+                      "• Service Desk — customer tickets and online booking\n"
+                      "• Turn them on or off on the Home tab with Change my choices"),
+
             ("head",  "KNOWLEDGE BASE (RAG)"),
             ("body",  "• MCP tools for search, indexing, learnings, jobs, messaging "
                       "and more — turn feature groups on or off in Settings → "
@@ -1716,6 +1801,10 @@ class RAGGui:
                 command=lambda u=_update_state['url']: webbrowser.open(u)
             ).pack(side='right')
 
+        refresh_note = tk.StringVar(master=win, value="")
+        tk.Label(win, textvariable=refresh_note, fg='#b35900', font=('Arial', 9), wraplength=780,
+                 justify='left').pack(anchor='w', padx=10)
+
         # Configure text tags for color-coded sections
         text_widget.tag_configure('header',
                                    font=('Consolas', 11, 'bold'),
@@ -1886,14 +1975,22 @@ class RAGGui:
             text_widget.config(state='disabled')
 
         def _refresh_now():
-            """Trigger a fresh fetch and re-render after a brief delay."""
+            """Fetch now, and say how it went."""
+            def _done(why):
+                try:
+                    refresh_btn.config(state='normal')
+                    refresh_note.set("" if not why else
+                                     "⚠️ GitHub couldn't be reached just now, so this is still the older copy. Press Refresh Now to try again. "
+                                     f"AI-Prowler also tries again by itself in 10 minutes. ({why})")
+                    _render()
+                except tk.TclError:                     # this window was closed meanwhile
+                    pass
             try:
-                self._refresh_welcome_ad()
-                # Give the daemon thread ~1.5s to write the cache, then
-                # re-render. The fetch is async, so this isn't perfect,
-                # but it's close enough for a manual debug tool.
-                win.after(1500, _render)
+                refresh_btn.config(state='disabled')
+                refresh_note.set("Asking GitHub…")
+                self._refresh_welcome_ad(done=_done)
             except Exception as e:
+                refresh_btn.config(state='normal')
                 messagebox.showerror("Refresh failed", str(e), parent=win)
 
         def _clear_dismissed():
@@ -1951,8 +2048,9 @@ class RAGGui:
         btn_row = ttk.Frame(win)
         btn_row.pack(fill='x', padx=10, pady=(0, 10))
 
-        ttk.Button(btn_row, text="🔄 Refresh Now",
-                   command=_refresh_now).pack(side='left')
+        refresh_btn = ttk.Button(btn_row, text="🔄 Refresh Now",
+                                 command=_refresh_now)
+        refresh_btn.pack(side='left')
         ttk.Button(btn_row, text="🗑 Clear Dismissed",
                    command=_clear_dismissed).pack(side='left', padx=(8, 0))
         ttk.Button(btn_row, text="📬 Reset Newsletter State",
@@ -3260,14 +3358,47 @@ AI-Prowler has two operating modes. Choose the one that
 fits your situation:
 
   🖥️  Path 1 — Claude Desktop only (no subscription needed)
-      Use Claude, Muse, or Grok on your Windows PC only. Full RAG capability,
+      Use Claude on your Windows 11 PC only. Full RAG capability,
       no HTTP server or tunnel required, works with any
       Claude account including free.
 
   📱  Path 2 — Desktop + Mobile/Web (subscription required)
-      Use Claude.ai on your phone, tablet, or any browser.
+      Use Claude, Muse, or Grok on your phone, tablet, or any browser.
       Requires an AI-Prowler Personal subscription ($10/month).
-      Also unlocks the Remote Control PWA and Jobs PWA.
+      Also unlocks the phone apps: Lexi, Jobs, Estimator, CRM,
+      Service Desk and Remote.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  🧭  START HERE: LEXI AND THE SETUP  (both paths)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+On the 🏠 Home tab:
+
+  1. Click "➕ Add a service" and tick what you want to use.
+     It is called "Change my choices" while the list is open.
+  2. Click "🧭 Set up AI-Prowler" and follow the steps.
+  3. Click "Open Lexi" if you'd like help. Lexi is your
+     AI-Prowler assistant: ask "How do I add a customer?" and
+     she shows you, explains it, or does it for you once you
+     approve. She's there from the start; talk or type.
+
+  • Showing you around costs nothing. To ask her anything in
+    your own words she needs an AI key — say "set up my AI key".
+  • Her own voice and Live Lexi, her moving face, are optional
+    downloads on the Home tab. Each is several GB.
+
+The apps for your business:
+  🏗 Estimator — takeoffs from plans, service jobs measured on
+     a satellite map, quotes and bids. On from the start.
+  🤝 CRM — customers, leads, marketing and public bids.
+     Off until you tick it, or tell Lexi "turn on the CRM".
+  🎫 Service Desk — customer tickets and online booking.
+     Off until you tick it.
+  🔧 Jobs — jobs, customers, crew, photos and invoices.
+
+See Help → User Guide → Sections 25, 27, 29 and 30, and Lexi's
+chapter at the end.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3293,10 +3424,12 @@ re-processed on subsequent runs. No need to start over.
   PATH 1 — CLAUDE DESKTOP (DESKTOP ONLY)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Use this when you only need Claude, Muse, or Grok on this Windows PC.
+Use this when you only need Claude on this Windows PC.
 No subscription, no HTTP server, no tunnel required.
 
-  ✅ Full agentic RAG — all 99 personal-mode MCP tools
+  ✅ Full agentic RAG — every tool you switched on in
+     Settings → 🧩 MCP Tool Configuration
+  ✅ Lexi and the Estimator on this PC
   ✅ Self-learning system, file editing, code execution
   ✅ Email via Classic Outlook (no password) or SMTP app password;
      multi-account support — choose account in Settings or per-send
@@ -3307,7 +3440,7 @@ No subscription, no HTTP server, no tunnel required.
   ✅ Works with a free Claude account
   ✅ Completely local MCP connection — no network needed
   ❌ No phone/tablet/browser access
-  ❌ No Remote Control PWA or Jobs PWA
+  ❌ No phone apps
   ❌ Inbound SMS replies not received (needs HTTP server)
 
 Setup:
@@ -3338,6 +3471,7 @@ What you get beyond Path 1:
      and download files from your phone
   ✅ Jobs PWA (/jobs/) — field crew mobile app for jobs,
      clock-in/out, photos, and creating invoices
+  ✅ Lexi, Estimator, CRM and Service Desk on your phone
   ✅ Inbound SMS/WhatsApp replies (HTTP server running)
   ✅ File transfer — download tracked PC files to phone,
      upload phone photos into your knowledge base
@@ -3469,7 +3603,7 @@ Support email:       david.vavro1@gmail.com
         
         # Fallback to embedded content
         return """AI PROWLER - PERSONAL AI KNOWLEDGE BASE
-Complete User Guide (v1.8)
+Complete User Guide
 
 For the complete guide, please open:
 COMPLETE_USER_GUIDE.md
@@ -3478,9 +3612,8 @@ This file contains:
 • What is AI Prowler and how it works
 • Complete installation guide
 • Detailed instructions for all features
-• Model selection guide
+• Lexi, the Estimator, the CRM and the phone apps
 • Troubleshooting section
-• FAQs and glossary
 
 Quick Start:
 1. Index Documents tab → Browse → Select folder → Start Indexing
@@ -3842,39 +3975,36 @@ or from the Help menu."""
         self.notebook.add(welcome_frame, text="🏠 Home")
 
         # ── Default ad content ────────────────────────────────────────────────
+        # Shown until the first welcome note arrives from GitHub. The version comes from VERSION, so it can't go stale.
         self._ad_defaults = {
-            'headline':  'Welcome to AI-Prowler v8.0.0',
+            'headline':  f'Welcome to AI-Prowler™ Personal Version {APP_VERSION}',
             'body': (
-                'Your Personal Agentic AI Knowledge Base for Claude, Muse, or Grok.\n\n'
-                'AI-Prowler™ Home v8.0.0 for Windows 11 — index your local documents '
-                'and put 81 AI-powered tools at Claude\'s fingertips, on desktop, web, and mobile.\n\n'
-                '★ Index local and OneDrive documents from any folder — 65+ file formats '
-                'supported including scanned PDFs and images with full OCR text extraction.\n\n'
-                '★ ChromaDB vector database with semantic search — Claude, Muse, or Grok queries '
-                'intelligently across 10,000+ files with provenance-aware results.\n\n'
-                '★ 81 MCP tools across 12 categories: Agentic RAG, Code Tools, '
-                'Self-Learning, Action Tools, Email, SMS, Scheduling, Dev Tools, '
-                'Indexing, Job Tracking, Analysis, and Health checks.\n\n'
-                '★ Code Tools — Claude, Muse, or Grok can create, edit, back up, and restore files '
-                'in pre-authorized directories with a double-lock security model and '
-                'per-session circuit breaker.\n\n'
-                '★ Self-Learning system — Claude, Muse, or Grok records business lessons, corrections, '
-                'and insights into a persistent knowledge base and applies them '
-                'automatically in future sessions.\n\n'
-                '★ Connect via Claude Desktop (local/stdio) or Claude.ai and the '
-                'Claude mobile app — one-click subscription, one-click tunnel setup, '
-                'auto Connect Claude.ai button.\n\n'
-                '★ AI-Prowler™ Home is free for desktop use with Claude Desktop.\n\n'
-                '★ AI-Prowler™ Mobile Access — subscribe from the Settings tab for '
-                '$10/month (Personal) or $20/month (Business). Tunnel provisioned '
-                'automatically — no Cloudflare account needed.\n\n'
-                '★ AI-Prowler™ Business — multi-user server mode with role-based '
-                'access, per-user document isolation, and admin panel.\n\n'
-                'Get started: click the Index Docs tab to add your first folder.'
+                'Your personal AI knowledge base and business assistant, for Claude, Muse and Grok.\n\n'
+                'AI-Prowler™ for Windows 11 puts your documents, your business and 400+ AI tools to work '
+                'on desktop, web and mobile phones.\n\n'
+                '★ Lexi, your AI assistant — talk or type in every app. Ask "How do I...?" and she shows you, '
+                'explains it, or does it for you once you approve. Click Open Lexi above to start. '
+                'Her own voice and her moving face are optional downloads.\n\n'
+                '★ Estimator — 21 trades and 10 services. Measure driveways and sidewalks on a satellite map, '
+                'take off construction plans, and send quotes with pictures of the job. '
+                'A won quote can become a job in the Jobs app.\n\n'
+                '★ CRM — customers, leads, deals, follow-ups, marketing and Bid Scout for public bids in one app. '
+                'Turn it on with Change my choices, or tell Lexi "turn on the CRM".\n\n'
+                '★ Search your documents — index any folder on this PC or OneDrive. 65+ file formats, including '
+                'scanned PDFs and images. Your files stay on your PC; the AI sees only the parts it looks up.\n\n'
+                '★ Run your business — customers, jobs, routes, invoices, booking and customer tickets, '
+                'with AI agents to help with the daily work.\n\n'
+                '★ Self-learning — Claude, Muse and Grok remember your lessons, corrections and preferences, '
+                'and use them the next time.\n\n'
+                '★ Coding Tools — Claude, Muse and Grok can edit, test and back up code in the folders you allow.\n\n'
+                '★ Free on your desktop with Claude Desktop. A mobile subscription (Settings tab) adds Claude, Muse '
+                'and Grok on the web and phone, plus the phone apps.\n\n'
+                '★ AI-Prowler™ Business — one company server for your whole team, with a role for each person.\n\n'
+                'Get started: click Set up AI-Prowler above, or ask Lexi to guide you.'
             ),
             'link_text': 'Visit AI-Prowler.com',
             'link_url':  'https://ai-prowler.com',
-            'footer':    'AI-Prowler v8.0.0 — Free for personal desktop use',
+            'footer':    f'AI-Prowler v{APP_VERSION} — Free for personal desktop use',
         }
 
         # Paths
@@ -3887,15 +4017,6 @@ or from the Help menu."""
 
         # ── Load initial ad content from cache/local/defaults ─────────────────
         ad = self._load_ad_content()
-
-        # Write default local config if it doesn't exist
-        if not self._ad_local_path.exists():
-            try:
-                self._ad_local_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self._ad_local_path, 'w', encoding='utf-8') as f:
-                    _json.dump(self._ad_defaults, f, indent=2)
-            except Exception:
-                pass
 
         # ── Build the Welcome tab layout ──────────────────────────────────────
         # Wrap in a scrollable region so the full Home page is reachable on
@@ -4330,6 +4451,10 @@ or from the Help menu."""
             if self._ad_local_path.exists():
                 with open(self._ad_local_path, 'r', encoding='utf-8') as f:
                     local_cfg = _json.load(f)
+                # Until 10.0.0 AI-Prowler wrote its own built-in text here, which then hid every newer one. Not a choice
+                # of the user's: skip it.
+                if str(local_cfg.get('headline') or '').startswith('Welcome to AI-Prowler v'):
+                    local_cfg = {}
                 for key in self._ad_defaults:
                     if key in local_cfg and local_cfg[key]:
                         ad[key] = local_cfg[key]
@@ -4671,25 +4796,36 @@ or from the Help menu."""
         except Exception:
             pass
 
-    def _refresh_welcome_ad(self):
-        """Fetch latest ad AND notifications from GitHub in one thread."""
+    def _notif_try_again_soon(self):
+        """The notice couldn't be fetched: again in ten minutes, not tomorrow."""
+        try:
+            if getattr(self, '_notif_retry_id', None):
+                self.root.after_cancel(self._notif_retry_id)
+
+            def again():
+                self._notif_retry_id = None
+                self._refresh_welcome_ad()
+            self._notif_retry_id = self.root.after(10 * 60 * 1000, again)
+        except Exception:
+            pass
+
+    def _refresh_welcome_ad(self, done=None):
+        """Fetch latest ad AND notifications from GitHub in one thread. done(why): called on the window's thread when it's over,
+        '' or why the notifications couldn't be fetched."""
+
+        def _over(why):
+            if done is not None:
+                try:
+                    self.root.after(0, done, why)
+                except Exception:
+                    pass
 
         def _fetch_and_update():
-            import urllib.request
             import traceback
             try:
                 # ── Fetch welcome ad ──────────────────────────────
                 try:
-                    req = urllib.request.Request(
-                        self._ad_url,
-                        headers={
-                            "User-Agent": "AI-Prowler/6.0",
-                            "Cache-Control": "no-cache",
-                        }
-                    )
-                    with urllib.request.urlopen(req, timeout=10) as resp:
-                        raw = resp.read().decode("utf-8")
-                        data = json.loads(raw)
+                    data = _github_json(self._ad_url)
 
                     self._ad_cache_path.parent.mkdir(parents=True, exist_ok=True)
                     with open(self._ad_cache_path, 'w', encoding='utf-8') as f:
@@ -4702,16 +4838,7 @@ or from the Help menu."""
 
                 # ── Fetch notifications (same thread, same urllib) ────
                 try:
-                    req2 = urllib.request.Request(
-                        self._notif_url,
-                        headers={
-                            "User-Agent": "AI-Prowler/6.0",
-                            "Cache-Control": "no-cache",
-                        }
-                    )
-                    with urllib.request.urlopen(req2, timeout=10) as resp2:
-                        raw2 = resp2.read().decode("utf-8")
-                        notif_data = json.loads(raw2)
+                    notif_data = _github_json(self._notif_url)
 
                     self._notif_cache_path.parent.mkdir(
                         parents=True, exist_ok=True)
@@ -4735,9 +4862,12 @@ or from the Help menu."""
                     # Success — make sure the debug label stays hidden
                     self.root.after(0, self._hide_notif_debug)
                     self.root.after(0, self._display_notifications, notif_data)
+                    _over("")
                     return
                 except Exception as fetch_err:
                     err_msg = f"{type(fetch_err).__name__}: {fetch_err}"
+                    self.root.after(0, self._notif_try_again_soon)
+                    _over(err_msg)
                     print(f"[notif] fetch failed: {err_msg}", flush=True)
                     # Surface the error on-screen so the user can see what's wrong
                     self.root.after(0, self._show_notif_debug,
@@ -4749,6 +4879,7 @@ or from the Help menu."""
                         with open(self._notif_cache_path, 'r',
                                   encoding='utf-8') as f:
                             notif_data = json.load(f)
+                        self._check_for_update(notif_data)      # a newer version we already heard about stays on offer
                         self.root.after(0, self._display_notifications,
                                         notif_data)
                         self.root.after(0, self._show_notif_debug,
@@ -5486,8 +5617,8 @@ or from the Help menu."""
                     _probe_req = urllib.request.Request(
                         _probe_url,
                         headers={"User-Agent": f"AI-Prowler/{APP_VERSION}"})
-                    with urllib.request.urlopen(_probe_req,
-                                                  timeout=15) as _probe:
+                    with _github_open(_probe_req,
+                                      timeout=15) as _probe:
                         if _probe.status == 200:
                             _ulog(f"Tag probe OK — using tag v{version}")
                 except urllib.error.HTTPError as _http_exc:
@@ -5511,7 +5642,7 @@ or from the Help menu."""
                     _man_req = urllib.request.Request(
                         _manifest_url,
                         headers={"User-Agent": f"AI-Prowler/{APP_VERSION}"})
-                    with urllib.request.urlopen(_man_req, timeout=15) as _mr:
+                    with _github_open(_man_req, timeout=15) as _mr:
                         _manifest = _json.loads(_mr.read().decode("utf-8"))
                     _man_files = _manifest.get("files", [])
                     if isinstance(_man_files, list) and _man_files:
@@ -5693,7 +5824,7 @@ or from the Help menu."""
                             _req = urllib.request.Request(
                                 _url,
                                 headers={"User-Agent": f"AI-Prowler/{APP_VERSION}"})
-                            with urllib.request.urlopen(_req, timeout=30) as _resp:
+                            with _github_open(_req, timeout=30) as _resp:
                                 # Chunked read: keeps the progress dialog live
                                 # on multi-MB files, and lets Cancel interrupt
                                 # mid-file instead of waiting for the whole

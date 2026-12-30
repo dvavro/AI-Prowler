@@ -1,5 +1,5 @@
 # AI-Prowler — Complete User Guide
-## Version 10.0.0 — updated December 29, 2026
+## Version 10.0.0 — updated December 30, 2026
 
 ---
 
@@ -60,6 +60,10 @@ This produces dramatically better results — equivalent to having a skilled res
 
 Beyond core document search, AI-Prowler includes:
 
+- **Lexi, your AI-Prowler assistant** — talk or type in every app and in the AI-Prowler window. She shows you how to do something, explains it, or does it for you once you approve. See **Lexi — your AI-Prowler assistant**.
+- **Estimator** — takeoffs from construction plans, service jobs measured on a satellite map, quotes and bids. See **Section 29**.
+- **CRM** — customers, leads, deals, follow-ups, marketing and public bids. See **Section 30**.
+- **Service Desk and AI agents** — customer tickets, online booking, and agents that help with tickets, bookings, jobs and HR. See **Sections 27 and 28**.
 - **Self-Learning knowledge base** — Claude, Muse, or Grok can record business lessons, fact corrections, project insights, and process improvements into a structured knowledge base, and checks that knowledge before answering future questions. Instant — no GPU training required. Managed through a dedicated 🧠 Learnings tab in the GUI. See **Section 22**.
 - **Business Server Mode** — multi-user team deployments with roles, scopes, and role-based tool access, so a whole company reaches one shared knowledge base from Claude, Muse, or Grok on their own phones and laptops. See **Section 9**.
 - **Small Business / Job Tracker tools** — a full contractor workflow (customers, scheduling, quoting, invoicing, route planning, time tracking, AR aging) that Claude, Muse, or Grok reads and writes in plain English, backed by a SQLite database (`ai_prowler_jobs.db`). Excel is available as a generated export. See **Section 10**.
@@ -67,7 +71,7 @@ Beyond core document search, AI-Prowler includes:
 - **Data Portability** — export to Excel/CSV/QuickBooks-ready CSV for accountants and bookkeeping, plus lossless backup/restore for safekeeping or moving to a new PC. See **Section 10 → Data Portability**.
 - **Two-way SMS & WhatsApp messaging** — field crew can send and receive SMS and WhatsApp messages to customers directly from Claude, Muse, or Grok, with real-time inbound capture via webhook (no polling lag). Provider abstraction supports Twilio, SignalWire, Vonage, and WhatsApp Business API. See **Section 11**.
 - **File editing & code tools** — Claude, Muse, or Grok can create, edit, and manage files directly (exact-match replace, line-number replace, directory tools, backups), plus run and debug scripts. On Personal installs, the **Coding Tools** add safe patch edits, targeted test runs, code search (definitions, references, call graphs), git history, checkpoints, log tails and browser checks of your PWAs. See **Section 6**.
-- **Remote Access & mobile apps** — reach AI-Prowler from Claude.ai on any phone or browser, plus two dedicated PWAs: the **Jobs App** for field crew (Section 25) and the **Remote PWA** for managing AI-Prowler itself remotely (Section 26).
+- **Remote Access & mobile apps** — reach AI-Prowler from Claude.ai on any phone or browser, plus the phone apps: **Lexi**, **Jobs** (Section 25), **Remote** (Section 26), **Service Desk** (Section 27), **Estimator** (Section 29) and **CRM** (Section 30). A company server also has **HR Admin** and **HR Portal**.
 - **Agentic analysis task queue** — schedule recurring or one-off AI analysis tasks (e.g. "check overdue invoices every Monday") that run autonomously and record their findings as learnings. See **Section 10** and **Section 26**.
 - **Proactive email alerts** — background jobs (morning briefing, overdue invoices, weather watch, etc.) with independent per-job scheduling. See **Section 17**.
 
@@ -245,6 +249,8 @@ Three new apps, on personal and server installs:
 
 ### Quick Start
 
+You need a PC with **Windows 11**.
+
 1. Download from the Releases page
 2. Double-click and follow the prompts (admin rights required)
 3. The installer automatically sets up:
@@ -256,6 +262,7 @@ Three new apps, on personal and server installs:
 4. Sign in to Claude Desktop when it opens and pin it to the taskbar for quick access if you don't plan to activate mobile.
 5. Click the AI-Prowler shortcut on your Desktop. For mobile/web access, click **Start HTTP Server** in the Settings tab — but you first need a license key from the AI-Prowler subscription service.
 6. Open Claude Desktop — it will communicate directly with AI-Prowler via the MCP interface. If mobile is activated you will receive an email with a license key and instructions to enable it.
+7. On the **Home** tab, click **➕ Add a service** to choose the apps you want, then **🧭 Set up AI-Prowler** for the steps. **Open Lexi** on the same tab if you'd like her to guide you.
 
 > **Note:** When running in mobile mode it is recommended to open Claude, Muse, or Grok via https://claude.ai for all remote access (cell, tablet, web). This prevents having multiple AI-Prowler MCP connectors active simultaneously.
 
@@ -274,7 +281,7 @@ After install, AI-Prowler opens automatically. Claude Desktop is also installed.
 1. Go to the **Quick Links** tab and click **Launch Claude Desktop**. Verify it shows "AI-Prowler" in the MCP tools panel.
 2. In AI-Prowler, go to **Index Documents** and add your first document folder.
 3. In Claude Desktop, create a free account, go to Quick Links, copy the Initial Connection test command, paste it, and ask a question about your indexed documents.
-4. For mobile or web access, subscribe to Mobile (see Section 8). You will need a Claude Pro paid tier for web-based MCP support.
+4. For mobile or web access, subscribe to Mobile (see Section 8). A free Claude account is enough for one connector, which is all a personal AI-Prowler needs. You need a paid Claude plan to add a second custom connector, such as a company server.
 
 ### Launch Script (RAG\RUN.bat)
 
@@ -1310,7 +1317,7 @@ You will receive **N+1 emails** (where N = your seat count):
 - The company server connector URL so they can also connect to the shared company knowledge base
 
 **What Claude plan employees need:**
-Each employee needs a **Claude Pro** (individual) or the company needs a **Claude Team** plan to use custom MCP connectors.
+A free Claude account can have one custom connector. An employee who connects to both their own AI-Prowler and the company server needs **Claude Pro** (individual) or a seat on the company's **Claude Team** plan. Crew who use Lexi and the apps instead of Claude chat don't need a Claude account.
 
 | Option | Connector setup |
 |---|---|
@@ -1393,7 +1400,7 @@ A Business subscription provisions three things automatically when you subscribe
 8. Go to the **Admin** tab and add your employees as users
 9. Forward each per-seat personal email to the right employee
 
-> **Employees need a Claude Pro or Claude Team plan** to use custom MCP connectors. See Section 8 for plan comparison and connector setup instructions.
+> **Employees who add more than one custom connector need a Claude Pro or Claude Team plan**; a free account can have one. See Section 8 for plan comparison and connector setup instructions.
 
 ### Employee Setup — What Each Employee Does
 
@@ -3109,11 +3116,13 @@ Attribution appears in `list_learnings` and `search_learnings` output so you alw
 
 ### Welcome Tab
 
-The Welcome tab is the first screen when AI-Prowler launches. It shows version information, What's New, quick-start links, and update notifications.
+The **🏠 Home** tab is the first screen when AI-Prowler launches. It has Lexi's card, **🧭 Set up AI-Prowler**, the welcome note with what's new, and update notifications.
 
 ### Update Push Notifications
 
-AI-Prowler checks for updates on launch by reading a version file from the public GitHub repository. If a newer version is available, a notification banner appears with a download link. No automatic updating occurs — you must download and run the new installer manually.
+AI-Prowler checks for updates on launch by reading a version file from the public GitHub repository. If a newer version is available, a notification banner appears with **📥 Download Update**. Nothing is updated until you click it.
+
+**No update notice?** Open **Help → 🔔 Notifications Status** and click **Refresh Now**. AI-Prowler asks GitHub right away and shows the new version, or tells you GitHub couldn't be reached. If the connection drops, it tries another way by itself, and again every 10 minutes.
 
 **Downloaded but not installed yet (2026-10-21).** **Download Update** only *stages* the new files — they are installed the next time AI-Prowler starts. When the download finishes, AI-Prowler now says so plainly (**"Update downloaded — NOT installed yet"**) and offers **🔄 Restart Now** or **Later**. Restart Now closes AI-Prowler cleanly (same as File → Exit) and starts it again, which installs the update. If you choose Later, a reminder with its own Restart Now button stays on the status bar and on the Home tab (the Server tab in server mode) until the update is really installed — so a server left running can no longer sit on the old version without anyone noticing.
 
@@ -4906,7 +4915,7 @@ AI-Prowler still work exactly as before.
 
 *AI-Prowler — Your Personal Agentic RAG Knowledge Base*
 *Copyright © 2026 David Kevin Vavro · david.vavro1@gmail.com*
-*Version 9.1.0 — Updated August 2026*
+*The version is at the top of this guide.*
 
 ### The first time: your AI key
 
