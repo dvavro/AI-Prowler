@@ -1,5 +1,5 @@
 # AI-Prowler — Complete User Guide
-## Version 9.7.1 — updated December 29, 2026
+## Version 10.0.0 — updated December 29, 2026
 
 ---
 

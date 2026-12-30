@@ -1,5 +1,5 @@
 # 🐾 AI-Prowler — Agentic RAG Knowledge Base & Small Business Assistant
-**Version 9.7.1** · Windows 10/11 · Local-first · Agent-powered
+**Version 10.0.0** · Windows 10/11 · Local-first · Agent-powered
 
 **Connect your documents and your business to Claude, Muse, or Grok — and let AI actively research and run the day-to-day for you.**
 
