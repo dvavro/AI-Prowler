@@ -12034,7 +12034,7 @@ def get_database_stats(ctx: Context = None) -> str:
                 c = _col.count()
                 total_chunks += c
                 if c:
-                    sample = _col.get(limit=min(5000, c), include=["metadatas"])
+                    sample = _col.get(limit=min(25000, c), include=["metadatas"])
                     metadatas.extend(sample.get('metadatas', []))
         else:
             # Server mode: scope to exactly what this caller can read via the
@@ -12048,7 +12048,7 @@ def get_database_stats(ctx: Context = None) -> str:
             total_chunks = len(id_probe.get('ids') or [])
             if total_chunks == 0:
                 return "📭 Database is empty or not yet created."
-            sample = coll.get(where=where_filter, limit=min(5000, total_chunks),
+            sample = coll.get(where=where_filter, limit=min(25000, total_chunks),
                               include=["metadatas"])
             metadatas = sample.get('metadatas', [])
 
@@ -12738,9 +12738,9 @@ def get_knowledge_base_overview(ctx: Context = None) -> str:
     metadatas = []
     if total_chunks:
         if where_filter:
-            sample = coll.get(where=where_filter, limit=min(2000, total_chunks))
+            sample = coll.get(where=where_filter, limit=min(10000, total_chunks), include=["metadatas"])
         else:
-            sample = coll.get(limit=min(2000, total_chunks))
+            sample = coll.get(limit=min(10000, total_chunks), include=["metadatas"])
         metadatas.extend(sample.get('metadatas', []))
     if total_chunks == 0:
         return "Knowledge base is empty."
@@ -12836,10 +12836,41 @@ def _ghost_hit(res, i) -> bool:
     return False
 
 
+def _chunks_by_name(coll, name: str, where_filter=None) -> list:
+    """[(text, metadata)] of every block whose file name or path contains `name`.
+    An exact file name is looked up directly; otherwise all names are gone through
+    page by page, so a file is found however large the index is (2026-12-30: this
+    used to look at the first 5,000 blocks only)."""
+    def scoped(extra):
+        return {"$and": [where_filter, extra]} if where_filter else extra
+
+    def fetch(extra):
+        got = coll.get(where=scoped(extra), include=["metadatas", "documents"])
+        return list(zip(got.get("documents") or [], got.get("metadatas") or []))
+    for field in ("filename", "filepath"):
+        hit = fetch({field: name})
+        if hit:
+            return hit
+    low, paths, off = name.lower(), [], 0
+    while True:
+        kw = {"limit": 5000, "offset": off, "include": ["metadatas"]}
+        if where_filter:
+            kw["where"] = where_filter
+        metas = coll.get(**kw).get("metadatas") or []
+        for m in metas:
+            fp = (m or {}).get("filepath", "")
+            if fp and fp not in paths and (low in (m.get("filename") or "").lower() or low in fp.lower()):
+                paths.append(fp)
+        if len(metas) < 5000 or len(paths) >= 50:
+            break
+        off += len(metas)
+    return [row for fp in paths[:50] for row in fetch({"filepath": fp})]
+
+
 @mcp.tool()
 def search_documents(
     query: str,
-    n_results: int = 8,
+    n_results: int = 16,
     min_similarity: float = 0.0,
     ctx: Context = None,
 ) -> str:
@@ -12854,7 +12885,8 @@ def search_documents(
     Args:
         query:          Natural language search query. Try different phrasings
                         if the first search misses something.
-        n_results:      Number of chunks to return (default 8, max 20).
+        n_results:      Number of chunks to return (default 16, max 40).
+                        A chunk is a short passage of about 100 words.
         min_similarity: Filter chunks below this score 0.0-1.0 (default 0.0).
 
     Returns:
@@ -12872,7 +12904,7 @@ def search_documents(
         _log.warning("search_documents: prewarm timeout — returning early")
         return "⏳ AI-Prowler is still initializing. Please wait a moment and try again."
 
-    n_results = min(max(1, n_results), 20)
+    n_results = min(max(1, n_results), 40)
 
     # ── Server-mode scope filtering (SCOPE_SIMPLIFICATION_SPEC.md section 3.7) ─
     # Use _scoped_collections_for_ctx() to get the single ChromaDB collection
@@ -12991,7 +13023,7 @@ def search_documents(
 def expand_search_result(
     filename: str,
     chunk_index: int,
-    window: int = 2,
+    window: int = 4,
     ctx: Context = None,
 ) -> str:
     """
@@ -13004,7 +13036,7 @@ def expand_search_result(
     Args:
         filename:    Filename from a search_documents result (partial match ok).
         chunk_index: Zero-based chunk index from the search result.
-        window:      Chunks before and after to include (default 2, max 5).
+        window:      Chunks before and after to include (default 4, max 20).
 
     Returns:
         Target chunk plus surrounding chunks in reading order.
@@ -13013,7 +13045,7 @@ def expand_search_result(
         "Show me more of that result"
         "Read the text around that match"
     """
-    window = max(1, min(5, window))
+    window = max(1, min(20, window))
 
     try:
         coll, where_filter = _scoped_collections_for_ctx(ctx)
@@ -13021,16 +13053,9 @@ def expand_search_result(
         return str(e)
 
     try:
-        fn_lower  = filename.lower()
         chunk_map = {}
-        _get_kwargs = {"limit": 5000, "include": ["metadatas", "documents"]}
-        if where_filter:
-            _get_kwargs["where"] = where_filter
-        sample = coll.get(**_get_kwargs)
-        for doc, meta in zip(sample['documents'], sample['metadatas']):
-            if fn_lower in meta.get('filename', '').lower() or \
-               fn_lower in meta.get('filepath', '').lower():
-                chunk_map[meta.get('chunk_index', 0)] = (doc, meta)
+        for doc, meta in _chunks_by_name(coll, filename, where_filter):
+            chunk_map[meta.get('chunk_index', 0)] = (doc, meta)
     except Exception as exc:
         return f"Could not retrieve chunks: {exc}"
 
@@ -13074,7 +13099,7 @@ def expand_search_result(
 def read_document(
     filename: str,
     start_chunk: int = 0,
-    max_chunks: int = 10,
+    max_chunks: int = 40,
     ctx: Context = None,
 ) -> str:
     """
@@ -13089,7 +13114,7 @@ def read_document(
         filename:    Filename to retrieve (partial matches accepted).
                      Use list_indexed_documents() to browse available files.
         start_chunk: Zero-based chunk to start from (default 0).
-        max_chunks:  Max chunks to return (default 10, max 30).
+        max_chunks:  Max chunks to return (default 40, max 120).
 
     Returns:
         Sequential chunks in reading order with position indicators and
@@ -13099,7 +13124,7 @@ def read_document(
         "Read me the Norwoods service agreement"
         "Open that document"
     """
-    max_chunks = min(max(1, max_chunks), 30)
+    max_chunks = min(max(1, max_chunks), 120)
 
     try:
         coll, where_filter = _scoped_collections_for_ctx(ctx)
@@ -13107,16 +13132,8 @@ def read_document(
         return str(e)
 
     try:
-        fn_lower = filename.lower()
-        matches  = []
-        _get_kwargs = {"limit": 5000, "include": ["metadatas", "documents"]}
-        if where_filter:
-            _get_kwargs["where"] = where_filter
-        sample = coll.get(**_get_kwargs)
-        for doc, meta in zip(sample['documents'], sample['metadatas']):
-            if fn_lower in meta.get('filename', '').lower() or \
-               fn_lower in meta.get('filepath', '').lower():
-                matches.append((meta.get('chunk_index', 0), doc, meta))
+        matches = [(meta.get('chunk_index', 0), doc, meta)
+                   for doc, meta in _chunks_by_name(coll, filename, where_filter)]
     except Exception as exc:
         return f"Could not access knowledge base: {exc}"
 
@@ -13206,7 +13223,7 @@ def list_indexed_documents(
         total = len(id_probe.get('ids') or [])
         metas = []
         if total:
-            _get_kwargs2 = {"limit": min(5000, total), "include": ["metadatas"]}
+            _get_kwargs2 = {"limit": min(25000, total), "include": ["metadatas"]}
             if where_filter:
                 _get_kwargs2["where"] = where_filter
             sample = coll.get(**_get_kwargs2)
@@ -13265,7 +13282,7 @@ def list_indexed_documents(
 @mcp.tool()
 def multi_query_search(
     queries: list[str],
-    n_results_each: int = 5,
+    n_results_each: int = 10,
     min_similarity: float = 0.0,
     ctx: Context = None,
 ) -> str:
@@ -13280,7 +13297,7 @@ def multi_query_search(
     Args:
         queries:        List of 2-6 search queries to run in parallel.
                         Example: ["refund policy", "money back guarantee"]
-        n_results_each: Chunks per query (default 5, max 10).
+        n_results_each: Chunks per query (default 10, max 20).
         min_similarity: Discard chunks below this score (default 0.0).
 
     Returns:
@@ -13290,7 +13307,7 @@ def multi_query_search(
     if not queries:
         return "Provide at least one query."
     queries = [q.strip() for q in queries[:6] if q.strip()]
-    n_results_each = min(max(1, n_results_each), 10)
+    n_results_each = min(max(1, n_results_each), 20)
 
     try:
         coll, where_filter = _scoped_collections_for_ctx(ctx)
@@ -13407,7 +13424,7 @@ def multi_query_search(
 def search_within_directory(
     query: str,
     directory: str,
-    n_results: int = 8,
+    n_results: int = 16,
     min_similarity: float = 0.0,
     ctx: Context = None,
 ) -> str:
@@ -13424,7 +13441,7 @@ def search_within_directory(
         directory:      Directory name or path fragment to restrict search to.
                         Matches against parent_directory and directory_chain.
                         Examples: 'Smith_v_Jones', '2024', 'Contracts'
-        n_results:      Number of chunks to return (default 8, max 20).
+        n_results:      Number of chunks to return (default 16, max 40).
         min_similarity: Filter chunks below this score 0.0-1.0 (default 0.0).
 
     Returns:
@@ -13439,7 +13456,7 @@ def search_within_directory(
     if not _prewarm_event.wait(timeout=60):
         return "⏳ AI-Prowler is still initializing. Please wait a moment and try again."
 
-    n_results = min(max(1, n_results), 20)
+    n_results = min(max(1, n_results), 40)
     dir_lower = directory.strip().lower()
 
     try:
@@ -13465,7 +13482,7 @@ def search_within_directory(
     try:
         results = coll.query(
             query_texts=[query],
-            n_results=min(n_results * 3, 60),
+            n_results=min(n_results * 3, 120),
             where=_merge_where({"parent_directory": directory.strip()})
         )
         if results and results.get('documents'):
@@ -13487,7 +13504,7 @@ def search_within_directory(
         try:
             results = coll.query(
                 query_texts=[query],
-                n_results=min(n_results * 5, 100),
+                n_results=min(n_results * 10, 400),
                 where=where_filter,
             )
             if results and results.get('documents'):
@@ -13606,7 +13623,7 @@ def list_indexed_directories(ctx: Context = None) -> str:
         total = len(id_probe.get('ids') or [])
         metadatas = []
         if total:
-            _get_kwargs2 = {"limit": min(5000, total), "include": ["metadatas"]}
+            _get_kwargs2 = {"limit": min(25000, total), "include": ["metadatas"]}
             if where_filter:
                 _get_kwargs2["where"] = where_filter
             sample = coll.get(**_get_kwargs2)

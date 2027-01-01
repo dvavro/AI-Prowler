@@ -41,7 +41,7 @@ def over_budget(db: str, settings: dict) -> bool:
         return False
     try:
         import desk_agent_budget as dab
-        month = dt.datetime.now().strftime("%Y-%m")
+        month = dab.local_month()
         try:
             paths = dab.agent_db_paths()
         except Exception:  # noqa: BLE001
@@ -103,7 +103,8 @@ def ask_json(db: str, settings: dict, edition: str, system: str, user: str, *, w
             import desk_agent_providers as prov
             prov_name = provider(settings, edition)
             model = prov.model_for(prov_name)
-            text, usage = prov.ask(prov_name, system, user)
+            with prov.in_a_hurry():
+                text, usage = prov.ask(prov_name, system, user)
             cost = prov.cost(model, usage)
         _record(db, prov_name, model, usage or {}, cost, f"{what}: {len(text or '')} chars")
     except Exception as e:  # noqa: BLE001

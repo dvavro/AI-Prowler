@@ -125,6 +125,14 @@ def _default_ask(system: str, user: str, web: bool) -> tuple:
     p = provider()
     if p == "chat_only":
         raise AgentNotReady("no agent API key saved")
+    if web and p == dp.LOCAL:                        # a model on this PC can't search the web: the key in use does it
+        p = dp.picture_runner()
+        if not dp._key(p):
+            raise AgentNotReady("looking something up on the web needs an API key as well: the AI on this PC can't search the web")
+    if not web and p == dp.LOCAL:                    # a state's tax pages can be longer than the model on this PC holds (2026-12-31: 33,000-42,000 tokens)
+        import open_model
+        if not open_model.holds(system, user) and dp._key(dp.picture_runner()):
+            p = dp.picture_runner()
     model = dp.model_for(p)
     if web and p == "claude_api":
         text, usage = _claude_web(system, user, model)

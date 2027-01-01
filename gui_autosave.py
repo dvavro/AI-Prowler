@@ -1,4 +1,4 @@
-"""Save-as-you-go for the Small Business tab (2026-12-02, David: "in the small business there are many save buttons
+"""Save-as-you-go for the Small Business tab, and since 2026-12-31 the Estimator tab (2026-12-02, David: "in the small business there are many save buttons
 that get confusing which one save what, can you make typed or selected entries also save when made (Except for the
 API Key entry box)?").
 
@@ -272,7 +272,9 @@ class AutoSave:
     def start(self):
         def tick():
             try:
-                if self.container.winfo_exists() and self.container.winfo_viewable():
+                if not self.container.winfo_exists():
+                    return                             # its tab is gone
+                if self.container.winfo_viewable():
                     self.scan()
             except Exception:  # noqa: BLE001
                 pass

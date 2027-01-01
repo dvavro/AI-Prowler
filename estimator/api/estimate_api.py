@@ -295,6 +295,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
 
     if what == "detail" and m == "GET":
         from estimator.estimating import reopen
+        from estimator.agents import providers
         from estimator.estimating import inspection_review
         from estimator.estimating import tax_review
         from estimator.director import engine
@@ -318,6 +319,7 @@ def route(m: str, sub: str, req, ctx, conn, see: bool):
                    can_review=nav.can_open(ctx.role, "takeoffs"), line_kinds=list(service.LINE_KINDS),
                    bom=redact(bom.bom_for_estimate(conn, ctx.company_id, eid), see),
                    inspector=inspection_review.inspector_setting(conn, ctx.company_id),
+                   ai_warning=providers.estimating_warning() if ctx.role in service.EDIT_ROLES else "",
                    inspection_reviews=redact(list(inspection_review.latest_reviews(conn, ctx.company_id, eid).values()), see),
                    reviewable_trades=inspection_review.reviewable_on(est),
                    tax_collector=tax_review.tax_collector_setting(conn, ctx.company_id),

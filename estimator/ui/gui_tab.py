@@ -39,6 +39,11 @@ def build_estimator_tab(app):
         app.notebook.add(outer, text=model.TAB_TITLE)
         inner = app._make_scrollable_tab(outer) if hasattr(app, "_make_scrollable_tab") else outer
         app._estimator_tab = EstimatorTab(app, inner)
+        try:                                                   # 2026-12-31 (the owner: "make all the setting save as you go type like in small business tab")
+            import gui_autosave
+            app._estimator_autosave = gui_autosave.start(inner.winfo_toplevel(), inner, getattr(app, "status_var", None))
+        except Exception as exc:  # noqa: BLE001 - the Save buttons are still there then
+            print(f"[estimator tab] save-as-you-go not started: {exc}")
         return outer
     except Exception as exc:  # noqa: BLE001 - a problem here must never stop AI-Prowler's GUI
         print(f"[estimator tab] not shown: {exc}")
@@ -395,8 +400,7 @@ class EstimatorTab:
         def save_agents():
             changed = [m for m in self.trade_conf_vars
                        if (self.trade_conf_vars[m].get().strip(), self.trade_auto_vars[m].get()) != self._trade_saved[m]]
-            if not changed:
-                self._say(msg, (True, "Nothing changed."))
+            if not changed:                                    # a tick in Trade or Services: that has saved itself and said so
                 return
             said = []
             for m in changed:
@@ -444,26 +448,27 @@ class EstimatorTab:
         box = self._box("🤖 AI agents and budget  (hover for details)", "agents")
         ov = model.agents()
         sign = {"in use": "✅ in use", "saved": "saved, not in use", "not saved": "— not saved"}
-        keys = {p: sign[providers.key_state(p)] for p in providers.API_PROVIDERS}
         krow = ttk.Frame(box)
         krow.pack(fill="x")
-        ttk.Label(krow, text=("Agent API keys:  Claude " + keys["claude_api"] + "   ·   Grok " + keys["grok_api"]
-                              + "   ·   Muse " + keys["muse_api"])
-                  ).pack(side="left")
+        keys_lbl = ttk.Label(krow)
+        keys_lbl.pack(side="left")
         ttk.Button(krow, text="🔑 Open Agent API Key", command=lambda: self._go_to_tab("🏢 Small Business")
                    ).pack(side="left", padx=10)
         main = providers.model_for("claude_api")
         light = providers.model_for_step("claude_api", "reviewer")
-        self._note(box, "Which model each step uses follows the top of the 🏢 Small Business tab, like the Jobs and "
+        who_lbl = self._note(box, "", "#333", 9)
+        warn_lbl = self._note(box, "", "#b35900", 9)
+        group_note = ("Which model each step uses follows the top of the 🏢 Small Business tab, like the Jobs and "
                         "Service Desk agents:  complex steps and customer messages → " + af._nice(main)
                         + "   ·   internal steps → " + af._nice(light) + ".  Reading plans and calibrating are "
-                        "complex steps (a misread dimension is a wrong price).", GREY, 8)
+                        "complex steps (a misread dimension is a wrong price).")
+        group_lbl = self._note(box, group_note, GREY, 8)
 
         roles_by = {r["role"]: r for r in ov["roles"]}
         first_api = next((r for r in ov["roles"] if r["provider"] in providers.API_PROVIDERS), None)
         runners = {"claude_api": "Claude (API key)", "grok_api": "Grok (API key)", "muse_api": "Muse (API key)"}
         back_runner = {v: k for k, v in runners.items()}
-        start_runner = providers.in_use((first_api or {}).get("provider") or "claude_api")      # one key at a time runs everything
+        start_runner = providers.in_use((first_api or {}).get("provider") or "claude_api", pictures=True)      # one key at a time runs everything
         v = {"runner": tk.StringVar(value=runners[start_runner]), "backup": tk.StringVar(value="None")}
         mode_label = dict(af.MODES)
         back_mode = {lab: m for m, lab in af.MODES}
@@ -496,7 +501,9 @@ class EstimatorTab:
         ttk.Label(row, text="the key in use (🏢 Small Business → 🔑 Agent API Key → Use)", font=small, foreground=GREY).pack(side="left")
         stages = ttk.LabelFrame(left, text="What the agents do", padding=(6, 4))
         stages.pack(fill="x", pady=(6, 0))
-        group_lbls, model_boxes = {}, {}
+        group_lbls, model_boxes, pc_boxes = {}, {}, {}
+        now = {"local": af.local_ai()}                      # "Qwen4" while the AI on this PC does the written work
+        pc_name = tk.StringVar(master=box, value="")
         for c, h in enumerate(("Agent", "Does", "Model", "")):
             ttk.Label(stages, text=h, font=("Arial", 8, "bold")).grid(row=0, column=c, sticky="w", padx=(0 if c == 0 else 8, 0))
         for i, (role, short, _state) in enumerate(af.STEPS, start=1):
@@ -505,13 +512,17 @@ class EstimatorTab:
                 continue
             lbl = ttk.Label(stages, text=short + ("" if r["works_now"] else "  (needs plans)"), font=small)
             lbl.grid(row=i, column=0, sticky="w")
-            cb = ttk.Combobox(stages, textvariable=v["mode_" + role], state="readonly", width=24,
+            cb = ttk.Combobox(stages, textvariable=v["mode_" + role], state="readonly", width=27,
                               values=[lab for _, lab in af.MODES])
             cb.grid(row=i, column=1, sticky="w", padx=(8, 0), pady=1)
             mb = ttk.Combobox(stages, textvariable=v["model_" + role], state="readonly", width=18,
                               values=model_labels(start_runner))
             mb.grid(row=i, column=2, sticky="w", padx=(8, 0), pady=1)
             model_boxes[role] = mb
+            if role not in af.PICTURE_ROLES:                # shown in its place while Qwen4 does this one's work; the model picked stays for later
+                pc_boxes[role] = ttk.Combobox(stages, textvariable=pc_name, state="disabled", width=18)
+                pc_boxes[role].grid(row=i, column=2, sticky="w", padx=(8, 0), pady=1)
+                pc_boxes[role].grid_remove()
             g = ttk.Label(stages, text="", font=small, foreground=GREY)
             g.grid(row=i, column=3, sticky="w", padx=(8, 0))
             group_lbls[role] = g
@@ -541,7 +552,10 @@ class EstimatorTab:
             self._note(left, "These limits aren't used now: the monthly budget is switched off on the Small Business tab "
                              "(Agent API Key). Only the AI company's own spend limit applies.", GREY, 8)
         self._note(left, "Agents only make proposals and drafts: they never approve, change prices or send "
-                         "anything. Nothing runs or costs money while a step is Off.", GREY, 8)
+                         "anything. That's why there is no practice mode here: Suggest already waits for "
+                         "you (only a trade's measurements can go through without you, if you ticked Approve by "
+                         "itself for it under Trades). "
+                         "Nothing runs or costs money while a step is Off.", GREY, 8)
 
         def form():
             runner = back_runner.get(v["runner"].get(), "claude_api")
@@ -614,16 +628,65 @@ class EstimatorTab:
                         v["model_" + role].set(af.GROUP_DEFAULT)
             runner, _backup, modes, pins = form()
             for role, g in group_lbls.items():
-                g.config(text=af.model_line(role, runner if modes.get(role) == "on" else "off", pins.get(role)))
-            pic = af.flow(modes, {r: roles_by[r]["works_now"] for r in modes}, runner, pins)
+                g.config(text=af.model_line(role, runner if modes.get(role) == "on" else "off", pins.get(role), now["local"]))
+            pic = af.flow(modes, {r: roles_by[r]["works_now"] for r in modes}, runner, pins, now["local"])
             if dga:
                 dga.draw_flow(canvas, pic, tips, scale)
             summary.set(pic["summary"])
 
+        def refresh(_e=None):
+            """The keys and the AI on this PC as they are now: they're switched on the Small Business tab, while this tab is already made."""
+            state = {p: sign[providers.key_state(p)] for p in providers.KEY_PROVIDERS}
+            keys_lbl.config(text=("Agent API keys:  Claude " + state["claude_api"] + "   ·   Grok " + state["grok_api"]
+                                  + "   ·   Muse " + state["muse_api"]))
+            local = now["local"] = af.local_ai()
+            key_ai = runners[providers.in_use(shown_runner["r"], pictures=True)]
+            if v["runner"].get() != key_ai:
+                v["runner"].set(key_ai)
+                saved["form"] = snapshot()                  # another key was put in use: nothing was chosen here
+            pc_name.set(f"{local} (this PC)")
+            if local:
+                has_key = any(providers.key_state(p) == "in use" for p in providers.KEY_PROVIDERS)
+                here = [short for role, short, _ in af.STEPS if af.on_this_pc(role, local)]
+                who_lbl.config(text=f"✅ {local} on this PC does the written work, free: {', '.join(here[:-1])} and {here[-1]}. "
+                                    + (f"{key_ai.replace(' (API key)', '')}'s API key is used only for the Inspector's code checks, to look at plans and photos, and for web searches."
+                                       if has_key else "Web searches need an API key as well, and none is in use.")
+                                      + (" An API key model is highly recommended for estimating, and yours is in use." if has_key else ""))
+                who_lbl.pack(anchor="w", after=krow)
+                row.pack_forget()
+                group_lbl.pack_forget()
+            else:
+                who_lbl.config(text="")
+                who_lbl.pack_forget()
+                row.pack(fill="x", before=stages)
+                group_lbl.pack(anchor="w", after=krow)
+            warn = providers.estimating_warning()
+            warn_lbl.config(text="⚠ " + warn if warn else "")
+            (warn_lbl.pack(anchor="w", after=who_lbl) if warn and local else warn_lbl.pack_forget())
+            for role, pc in pc_boxes.items():
+                here_now = af.on_this_pc(role, local)
+                (pc.grid if here_now else pc.grid_remove)()
+                (model_boxes[role].grid_remove if here_now else model_boxes[role].grid)()
+            redraw()
+
+        placed = {"below": False}
+
+        def place(_e=None):
+            """The picture goes under the table when the window is too narrow for both (its right half was cut off)."""
+            wide = cols.winfo_width()
+            below = 1 < wide < left.winfo_reqwidth() + 16 + right.winfo_reqwidth()
+            if below != placed["below"]:
+                placed["below"] = below
+                right.grid_configure(row=1 if below else 0, column=0 if below else 1, padx=(0 if below else 16, 0), pady=(10 if below else 0, 0))
+
         for var in v.values():
             var.trace_add("write", redraw)
-        redraw()
+        refresh()
         saved["form"] = snapshot()
+        box.bind("<Map>", refresh, add="+")                 # the tab is opened again
+        cols.bind("<Configure>", place, add="+")
+        self._agents_refresh, self._agents_place = refresh, place
+        self._agents_seen = {"who": who_lbl, "warn": warn_lbl, "rows": group_lbls, "models": model_boxes, "pc": pc_boxes, "runner_row": row, "right": right, "cols": cols, "left": left}
         if dga:
             dga.autosave(box, v, lambda: do_save(quiet=True))
         self._agent_vars = v                                # tests drive the form through these
@@ -924,6 +987,7 @@ class EstimatorTab:
                                                   initialdir=var.get() or None)
                     if got:
                         var.set(got.replace("/", "\\"))
+                        save()
                 ttk.Button(row, text="Browse…", command=pick).pack(side="left", padx=(4, 0))
 
         field("🏢 Office network folder", v["share"], browse=True)

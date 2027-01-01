@@ -46,7 +46,13 @@ def find_leaks(basetemp: str, home: Path | None = None) -> dict:
         tracked = [d for d in dirs if _under(d, basetemp)]
     except Exception:  # noqa: BLE001 - no list on this PC
         pass
-    db = home / "AI-Prowler" / "rag_database" / "chroma.sqlite3"
+    db = home / "AI-Prowler" / "rag_database"
+    try:                                     # the index in use may be rag_database_v2
+        import index_upgrade
+        db = Path(index_upgrade.active_path(db))
+    except Exception:  # noqa: BLE001
+        pass
+    db = db / "chroma.sqlite3"
     if db.exists():
         try:
             con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)

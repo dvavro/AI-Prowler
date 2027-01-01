@@ -783,8 +783,28 @@ def _in_quiet_hours(quiet, now) -> bool:
     return t >= start or t < end  # wraps midnight
 
 
+# 2026-12-31 (the owner, with a picture of "a summary of the ... trust" answered by the list of pending work: "it keep repeating the summary
+# ... after each question"): a fixed answer is only for a question that is about nothing else. One other word, a name or a thing, and it
+# goes to the AI. ("this" and "that" too: they mean something said before.)
+FILLER = frozenset("""a an and the of my me mine i im ive we our us you your for in on at to is are am was be do does did have has had got get
+ can could would will please give gimme show tell read let see know want like need needs what whats which who how hows s m re ve any anything
+ everything all there here still now right just also some quick short full complete whole brief lexi hey hi hello ok okay so thanks thank
+ it its up go over with about from""".split())
+_SUMMARY_WORDS = FILLER | frozenset("""summary summaries summarize summarise recap pending outstanding overdue unpaid open due late waiting left
+ attention briefing morning evening afternoon day days end eod wrap wrapup today work things thing stuff items item list status schedule agenda
+ plate job jobs crm service desk ticket tickets estimator estimate estimates hr money invoice invoices business app apps""".split())
+
+
+def only_about(text: str, words) -> bool:
+    """Every word of the question is one of these."""
+    said = re.findall(r"[a-z0-9]+", (text or "").lower().replace("\u2019", "'"))
+    return bool(said) and all(w in words for w in said)
+
+
 def parse_summary_request(text: str):
     """Deterministic command -> summary kind, or None."""
+    if not language.spanish_enabled() and not only_about(text, _SUMMARY_WORDS):
+        return None
     import unicodedata as _ud
     _t = _ud.normalize("NFKD", (text or "").lower())
     _t = "".join(c for c in _t if not _ud.combining(c))
@@ -817,7 +837,7 @@ def parse_summary_request(text: str):
                               " summarize my day ", " summary of my day ",
                               " my day ", " whats on today ",
                               " what s on today ", " on today ",
-                              " today summary ")):
+                              " today summary ", " today ")):
         return "pending"
     if " summarize " in low or " summary " in low:
         return "pending"

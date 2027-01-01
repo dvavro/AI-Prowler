@@ -168,6 +168,31 @@ def process_ram_mb() -> float:
         return 0.0
 
 
+def give_back_ram():
+    """Loading leaves about 5 GB of this program in the PC's memory that speaking doesn't need. Give it back: an AI on this PC reads its
+    model from there, and from the disk when it doesn't fit (2026-12-31). Windows brings back what is used after all."""
+    import gc
+    gc.collect()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            k32, ps = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            ps.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
+            ps.EmptyWorkingSet(k32.GetCurrentProcess())
+        except Exception:  # noqa: BLE001
+            pass
+
+
+CARD_FULL = 3          # the way out when the card has no memory left; lexi/voice_pack.py knows it
+
+
+def card_trouble(e: BaseException) -> bool:
+    """The card refused. After that this program can't use it any more, not even when there is room again (seen 2026-12-31: every line
+    failed for an hour), so it ends and AI-Prowler starts a new one."""
+    return "cuda" in f"{type(e).__name__} {e}".lower() or type(e).__name__ in ("AcceleratorError", "OutOfMemoryError")
+
+
 def nvidia_smi_mb(pid: int):
     """GPU memory nvidia-smi reports for `pid` (MB), or None (Windows laptops often
     report N/A per process)."""
@@ -221,6 +246,7 @@ class Voice:
         free1 = self._gpu_free()
         self._load_mb = (self._free0 - free1) if (self._free0 and free1) else 0.0
         self._reserved0 = self._reserved()
+        give_back_ram()
         self.ready = True
 
     def _gpu_free(self):
@@ -409,6 +435,9 @@ class Handler(BaseHTTPRequestHandler):
                   f"{len(words)} words", flush=True)
         except Exception as e:  # noqa: BLE001
             self._json(500, {"ok": False, "error": type(e).__name__, "message": str(e)[:200]})
+            if card_trouble(e):
+                print(f"the graphics card refused ({type(e).__name__}): ending, so a fresh one can start", flush=True)
+                threading.Timer(0.3, lambda: os._exit(CARD_FULL)).start()
 
 
 def main():

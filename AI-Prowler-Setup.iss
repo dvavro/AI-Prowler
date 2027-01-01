@@ -432,6 +432,9 @@ Source: "lexi\gui_costs.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\page_help.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\app_address.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\howto_apps.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\howto_more.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\local_ai.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
+Source: "lexi\room.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\howto.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\howto_form.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
 Source: "lexi\answers.py"; DestDir: "{app}\lexi"; Flags: ignoreversion
@@ -487,6 +490,12 @@ Source: "tool_config_store.py"; DestDir: "{app}"; Flags: ignoreversion
 ; swap) used by rag_gui, ai_prowler_mcp, rag_preprocessor, the task queue and
 ; scheduler for settings, allowlists, the task queue, tokens and licences.
 Source: "safe_save.py"; DestDir: "{app}"; Flags: ignoreversion
+; index_upgrade.py (2026-12-30): moves the search index to a better format in the background.
+Source: "index_upgrade.py"; DestDir: "{app}"; Flags: ignoreversion
+; open_model.py (2026-12-31): an open AI model that runs on this PC.
+Source: "open_model.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "open_model_setup.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "open_model_trial.py"; DestDir: "{app}"; Flags: ignoreversion
 ; oauth_store.py (2026-10-28): Claude connector sign-ins that survive a restart.
 ; ai_prowler_mcp imports it when the HTTP server starts - without it the server stops.
 Source: "oauth_store.py"; DestDir: "{app}"; Flags: ignoreversion
@@ -4049,6 +4058,12 @@ begin
     if DeleteRagDB then
     begin
       // Delete the vector database
+      // The index may live in rag_database_v2 (index_upgrade.py); both go.
+      DelTree(ExpandConstant(RAG_DB_FOLDER) + '_v2', True, True, True);
+      DelTree(ExpandConstant(RAG_DB_FOLDER) + '_old_remove', True, True, True);
+      DeleteFile(ExpandConstant('{%USERPROFILE}\AI-Prowler\rag_index.json'));
+      DeleteFile(ExpandConstant('{%USERPROFILE}\AI-Prowler\rag_index_status.json'));
+      DeleteFile(ExpandConstant('{%USERPROFILE}\AI-Prowler\rag_index_build.lock'));
       Folder := ExpandConstant(RAG_DB_FOLDER);
       if DirExists(Folder) then
       begin

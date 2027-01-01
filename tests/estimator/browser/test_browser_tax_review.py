@@ -99,6 +99,41 @@ def test_run_button_works_on_an_approved_estimate(page, db, approved_estimate):
         providers.set_provider(None)
 
 
+@pytest.mark.parametrize("status,shows", [(524, True), (400, False)])
+def test_a_review_that_outlives_the_connection_still_shows(page, db, approved_estimate, status, shows):
+    """TX-B02 (2026-12-31): the way to the PC drops after about 100 seconds; the AI on this PC can need longer. The page waits for the review."""
+    fake = SlowFakeTextProvider()
+    one = {"id": "trade:window_cleaning", "trade": "window_cleaning", "description": "d", "tax_ref": "fl_nonres_cleaning", "status": "ok", "note": "n",
+           "tax_charged_cents": 0, "tax_should_be_cents": 0}
+    fake.replies["claude_api"] = [json.dumps({"building_type": "nonresidential", "assumption": "a", "checklist": [one, {**one, "id": "rate", "trade": "company"}]})]
+    roles.update_role(db, CTX, "tax_collector", {"provider": "claude_api"}, confirm=True)
+    providers.set_provider(fake)
+    page.add_init_script("window.__reviewWait = 200")
+
+    def drop(route):
+        if route.request.method != "POST":
+            return route.fallback()
+        if shows:
+            route.fetch()                                  # the PC does the work, but its answer never arrives
+            return route.fulfill(status=status, body="a timeout occurred")
+        return route.fulfill(status=status, content_type="application/json", body=json.dumps({"ok": False, "message": "No way today"}))
+    page.route("**/tax-review", drop)
+    try:
+        page.goto(page.base + f"#/estimates/{approved_estimate}")
+        page.wait_for_selector("#tax-run")
+        dismiss_tour(page)
+        page.click("#tax-run")
+        if shows:
+            page.wait_for_selector("#tax-checklist", timeout=20000)
+        else:
+            page.wait_for_function("() => document.querySelector('#tax-status').innerText.includes('No way today')")
+            assert page.is_enabled("#tax-run")
+        assert page.problems and all(str(status) in x for x in page.problems), page.problems
+        page.problems.clear()                              # the dropped answer is what this test is about
+    finally:
+        providers.set_provider(None)
+
+
 def test_a_texas_school_is_checked_against_texas_rules(page, db, monkeypatch):
     """2026-12-24 (David: "always look up tax per zipcode"): the rules are looked up first, the owner can be set as tax exempt, and the card says
     which rules it used and how much tax is inside the cost."""

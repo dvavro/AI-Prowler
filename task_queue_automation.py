@@ -82,7 +82,7 @@ LEGACY_FILES = (
 LEGACY_DIRS = ("manual_run", "single_run")
 
 PROVIDERS = {"claude": "claude_api", "grok": "grok_api", "muse": "muse_api"}  # Task Queue choice → agents' runner
-PROVIDER_LABELS = {"claude": "Claude (Anthropic)", "grok": "Grok (xAI)", "muse": "Muse (Meta)"}
+PROVIDER_LABELS = {"claude": "Claude (Anthropic)", "grok": "Grok (xAI)", "muse": "Muse (Meta)", "open": "AI on this PC"}
 
 TASK_RUN_PROMPT = (
     "Run this AI-Prowler analysis task now. Its name is \"{label}\".\n\n"
@@ -197,7 +197,7 @@ def model_for(cfg: dict | None = None, task: dict | None = None) -> str:
 
 
 def provider_of(cfg: dict | None = None, task: dict | None = None) -> str:
-    return {v: k for k, v in PROVIDERS.items()}[runner(cfg, task)]
+    return {**{v: k for k, v in PROVIDERS.items()}, "open_api": "open"}[runner(cfg, task)]
 
 
 def has_key(cfg: dict | None = None, task: dict | None = None) -> bool:
@@ -257,12 +257,11 @@ def budget_left(now: datetime | None = None) -> tuple:
     """(dollars left this month, budget). Spend counts every agent database plus the Task Queue's.
     (inf, inf) when the owner switched the monthly budget off."""
     import desk_agent_budget as ab
-    now = now or datetime.now().astimezone()
     s = _budget_settings()
     if not ab.budget_on(s):
         return float("inf"), float("inf")
     budget = float(s.get("agent_monthly_budget_usd") or 0)
-    spent = ab.month_totals(ab.agent_db_paths(None, s), now.strftime("%Y-%m"))["cost"]
+    spent = ab.month_totals(ab.agent_db_paths(None, s), ab.local_month(now))["cost"]
     return round(budget - spent, 4), budget
 
 
@@ -576,6 +575,13 @@ class _Spend:
             self.usage[k] = self.usage.get(k, 0) + v
         self._cost += run_cost(self.model, one)
 
+    def add_priced(self, model, **kw):
+        """Usage of another model than the run's own (a web search by the API key's AI, in a run on this PC's)."""
+        one = {k: int(v or 0) for k, v in kw.items()}
+        for k, v in one.items():
+            self.usage[k] = self.usage.get(k, 0) + v
+        self._cost += run_cost(model, one)
+
     @property
     def cost(self) -> float:
         return round(self._cost, 5)
@@ -774,6 +780,50 @@ def _muse_loop(key, model, prompt, tools, client, spend, deadline, web_search=Fa
     return False, f"stopped after {MAX_ROUNDS} tool rounds without a final summary"
 
 
+def _key_searcher(spend):
+    """Web searches for the AI on this PC, which can't do them: the AI whose key is in use looks it up, at its own price.
+    None without a key."""
+    import desk_agent_providers as prov
+    key_ai = prov.picture_runner()
+    if not prov._key(key_ai):
+        return None
+    model, left = prov.model_for(key_ai), [WEB_SEARCH_TOOL["max_uses"]]
+    how = "Look this up on the web. Answer in a few short facts, each with its source's address. Say plainly what you couldn't find."
+
+    def look(args):
+        q = str(args.get("question") or args.get("query") or "").strip()[:2000]
+        if not q:
+            return "ERROR: say what to look up"
+        if left[0] <= 0 or spend.over():
+            return "No more web searches in this run. Say in your summary what you couldn't check."
+        left[0] -= 1
+        if key_ai == "claude_api":
+            from compliance import ai as cai
+            text, u = cai._claude_web(how, q, model)
+        else:
+            text, u = prov.ask_web(key_ai, how, q, model=model, searches=2, post=http_post)
+        cr, cw = int(u.get("cache_read", 0) or 0), int(u.get("cache_write", 0) or 0)
+        spend.add_priced(model, input=max(int(u.get("input", 0) or 0) - cr - cw, 0), cache_read=cr, cache_write=cw,
+                         output=u.get("output"), web_searches=u.get("web_searches"))
+        return text or "Nothing was found."
+    return look
+
+
+def _open_loop(model, prompt, tools, client, spend, deadline, web_search=False) -> tuple:
+    """The AI on this PC (open_model.py). It gets the tools that fit the task, not a hundred of them. Returns (ok, summary)."""
+    import open_model
+    look = _key_searcher(spend) if web_search else None
+    fns = [{"name": t["name"], "description": str(t.get("description") or "")[:600], "parameters": _schema(t)}
+           for t in open_model.pick_tools(tools, prompt)]
+    if look:
+        fns.append({"name": SEARCH_FN["name"], "description": SEARCH_FN["description"], "parameters": SEARCH_FN["inputSchema"]})
+
+    def call(name, args):
+        return look(args) if look and name == SEARCH_FN["name"] else client.call_tool(name, args)
+    return open_model.run_tools(SYSTEM_TEXT, prompt, fns, call, deadline=deadline, rounds=MAX_ROUNDS,
+                                on_usage=lambda u: spend.add(input=u["input"], output=u["output"]), log=lambda n: _audit(f"[open] tool_call {n}"))
+
+
 # ── one task run (2026-11-01: every task has its own schedule — no queue) ────────────
 
 LOCK_STALE_SEC = QUEUE_DEADLINE + 10 * 60
@@ -801,6 +851,11 @@ def _drop_lock() -> None:
 def why_not_ready(cfg: dict | None = None, task: dict | None = None) -> str:
     """'' when a run can start, else what's missing in plain words (no AI call, no network)."""
     cfg = cfg if cfg is not None else load_config()
+    if runner(cfg, task) == "open_api":
+        import open_model
+        ok, why = open_model.ready()
+        if not ok:
+            return why
     if not has_key(cfg, task):
         import desk_agent_providers as prov
         if prov.agent_key_off(runner(cfg, task)):
@@ -825,9 +880,14 @@ def why_not_ready(cfg: dict | None = None, task: dict | None = None) -> str:
 
 def build_prompt(cfg: dict, task: dict) -> str:
     import custom_tasks_manager as ctm
-    tool = "web_search" if runner(cfg, task) == "claude_api" else SEARCH_FN["name"]
+    rn = runner(cfg, task)
+    tool = "web_search" if rn == "claude_api" else SEARCH_FN["name"]
+    can_search = bool(cfg.get("web_search", True))
+    if rn == "open_api":                             # the key in use does the searching
+        import desk_agent_providers as prov
+        can_search = can_search and bool(prov._key(prov.picture_runner()))
     web = (f", and the {tool} tool for anything current or specific that needs looking up"
-           if cfg.get("web_search", True)
+           if can_search
            else " (there is no web search in this run — say so in your summary where it matters)")
     p = TASK_RUN_PROMPT.format(label=task.get("label", ""), body=ctm.build_task_prompt(task), web=web,
                                task_id=task.get("task_id", ""))
@@ -891,6 +951,8 @@ def run_task(task_id: str, trigger: str = "manual", timeout_sec: int | None = No
             if rn == "claude_api":
                 ok, detail = _claude_loop(key, model, text, tools, client, spend, deadline,
                                           bool(cfg.get("web_search", True)))
+            elif rn == "open_api":
+                ok, detail = _open_loop(model, text, tools, client, spend, deadline, bool(cfg.get("web_search", True)))
             elif rn == "muse_api":
                 ok, detail = _muse_loop(key, model, text, tools, client, spend, deadline, bool(cfg.get("web_search", True)))
             else:

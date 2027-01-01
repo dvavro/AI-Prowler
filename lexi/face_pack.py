@@ -278,6 +278,18 @@ def remove() -> tuple:
 
 
 # ---- the running program -------------------------------------------------------
+NO_ROOM = "While Qwen4 is switched on, Lexi uses her still photo: this PC's graphics card has no room for her moving face as well."
+
+
+def no_room() -> bool:
+    """The owner's choice (2026-12-31): Qwen4 and her own voice on a 12 GB card, and her still photo."""
+    try:
+        import open_model_setup
+        return open_model_setup.crowded("face")
+    except Exception:  # noqa: BLE001 - a partial update without it
+        return False
+
+
 class FacePack:
     def __init__(self):
         self.lock = threading.Lock()
@@ -331,6 +343,9 @@ class FacePack:
         load. After a failure it waits five minutes before trying again."""
         cfg = load_config()
         if not (enabled(cfg) and installed(cfg)):
+            return False
+        if no_room():
+            self.last_error = NO_ROOM
             return False
         if self.health().get("ok") or self.running():
             return True

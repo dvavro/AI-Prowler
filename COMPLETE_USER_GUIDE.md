@@ -143,7 +143,7 @@ Three new apps, on personal and server installs:
 
 **Lexi: 🧭 What do I do next? on every page** — in every app and on every tab of the AI-Prowler window. See **Lexi → Lost on a page?**.
 
-**Lexi: Do it for me, Show me, or Just explain** — ask *How do I add a new customer?* and she shows you with her own cursor; she can also do it for you, or just explain it. More than 100 tasks, in every app and in the AI-Prowler window. See **Lexi → How do I …?**.
+**Lexi: Do it for me, Show me, or Just explain** — ask *How do I add a new customer?* and she shows you with her own cursor; she can also do it for you, or just explain it. More than 210 tasks, in every app and in the AI-Prowler window. See **Lexi → How do I …?**.
 
 **Lexi for a new user** — on a new install she says hello, explains in plain words what works without an AI key, and takes you through getting one if you want to ask her anything. See **Lexi → The first time: your AI key**.
 
@@ -343,6 +343,17 @@ Indexing is incremental — on subsequent runs, only new or modified files are p
 ### Automatic Purge of Deleted Files
 
 When you delete a file from a tracked folder and run **Update Selected** or **Update All**, AI-Prowler automatically purges that file's chunks from ChromaDB. The vector database stays in sync with your file system — no manual cleanup required.
+
+### Your index improves itself after an update
+
+Some updates change how AI-Prowler cuts your documents into blocks for search. When that happens you don't need to re-index anything:
+
+1. About a minute after you open AI-Prowler, it starts building a new index in the background, next to the one you have. The line at the bottom of the window shows how far it is, for example *Improving search in the background: 62% (you can keep working)*.
+2. Search keeps using your current index the whole time.
+3. When the new index is complete and has passed its checks, AI-Prowler switches to it. No restart is needed.
+4. The old index is removed the next time you open AI-Prowler, once no program has it open.
+
+The new index is made from the text already in your old one, so your files aren't opened again, scanned documents don't go through OCR again, and files on an unplugged drive stay searchable. Learnings and access scopes come along unchanged. If you close AI-Prowler or the PC shuts down, it carries on the next time you open AI-Prowler. It needs some free disk space for a short while; if there isn't enough, it waits. If anything goes wrong, your old index simply stays in use. Details are in `.ai-prowler\logs\index_upgrade.log` in your user folder.
 
 ### Corruption Protection — Startup Integrity Check
 
@@ -1567,7 +1578,7 @@ A folder with no scope assigned at all defaults to `shared` once it's tracked an
 1. Install AI-Prowler Server on the new machine
 2. Go to Settings → Remote Access → Business Subscription & Server Setup
 3. Paste your original server activation code and click **⚡ Auto-Configure Server** — the same tunnel token is returned (re-claims are allowed from a new machine)
-4. Copy `users.json`, `license_seats.json`, and `rag_database/` from the old machine (if recoverable) — or re-enter users manually via the Admin tab
+4. Copy `users.json`, `license_seats.json`, and the whole `AI-Prowler` folder in your user folder (it holds the search index: `rag_database` or `rag_database_v2`, and `rag_index.json`) from the old machine (if recoverable) — or re-enter users manually via the Admin tab
 5. All employees' Claude.ai connectors continue to work — the URL doesn't change
 
 > **Why no transfer step is needed:** The server license key has no machine lock. It is validated against your subscription record for validity and seat count only. You can run it on any machine.
@@ -2446,6 +2457,21 @@ Optional — MCP finds AI-Prowler's tools on its own. To check the connection, c
 - **A run that can't start** (no key saved, budget used up, AI-Prowler's local connection off) isn't counted: the task stays due and AI-Prowler tries again an hour later. The task row shows **"waiting: …"** with the reason.
 - **Which AI:** every task runs on the AI whose key is in use (**Use** in 🔑 Agent API Key; Claude runs use the agents' **complex & customer** model). A task's own AI and model count when that AI's key is the one in use.
 - **Muse key:** a Muse API key comes from dev.meta.ai → API Keys (Meta Model API, Standard tier — no free tier, billing required). Save it in **🔑 Agent API Key** at the top of the Small Business tab, next to the Claude and Grok keys.
+- **An AI on this PC (optional, 2026-12-31):** an open model you run yourself, such as Qwen4, can do the written work. **It's only for very powerful PCs; most people should use an API key.** On a smaller PC it's so slow that everyone using AI-Prowler would be waiting for it, so AI-Prowler doesn't switch it on there. Switch it on in **🏢 Small Business tab → 🔑 Agent API Key → 🖥 An AI on this PC**:
+  1. Look beside **⬇ Download Qwen4**: ✔ means this PC can run it, ✖ says why it can't. Then press the button and say yes. It gets Qwen4 (32 GB) and llama.cpp, the program that runs it (about 1 GB). You can pause it and keep working. It needs Windows 11, an NVIDIA card with 32 GB of its own memory (a GeForce RTX 5090 in a desktop PC, for example), 64 GB of memory (RAM) and 38 GB of free disk space.
+  2. Tick **Use an AI on this PC**. AI-Prowler starts Qwen4, tests it and switches it on. The first start can take several minutes. The test also measures its speed: if a test question takes longer than 8 seconds, it isn't switched on.
+     - **Use it anyway:** tick this to experiment with free open source models on a PC that doesn't pass these checks. It then needs only an NVIDIA card with 8 GB and 24 GB of memory. Expect it to be very slow and to make more mistakes, and don't use it for work with customers. Unticking it switches the AI on this PC off; tick the switch to test it again.
+     - **Test run...:** see for yourself how good and how fast a model is. It gives the model 11 made-up jobs, the kind AI-Prowler's agents do: spot an emergency, offer booking times, find a mistake in an estimate, check the electrical code, add up invoices and more. Then a window shows what it got right, what went wrong and how long each job took, next to your earlier runs, so you can compare models. It works with any model you host: type the **Address** of its program, pick it from the **Model** list and press the button. The switch can stay off. It takes a minute or two on a fast PC and 20 minutes or more on a slow one. Nothing real is changed, and no API key is used. **Results** opens the last run again. AI-Prowler also offers a test run when you tick **Use it anyway**.
+  3. After 30 minutes without work, Qwen4 gives its memory back; opening Lexi or asking the next question loads it again. Unticking the switch stops it. **Remove...** deletes the download.
+  - **Thinking first:** the agents and AI tasks always let Qwen4 think before it answers. It takes about twice as long and makes fewer mistakes with amounts. Lexi, the website chat and the phone assistant answer without it, because someone is waiting.
+  - **Lexi with Qwen4:** the first question after a pause is the slowest, because Qwen4 must load and read who Lexi is. It starts on that when you open her. "How do I..." questions are answered straight from the walk-throughs, without waiting for Qwen4. Lexi keeps her own voice and her moving face.
+  - **Her own voice, or faster answers:** with Qwen4 and Lexi's own voice both on this PC, choose next to **Lexi with Qwen4**. **Her own voice** is the normal choice. **Faster answers** gives her voice's room on the graphics card (about 4 GB) to Qwen4, and Lexi speaks with your device's voice while Qwen4 is switched on. Qwen4 starts again with your choice when it's free, which takes about half a minute.
+  - **Your own LM Studio or Ollama:** start it, type its **Address** (LM Studio `http://127.0.0.1:1234/v1`, Ollama `http://127.0.0.1:11434/v1`), press **Test**, then tick the switch. Only this PC or your own network is allowed. It has to pass the same speed test. AI-Prowler doesn't start or stop your own program.
+  - **What it does:** the agents' written work, Lexi and AI Analysis Tasks. It costs nothing per use and nothing it reads leaves your PC or network.
+  - **What still uses your API key:** everything that looks at pictures (plan takeoffs, plan pages, photos), web searches, and the Estimator's Inspector: checking building codes is harder, and in our test Qwen4 missed things Claude found. Without a key, pictures and web searches don't run, and Qwen4 does the Inspector's checks.
+  - **For estimating, an API key model is highly recommended.** AI-Prowler says so when you switch on an AI on this PC. If no Claude, Grok or Muse key is in use, it warns you: in a message when you switch it on, under the switch, in the 🏗 Estimator tab, and on each estimate. Without a key, AI can't measure from plans or photos, and the AI on this PC does the Inspector's code checks, where it can miss things. The warnings go away when you save a key and tick **Use**.
+  - **If the model's program isn't running,** the work waits and says so. It never switches to your paid key by itself. Untick the box to go back to the key.
+  - It doesn't change Claude, Grok or Muse in your chat app.
 - **One budget.** Every run's cost is recorded on the task (**Last: ✅ Nov 1 9:00 AM · $0.0123**), counts in the agents' **Monthly budget** and shows in **📊 Cost analysis…** as "Task Queue". A run doesn't start when the budget is used up, and a single run stops at $1.00.
 - **Tools:** the AI uses AI-Prowler's own tools over this PC's local connection (`localhost:8000`, with this install's Bearer Token — **Settings → Remote Access** must be set up). It's never offered tools that write files, run scripts or change tasks. Runs may search the web (about 1¢ a search on Claude, ½¢ on Grok, ¼¢ on Muse).
 
@@ -4609,6 +4635,10 @@ AI-Prowler still work exactly as before.
     sentence is ready you hear your device's voice. Sentences she has said before play in her own.
   - It isn't part of AI-Prowler's installer. It runs only on your PC: no AI credits, nothing is sent out. On a company server, install
     it on the server PC; everyone hears it.
+  - **When memory runs short:** if the graphics card or this PC's memory stays nearly full while Lexi is open, or her voice can't keep up, she
+    closes her own voice (about 4 GB of graphics memory) and speaks with your device's voice. She tells you why, once, in the chat. When there
+    has been room for about 3 minutes, her own voice comes back by itself and she tells you that too. If memory runs short again soon after, she
+    waits longer the next time, up to 30 minutes. To get room sooner, close other programs that use the graphics card, such as games.
   - Lexi isn't a real person: her picture, her clips and her voice are made with AI.
 - **Live Lexi (optional):** makes Lexi's face move while she talks, instead of her still
   photo. On the **Home** tab, in the Lexi card, click **⬇ Download Live Lexi** (about 6 GB
@@ -4646,8 +4676,15 @@ AI-Prowler still work exactly as before.
   **Ask Lexi** and tap **Add "Ask Lexi" to Siri**. Lexi copies a setup code for
   this phone; tap **Open Shortcuts**, paste the code when asked, and tap
   **Add Shortcut**. Then say "Hey Siri, Ask Lexi" and ask your question; Siri's
-  voice reads her answer (also in CarPlay). Each phone's key can be revoked in the
-  same place. Android: create a key there and use the HTTP Shortcuts script shown.
+  voice reads her answer. Each phone's key can be revoked in the same place.
+  - **In the car (CarPlay):** nothing more to install. With the iPhone connected to CarPlay, say "Hey Siri, Ask
+    Lexi", or hold the voice button on the steering wheel and say "Ask Lexi". Siri reads the answer; there is no
+    picture of Lexi on the car's screen. In the iPhone's Settings, under Siri, switch on **Allow Siri When Locked**,
+    and try it once before you drive. The phone needs Remote Access to reach your AI-Prowler. Or ask Lexi:
+    *How do I use Lexi in CarPlay?*
+  - **Android:** "Hey Google" and Android Auto can't ask Lexi; Google allows that only for apps from its store.
+    Instead, make a one-tap button: in Lexi's Settings press **Create a key for a phone** and **Copy script**, and
+    paste it into a new Scripting shortcut in the free app HTTP Shortcuts. Not for use while driving.
 - **On an AI-Prowler Server (2026-12-23)** Lexi goes by your sign-in and role:
   - **Setup** is for the owner. "Help me set up" walks the owner through the server's own steps, and she
     offers it by herself only in the AI-Prowler window on the server PC, never in an app;
@@ -4954,19 +4991,19 @@ Ask Lexi, typed or spoken, *How do I add a new customer?* She starts showing you
 - **Show me** — a cursor with her name goes through the app at a person's speed, opens the right page and form, and points at each field while she explains it. **Pause**, **Back**, **Next** and **Stop** are always on her bar, and she pauses when you touch the page yourself. She never presses a button that saves, sends, deletes or pays: that one is always yours.
 - **Just explain** — the same steps in words.
 
-What she can show in the Jobs app: add or change a customer; add, move, pause or repeat a job; put a crew member on it; make a quote; make or send an invoice; mark a job paid; who still owes you; add a service and its price; clock in and out; today's route and sending it; photos; texting a customer; a mileage trip; the calendar; revenue; customers you haven't seen in a while; and the business settings.
+What she can show in the Jobs app: add or change a customer; add, move, pause or repeat a job; put a crew member on it; make a quote; make or send an invoice; mark a job paid; who still owes you; add a service and its price; clock in and out; today's route and sending it; photos; texting a customer; a mileage trip; the calendar; revenue; customers you haven't seen in a while; the business settings; receipts; a cancellation at the door; changing today's route or planning the week; opening the route in Maps; fixing a trip, the odometer, vehicles, locking and exporting the mileage log; the Jobs agent; and removing or bringing back a customer.
 
 **Turning an app on or off.** The CRM and the Service Desk are installed with AI-Prowler and start switched off. Say **"turn on the CRM"** (or "turn on the Service Desk", "turn off the Estimator", "change my choices", "what apps can I use?"). In the AI-Prowler window her cursor goes to **Change my choices** on the Home tab (the Server tab on a server) and she tells you which box to tick. While the list is closed, the same button says **Add a service**. Ticking the box, **Save** and the restart are yours to press. She doesn't need an AI key for this. On a phone she tells you the steps, because the button is on the PC.
 
 In the other apps:
 
-- **CRM** — add or change a customer; notes, calls, follow-ups and service requests; messages; leads, deals and the sales board; meetings and reminders; seasonal reminders, group messages and reviews; public bids; lead sources; your trades; reports.
-- **Service Desk** — file, answer, close and assign a ticket; photos; alerts; online booking; queues; backups; reports.
-- **Estimator** — start an estimate or a quick one; upload plans; measure; price it; the Price Book; markups and tax; your company on the quotes; send a quote; assemblies; symbols; backups; reports.
-- **HR Admin** (company server) — add an employee; time off; messages; tasks; positions; papers; reviews; job sites; holidays; vacation rules; letting someone go; I-9; reports.
-- **HR Portal** (company server) — ask for time off; clock in; write to HR; pay stubs; bank account; accidents; trading a shift; emergency contacts; coworkers; papers.
-- **Remote** (personal) — search; send files; folder access; learnings; AI tasks.
-- **The AI-Prowler window** — folders and the index; the schedule; email; Remote Access; connecting Claude, Grok or Muse; the Agent API Key; sending the apps to your crew; learnings; AI tasks and alerts; tools; estimating; and on a server your team. Here her cursor opens tabs and points; every button in the window is yours to press.
+- **CRM** — add or change a customer; notes, calls, follow-ups and service requests; messages; leads, deals and the sales board; meetings and reminders; seasonal reminders, group messages and reviews; public bids, their area and sites; lead sources and what they cost; your trades; reports; importing leads; making a lead a customer; winning or losing a deal; customers who stopped; the button for your website; the marketing plan; trial sign-ups; referrals; the CRM agent.
+- **Service Desk** — file, answer, close and assign a ticket; photos; alerts; online booking; queues; backups; reports; approving what the agent wrote; opening a ticket again; following one; customer chat; importing and restoring tickets.
+- **Estimator** — start an estimate or a quick one; upload plans; measure; price it; the Price Book; markups and tax; your company on the quotes; send a quote; assemblies; symbols; backups; reports; setting a sheet's scale; counting; sheet names; letting the AI do a takeoff and accepting it; satellite measuring; pictures on a quote; a won job; change orders; versions; bid forms; checking the specs.
+- **HR Admin** (company server) — add an employee; time off; messages; tasks; positions; papers; reviews; job sites; holidays; vacation rules; letting someone go; I-9; reports; giving someone a sign-in; applicants, interviews and offers; attendance; payroll; benefits; goals and improvement plans; training; deadlines; accidents; shift requests; state rules; backups.
+- **HR Portal** (company server) — ask for time off; clock in; write to HR; pay stubs; bank account; accidents; trading a shift; emergency contacts; coworkers; papers; running late or out today; signing a paper; training; benefits; HR's assistant; ideas and compliments. Approving time off and giving tasks to a team is done in HR Admin, so there she shows a manager how to write to HR.
+- **Remote** (personal) — search; send files; folder access; learnings; AI tasks; getting a file; running a task now; putting Remote on your phone.
+- **The AI-Prowler window** — folders and the index; the schedule; email; Remote Access; connecting Claude, Grok or Muse; the Agent API Key; sending the apps to your crew; learnings; AI tasks and alerts; tools; estimating; the AI on this PC; the AI budget and which AI is used; texting; Lexi's voice and Lexi on your phone; your version, subscribing and moving to a new PC; Google Calendar; the phone assistant; QuickBooks; backups and restoring; and on a server your team, their tokens and licenses. Here her cursor opens tabs and points; every button in the window is yours to press.
 
 Ask about another app and that app opens for it. What belongs to the AI-Prowler window she shows in that window; on a phone, or when the window isn't open, she explains it.
 

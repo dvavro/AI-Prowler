@@ -823,7 +823,8 @@ def ask_assistant(db_path: str, token: str, question: str, *, edition: str, busi
     finally:
         conn.close()
     try:
-        text, usage = prov.ask(provider, system, user, model=model)
+        with prov.in_a_hurry():
+            text, usage = prov.ask(provider, system, user, model=model)
     except prov.ProviderError as e:
         raise desk_db.DeskError(str(e) + " - please call or text us instead") from None
     cost = prov.cost(model, usage)
@@ -1060,7 +1061,8 @@ def ask_general(db_path: str, question: str, *, edition: str, business: str = ""
     finally:
         conn.close()
     try:
-        text, usage = prov.ask(provider, system, user, model=model)
+        with prov.in_a_hurry():
+            text, usage = prov.ask(provider, system, user, model=model)
     except prov.ProviderError as e:
         raise desk_db.DeskError(str(e) + " - please call or text us instead") from None
     cost = prov.cost(model, usage)

@@ -162,6 +162,38 @@ def test_month_totals_add_every_agent_database(tmp_path):
     assert t == {"cost": 1.75, "input": 3000, "output": 300, "runs": 2}
 
 
+def _utc(*local):
+    """A moment on this PC's clock, as a run is stored."""
+    return dt.datetime(*local).astimezone().astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_the_last_evening_counts_in_its_own_month(cfg, tmp_path, monkeypatch):
+    """2026-12-31 at 8 PM in Florida is January 1 in UTC: what the evening cost was missing from December and counted in January."""
+    import desk_agent as ag
+    from lexi import spending
+    evening, after = dt.datetime(2026, 12, 31, 23, 30).astimezone(), dt.datetime(2027, 1, 1, 0, 30).astimezone()
+    db = runs_db(tmp_path / "a.db", [(_utc(2026, 12, 1, 0, 0), 1, 1, 1.0), (_utc(2026, 12, 31, 23, 30), 1, 1, 2.0), (_utc(2027, 1, 1, 0, 30), 1, 1, 4.0),
+                                     (_utc(2026, 11, 30, 23, 59), 1, 1, 8.0)])
+    for month, cost in (("2026-11", 8.0), ("2026-12", 3.0), ("2027-01", 4.0)):
+        assert ab.month_totals([db], month)["cost"] == cost == sum(r["cost"] for r in ab.per_agent([db], month)) == sum(r["cost"] for r in ab.per_model([db], month))
+    for zone in (None, dt.timezone.utc, dt.timezone(dt.timedelta(hours=9))):                        # whichever clock the caller uses
+        assert ab.local_month(evening.astimezone(zone)) == "2026-12" and ab.local_month(after.astimezone(zone)) == "2027-01"
+    monkeypatch.setattr(ab, "agent_db_paths", lambda *a, **k: [db])
+    monkeypatch.setattr(tqa, "_budget_settings", lambda: {"agent_monthly_budget_usd": 20})
+    assert tqa.budget_left(evening.astimezone(dt.timezone.utc)) == (17.0, 20.0) and tqa.budget_left(after) == (16.0, 20.0)
+    monkeypatch.setattr(ag, "_other_spend", lambda *a: 0.0)
+    monkeypatch.setattr(ag, "_conn", lambda p: _rows(p))
+    assert ag.spend(db, {"agent_monthly_budget_usd": 20}, evening.astimezone(dt.timezone.utc))["spent_usd"] == 3.0
+    spending.record(SAM, "claude_api", "claude-sonnet-5-5", {}, 0.5, now=evening.astimezone(dt.timezone.utc))
+    assert spending.spent("sam", evening) == 0.5 == spending.people(evening)[0]["cost"] and spending.spent("sam", after) == 0 and spending.people(after) == []
+
+
+def _rows(path):
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    return con
+
+
 # ── the owner's alert ────────────────────────────────────────────────────────────────
 
 @pytest.fixture

@@ -227,6 +227,7 @@ def card(alone, monkeypatch):
     except tk.TclError as e:
         pytest.skip(f"no window here: {e}")
     root.withdraw()
+    monkeypatch.setattr(tk, "_default_root", root)       # also when another test file's window is still open
     box = _Box()
     import tkinter.messagebox as mb
     for k in ("askyesno", "showinfo", "showwarning"):

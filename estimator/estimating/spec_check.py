@@ -561,11 +561,13 @@ def _user_prompt(est_text: str, batch: list[dict], mode: str, pics: list) -> str
 
 def _call(conn, ctx, cfg: dict, est: dict, system: str, user: str, images: list) -> tuple[str, int]:
     """One call on the Inspector's provider, then its backup; budget, usage and AI Log like the Inspector's review."""
-    ok, why = roles.budget_left(conn, ctx.company_id)
+    ok, why = roles.budget_left(conn, ctx.company_id, provider=None if images else cfg["provider"])
     if not ok:
         raise SpecCheckError(f"the spec check can't run: {why}")
     errors = []
     for which in [p for p in (cfg["provider"], cfg.get("fallback_provider")) if p]:
+        if images:
+            which = providers.in_use(which, pictures=True)       # the AI on this PC doesn't look at pictures
         ok, why = providers.ready(which)
         if not ok:
             errors.append(f"{which}: {why}")

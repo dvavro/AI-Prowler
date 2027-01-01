@@ -314,6 +314,31 @@ class Turns:
         self.cond.notify_all()
 
 
+CARD_FULL = 3              # the voice program's own goodbye when the card has no memory left (voice/voice_server.py)
+NO_ROOM = "This PC's graphics card has no room for Lexi's own voice beside Qwen4, so she uses the device's voice."
+CHOSEN = "Lexi uses the device's voice while Qwen4 is on, because Faster answers is chosen for her on the Small Business tab."
+
+
+def no_room() -> bool:
+    """Is Qwen4 on, on a card too small for both? (2026-12-31)"""
+    if "cpu" in _server_args():
+        return False
+    try:
+        import open_model_setup
+        return open_model_setup.crowded("voice")
+    except Exception:  # noqa: BLE001 - a partial update without it
+        return False
+
+
+def faster_chosen() -> bool:
+    """The owner chose Faster answers instead of her own voice, for while Qwen4 is on."""
+    try:
+        import open_model_setup
+        return open_model_setup.fast_lexi()
+    except Exception:  # noqa: BLE001 - a partial update without it
+        return False
+
+
 class VoicePack:
     def __init__(self):
         self.turns = Turns()
@@ -347,6 +372,14 @@ class VoicePack:
         cfg = load_config()
         if not installed(cfg):
             return False
+        from . import room
+        if self.proc and self.proc.poll() == CARD_FULL:         # it left because the card was full: not again until there's room
+            self.proc = None
+            room.step_aside("card")
+        put_aside = room.aside()
+        if put_aside:
+            self.last_error = room.WHY[put_aside["why"]]
+            return False
         h = self.health()
         if h.get("ok") and is_outdated(h):
             # An older voice program left running by an earlier AI-Prowler (iPhone check,
@@ -356,6 +389,9 @@ class VoicePack:
             h = self.health(fresh=True)
         if h.get("ok"):
             return True
+        if no_room():
+            self.last_error = NO_ROOM
+            return False
         with self.lock:
             if self.proc and self.proc.poll() is None:
                 return True               # starting up
@@ -400,6 +436,9 @@ class VoicePack:
                     p.kill()
         self._health = {"t": 0.0, "value": {}}
 
+    def speaking(self) -> bool:
+        return self.turns.active is not None
+
     def stop_unless(self, anyone_wants_voice) -> bool:
         """Unload when no one will hear her (all text-only / Lexi off / voice off).
         Returns True when it unloaded something."""
@@ -417,10 +456,12 @@ class VoicePack:
         inst = installed(cfg)
         h = self.health() if inst else {}
         mem = h.get("memory") if isinstance(h.get("memory"), dict) else {}
+        from . import room
         return {"installed": inst, "ready": bool(h.get("ready")),
                 "starting": bool(inst and not h.get("ready") and self.proc is not None
                                  and self.proc.poll() is None),
                 "device": h.get("device", ""), "version": VOICE_VERSION,
+                "note": room.note()[1] if inst else "",        # why she uses the device's voice now
                 # what her voice costs while loaded (shown in Lexi settings)
                 "memory": {"gpu_mb": int(mem.get("gpu_mb") or 0),
                            "ram_mb": int(mem.get("ram_mb") or 0),
@@ -489,10 +530,12 @@ class VoicePack:
             raise VoicePackUnavailable("voice pack is restarting to change pitch")
         try:
             with self.turns.turn(FOR_USER.get()):
+                began = time.monotonic()
                 st, headers, body = _http(f"http://127.0.0.1:{self.port()}/speak",
                                           json.dumps({"text": text,
                                                       "pitch_semitones": semitones}).encode(),
                                           timeout=timeout)
+                took = time.monotonic() - began
         except VoicePackUnavailable:
             raise
         except Exception as e:  # noqa: BLE001
@@ -505,6 +548,8 @@ class VoicePack:
             duration = float(hl.get("x-lexi-duration") or 0)
         except ValueError:
             duration = 0.0
+        from . import room
+        room.ROOM.spoke(took, duration)
         try:
             words = clean_words(json.loads(hl.get("x-lexi-words") or "[]"))
         except ValueError:

@@ -134,6 +134,7 @@ def test_the_ai_can_ask_for_it_too(lexi):
 def test_a_setup_in_progress_keeps_its_steps(lexi, monkeypatch):
     s = lexi(app="", route="")
     monkeypatch.setattr(s.setup_engine, "flow", lambda uid: {"active": True})
+    monkeypatch.setattr(s.setup_engine, "running", lambda uid: True)      # not this PC's own setup, which may be finished (2026-12-31)
     monkeypatch.setattr(page_help, "answer", lambda *a, **k: pytest.fail("setup is running"))
     asked = []
     monkeypatch.setattr(LexiSession, "setup_action", lambda self, action, **k: asked.append(action) or [])

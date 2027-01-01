@@ -75,9 +75,10 @@ def test_said_instead_of_pressed(at, tmp_path, text):      # noqa: F811
     assert s.there == ("", 0)                                             # once
 
 
-def test_in_the_setup_it_means_the_setup(at, tmp_path):                  # noqa: F811
+def test_in_the_setup_it_means_the_setup(at, tmp_path, monkeypatch):                  # noqa: F811
     for first, tabs in (("setup", ["links & analysis"]), ("answer", [])):
         s = at("desktop_gui")
+        monkeypatch.setattr(s.setup_engine, "running", lambda uid: True)      # not this PC's own setup, which may be finished (2026-12-31)
         flow = {"active": True, "paused": False, "review": False, "current_id": "learnings", "awaiting_confirm": "", "skipped_extra": []}
         if first == "setup":                                              # left open long ago; the answer came after it
             s.setup_engine._save_flow(s.user_id, dict(flow, updated_at=1))

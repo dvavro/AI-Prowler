@@ -10,7 +10,13 @@ else, and none of them changes money or reaches a customer:
                                                                  and sends it), or applied later with apply_draft
     follow_up   draft_message{subject, body}                 -> a draft email; a person sends it with apply_draft
 
-A draft that mentions a dollar amount that isn't in the context pack is refused: agents never invent numbers.
+A draft that mentions a dollar amount that isn't in the context pack is refused: agents never invent numbers. The
+Reviewer writes to the owner, not to a customer, so it may also use amounts that work out from the estimate (a sum of
+lines, quantity x unit cost, a price per sq ft), and a note with a number that doesn't is left out on its own instead of
+taking the whole review with it (2026-12-31: 5 of 6 real reviews were lost to correct sums).
+
+A task is claimed before it's run (claimed_at), so two programs, or the watcher and a person making the quote, never pay
+for the same task twice (2026-12-31: 21 real tasks were).
 
 Providers: chat_only tasks wait as "waiting_for_ai" until someone runs them from chat (next_task / submit). API
 tasks run within the daily and monthly budget (paused when it's used up), try the backup provider if the first
@@ -22,7 +28,9 @@ from __future__ import annotations
 import json
 import re
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from itertools import combinations
 from pathlib import Path
 
 from estimator.agents import ai_log, providers, roles
@@ -33,6 +41,8 @@ from estimator.estimating import service
 
 PROMPTS = Path(__file__).parent / "prompts"
 MAX_ATTEMPTS = 3
+CLAIM_MINUTES = 30      # a claim older than this was left by a program that was closed: the task may be run again
+DRAFT_WAIT_SEC = 120    # how long making a quote waits for a draft another run is writing
 PER_RUN = 5
 ACTIONS = {
     "reviewer": {"review_note": {"body": 600}, "flag": {"message": 400, "severity": 10}, "no_action": {}},
@@ -95,6 +105,58 @@ def _estimate_pack(conn, ctx, estimate_id: int, reg) -> dict:
             "total": format_cents(totals.get("total_cents", 0))}
 
 
+def _add_build_up(conn, ctx, est: dict, estimate_id: int) -> None:
+    """For the Reviewer only: what each line's total holds. Without it the total looks wrong next to quantity x unit cost."""
+    rows = [ln for s in service.get_estimate(conn, ctx, estimate_id)["sections"] for ln in s["lines"]]
+    for out, ln in zip([ln for s in est["sections"] for ln in s["lines"]], rows):
+        p = (ln.get("calc") or {}).get("price") or {}
+        parts = {"quantity x unit cost": p.get("base_cents", 0), "waste": p.get("waste_cents", 0),
+                 "labor burden": p.get("burden_cents", 0), "sales tax you pay on materials": p.get("contractor_tax_cents", 0),
+                 "overhead": p.get("overhead_cents", 0), "profit": p.get("profit_cents", 0), "sales tax": p.get("tax_cents", 0)}
+        if p and sum(parts.values()) == (ln["total_cents"] or 0):
+            out["total_is_made_of"] = {k: format_cents(v) for k, v in parts.items() if v or k == "quantity x unit cost"}
+
+
+def _number(v) -> Decimal | None:
+    try:
+        n = Decimal(str(v).replace(",", "").split(" ")[0])
+    except (InvalidOperation, IndexError):
+        return None
+    return n if n.is_finite() and n > 0 else None
+
+
+def _works_out(pack) -> tuple[set[int], list[Decimal], list[Decimal]]:
+    """Amounts that follow from the estimate: (sums, amounts a 'per sq ft' price can come from, sizes to divide by)."""
+    est = pack.get("estimate") or {}
+    def cents(v):
+        return next(iter(_money_in(v)), 0)
+    lines = [ln for s in est.get("sections", []) for ln in s["lines"]]
+    totals = [cents(ln["total"]) for ln in lines]
+    bases, sizes = [], []
+    for ln in lines:
+        q = _number(ln.get("priced_as") or ln["quantity"])
+        bases.append(int((q * cents(ln["unit_cost"])).to_integral_value(rounding="ROUND_HALF_UP")) if q else 0)
+        sizes += [n for n in (q, _number(ln["quantity"])) if n]
+    subs = [cents(s["subtotal"]) for s in est.get("sections", [])]
+    whole = cents(est.get("total", ""))
+    sizes += [n for s in est.get("sections", []) for n in map(_number, (s.get("answers") or {}).values()) if n and n > 1]
+    sums = {t - b for t, b in zip(totals, bases)} | set(bases)
+    # Sums of the lines' own totals. Not of quantity x unit cost: those are round, so a made-up "$1,500" would often match one.
+    sums.add(sum(bases))
+    for group in (totals, subs):
+        most = len(group) if len(group) <= 12 else 3 if len(group) <= 60 else 2
+        for n in range(1, most + 1):
+            for some in combinations(group, n):
+                sums |= {sum(some), sum(group) - sum(some), whole - sum(some)}
+        sums.add(sum(group))
+    return sums, [Decimal(x) for x in {whole, *subs, *totals, *bases} if x], sizes
+
+
+def _follows(cents: int, worked: tuple) -> bool:
+    sums, amounts, sizes = worked
+    return cents in sums or any(abs(a / n - cents) <= Decimal("0.5") for a in amounts for n in sizes)
+
+
 def _money_in(pack) -> set[int]:
     """Every dollar amount in a context pack, in cents (drafts may only mention these)."""
     found = set()
@@ -110,6 +172,7 @@ def build_pack(conn, ctx, task: dict, registry=None) -> dict:
     if role == "reviewer":
         from estimator.estimating import validate
         pack["estimate"] = _estimate_pack(conn, ctx, task["estimate_id"], reg)
+        _add_build_up(conn, ctx, pack["estimate"], task["estimate_id"])
         v = validate.validate(conn, ctx, task["estimate_id"], registry=reg)
         pack["checks"] = [{"level": f["level"], "message": f["message"]} for f in v.get("findings", [])]
         from estimator.learning import history
@@ -181,17 +244,19 @@ def enqueue_due(conn, ctx: RequestContext, today: date | None = None) -> list[in
 
 # ---------------------------------------------------------------- checking and applying actions
 
-def _check_actions(role: str, actions, pack: dict) -> list[dict]:
+def _check_actions(role: str, actions, pack: dict, left_out: list | None = None) -> list[dict]:
+    """The actions, checked. left_out collects why a Reviewer note was dropped (a number that doesn't work out)."""
     if not isinstance(actions, list) or not actions:
         raise InvalidInput("actions must be a non-empty list of {action: ..., fields}", allowed=list(ACTIONS[role]))
     allowed = ACTIONS[role]
     money = _money_in(pack)
-    clean = []
+    worked = None
+    clean, dropped = [], []
     for a in actions[:8]:
         if not isinstance(a, dict) or a.get("action") not in allowed:
             raise InvalidInput(f"{role} can only use {list(allowed)}", got=a if isinstance(a, dict) else str(a)[:80])
         name = a["action"]
-        out = {"action": name}
+        out, bad = {"action": name}, None
         for f, limit in allowed[name].items():
             v = a.get(f)
             if v is None:
@@ -205,16 +270,30 @@ def _check_actions(role: str, actions, pack: dict) -> list[dict]:
             v = v.strip()[:limit]
             for m in _MONEY.finditer(v):
                 cents = int(m.group(1).replace(",", "")) * 100 + int(m.group(2) or 0)
-                if cents not in money:
-                    raise InvalidInput(f"{name}.{f} mentions {m.group(0).strip()}, which isn't in the estimate or "
-                                       "quote: agents never invent numbers", field=f)
+                if cents in money:
+                    continue
+                if role == "reviewer":
+                    worked = worked or _works_out(pack)
+                    if _follows(cents, worked):
+                        continue
+                bad = bad or InvalidInput(f"{name}.{f} mentions {m.group(0).strip()}, which isn't in the estimate or "
+                                          "quote: agents never invent numbers", field=f)
+                if role != "reviewer":
+                    raise bad
             out[f] = v
+        if bad:
+            dropped.append(bad)
+            continue
         missing = [f for f in REQUIRED.get(name, ()) if not out.get(f)]
         if missing:
             raise InvalidInput(f"{name} needs {missing}", field=missing[0])
         if name == "flag":
             out["severity"] = out.get("severity") if out.get("severity") in ("info", "warning") else "warning"
         clean.append(out)
+    if dropped and all(a["action"] == "no_action" for a in clean):      # nothing useful is left: try again
+        raise dropped[0]
+    if left_out is not None:
+        left_out += [d.message for d in dropped]
     return clean
 
 
@@ -223,7 +302,7 @@ def _notice(conn, ctx, kind, key, message, **ids):
     return make(conn, ctx, kind, key, message, **ids)
 
 
-def _apply(conn, ctx, task: dict, actions: list[dict], summary: str) -> dict:
+def _apply(conn, ctx, task: dict, actions: list[dict], summary: str, left_out: list | None = None) -> dict:
     """Store the result and leave notes for people. Runs inside the caller's transaction."""
     role, ids = task["role"], {"job_id": task["job_id"], "estimate_id": task["estimate_id"], "bid_id": task["bid_id"]}
     notes = []
@@ -246,14 +325,14 @@ def _apply(conn, ctx, task: dict, actions: list[dict], summary: str) -> dict:
                                                                  f"{task['id']}): \"{a['subject']}\". Send it with "
                                                                  f"est_agent_apply(task_id={task['id']}, confirm=true).",
                                  **ids))
-    result = {"actions": actions, "summary": summary[:300]}
+    result = {"actions": actions, "summary": summary[:300], **({"left_out": left_out} if left_out else {})}
     conn.execute("UPDATE agent_tasks SET state = 'done', result_json = ?, error = NULL, updated_at = ?, finished_at = ?"
                  " WHERE id = ?", (json.dumps(result), _now(), _now(), task["id"]))
     if task["estimate_id"]:
         service._log(conn, ctx, task["estimate_id"], "agent_task_done",
                      {"task_id": task["id"], "role": role, "provider": task.get("provider_used"),
                       "model": task.get("model_used"), "actions": [a["action"] for a in actions]})
-    return {"task_id": task["id"], "role": role, "state": "done", "actions": actions,
+    return {"task_id": task["id"], "role": role, "state": "done", "actions": actions, **({"left_out": left_out} if left_out else {}),
             "notices": [n["id"] for n in notes if n]}
 
 
@@ -274,6 +353,28 @@ def _public(t: dict) -> dict:
 
 
 # ---------------------------------------------------------------- running on an API key
+
+def _stale() -> str:
+    return (datetime.now(timezone.utc) - timedelta(minutes=CLAIM_MINUTES)).isoformat(timespec="seconds")
+
+
+def _being_run(task: dict) -> bool:
+    return bool(task["claimed_at"]) and task["claimed_at"] > _stale()
+
+
+def _claim_and_run(conn, ctx, task_id: int, cfg: dict, reg) -> dict | None:
+    """Run a waiting task, unless another run has it (None). The claim is one UPDATE, so only one run can win it."""
+    with service.transaction(conn):
+        won = conn.execute("UPDATE agent_tasks SET claimed_at = ? WHERE id = ? AND company_id = ? AND state IN ('queued', 'paused')"
+                           " AND (claimed_at IS NULL OR claimed_at <= ?)", (_now(), task_id, ctx.company_id, _stale())).rowcount == 1
+    if not won:
+        return None
+    try:
+        return _run_one(conn, ctx, _load(conn, ctx, task_id), cfg, reg)
+    finally:
+        with service.transaction(conn):
+            conn.execute("UPDATE agent_tasks SET claimed_at = NULL WHERE id = ?", (task_id,))
+
 
 def _run_one(conn, ctx, task: dict, cfg: dict, reg) -> dict:
     """Try the main provider, then the backup. Returns the task's new public shape."""
@@ -323,7 +424,8 @@ def _run_one(conn, ctx, task: dict, cfg: dict, reg) -> dict:
                                duration_ms=int((time.monotonic() - started) * 1000))
         try:
             from_ai = _parse(text)
-            actions = _check_actions(task["role"], from_ai["actions"], pack)
+            left_out: list = []
+            actions = _check_actions(task["role"], from_ai["actions"], pack, left_out)
         except (InvalidInput, providers.ProviderError) as exc:
             ai_log.set_error(conn, ctx.company_id, log_id, getattr(exc, 'message', str(exc)))
             errors.append(f"{which}: {getattr(exc, 'message', str(exc))}")
@@ -337,7 +439,7 @@ def _run_one(conn, ctx, task: dict, cfg: dict, reg) -> dict:
                 _notice(conn, ctx, "agent_fallback", f"fallback:{task['id']}",
                         f"The {roles.ROLES[task['role']]['label']} agent used the backup ({which}) because "
                         f"{errors[0]}", job_id=task["job_id"], estimate_id=task["estimate_id"], bid_id=task["bid_id"])
-            _apply(conn, ctx, task, actions, from_ai.get("summary", ""))
+            _apply(conn, ctx, task, actions, from_ai.get("summary", ""), left_out)
         return _public(_load(conn, ctx, task["id"]))
     with service.transaction(conn):
         attempts = task["attempts"] + 1
@@ -371,7 +473,7 @@ def run(conn, ctx: RequestContext, now: datetime | None = None, *, limit: int = 
     reg = _registry(registry)
     queued = enqueue_due(conn, ctx, today=(now.date() if now else None))
     ran, paused = [], []
-    ok_budget, why = roles.budget_left(conn, ctx.company_id, now)
+    ok_budget, why = roles.budget_left(conn, ctx.company_id, now, providers.in_use("claude_api"))
     with service.transaction(conn):
         if ok_budget:       # a new day or month, or a raised budget, lets paused work go again
             conn.execute("UPDATE agent_tasks SET state = 'queued', error = NULL, updated_at = ? WHERE company_id = ?"
@@ -386,7 +488,7 @@ def run(conn, ctx: RequestContext, now: datetime | None = None, *, limit: int = 
                 conn.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE id = ?",
                              (new_state, _now(), task["id"]))
             continue
-        ok_budget, why = roles.budget_left(conn, ctx.company_id, now)
+        ok_budget, why = roles.budget_left(conn, ctx.company_id, now, cfg["provider"])
         if not ok_budget:
             with service.transaction(conn):
                 conn.execute("UPDATE agent_tasks SET state = 'paused', error = ?, updated_at = ? WHERE company_id = ?"
@@ -395,7 +497,9 @@ def run(conn, ctx: RequestContext, now: datetime | None = None, *, limit: int = 
                         f"AI agents paused: {why}. They pick up again when there's budget (agent_budget_update).")
             paused.append(why)
             break
-        ran.append(_run_one(conn, ctx, task, cfg, reg))
+        done = _claim_and_run(conn, ctx, task["id"], cfg, reg)
+        if done:                                    # None: another run has it, or just finished it
+            ran.append(done)
     return {"queued": queued, "ran": ran, "paused": paused[0] if paused else None}
 
 
@@ -415,8 +519,9 @@ def list_tasks(conn, ctx: RequestContext, state: str | None = None, limit: int =
 
 def next_task(conn, ctx: RequestContext, role: str | None = None, registry=None) -> dict:
     """The next task waiting for an AI in chat, with its role prompt, context pack and allowed actions."""
-    sql = "SELECT * FROM agent_tasks WHERE company_id = ? AND state IN ('waiting_for_ai', 'queued')"
-    args = [ctx.company_id]
+    sql = ("SELECT * FROM agent_tasks WHERE company_id = ? AND state IN ('waiting_for_ai', 'queued')"
+           " AND (claimed_at IS NULL OR claimed_at <= ?)")
+    args = [ctx.company_id, _stale()]
     if role:
         if role not in ACTIONS:
             raise InvalidInput(f"role must be one of {list(ACTIONS)}", field="role")
@@ -439,13 +544,16 @@ def submit(conn, ctx: RequestContext, task_id: int, actions, summary: str = "", 
     task = _load(conn, ctx, task_id)
     if task["state"] not in ("waiting_for_ai", "queued", "paused"):
         raise InvalidInput(f"agent task {task['id']} is {task['state']}", task_id=task["id"], state=task["state"])
+    if _being_run(task):
+        raise InvalidInput(f"agent task {task['id']} is being run on the API key right now", task_id=task["id"])
     pack = build_pack(conn, ctx, task, registry)
-    clean = _check_actions(task["role"], actions, pack)
+    left_out: list = []
+    clean = _check_actions(task["role"], actions, pack, left_out)
     task.update(provider_used="chat", model_used=None)
     with service.transaction(conn):
         conn.execute("UPDATE agent_tasks SET provider_used = 'chat', attempts = attempts + 1 WHERE id = ?",
                      (task["id"],))
-        out = _apply(conn, ctx, task, clean, summary or "")
+        out = _apply(conn, ctx, task, clean, summary or "", left_out)
     return {"ok": True, **out}
 
 
@@ -484,11 +592,17 @@ def draft_now(conn, ctx, estimate_id: int, job_id: int | None = None, registry=N
         return {}
     if cfg["provider"] == "chat_only" or task["state"] == "waiting_for_ai":
         return {"waiting": "the Bid Writer runs from chat: ask the AI to do the next agent task (est_agent_next)"}
-    ok_budget, why = roles.budget_left(conn, ctx.company_id, None)
+    ok_budget, why = roles.budget_left(conn, ctx.company_id, None, cfg["provider"])
     if not ok_budget:
         return {"waiting": f"the AI agents are paused: {why}"}
-    if task["state"] in ("queued", "paused"):
-        _run_one(conn, ctx, task, cfg, _registry(registry))
+    until = time.monotonic() + DRAFT_WAIT_SEC
+    while task["state"] in ("queued", "paused"):
+        if _claim_and_run(conn, ctx, task["id"], cfg, _registry(registry)):
+            break
+        if time.monotonic() > until:
+            return {"waiting": "it's still being written, try again in a minute"}
+        time.sleep(0.5)                             # the background check is writing it: use that one, don't pay twice
+        task = _load(conn, ctx, task["id"])
     draft = latest_draft(conn, ctx, estimate_id)
     return {"draft": draft} if draft else {}
 

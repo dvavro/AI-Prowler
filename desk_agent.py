@@ -621,10 +621,14 @@ def _booking_pack(db, jobs_db, item, s, edition, business) -> dict | None:
             "rules": {"approval": s.get("booking_approval"), "pre_returning_only": bool(s.get("booking_pre_returning")),
                       "agent_may_confirm": das.can_confirm(s), "confirm_per_day": s.get("agent_bk_confirm_per_day"),
                       "window_keys_only_from_pack": True, "reply_max_chars": REPLY_MAX}}
+    if b["held_key"]:       # 2026-12-31: Claude and Qwen4 both read "not in windows" as "not available" and offered another time
+        pack["booking"]["held_means"] = HELD_MEANS
     pack.update(ev)
     return pack
 
 
+HELD_MEANS = ("The time in 'held' is free and kept for THIS customer; that is why it isn't in 'windows' (the other open times). Never tell them it "
+              "isn't available and never suggest it back to them: approve it, or when you may not confirm, recommend it to the team (choice approve).")
 TRIGGER_HINTS = {
     "weather": ("Tomorrow's visit is for an outdoor service. 'weather' is the forecast over the visit. If it's bad "
                 "(bad = true), offer the customer a better time with bk_suggest_time (a window from 'windows'), "
@@ -1456,16 +1460,16 @@ transport = None            # tests: fn(provider, system, user) -> (text, usage)
 
 def spend(db: str, s: dict | None = None, now: dt.datetime | None = None) -> dict:
     s = s or desk_db.get_settings(db)
-    month = (now or _now()).strftime("%Y-%m")
+    from desk_agent_budget import IN_MONTH, budget_on, local_month, month_range
+    month = local_month(now)
     conn = _conn(db)
     try:
-        used = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM agent_runs WHERE substr(started_at, 1, 7) = ?",
-                            (month,)).fetchone()[0] or 0.0
+        used = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM agent_runs WHERE " + IN_MONTH,
+                            month_range(month)).fetchone()[0] or 0.0
         last = conn.execute("SELECT * FROM agent_runs ORDER BY run_id DESC LIMIT 1").fetchone()
     finally:
         conn.close()
     used += _other_spend(db, s, month)      # one budget for every section, whichever database ran it
-    from desk_agent_budget import budget_on
     on = budget_on(s)
     budget = float(s.get("agent_monthly_budget_usd") or 0) if on else 0.0        # off: no limit of AI-Prowler's own
     return {"spent_usd": round(float(used), 2), "budget_usd": budget, "budget_on": on,
@@ -1496,7 +1500,7 @@ def _other_spend(db: str, s: dict, month: str) -> float:
             conn = get_connection(str(p))
             try:
                 total += conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM agent_runs WHERE "
-                                      "substr(started_at, 1, 7) = ?", (month,)).fetchone()[0] or 0.0
+                                      + desk_agent_budget.IN_MONTH, desk_agent_budget.month_range(month)).fetchone()[0] or 0.0
             except Exception:  # noqa: BLE001 — no agent tables there yet
                 pass
             finally:
@@ -1537,7 +1541,8 @@ def why_not_run(db: str, s: dict, *, edition: str, now: dt.datetime, force: bool
     if not force and not (h0 <= local.hour < h1):
         return f"outside the agent's hours ({h0}–{h1})"
     sp = spend(db, s, now)
-    if sp["budget_on"] and (sp["budget_usd"] <= 0 or sp["spent_usd"] >= sp["budget_usd"]):
+    # the AI on this PC is free: money spent on the API key never stops it (2026-12-31)
+    if provider != prov.LOCAL and sp["budget_on"] and (sp["budget_usd"] <= 0 or sp["spent_usd"] >= sp["budget_usd"]):
         return f"this month's AI budget is used up (${sp['spent_usd']:.2f} of ${sp['budget_usd']:.0f})"
     conn = _conn(db)
     try:
@@ -1556,6 +1561,54 @@ def why_not_run(db: str, s: dict, *, edition: str, now: dt.datetime, force: bool
         if age < int(s.get("agent_batch_seconds", 90)):
             return "waiting a moment so a burst of messages is handled together"
     return ""
+
+
+def _wrong(db, jobs_db, item_id, actions, s, edition, business) -> str:
+    """What the rules would refuse in this answer ('' = nothing). Changes nothing."""
+    conn = _conn(db)
+    try:
+        item = dict(conn.execute("SELECT * FROM agent_queue WHERE item_id = ?", (int(item_id),)).fetchone())
+    finally:
+        conn.close()
+    ctx, out = _context(db, jobs_db, item, s, edition, business), []
+    if ctx.get("stale"):
+        return ""
+    names = [a.get("action") for a in actions[:8] if isinstance(a, dict)]
+    for n, act in enumerate([dict(a) for a in actions[:8] if isinstance(a, dict)]):
+        if act.get("action") == "jb_send_invoice" and "jb_draft_invoice" in names[:n]:
+            continue                            # the draft just before it makes the invoice: submit() looks again in between
+        status, why = decide(item["kind"], item["stage"], act, s, ctx)
+        if status != "rejected" and act.get("action") != "no_action":
+            try:
+                _validate(item, act, ctx)
+                continue
+            except AgentError as e:
+                status, why = "rejected", str(e)
+        if status == "rejected":
+            out.append(f"{act.get('action')}: {why}")
+    return "; ".join(out)
+
+
+def _put_right(prov, system, user_msg, text, check) -> tuple:
+    """(actions, summary, usage) - for the AI on this PC only, where a second question is free: when its answer can't be read or the rules
+    refuse part of it, it's told why and answers once more (2026-12-31: 'choice: recommend', 'type' for 'rating')."""
+    try:
+        actions, summary = prov.parse_actions(text)
+        why = check(actions)
+    except prov.ProviderError as e:
+        actions, summary, why = None, "", str(e)
+    if not why:
+        return actions, summary, {}
+    again, u = prov.ask(prov.LOCAL, system, f"{user_msg}\n\nYour first answer was:\n{text}\n\nIt was refused: {why}. Answer again with the whole JSON "
+                                            "object, put right. If it can't be put right, leave that action out.")
+    try:
+        better, said = prov.parse_actions(again)
+        if actions is None or not check(better):
+            return better, said, u
+    except prov.ProviderError:
+        if actions is None:
+            raise
+    return actions, summary, u
 
 
 def run(db: str, *, edition: str, business: str = "", jobs_db: str | None = None, now: dt.datetime | None = None,
@@ -1606,7 +1659,12 @@ def run(db: str, *, edition: str, business: str = "", jobs_db: str | None = None
                 usage["input"] += u.get("input", 0); usage["output"] += u.get("output", 0)
                 spent_run += prov.cost(m, u)
                 used_models.add(m)
-                actions, summary = prov.parse_actions(text)
+                if provider == prov.LOCAL and not transport:
+                    actions, summary, more = _put_right(prov, system, user_msg, text, lambda a, i=item["item_id"]: _wrong(
+                        db, jobs_db, i, a, s, edition, business))
+                    usage["input"] += more.get("input", 0); usage["output"] += more.get("output", 0)
+                else:
+                    actions, summary = prov.parse_actions(text)
                 submit(db, item["item_id"], actions, edition=edition, summary=summary, provider=provider,
                        business=business, jobs_db=jobs_db)
                 ok += 1
@@ -1614,7 +1672,7 @@ def run(db: str, *, edition: str, business: str = "", jobs_db: str | None = None
                 _fail(db, item["item_id"], str(e))
                 notes.append(f"{item['kind']} {item.get('ticket', {}).get('ticket_id') or item.get('booking', {}).get('job_id') or item.get('ref')}: {e}")
             c = spent_run
-            if budget_left["budget_usd"] and budget_left["spent_usd"] + c >= budget_left["budget_usd"]:
+            if provider != prov.LOCAL and budget_left["budget_usd"] and budget_left["spent_usd"] + c >= budget_left["budget_usd"]:
                 notes.append("stopped: monthly budget reached")
                 break
     finally:

@@ -129,11 +129,11 @@ def test_a_bad_limit_is_refused(bad):
 
 
 def test_a_new_month_starts_at_zero():
-    nov = datetime(2026, 11, 30, 23, tzinfo=timezone.utc)
+    nov = datetime(2026, 11, 30, 23).astimezone()                  # the month is this PC's (2026-12-31)
     spending.set_limit(1)
     spending.record(CREW, "claude_api", MODEL, {}, 3.0, now=nov)
     assert spending.why_not(CREW, now=nov)
-    dec = datetime(2026, 12, 1, 1, tzinfo=timezone.utc)
+    dec = datetime(2026, 12, 1, 1).astimezone()
     assert spending.why_not(CREW, now=dec) == ""
     assert spending.people(dec) == [] and spending.limit() == 1
 

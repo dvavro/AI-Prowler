@@ -262,7 +262,7 @@ def test_model_can_call_repeat_locally(tmp_path):
 
 def test_model_can_hand_a_howto_to_the_guide(tmp_path):
     prov = Scripted([("", [("lexi_howto",
-                            {"question": "How do I add a job?"})])])
+                            {"question": "What is the knowledge base for?"})])])
     s = _operate_session(tmp_path, prov, AllToolsExecutor())
     asked = {}
 
@@ -275,7 +275,7 @@ def test_model_can_hand_a_howto_to_the_guide(tmp_path):
 
     s.manual_engine = FakeManual()
     lexi = _lexi_events(s.message("um the thing where I put in new work"))
-    assert asked["q"] == "How do I add a job?"
+    assert asked["q"] == "What is the knowledge base for?"
     assert lexi and "Tap + Add" in lexi[0]["text"]
 
 

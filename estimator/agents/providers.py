@@ -13,13 +13,16 @@ supplies one.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 
-API_PROVIDERS = ("claude_api", "grok_api", "muse_api")
-PROVIDERS = ("off", "chat_only", *API_PROVIDERS)
+KEY_PROVIDERS = ("claude_api", "grok_api", "muse_api")          # what an agent can be set to
+LOCAL = "open_api"                                              # the AI on this PC (open_model.py): does the written work while it's switched on
+API_PROVIDERS = (*KEY_PROVIDERS, LOCAL)                         # what can run an agent on its own
+PROVIDERS = ("off", "chat_only", *KEY_PROVIDERS)
 PROVIDER_LABELS = {"off": "Off", "chat_only": "From chat only (nothing runs on its own)",
                    "claude_api": "Claude API key", "grok_api": "Grok API key",
-                   "muse_api": "Muse API key"}
+                   "muse_api": "Muse API key", "open_api": "AI on this PC"}
 _OVERRIDE: dict = {}
 
 
@@ -80,12 +83,25 @@ def key_state(provider: str) -> str:
         return "not saved"
 
 
-def in_use(provider: str | None):
-    """The provider that does this one's work: the AI whose key is in use at the top of the Small Business tab."""
+def estimating_warning() -> str:
+    """What to say on an estimate while the AI on this PC does the work and no API key is in use, else ''."""
+    try:
+        import open_model                            # noqa: PLC0415 - lives in the AI-Prowler folder
+        text, has_key = open_model.estimating_note()
+    except Exception:  # noqa: BLE001 - outside AI-Prowler
+        return ""
+    return "" if has_key else text
+
+
+def in_use(provider: str | None, pictures: bool = False):
+    """The provider that does this one's work: the AI whose key is in use at the top of the Small Business tab, or the AI on
+    this PC while it's switched on. pictures: plans and photos always go to the key (2026-12-31)."""
     if provider not in API_PROVIDERS:
         return provider
     h = _host()
     try:
+        if pictures and h is not None and hasattr(h, "picture_runner"):
+            return h.picture_runner(provider)
         return h.in_use(provider) if h is not None and hasattr(h, "in_use") else provider
     except Exception:  # noqa: BLE001
         return provider
@@ -137,7 +153,7 @@ def fits(provider: str, model: str | None) -> bool:
     m = (model or "").lower()
     return bool(m) and ((provider == "claude_api" and m.startswith("claude")) or
                         (provider == "grok_api" and m.startswith("grok")) or
-                        (provider == "muse_api" and m.startswith("muse")))
+                        (provider == "muse_api" and m.startswith("muse")))     # the AI on this PC has one model: nothing to pin
 
 
 def model_for_step(provider: str, role: str, step: str | None = None, pinned: str | None = None) -> str:
@@ -158,15 +174,17 @@ def model_for_step(provider: str, role: str, step: str | None = None, pinned: st
     return light or main
 
 
-def ask(provider: str, system: str, user: str, model: str = "") -> tuple[str, dict]:
-    """(text, {input, output}) or ProviderError with the provider's own message."""
+def ask(provider: str, system: str, user: str, model: str = "", waiting: bool = False) -> tuple[str, dict]:
+    """(text, {input, output}) or ProviderError with the provider's own message. waiting: a person is looking at the screen until it's
+    done, so the AI on this PC answers without thinking first (2026-12-31: a long checklist took 5 minutes and was then cut off)."""
     if provider not in API_PROVIDERS:
         raise ProviderError(f"{provider} doesn't run on its own")
     h = _host()
     if h is None:
         raise ProviderError("AI-Prowler's agent providers aren't available here")
     try:
-        return h.ask(provider, system, user, model=model)
+        with h.in_a_hurry() if waiting and hasattr(h, "in_a_hurry") else contextlib.nullcontext():
+            return h.ask(provider, system, user, model=model)
     except Exception as exc:  # noqa: BLE001 - desk_agent_providers.ProviderError and friends
         raise ProviderError(str(exc)[:400], usage=getattr(exc, "usage", None)) from None
 

@@ -910,7 +910,7 @@ def agent_key_status() -> dict:
         import task_queue_automation as tqa
         provider = tqa.provider_of(tqa.load_config())
         st = {"claude": prov.has_agent_key("anthropic"), "grok": prov.has_agent_key("grok"),
-              "muse": prov.has_agent_key("muse"), "provider": provider}
+              "muse": prov.has_agent_key("muse"), "open": prov.local_on(), "provider": provider}
         st["ready"] = st[provider]
         return st
     except Exception as e:
@@ -3046,6 +3046,8 @@ class LinksFlow(_SimpleFlow):
         # 2026-11-04 (David): where to change or remove the key later.
         ttk.Button(self.cli_fix, text="🔑 Change or remove my key →", command=self._go_to_key
                    ).pack(side="left", padx=(6, 0))
+        ttk.Label(box, text="Or run them free on an open model on this PC, such as Qwen4: switch it on under your key, on the Small Business tab.",
+                  wraplength=500, justify="left", foreground="#666").pack(anchor="w", pady=(6, 0))
         self.cli_ready = None
         self.win.after(150, self._check_cli)
 
@@ -3059,6 +3061,9 @@ class LinksFlow(_SimpleFlow):
     def _show_cli_status(self, st: dict):
         self.cli_ready = bool(st.get("ready"))
         have = [n for n, k in (("Claude", "claude"), ("Grok", "grok"), ("Muse", "muse")) if st.get(k)]
+        if st.get("open"):
+            self.cli_lbl.config(text="✔ An AI on this PC runs them. No key is needed.", foreground="#2e7d32")
+            return
         self.cli_lbl.config(
             text=("✅ Agent API Key saved (" + ", ".join(have) + ")" if have
                   else "❌ No Agent API Key saved yet"),

@@ -193,7 +193,8 @@ def test_she_is_there_without_ever_opening_her_own_page(own, people):
 
 
 # ---- the HR apps (team server only) ----
-SHOW_HR = {"hr_admin": "() => { document.getElementById('auth-screen').style.display = 'none'; document.getElementById('app').style.display = 'flex'; }",
+SHOW_HR = {"hr_admin": "() => { document.getElementById('auth-screen').style.display = 'none'; document.getElementById('app').style.display = 'flex'; "
+                       "document.getElementById('setup-wizard').style.display = 'none'; }",       # the first-time Company Setup lies over a new company's pages
            "hr_portal": "() => { document.getElementById('login-screen').style.display = 'none'; document.getElementById('app').classList.add('visible'); }"}
 
 

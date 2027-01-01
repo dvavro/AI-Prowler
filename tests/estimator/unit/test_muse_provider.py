@@ -87,7 +87,8 @@ def say(*actions, summary="ok"):
 # ---------------------------------------------------------------- the provider list
 
 def test_muse_is_listed_with_claude_and_grok():
-    assert providers.API_PROVIDERS == ("claude_api", "grok_api", "muse_api")
+    assert providers.KEY_PROVIDERS == ("claude_api", "grok_api", "muse_api")
+    assert providers.API_PROVIDERS == (*providers.KEY_PROVIDERS, "open_api")       # and the AI on this PC, which has no key
     assert providers.PROVIDERS == ("off", "chat_only", "claude_api", "grok_api", "muse_api")
     assert providers.PROVIDER_LABELS["muse_api"] == "Muse API key"
 

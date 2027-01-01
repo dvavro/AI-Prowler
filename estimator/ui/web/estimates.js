@@ -82,6 +82,8 @@ async function renderEstimate(main, id) {
   // The project's Director: what to do next and why, and the Approve / Send buttons (2026-11-12, David).
   if (!est.practice && typeof directorPanel === "function") parts.push(directorPanel(est.id));
   parts.push(estimateActions(d, msg), msg);
+  // 2026-12-31: an AI on the PC does the work and no API key is in use (open_model.py estimating_note)
+  if (d.ai_warning) parts.push(el("p", { class: "note warn", id: "estimate-ai-warning" }, "⚠️ " + d.ai_warning));
   const stale = d.can_edit ? stalePricesCard(d, book, msg) : null;
   if (stale) parts.push(stale);
   // Where each trade's quantities come from (measured / differs / typed / waiting), then its lines.
@@ -613,6 +615,22 @@ function bomBlock(d, sec, msg) {
         el("th", { class: "money" }, money(total)), el("td", {}))) : null));
 }
 
+// Run a review that can take minutes (the AI on this PC). The way to AI-Prowler can drop after about 100 seconds while the PC works on
+// (2026-12-31): then look every few seconds whether the new review is there. newest(answer) gives the latest review's id, or 0.
+async function runReview(path, body, newest) {
+  const before = newest(await api("GET", path)), until = Date.now() + 15 * 60000;
+  try { await api("POST", path, body); } catch (e) {
+    if ((e.status && !NO_WAY.includes(e.status)) || NEVER_CAME.includes(e.status)) throw e;
+    for (;;) {
+      await new Promise(ok => setTimeout(ok, window.__reviewWait || 5000));
+      let now = before;
+      try { now = newest(await api("GET", path)); } catch (x) { if (x.status === 401) throw x; }
+      if (now !== before) return;
+      if (Date.now() > until) throw e;
+    }
+  }
+}
+
 // The Inspector's code review of one trade: run it, read the checklist, add what's missing.
 function inspectionReviewCard(d, sec, msg) {
   const est = d.estimate, insp = d.inspector || {},
@@ -663,12 +681,13 @@ function inspectionReviewCard(d, sec, msg) {
     const tick = () => {
       const s = Math.round((Date.now() - started) / 1000);
       runStatus.replaceChildren("The Inspector is checking the code, the jurisdiction and permitting for zip " + z +
-        " — this usually takes about a minute (" + s + " s so far).");
+        " — this usually takes a minute, up to three on this PC's own AI (" + s + " s so far).");
     };
     tick();
     const timer = setInterval(tick, 1000);
     try {
-      await api("POST", "/estimates/" + est.id + "/inspection-review", { zip_code: z, module_id: sec.module_id });
+      await runReview("/estimates/" + est.id + "/inspection-review", { zip_code: z, module_id: sec.module_id },
+        a => ((a.reviews || []).find(r => r.module_id === sec.module_id) || {}).id || 0);
       clearInterval(timer);
       run.removeAttribute("aria-busy");
       run.classList.remove("bp-auto-run-busy");
@@ -902,7 +921,8 @@ function taxReviewCard(d, msg) {
       }
       looking = false;
       tick();
-      await api("POST", "/estimates/" + est.id + "/tax-review", { zip_code: z, building_type: pick.value, owner_type: owner.value });
+      await runReview("/estimates/" + est.id + "/tax-review", { zip_code: z, building_type: pick.value, owner_type: owner.value },
+        a => (a.review || {}).id || 0);
       clearInterval(timer);
       runStatus.replaceChildren("✓ Review done — loading it…");
       toast("Tax review done");

@@ -38,8 +38,10 @@ def _open():
     return con
 
 
-def _month(now=None) -> str:
-    return (now or datetime.now(timezone.utc)).strftime("%Y-%m")
+def _month(now=None) -> tuple:
+    """This month on this PC's calendar, as the stored times are compared (desk_agent_budget.py, 2026-12-31)."""
+    import desk_agent_budget as ab
+    return ab.month_range(ab.local_month(now))
 
 
 def who(identity) -> tuple:
@@ -71,7 +73,7 @@ def people(now=None) -> list:
     con = _open()
     try:
         rows = con.execute("SELECT user_id, MAX(user_name), COALESCE(SUM(items), 0), COALESCE(SUM(cost_usd), 0) FROM agent_runs "
-                           "WHERE substr(started_at, 1, 7) = ? GROUP BY user_id", (_month(now),)).fetchall()
+                           "WHERE started_at >= ? AND started_at < ? GROUP BY user_id", _month(now)).fetchall()
     finally:
         con.close()
     out = [{"id": u, "name": n or u, "questions": int(q), "cost": round(float(c), 4)} for u, n, q, c in rows]
@@ -112,8 +114,8 @@ def overview(now=None, members=None) -> list:
 def spent(user_id: str, now=None) -> float:
     con = _open()
     try:
-        return float(con.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM agent_runs WHERE user_id = ? AND substr(started_at, 1, 7) = ?",
-                                 (str(user_id), _month(now))).fetchone()[0])
+        return float(con.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM agent_runs WHERE user_id = ? AND started_at >= ? AND started_at < ?",
+                                 (str(user_id), *_month(now))).fetchone()[0])
     finally:
         con.close()
 
@@ -160,6 +162,12 @@ def company_budget() -> tuple:
 def why_not(identity, now=None) -> str:
     """'' when Lexi may ask the AI for this person now, else what to tell them. A company budget of $0 only switches off the agents that work on
     their own, as it does for the phone assistant: a person asking Lexi is still answered. What can't be read never stops her."""
+    try:
+        import desk_agent_providers as prov
+        if prov.local_on():                         # the AI on this PC costs nothing: no budget to use up (2026-12-31)
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
     boss = str((identity or {}).get("role") or "owner") == "owner"
     free = " I can still show you what to do next and what's pending: those don't use the AI."
     try:

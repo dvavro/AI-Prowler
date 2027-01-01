@@ -894,7 +894,9 @@ def validate(item, act, ctx) -> None:
             raise JobsAgentError("a fixed-time (Hard) job is never moved")
         if job.get("service_date") and job["service_date"][:10] <= today:
             raise JobsAgentError("a job today (or in the past) is never moved")
-        if act.get("date") not in {d["date"] for d in ctx.get("dates") or []}:
+        if not act.get("date"):
+            raise JobsAgentError('jb_schedule needs "date": one of the dates in the pack')
+        if act["date"] not in {d["date"] for d in ctx.get("dates") or []}:
             raise JobsAgentError("that date isn't one of the dates in the pack")
     if name == "jb_draft_invoice":
         if _low(job.get("job_status")) not in ("complete", "completed"):

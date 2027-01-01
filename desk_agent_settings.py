@@ -428,6 +428,8 @@ def runner_for_removed() -> str:
 def effective_provider(settings: dict, edition: str | None) -> str:
     """The AI that does the work now: the one whose key is in use, whichever one the setting names (2026-12-27)."""
     import desk_agent_providers as prov
+    if prov.local_on():                              # the AI on this PC, with or without a key (2026-12-31)
+        return prov.LOCAL
     return prov.in_use(chosen_provider(settings, edition))
 
 
@@ -997,7 +999,7 @@ HR_INCIDENTS_HELP = ("\"Type only\": the AI is told a report arrived, its type (
 HR_RUNNER_HELP = ("HR data only goes to an AI that runs on its own with a key you control: a Claude API key, the "
                   "Grok bot (xAI API key) or the Muse API key. It never runs from a chat (Claude.ai, Muse, "
                   "Grok.com): with Chat chosen for the other agents, HR still runs on the saved key.")
-HR_RUNNERS = ("claude_api", "grok_api", "muse_api")
+HR_RUNNERS = ("claude_api", "grok_api", "muse_api", "open_api")      # open_api: the AI on this PC, HR data never leaves it
 
 DEFAULTS.update({
     "agent_hr_enabled": False,               # its own on/off

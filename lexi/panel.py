@@ -40,6 +40,7 @@ from . import files
 from . import howto
 from . import server_limits
 from . import session as lexi_session
+from . import room
 from . import voice_pack
 from .settings import SettingsStore
 from .speech import transcribe_audio
@@ -928,7 +929,30 @@ def _look() -> bool:
     in_use.tell(voice, face)
     if not (voice and face):
         _unload_voice_if_unused()
+    if voice:
+        _keep_room()
     return voice or in_use.elsewhere("voice")
+
+
+def _keep_room():
+    """Her own voice only while there's room for it (room.py, 2026-12-31), and she says why when there isn't."""
+    pack = voice_pack.PACK
+    off = voice_pack.no_room()
+    ready = bool(pack.status().get("ready"))
+    changed = "" if off else room.ROOM.look(ready)
+    if (off or room.aside()) and ready:
+        end = time.time() + 20
+        while pack.speaking() and time.time() < end:           # the line she is on is finished first
+            time.sleep(0.2)
+        with _pack_lock:
+            for p in (face_pack.PACK, pack):                   # her face moves only with her own voice
+                p.stop()
+    elif changed == "back":
+        with _pack_lock:
+            pack.ensure_started()
+        if _face_in_use():
+            threading.Thread(target=_warm_face_job, daemon=True, name="lexi-face-warm", kwargs={"still_wanted": True}).start()
+    lexi_session.tell_about_voice(*room.note(), room.BACK, voice_wanted)
 
 
 def _unload_voice_if_unused():

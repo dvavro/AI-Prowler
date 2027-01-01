@@ -574,6 +574,10 @@ MANIFEST_FILES = [
     # custom_tasks_manager, subscription_client (each falls back to a plain write
     # if it's missing, but every install must get it).
     "safe_save.py",
+    # Moves the search index to a better format in the background (2026-12-30).
+    "index_upgrade.py",
+    # An open AI model on this PC (2026-12-31); the agents, AI tasks and Lexi ask it when it's switched on.
+    "open_model.py", "open_model_setup.py", "open_model_trial.py",
     # Claude connector sign-ins that survive a restart (2026-10-28). Imported by
     # ai_prowler_mcp when the HTTP server starts - no fallback, it must ship.
     "oauth_store.py",
@@ -730,6 +734,9 @@ MANIFEST_FILES = [
     "lexi/page_help.py",
     "lexi/app_address.py",
     "lexi/howto_apps.py",
+    "lexi/howto_more.py",
+    "lexi/local_ai.py",
+    "lexi/room.py",
     "lexi/howto.py",
     "lexi/howto_form.py",
     "lexi/answers.py",

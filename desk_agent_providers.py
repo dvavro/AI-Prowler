@@ -90,11 +90,15 @@ using only the actions in "allowed_actions". Reply with ONLY one JSON object, no
 {"actions": [{"action": "...", ...fields..., "why": "one line", "confidence": 0.0-1.0}], "summary": "one line"}
 Fields by action: set_type{type} set_priority{priority} route{assignee} note{body} reply{body}
 ask_customer{body} nudge_team{body} flag_duplicate{of_ticket_id} propose_job{notes,service_date(optional, after today)} propose_merge{primary_id}
-propose_learning{title,body} bk_note{body} bk_flag{flag,detail} bk_recommend{choice,window_key,crew}
+propose_learning{title,body} bk_note{body} bk_flag{flag: address_not_found|outside_area|duplicate|missing_info|new_customer|history, detail}
+bk_recommend{choice: approve|suggest|decline, window_key, crew}
 bk_suggest_time{window_key,note} bk_offer_times{window_keys,note} bk_approve{window_key,crew}
 bk_decline{body,keep_request} bk_reply{body} bk_job_note{body} bk_nudge{body} bk_customer_note{body}
 bk_set_minutes{service_code,minutes} bk_offer_opening{window_key} no_action{}.
 Jobs and route items (kind "job" / "route") list their own fields in "action_fields" and their rules in "rules".
+Each field goes next to "action" under its own name, for example {"action": "jb_set_estimate", "minutes": 90, "why": "..."} and
+{"action": "jb_note", "body": "the whole note", "why": "..."}. Use the field names and the choices exactly as written: a made-up or missing
+one is refused. A note or message without its "body" is refused too.
 When the item has a "hint", follow it; "weather", "opening" and "time_on_site" are facts worked out for you.
 If nothing is worth doing, return {"actions": [{"action": "no_action", "why": "...", "confidence": 1}]}.
 """
@@ -196,28 +200,58 @@ def set_agent_key_use(provider: str, on: bool) -> None:
         _write_use("")
 
 
+# 2026-12-31 (the owner: "I'd like to be able to host Qwen4 as an open source model on my PC"): a model on this PC is not a key.
+# While it's switched on (open_model.py) it does the written work, whichever AI a setting names; the key in use keeps the
+# pictures and the web searches, which that model can't do.
+LOCAL = "open_api"
+
+
+def local_on() -> bool:
+    try:
+        import open_model
+        return open_model.on()
+    except Exception:  # noqa: BLE001 - a partial update without open_model.py
+        return False
+
+
+def picture_runner(runner: str = "claude_api") -> str:
+    """The AI for pictures and web searches: always the one whose key is in use, never the model on this PC."""
+    if runner == LOCAL:
+        runner = "claude_api"
+    return _RUNNER_OF.get(key_in_use(), runner) if runner in RUNNER_ORDER else runner
+
+
 def has_saved_key(provider: str) -> bool:
     """A key is saved, in use or not."""
+    if provider == LOCAL:
+        return local_on()
     return bool(_read_key(provider))
 
 
 def agent_key_off(provider: str) -> bool:
     """Saved, but not the one in use."""
+    if provider == LOCAL or local_on():
+        return False
     return has_saved_key(provider) and key_in_use() != _name_of(provider)
 
 
 def in_use(runner: str) -> str:
     """The AI that does the work, whichever one a setting names: the one whose key is in use. With none in use, the one
     named, and ready() says why it can't run. "chat_only", "off" and "" stay as they are."""
-    if runner not in RUNNER_ORDER:
+    if runner not in RUNNER_ORDER and runner != LOCAL:
         return runner
-    return _RUNNER_OF.get(key_in_use(), runner)
+    return LOCAL if local_on() else picture_runner(runner)
 
 
 def keys_note() -> tuple:
     """(what the Use boxes mean right now, all well?) for the line under the keys; ("", True) when there's nothing to say."""
     saved = [n for n in AGENT_KEY_FILES if _read_key(n)]
     now = key_in_use()
+    if local_on():
+        import open_model
+        return (f"{open_model.nice_name()} on this PC does the AI work, free. " +
+                (f"Pictures and web searches still use {RUNNER_NAMES[_RUNNER_OF[now]]}'s key." if now else
+                 "Reading plans and photos, and searching the web, need an API key as well, and none is in use.")), bool(now)
     if not saved or (now and len(saved) == 1):
         return "", True
     if not now:
@@ -227,6 +261,8 @@ def keys_note() -> tuple:
 
 def load_agent_key(provider: str) -> str:
     """The key to work with: "" when none is saved, or when it isn't the one in use."""
+    if provider == LOCAL:
+        return "local" if local_on() else ""        # the model on this PC has no key
     key = _read_key(provider)
     return key if key and key_in_use() == _name_of(provider) else ""
 
@@ -268,7 +304,7 @@ def _key(provider: str) -> str:
         return load_agent_key("grok")
     if provider == "muse_api":
         return load_agent_key("muse")
-    return ""
+    return load_agent_key(LOCAL) if provider == LOCAL else ""
 
 
 def model_for(provider: str, cfg: dict | None = None) -> str:
@@ -284,6 +320,9 @@ def model_for(provider: str, cfg: dict | None = None) -> str:
         return (cfg.get("agent_grok_model") or cfg.get("grok_model") or default).strip()
     if provider == "muse_api":
         return (cfg.get("agent_muse_model") or DEFAULT_MUSE_MODEL).strip()
+    if provider == LOCAL:
+        import open_model
+        return open_model.model()
     return ""
 
 
@@ -303,6 +342,9 @@ def ready(provider: str, edition: str | None = None) -> tuple:
                 return False, f"the {label} API key is saved but not in use - tick Use beside it ({where})"
             return False, f"no {label} API key saved ({where})"
         return True, ""
+    if provider == LOCAL:
+        import open_model
+        return open_model.ready()
     return False, f"unknown runner {provider}"
 
 
@@ -430,6 +472,8 @@ def price_for(model: str, cfg: dict | None = None):
         return prices["grok"]
     if (model or "").startswith("muse"):
         return prices["muse"]
+    if model and local_on() and model == model_for(LOCAL):
+        return [0.0, 0.0]                     # it runs on this PC
     return None
 
 
@@ -459,6 +503,16 @@ def cost(model: str, usage: dict, cfg: dict | None = None) -> float:
 
 # ── the calls ────────────────────────────────────────────────────────────────
 
+def in_a_hurry():
+    """`with in_a_hurry(): ask(...)` - a customer is waiting: the AI on this PC answers without thinking first."""
+    try:
+        import open_model
+        return open_model.in_a_hurry()
+    except Exception:  # noqa: BLE001 - a partial update without open_model.py
+        import contextlib
+        return contextlib.nullcontext()
+
+
 def ask(provider: str, system: str, user: str, *, model: str = "") -> tuple:
     """(text, usage{input, output}). Raises ProviderError with the provider's own message."""
     model = model or model_for(provider)
@@ -468,6 +522,12 @@ def ask(provider: str, system: str, user: str, *, model: str = "") -> tuple:
         return _grok_api(system, user, model)
     if provider == "muse_api":
         return _muse_api(system, user, model)
+    if provider == LOCAL:
+        import open_model
+        try:
+            return open_model.ask(system, user)
+        except open_model.ModelError as e:
+            raise ProviderError(str(e), usage=e.usage) from None
     raise ProviderError(f"{provider} doesn't run on its own")
 
 
@@ -490,6 +550,8 @@ def ask_vision(provider: str, system: str, user: str, images, *, model: str = ""
         return _grok_api(system, user, model, images)
     if provider == "muse_api":
         return _muse_api(system, user, model, images)
+    if provider == LOCAL:
+        raise ProviderError("pictures need the API key: the AI on this PC only does written work")
     raise ProviderError(f"{provider} doesn't run on its own")
 
 

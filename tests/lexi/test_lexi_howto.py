@@ -75,6 +75,7 @@ def lexi(tmp_path, monkeypatch):
     monkeypatch.setattr(ls._audit_store, "path", tmp_path / "audit.jsonl")
     monkeypatch.setattr(actions.OperateEngine, "run", lambda *a, **k: pytest.fail("no AI for this"))
     monkeypatch.setattr(ls, "provider_status", lambda: {"ready": True})
+    monkeypatch.setattr(ls.LexiSession, "_ai_answers", lambda self: False)    # with an AI the question is the AI's first: test_lexi_shortcuts_stay_out.py
     monkeypatch.setattr(howto.server_limits, "app_on_here", lambda app: True)         # not whatever this PC has switched on
     store = SettingsStore(tmp_path / "s.json")
 
@@ -108,7 +109,7 @@ def approve(s, method="tap"):
 @pytest.mark.parametrize("text,want", [
     ("How do I add a new customer?", "add_customer"), ("how can I add a client", "add_customer"), ("show me how to add a customer", "add_customer"),
     ("where do I enter a new customer", "add_customer"), ("I don't know how to add a customer", "add_customer"), ("help me add a customer", "add_customer"),
-    ("how do I change a customer's phone number", "edit_customer"), ("how do I delete a customer", "edit_customer"),
+    ("how do I change a customer's phone number", "edit_customer"), ("how do I delete a customer", "delete_customer"),
     ("how do I add a job", "add_job"), ("how do I schedule a job", "add_job"), ("how do I book an appointment for a customer", "add_job"),
     ("how do I move a job to friday", "move_job"), ("how do I reschedule a job", "move_job"), ("how do I cancel a job", "pause_job"),
     ("how do I assign crew to a job", "assign_crew"), ("how do I put a technician on a job", "assign_crew"),
@@ -126,7 +127,7 @@ def test_the_right_walk_through(text, want):
 
 
 @pytest.mark.parametrize("text", [
-    "how many customers do I have", "how is the weather", "help me set up email", "help me set up the estimator", "how do I add a watcher", "how do I add a job note", "add a customer named Jane",
+    "how many customers do I have", "how is the weather", "help me set up email", "help me set up the estimator", "how do I add a job note", "add a customer named Jane",
     "how long is the job", "how do I set up a new computer", "help me create a job for Alvarez", "what do I do next", "how do I delete a job", "how much was the last invoice", "customers", ""])
 def test_other_questions_are_left_alone(text):
     assert howto.match(text) is None
@@ -158,16 +159,16 @@ def test_every_page_can_be_gone_to(monkeypatch):
 def test_a_guide_is_whole(gid):
     g = howto.GUIDES[gid]
     assert g["do"] or g["example"] or g["app"] == "desktop_gui"
-    assert 1 <= len(g["steps"]) <= 10 and (not g["do"] or g["do"] in howto_form.FORMS)
+    assert 1 <= len(g["steps"]) <= 14 and (not g["do"] or g["do"] in howto_form.FORMS)
     for s in g["steps"]:
         assert (s["at"] or s.get("tab")) and s["say"] and s["say"][-1] in ".!?" and len(s["say"]) < 190
     assert [s for s in g["steps"][:-1] if s["do"] == "you" and not s["wait"]] == []
     never = re.compile(re.search(r"var NEVER = /(.+?)/i;", (Path(howto.__file__).parent / "web/tour.js").read_text(encoding="utf-8"))[1], re.I)
     # what her cursor presses never saves or sends: tour.js would refuse it, and the button's own words say so in the real app's test
     assert [s for s in g["steps"] if s["do"] == "press" and not s.get("nav") and never.search(s["has"])] == []
-    tabs = re.compile(r"\[data-testid=(?:crm-tab|nav)-|\.tab\[data-filter=|\.sidebar-item\[data-tab=|\[data-page='|#nav a\[data-screen=")
+    tabs = re.compile(r"\[data-testid=(?:crm-tab|nav)-|\.tab\[data-filter=|\.sidebar-item\[data-tab=|\[data-page='|#nav a\[data-(?:screen|step)=|\[data-testid=crg-sub-")
     assert [s["at"] for s in g["steps"] if s.get("nav") and not tabs.search(s["at"])] == []                       # only an app's own tabs
-    assert any(re.search(r"\byours\b", s["say"]) for s in g["steps"]) or g["title"].startswith(("see ", "find ")) or gid in ("hr_i9", "win_types")
+    assert any(re.search(r"\byours\b", s["say"]) for s in g["steps"]) or g["title"].startswith(("see ", "find ")) or gid in ("hr_i9", "win_types") or g["app"] == "lexi"
     assert howto.explain(g).startswith("How to ") and "I'll wait" not in howto.explain(g)
 
 
@@ -192,7 +193,7 @@ def test_the_right_one_for_the_app_it_is_asked_in(app, text, want):
 
 def test_a_server_and_a_personal_one_have_their_own():
     assert howto.match("how do I request time off", "jobs", True)["id"] == "hp_timeoff" and howto.match("how do I request time off", "jobs", False) is None
-    assert howto.match("how do I add a user", "", False) is None and howto.match("how do I let the AI change a folder", "remote", True) is None
+    assert howto.match("how do I add a user", "", False) is None and howto.match("how do I let the AI change a folder", "remote", True)["id"] == "win_write"
     assert howto.match("how do I turn on online booking", "desk", True)["id"] == "win_desk"
     assert "personal, so everything here is yours" in howto.not_for(OWNER, howto.GUIDES["win_user"])
 

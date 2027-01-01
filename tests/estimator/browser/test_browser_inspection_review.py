@@ -69,6 +69,19 @@ def approved_estimate(db):
     return e["id"]
 
 
+def test_the_page_warns_without_a_key(page, db, approved_estimate, monkeypatch):
+    """IN-B02 (2026-12-31): an AI on the PC is on and no API key is in use: the estimate says so; with a key it doesn't."""
+    import open_model
+    monkeypatch.setattr(open_model, "estimating_note", lambda: ("An API key model is highly recommended.", False))
+    page.goto(page.base + f"#/estimates/{approved_estimate}")
+    page.wait_for_selector("#estimate-ai-warning")
+    assert "highly recommended" in page.inner_text("#estimate-ai-warning")
+    monkeypatch.setattr(open_model, "estimating_note", lambda: ("fine", True))
+    page.reload()
+    page.wait_for_selector("#inspection-run-electrical, #inspector-off-hint, #estimate-message", state="attached")
+    assert page.query_selector("#estimate-ai-warning") is None
+
+
 def test_run_button_works_on_an_approved_estimate(page, db, approved_estimate):
     """IN-B01: the Run button is enabled on an approved estimate, shows it is
     working ON THE BUTTON while the review runs, and the review renders when it

@@ -97,12 +97,13 @@ def open_tab(now=None) -> str:
 
 
 def known_show(tab: str, show: str) -> bool:
-    """Only what the tab's own guide points at, or a set-up section: never words from outside."""
-    from . import app_pages
+    """Only what the tab's own guide or a walk-through points at, or a set-up section: never words from outside."""
+    from . import app_pages, howto
     p = app_pages.page("desktop_gui", tab)
     if show.startswith("@"):
         return show[1:] in SETUP_TARGETS
-    return p is not None and (not show or show in [s["show"] for s in p["steps"]])
+    return p is not None and (not show or show in [s["show"] for s in p["steps"]] or
+                              any(s["tab"] == tab and s["at"] == show for g in howto.APPS["desktop_gui"].values() for s in g["steps"]))
 
 
 def enqueue_show(user_id: str, tab: str, show: str = "", path=None, now=None, front=False, popup=None) -> dict:

@@ -1650,6 +1650,7 @@ function voicePackText(vp, s){
     return "Loaded " + where + (parts.length ? ": using " + parts.join(" and ") : "") +
       ". Close Lexi and this memory is free again in about half a minute; it loads again when you open her.";
   }
+  if (vp.note) return vp.note;
   if (vp.starting)
     return "Loading her voice (about 17 seconds); your device voice is used until then.";
   return speaks ? "Not loaded yet: it loads when Lexi next speaks (about 17 seconds)." :
@@ -1890,7 +1891,9 @@ function handleEvent(ev, own){
               priority: ev.priority === "confirmation"});
     } else {
       addTurn("lexi", ev.text, ev.seq);
-      if (targetedOther){
+      if (ev.quiet){
+        /* a notice, such as why her voice changed: only in the chat (2026-12-31) */
+      } else if (targetedOther){
         /* One conversation, one voice: targeted at another surface
            means silent here, whatever the lease snapshot says. */
         if (!(speechQueue && speechQueue.isBusy()))

@@ -136,7 +136,7 @@ def test_the_estimator_follows(keys):
     assert now["provider"] == "grok_api" and now["ready"] and now["fallback_provider"] is None
     assert now["model"].startswith("grok") and providers.model_for_step("grok_api", role, None, now["model_pinned"]).startswith("grok")
     assert roles._shape(role, row, chosen=True)["ready"] and roles._shape(role, None)["provider"] == "off"
-    assert [providers.key_state(p) for p in providers.API_PROVIDERS] == ["saved", "in use", "not saved"]
+    assert [providers.key_state(p) for p in providers.KEY_PROVIDERS] == ["saved", "in use", "not saved"]
 
 
 def _root():
@@ -368,6 +368,7 @@ def test_the_window_shows_whole_headings_and_the_total(jobs, monkeypatch, an_ear
         old.tk.eval("destroy .")
     monkeypatch.setattr(ab, "current", lambda *a, **k: {"text": "Spent this month: $0.90 of $20"})
     monkeypatch.setattr(ab, "agent_db_paths", lambda *a, **k: [jobs])
+    monkeypatch.setattr(ab, "local_now", lambda now=None: now or NOW)        # the runs are December's (it failed from January 1 on)
     try:
         root.tk.call("tk", "scaling", 2.6)                       # large text, as on the owner's PC
         ui = dga.open_cost_analysis(root, "solo")

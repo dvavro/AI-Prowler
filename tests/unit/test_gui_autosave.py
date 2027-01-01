@@ -39,6 +39,27 @@ def tk_root():
     root.destroy()
 
 
+def test_a_closed_test_window_cant_stop_the_run_from_another_thread():
+    """tests/conftest.py keeps each window's Tcl: collected in a background thread it ended the whole run (0x80000003)."""
+    import gc
+    import threading
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    kept = tk.Tk._kept_list
+    assert any(x is root.tk for x in kept)               # checked first: without it the lines below end the run
+    root.myself = root                                   # only the garbage collector can free it
+    root.boxes = [tk.StringVar(root) for _ in range(20)]   # each one waited a second in the other thread
+    root.destroy()
+    del root
+    t = threading.Thread(target=gc.collect)
+    t.start()
+    t.join(10)
+    assert not t.is_alive()
+
+
 def _pump(root, n=20):
     import time
     for _ in range(n):

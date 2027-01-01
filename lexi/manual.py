@@ -334,7 +334,8 @@ def search_timeout_sec():
 
 
 def manual_deadline_sec():
-    return _env_float("LEXI_MANUAL_DEADLINE_SEC", MANUAL_DEADLINE_SEC)
+    from . import key_help
+    return _env_float("LEXI_MANUAL_DEADLINE_SEC", 240.0 if key_help.which() == "open" else MANUAL_DEADLINE_SEC)
 
 
 class ManualSearchError(Exception):

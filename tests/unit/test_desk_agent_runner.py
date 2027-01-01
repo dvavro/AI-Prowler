@@ -132,6 +132,88 @@ def test_why_not_run_reasons(db, monkeypatch):
     assert ag.why_not_run(db, dict(s, agent_batch_seconds=3600, agent_max_items=1), edition=S, now=now) == ""
 
 
+def test_the_free_ai_on_this_pc_isnt_stopped_by_the_budget(db, monkeypatch):
+    """2026-12-31: $16.95 of $20 was spent on the API key; at $20 the agents would have stopped, though Qwen4 costs nothing."""
+    ticket(db)
+    conn = get_connection(db)
+    conn.execute("INSERT INTO agent_runs (provider, model, started_at, cost_usd) VALUES ('claude_api', 'm', ?, 25)", (desk_db.utcnow_iso(),))
+    conn.close()
+    assert "used up" in ag.why_not_run(db, desk_db.get_settings(db), edition=S, now=ag._now())
+    monkeypatch.setattr(prov, "local_on", lambda: True)
+    monkeypatch.setattr(prov, "ready", lambda p, e=None: (True, ""))
+    assert ag.why_not_run(db, desk_db.get_settings(db), edition=S, now=ag._now()) == ""
+    ag.transport = lambda p, s, u: (json.dumps({"actions": [{"action": "no_action"}]}), {"input": 600_000, "output": 0})
+    out = ag.run(db, edition=S)
+    assert out["ran"] and not any("budget" in n for n in out["notes"])
+
+
+@pytest.mark.parametrize("second,note", [('{"actions": [{"action": "note", "body": "better"}]}', "better"), ("no json at all", "")])
+def test_the_ai_on_this_pc_may_put_a_refused_answer_right_once(db, monkeypatch, second, note):
+    """2026-12-31, real Qwen4: a wrong field name or a made-up choice was refused and a person had to do it by hand."""
+    ticket(db)
+    monkeypatch.setattr(prov, "local_on", lambda: True)
+    monkeypatch.setattr(prov, "ready", lambda p, e=None: (True, ""))
+    asked = []
+
+    def ask(provider, system, user, model=""):
+        asked.append((provider, user))
+        return ('{"actions": [{"action": "note"}]}' if len(asked) == 1 else second), {"input": 10, "output": 5}
+    monkeypatch.setattr(prov, "ask", ask)
+    desk_db.set_setting(db, "agent_max_items", 1, edition=S)
+    ag.transport = None
+    out = ag.run(db, edition=S)
+    assert out["ran"] and [p for p, _u in asked] == ["open_api"] * 2 and "note needs a body" in asked[1][1]
+    conn = get_connection(db)
+    got = [dict(r) for r in conn.execute("SELECT action, payload_json, hold_reason FROM agent_proposals")]
+    conn.close()
+    assert len(got) == 1 and (json.loads(got[0]["payload_json"]).get("body", "") == note)
+    assert bool(note) != ("Refused by the rules" in (got[0]["hold_reason"] or ""))          # still wrong: a person is told, as before
+
+
+def test_draft_then_send_the_invoice_isnt_taken_for_a_mistake(db, monkeypatch):
+    ticket(db)
+    ag.next_items(db, edition=S)
+    conn = get_connection(db)
+    item_id = conn.execute("SELECT item_id FROM agent_queue LIMIT 1").fetchone()[0]
+    conn.close()
+    monkeypatch.setattr(ag, "_context", lambda *a: {})
+    monkeypatch.setattr(ag, "decide", lambda *a: ("apply", ""))
+
+    def validate(item, act, ctx):
+        if act["action"] == "jb_send_invoice":
+            raise ag.AgentError("draft the invoice first")
+    monkeypatch.setattr(ag, "_validate", validate)
+    s = desk_db.get_settings(db)
+    assert ag._wrong(db, None, item_id, [{"action": "jb_draft_invoice"}, {"action": "jb_send_invoice"}], s, S, "") == ""
+    assert "draft the invoice first" in ag._wrong(db, None, item_id, [{"action": "jb_send_invoice"}], s, S, "")
+
+
+def test_the_ai_is_told_the_choices_and_where_fields_go():
+    """Real Qwen4, 2026-12-31: {"action": "jb_schedule", "jb_schedule": "2027-01-04"} three times out of three, and "choice": "recommend"."""
+    assert "|".join(ag.FLAGS) in prov.HEADLESS_RULES and "approve|suggest|decline" in prov.HEADLESS_RULES
+    assert '{"action": "jb_note", "body": "the whole note"' in prov.HEADLESS_RULES
+    import desk_jobs_agent as ja
+    with pytest.raises(ag.AgentError, match='needs "date"'):
+        ja.validate({"kind": "job", "stage": "schedule", "ref": "J"}, {"action": "jb_schedule"}, {"_job": {}, "today": "2027-01-01", "dates": []})
+
+
+def test_a_held_time_is_explained_to_the_ai():
+    """Claude (practice, November) and Qwen4 both read a held time as "not available" because it isn't among the open windows."""
+    assert "isn't in 'windows'" in ag.HELD_MEANS and "recommend it to the team" in ag.HELD_MEANS
+    src = Path(ag.__file__).read_text(encoding="utf-8")
+    assert 'if b["held_key"]:' in src and 'pack["booking"]["held_means"] = HELD_MEANS' in src
+
+
+def test_a_key_is_never_asked_twice(db, monkeypatch):
+    ticket(db)
+    asked = []
+    monkeypatch.setattr(prov, "ask", lambda *a, **k: (asked.append(1), ('{"actions": [{"action": "note"}]}', {"input": 10, "output": 5}))[1])
+    desk_db.set_setting(db, "agent_max_items", 1, edition=S)
+    ag.transport = None
+    ag.run(db, edition=S)
+    assert len(asked) == 1
+
+
 def test_budget_used_up_stops_runs(db):
     ticket(db)
     conn = get_connection(db)

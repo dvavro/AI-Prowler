@@ -3,8 +3,8 @@ if the user wants help by using Lexi"). What she can do without one, why one is 
 the AI company means - in plain words, without any AI. Nothing here ever asks for the key itself."""
 import re
 
-NAMES = {"claude": "Claude", "grok": "Grok", "muse": "Muse"}
-RUNNERS = {"claude": "claude_api", "grok": "grok_api", "muse": "muse_api"}
+NAMES = {"claude": "Claude", "grok": "Grok", "muse": "Muse", "open": "The AI on this PC"}
+RUNNERS = {"claude": "claude_api", "grok": "grok_api", "muse": "muse_api", "open": "open_api"}      # open: open_model.py, no key
 KEY_LINK = {"label": "Get a Claude key", "url": "https://platform.claude.com/settings/keys"}
 BILLING = {"claude": {"label": "Add credit at Claude", "url": "https://platform.claude.com/settings/billing"},
            "grok": {"label": "Open the Grok console", "url": "https://console.x.ai"}, "muse": {"label": "Open the Muse console", "url": "https://dev.meta.ai"}}
@@ -25,6 +25,8 @@ def which(cfg=None) -> str:
     try:
         import desk_agent_providers as prov
         import task_queue_automation as tqa
+        if prov.local_on():
+            return "open"
         chosen = (cfg if cfg is not None else tqa.load_config()).get("provider") or "claude"
     except Exception:  # noqa: BLE001
         return ""
@@ -124,6 +126,11 @@ def saved(name, setup_open=True) -> dict:
     return _out(text, text, card("Ready", [SETUP] if setup_open else [], links=()) if setup_open else None)
 
 
+def local_words() -> str:
+    import desk_agent_providers as prov
+    return "I'm running on an AI on this PC. " + prov.keys_note()[0]
+
+
 def _out(text, spoken, c) -> dict:
     return {"text": text, "spoken": spoken or text, "card": c, "deterministic": True}
 
@@ -132,6 +139,18 @@ def trouble(error, name="claude", owner=True) -> dict | None:
     """What the AI company's refusal means for the owner, or None when it's just out of reach. Never repeats what it sent back."""
     e, who = str(error or "").lower(), NAMES.get(name, "the AI company")
     link = BILLING.get(name)
+    if name == "open":
+        if re.search(r"\bapi key\b.{0,40}\bpictures?\b", e):
+            say = "I can't look at pictures with the AI on this PC. That needs an API key as well, saved and in use."
+        elif "too long" in e or "too much" in e:
+            say = "That was too much at once for the AI on this PC. Ask me about one part of it."
+        elif "is starting" in e:
+            return _out("The AI on this PC is starting. Ask me again in a few minutes. Nothing was changed.", None, None)
+        elif "answering" in e:
+            say = "The AI on this PC isn't answering. The program that runs it may be closed."
+        else:
+            return None
+        return _out(say + (" You can start it, or switch it off, " + WHERE + "." if owner and "answering" in e else "") + " Nothing was changed.", None, None)
     if re.search(r"credit balance|insufficient|billing|payment|\b402\b|out of credit|no credits|spend(?:ing)? limit", e):
         say, link = f"Your key works, but there's no credit left at {who}. Add some on its billing page, then ask me again.", link
     elif re.search(r"\b401\b|authentication|invalid.{0,12}key|incorrect api key|expired", e):

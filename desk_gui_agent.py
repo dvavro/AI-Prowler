@@ -346,6 +346,417 @@ def alert_recipients_text(edition: str | None) -> str:
     return "Budget alerts go to " + ", ".join(emails + phones) + "."
 
 
+LOCAL_TITLE = "🖥 An AI on this PC (optional)"
+LOCAL_NOTE = ("Only for a very powerful PC: Qwen4 needs an NVIDIA card with 32 GB and 64 GB of memory, or it's too slow. Most people should use an API key. "
+              "Use an open model, such as Qwen4, that runs on this PC in its own program (the download below, or your own LM Studio or Ollama). It then "
+              "does the written work: the agents, AI tasks, Lexi, and the Estimator's Reviewer, Bid Writer, Follow-up and Tax "
+              "Collection. It's free, needs no key, and what it reads stays here. Pictures (plans, photos), the Inspector's code checks and web searches still use the "
+              "API key above that has Use ticked. If the model isn't running, the work waits; it never switches to the paid key by itself.")
+_MARK = {"ok": "✔", "warn": "⚠", "no": "✖"}
+
+
+def build_local_ai_box(box, row: int, wrap: int = 900, on_change=None) -> dict:
+    """The switch for an open model on this PC (open_model.py), under the API keys (2026-12-31). Switching it on tries the model
+    first, so a program that isn't running or can't use tools is found here and not in the middle of the work."""
+    import threading
+    import time
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    import open_model
+    import open_model_setup as setup
+    import open_model_trial as trials
+    small = ("Arial", 8)
+    f = ttk.LabelFrame(box, text=LOCAL_TITLE, padding=(8, 4))
+    f.grid(row=row, column=0, columnspan=5, sticky="we", pady=(8, 2))
+    ttk.Label(f, text=LOCAL_NOTE, font=small, foreground="gray", wraplength=wrap - 30, justify="left").pack(anchor="w")
+    s = open_model.settings()
+    on, url, name = tk.BooleanVar(master=f, value=open_model.on()), tk.StringVar(master=f, value=s["base_url"]), tk.StringVar(master=f, value=s["model"])
+    said, got_it = tk.StringVar(master=f), tk.StringVar(master=f)
+    d = ttk.Frame(f)
+    d.pack(anchor="w", pady=(6, 0))
+    get_btn, rm_btn = ttk.Button(d), ttk.Button(d, text="Remove...")
+    ttk.Label(d, textvariable=got_it, font=small, wraplength=wrap - 330, justify="left").pack(side="right", padx=(10, 0))
+    r = ttk.Frame(f)
+    r.pack(anchor="w", pady=(6, 0))
+    sw = ttk.Checkbutton(r, text="Use an AI on this PC", variable=on)
+    sw.pack(side="left")
+    ttk.Label(r, text="Address", font=small).pack(side="left", padx=(14, 3))
+    e_url = ttk.Entry(r, textvariable=url, width=28)
+    e_url.pack(side="left")
+    ttk.Label(r, text="Model", font=small).pack(side="left", padx=(10, 3))
+    e_name = calm(ttk.Combobox(r, textvariable=name, width=32, postcommand=lambda: list_models()))
+    e_name.pack(side="left")
+    btn = ttk.Button(r, text="Test", width=7)
+    btn.pack(side="left", padx=(8, 0))
+    anyway = tk.BooleanVar(master=f, value=open_model.any_pc())
+    any_box = ttk.Checkbutton(f, text="Use it anyway, to experiment: on this PC a free model can be very slow and make more mistakes", variable=anyway)
+    any_box.pack(anchor="w", pady=(4, 0))
+    t = ttk.Frame(f)
+    t.pack(anchor="w", pady=(4, 0))
+    run_btn, old_btn = ttk.Button(t, text="Test run..."), ttk.Button(t, text="Results")
+    run_btn.pack(side="left")
+    _tooltip(run_btn, f"See for yourself how good and how fast this model is: {len(trials.JOBS)} made-up jobs, the kind AI-Prowler's agents do. Works with any model at the "
+                      "address above, also while the switch is off. Nothing real is changed, and no API key is used.")
+    _tooltip(any_box, "For trying out free open source models on a PC that doesn't pass the check, and for testing. Everything AI-Prowler writes then "
+                      "waits for it: the agents, Lexi and AI tasks. Don't use it for work with customers.")
+    lbl = ttk.Label(f, textvariable=said, font=small, wraplength=wrap - 30, justify="left")
+    lbl.pack(anchor="w", pady=(4, 0))
+    advice = ttk.Label(f, font=("Arial", 9), wraplength=wrap - 30, justify="left")
+
+    def advise(popup=False):
+        """Estimating needs a stronger model than this one: said when it's switched on, and here for as long as it is."""
+        text, has_key = open_model.estimating_note()
+        text = text if has_key else "⚠ " + text
+        if text != advice.cget("text"):
+            advice.configure(text=text, foreground="#333333" if has_key else "#b35900")
+            (advice.pack(anchor="w", pady=(4, 0)) if text else advice.pack_forget())
+        if popup and text:
+            (messagebox.showinfo if has_key else messagebox.showwarning)("Estimating with an AI on this PC", text.removeprefix("⚠ "), parent=f)
+    _tooltip(e_url, "Where the model's program answers. llama-server: http://127.0.0.1:8080/v1, LM Studio: http://127.0.0.1:1234/v1, "
+                    "Ollama: http://127.0.0.1:11434/v1. Only this PC or your own network.")
+    _tooltip(e_name, "Open the list to see the models the program at this address has, or leave it empty and press Test.")
+    state = {"busy": False, "result": None, "note": "", "shown": None, "pc": None, "trial": None}
+
+    def list_models():
+        try:
+            e_name.configure(values=open_model.models(url.get()))
+        except (open_model.ModelError, ValueError):
+            e_name.configure(values=[])
+    fast, lexi_row = tk.BooleanVar(master=f, value=bool(s["fast_lexi"])), ttk.Frame(f)
+    ttk.Label(lexi_row, text="Lexi with Qwen4:").pack(side="left")
+    r_voice = ttk.Radiobutton(lexi_row, text="Her own voice", variable=fast, value=False)
+    r_fast = ttk.Radiobutton(lexi_row, text="Faster answers (with your device's voice)", variable=fast, value=True)
+    r_voice.pack(side="left", padx=(8, 0))
+    r_fast.pack(side="left", padx=(8, 0))
+    _tooltip(r_fast, "Her own voice uses about 4 GB of the graphics card. Without it, Qwen4 can use that room and answers faster.")
+
+    def has_voice():
+        try:
+            from lexi import voice_pack
+            return voice_pack.installed()
+        except Exception:  # noqa: BLE001 - no Lexi here
+            return False
+
+    def look(again=True):
+        """What the download is doing, on the button and beside it."""
+        try:
+            advise()                                       # a key was put in use, or taken out of use
+            p, have = setup.progress(), setup.installed()
+            st = p.get("state")
+            if have:
+                pc = state["pc"]
+                now = ("Remove", "Qwen4 is on this PC. " + ("It's running." if setup.running() else "Tick the switch below and AI-Prowler starts it."
+                                                            if not pc or pc[0] else f"✖ {pc[1]} Remove gives back {setup.DOWNLOAD_GB} GB."))
+            elif st == "working":
+                now = ("Pause", f"{p.get('step')}: {p.get('gb', 0)} of {p.get('total_gb', setup.DOWNLOAD_GB)} GB ({p.get('percent', 0):.0f}%). You can keep working.")
+            elif st in ("paused", "failed"):
+                now = ("Continue the download", ("Paused. " if st == "paused" else "The download stopped. ") + (p.get("message") or "") + " It goes on where it was.")
+            else:
+                pc = state["pc"]
+                now = ("⬇ Download Qwen4", ("Checking if this PC can run it..." if pc is None else ("✔ " if pc[0] else "✖ ") + pc[1]) +
+                       f"\nFree, about {setup.DOWNLOAD_GB} GB, with the program that runs it. No need for Ollama.")
+            if now != state["shown"]:
+                state["shown"] = now
+                got_it.set(now[1])
+                get_btn.pack_forget()
+                rm_btn.pack_forget()
+                lexi_row.pack_forget()
+                if have:
+                    rm_btn.pack(side="left")
+                    if has_voice():
+                        lexi_row.pack(anchor="w", pady=(2, 0), before=lbl)
+                else:
+                    get_btn.configure(text=now[0])
+                    get_btn.pack(side="left")
+            if again:
+                f.after(1500, look)
+        except tk.TclError:
+            pass
+
+    def download():
+        if setup.progress().get("state") == "working":
+            setup.pause_download()
+            return
+        ok, why = state["pc"] = setup.check_pc()                                 # again: the disk or the driver may have changed
+        look(False)
+        if not ok:
+            messagebox.showwarning("Download Qwen4", why, parent=f)
+            return
+        if setup.progress().get("state") not in ("paused", "failed") and not messagebox.askyesno("Download Qwen4", (
+                f"Download Qwen4 to this PC?\n\nQwen4-35B-A3B, 32 GB, from Unsloth's page on Hugging Face (Apache 2.0 license)\n"
+                f"llama.cpp, the program that runs it, about 1 GB, from its GitHub page (MIT license, with NVIDIA's own files)\n\n"
+                f"It goes to {setup.root()} and needs {setup.FREE_GB} GB of free space. It can take an hour or more. You can pause it "
+                "and keep using AI-Prowler."), parent=f):
+            return
+        started, why = setup.start_download()
+        if not started:
+            messagebox.showwarning("Download Qwen4", why, parent=f)
+        look(False)
+
+    def remove():
+        if messagebox.askyesno("Remove Qwen4", "Delete Qwen4 and its program from this PC (about 33 GB)? You can download them again.", parent=f):
+            if open_model.settings()["managed"]:
+                open_model.save(on=False, managed=False, model="")
+                on.set(False)
+                name.set("")
+                if on_change:
+                    on_change()
+            ok, why = setup.remove()
+            (messagebox.showinfo if ok else messagebox.showwarning)("Remove Qwen4", why, parent=f)
+            look(False)
+
+    def lexi_way():
+        s = open_model.save(fast_lexi=fast.get())                                  # (a Tk variable is read in the window's own thread)
+
+        def change():
+            if s["fast_lexi"] and s["managed"]:
+                from lexi import voice_pack
+                voice_pack.PACK.stop()
+            if setup.running():
+                setup.ensure()                 # starts it again with the other share of the card, never in mid-answer
+        threading.Thread(target=change, daemon=True, name="lexi-way").start()
+        said.set("Saved. Qwen4 starts again with this when it's free, which takes about half a minute." if setup.running() else "Saved.")
+    r_voice.configure(command=lexi_way)
+    r_fast.configure(command=lexi_way)
+    get_btn.configure(command=download)
+    rm_btn.configure(command=remove)
+
+    def show(res, extra=""):
+        said.set("\n".join([f"{_MARK[k]} {t}" for k, t in res["lines"]] + ([extra] if extra else [])))
+        lbl.configure(foreground="#2e7d32" if res["ok"] else "#b35900")
+
+    def finish(turn_on):
+        res = state["result"]
+        if res is None:
+            if state["note"]:
+                said.set(state["note"])
+            try:
+                f.after(150, lambda: finish(turn_on))
+            except tk.TclError:
+                pass
+            return
+        state.update(busy=False, result=None)
+        for w in (btn, sw):
+            w.state(["!disabled"])
+        if res["model"]:
+            name.set(res["model"])
+        use = bool(open_model.on())
+        if turn_on:
+            answers = any(k == "ok" for k, _t in res["lines"])
+            use = res["ok"] or answers and not res.get("slow") and messagebox.askyesno("AI on this PC", "The model answers, but part of the test failed:\n\n" + "\n".join(
+                t for k, t in res["lines"] if k == "no") + "\n\nUse it anyway?", parent=f)
+        if res["model"] and (turn_on or use):
+            if res.get("url"):
+                url.set(res["url"])
+            open_model.save(on=use, base_url=url.get(), model=res["model"], context=res["context"] or open_model.DEFAULTS["context"],
+                            managed=bool(res.get("managed")))
+        if res.get("managed") and not use:
+            threading.Thread(target=setup.stop, daemon=True).start()            # only tried: it gives the memory back
+        on.set(use)
+        show(res, "It's switched on." if use else ("Not switched on." if turn_on else ""))
+        if on_change:
+            on_change()
+        advise(popup=bool(turn_on and use))
+
+    def is_ours(u, want):
+        return setup.installed() and want in ("", setup.NAME) and u in {f"http://{h}:{p}/v1" for h in ("127.0.0.1", "localhost") for p in setup.PORTS}
+
+    def start(turn_on=False):
+        if state["busy"]:
+            return
+        try:
+            u = open_model.clean_url(url.get())
+        except ValueError as e:
+            on.set(open_model.on())
+            show({"ok": False, "lines": [("no", str(e))]})
+            return
+        url.set(u)
+        want = name.get().strip()
+        ours = is_ours(u, want)
+        if turn_on and ours:
+            state["pc"] = setup.strong_enough()                    # before it takes the memory and a few minutes
+            if not state["pc"][0]:
+                on.set(open_model.on())
+                show({"ok": False, "lines": [("no", state["pc"][1])]}, "Not switched on.")
+                look(False)
+                return
+        state.update(busy=True, result=None, note="")
+        for w in (btn, sw):
+            w.state(["disabled"])
+        said.set("Trying the model. The first answer can take a few minutes...")
+        lbl.configure(foreground="gray")
+
+        def work():
+            try:
+                if ours:
+                    end = time.monotonic() + setup.LOAD_SEC * 2
+                    while True:
+                        now, why, port = setup.ensure()
+                        if now != "starting" or time.monotonic() > end:
+                            break
+                        state["note"] = why + "..."
+                        time.sleep(1)
+                    if now != "ready":
+                        raise RuntimeError(why)
+                    state["note"] = "Trying the model. The first answer can take a few minutes..."
+                    at = f"http://127.0.0.1:{port}/v1"
+                    state["result"] = {**open_model.test(at, setup.NAME), "managed": True, "url": at}
+                    return
+                state["result"] = open_model.test(u, want)
+            except Exception as e:  # noqa: BLE001 - never leave the button waiting
+                state["result"] = {"ok": False, "model": "", "context": 0, "lines": [("no", str(e)[:300])]}
+        threading.Thread(target=work, name="open-model-test", daemon=True).start()
+        finish(turn_on)
+
+    def switch():
+        if on.get():
+            start(True)
+            return
+        open_model.save(on=False)
+        if open_model.settings()["managed"]:
+            threading.Thread(target=setup.stop, daemon=True).start()
+        lbl.configure(foreground="gray")
+        said.set("Switched off. The AI whose key is in use does all the work again.")
+        if on_change:
+            on_change()
+        advise()
+    sw.configure(command=switch)
+    btn.configure(command=start)
+
+    def use_anyway():
+        """Ticked: the download and the switch work on any PC that can load it. Unticked: a model that was let in by this goes off; the switch tests it again."""
+        want = anyway.get()
+        if state["busy"] or want and not messagebox.askyesno("Use it anyway", (
+                "Let an AI on this PC work even when it's too slow?\n\nThis is for experimenting. The agents, Lexi and AI tasks then wait for it, sometimes "
+                "for minutes, and it makes more mistakes than Claude, Grok or Muse. Don't use it for work with customers."), parent=f):
+            anyway.set(not want)
+            return
+        open_model.save(anyway=want)
+        if not want and open_model.on():
+            on.set(False)
+            switch()
+            said.set("Switched off. The AI whose key is in use does the work again. Tick the switch to test the AI on this PC again.")
+        state["pc"] = None
+        look(False)
+        threading.Thread(target=look_at_pc, name="open-model-pc-check", daemon=True).start()
+        if want and (setup.installed() or name.get().strip()):
+            trial()
+        elif want:
+            lbl.configure(foreground="gray")
+            said.set("Now download Qwen4, or start your own model's program and type its address. Then press Test run to see how good and how fast it is.")
+    any_box.configure(command=use_anyway)
+
+    def trial():
+        """A test run of the model at this address: made-up jobs, in the background, and then what it got right and how long it took."""
+        if state["trial"]:
+            state["trial"]["stop"] = True
+            state["note"] = "Stopping after this job..."
+            return
+        if state["busy"]:
+            return
+        try:
+            u = open_model.clean_url(url.get())
+        except ValueError as e:
+            show({"ok": False, "lines": [("no", str(e))]})
+            return
+        want, was_on = name.get().strip(), open_model.on()
+        ours = is_ours(u, want)
+        if ours and not setup.strong_enough()[0]:
+            show({"ok": False, "lines": [("no", setup.strong_enough()[1] + " To try it all the same, tick \"Use it anyway\".")]})
+            return
+        if not messagebox.askyesno("Test run", (
+                f"Do a test run with {open_model.nice_name(want) if want else 'this model'}?\n\nIt gets {len(trials.JOBS)} made-up jobs, the kind AI-Prowler's agents do. Then you "
+                "see what it got right and how long it took.\n\nIt takes a minute or two on a fast PC and 20 minutes or more on a slow one. You can keep "
+                "working. Nothing real is changed, and no API key is used."), parent=f):
+            return
+        me = state["trial"] = {"stop": False, "result": None, "error": "", "done": False}
+        state.update(busy=True, note="Starting the test run...")
+        for w in (btn, sw, any_box):
+            w.state(["disabled"])
+        run_btn.configure(text="Stop the test run")
+        lbl.configure(foreground="gray")
+
+        def step(i, n, job):
+            if not me["stop"]:
+                state["note"] = f"Test run: {job}..." if not i else f"Test run, job {i} of {n}: {job}..."
+
+        def work():
+            at, model, managed = u, want, False
+            try:
+                if ours:
+                    managed, end = True, time.monotonic() + setup.LOAD_SEC * 2
+                    while True:
+                        now, why, port = setup.ensure()
+                        if now != "starting" or time.monotonic() > end or me["stop"]:
+                            break
+                        state["note"] = why + "..."
+                        time.sleep(1)
+                    if now != "ready" and not me["stop"]:
+                        raise RuntimeError(why)
+                    at, model = f"http://127.0.0.1:{port}/v1", setup.NAME
+                else:
+                    have = open_model.models(at)
+                    model = want or (have[0] if have else "")
+                    if not model:
+                        raise RuntimeError("The program answers, but it has no model loaded.")
+                    if have and model not in have:
+                        raise RuntimeError(f"There is no model called {model} there. It has: {', '.join(have[:6])}.")
+                if not me["stop"]:
+                    me["model"] = model
+                    me["result"] = trials.run(at, model, managed, open_model._context(at), step, lambda: me["stop"])
+                    if me["result"]:
+                        trials.keep(me["result"])
+            except Exception as e:  # noqa: BLE001 - said on the page
+                me["error"] = (f"No model answers at {at}. Start the program that runs it first." if "isn't answering" in str(e) else str(e))[:400]
+            finally:
+                if ours and not was_on:
+                    setup.stop()                                   # it was started only for this
+                me["done"] = True
+        threading.Thread(target=work, name="open-model-trial", daemon=True).start()
+
+        def watch():
+            try:
+                if not me["done"]:
+                    said.set(state["note"])
+                    f.after(200, watch)
+                    return
+                state.update(busy=False, trial=None, note="")
+                for w in (btn, sw, any_box):
+                    w.state(["!disabled"])
+                run_btn.configure(text="Test run...")
+                got = me["result"]
+                if me["error"]:
+                    show({"ok": False, "lines": [("no", me["error"])]})
+                elif not got:
+                    said.set("The test run was stopped.")
+                else:
+                    if not name.get().strip():
+                        name.set(me["model"])
+                    show({"ok": got["right"] >= 0.9 * got["of"] and got["speed"] <= open_model.SLOW_SEC,
+                          "lines": [("ok" if got["right"] == got["of"] else "warn", f"Test run: {got['right']} of {got['of']} jobs right, about {got['middle']:.0f} seconds a job. {got['verdict']}")]})
+                    state["window"] = trials.show(f, got)
+                past_runs()
+            except tk.TclError:
+                pass
+        watch()
+
+    def past_runs():
+        (old_btn.pack(side="left", padx=(8, 0)) if trials.runs() else old_btn.pack_forget())
+    run_btn.configure(command=trial)
+    old_btn.configure(command=lambda: state.update(window=trials.show(f)))
+    past_runs()
+
+    def look_at_pc():
+        try:
+            state["pc"] = setup.strong_enough() if setup.installed() else setup.check_pc()
+        except Exception as e:  # noqa: BLE001 - the button checks again
+            state["pc"] = (False, f"Couldn't check this PC: {str(e)[:120]}")
+    threading.Thread(target=look_at_pc, name="open-model-pc-check", daemon=True).start()
+    look()
+    return {"get": get_btn, "remove": rm_btn, "got_it": got_it, "look": look, "download": download, "fast": fast, "lexi_way": lexi_way, "lexi_row": lexi_row, "on": on, "anyway": anyway, "use_anyway": use_anyway, "trial": trial, "run_btn": run_btn, "old_btn": old_btn, "names": e_name, "url": url, "name": name, "said": said, "advice": advice, "switch": switch, "test": start, "state": state, "frame": f, "box": sw}
+
+
 def build_agent_key_section(parent, edition: str | None = None):
     """🔑 Agent API Key at the TOP of the Small Business tab: the agents' Claude / Grok / Muse keys and the monthly
     dollar limit every agent shares, on a server and on a personal install. The agents use only these keys, and don't
@@ -361,6 +772,12 @@ def build_agent_key_section(parent, edition: str | None = None):
                                pack=dict(fill="x", padx=16, pady=(10, 0)), wrap=900)
     import desk_agent_providers as prov
     box, small, row = out["frame"], ("Arial", 8), out["next_row"]
+    try:
+        out["local"] = build_local_ai_box(box, row, on_change=out["show_keys"])
+        row += 1
+    except Exception as e:  # noqa: BLE001 - the keys must show even when open_model.py is missing (a partial update)
+        import logging
+        logging.getLogger(__name__).warning("AI on this PC: %s", e)
 
     # ── AI models (2026-11-01, David: "add controls which AI Model is used in the API" and "use expensive
     # models on complex jobs like routing and lower cost models on lower complex agent calls")
@@ -855,7 +1272,7 @@ def build_api_keys_panel(parent, title: str = AGENT_KEY_TITLE, note: str = AGENT
             box.after(KEY_REFRESH_MS, refresh_keys)
         except tk.TclError:
             pass
-    out["refresh_keys"] = refresh_keys
+    out["refresh_keys"], out["show_keys"] = refresh_keys, show_keys
     refresh_keys()
     return out
 

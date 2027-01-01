@@ -209,7 +209,8 @@ def test_change_my_choices_open_or_closed(window):
         gui.wait_until(lambda: t.at == 1 and t.words.cget("text") == t.steps[1]["say"])
         buttons(page).invoke()                                   # opened or closed while she points at it
         gui.pump(5)
-        t.next_b.invoke()
+        if t.at == 1:                                            # on a slow PC she went on by herself meanwhile: Next would be Done
+            t.next_b.invoke()
         gui.wait_until(lambda: t.words.cget("text") == t.steps[2]["say"])
         t.end("done")
     assert "➕ Add a service" in names

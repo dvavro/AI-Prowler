@@ -101,7 +101,8 @@ def walk(p, steps, limit=90):
             else:
                 page.mouse.click(s["x"], s["y"])
         page.wait_for_timeout(40)
-    pytest.fail(f"never finished; last seen {page.evaluate(STATE)}")
+    pytest.fail(f"never finished; last seen {page.evaluate(STATE)}; at the point: "
+                + str(page.evaluate("p => document.elementsFromPoint(p.x, p.y).slice(0, 8).map(e => e.outerHTML.slice(0, 90)).join(' | ')", page.evaluate(STATE) or {"x": 1, "y": 1})))
 
 
 def ready(p, mode="printed"):
@@ -149,6 +150,9 @@ def _ready_for(p, app, server):
         out = p.page.evaluate("crmApi('customer_new', {first_name: 'Zedda', last_name: 'Ztest', phone: '386-555-0177', city: 'Edgewater', force: true}).catch(e => ({error: String(e)}))")
         assert out.get("customer_id"), out
         p.page.evaluate("crmApi('sales_setup', {setup: 'home_services'})")
+        made = p.page.evaluate("""async () => [await crmApi('lead_create', {name: 'Zoe Ztest', phone: '386-555-0188', interest: 'windows'}).catch(e => ({error: String(e)})),
+          await crmApi('deal_create', {title: 'ZTEST spring cleaning', value: '400', customer_id: '%s'}).catch(e => ({error: String(e)}))]""" % out["customer_id"])
+        assert not [m for m in made if m.get("error")], made
     if app == "desk" and (server.base, "desk") not in _seeded:
         _seeded.add((server.base, "desk"))
         st, d = server.api("POST", "/desk-api/tickets", {"title": "ZTEST streaky windows", "description": "x", "kind": "internal"}, name="Olive Owner")

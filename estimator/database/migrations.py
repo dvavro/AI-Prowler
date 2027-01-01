@@ -1512,6 +1512,10 @@ CREATE TABLE job_pictures (
 );
 CREATE INDEX ix_job_pictures ON job_pictures (company_id, estimate_id)
 """),
+    # 2026-12-31: an agent's task is claimed while it runs, so two runs never send the same one to the AI (agents/queue.py)
+    (54, "agent tasks are claimed while they run", """
+ALTER TABLE agent_tasks ADD COLUMN claimed_at TEXT
+"""),
 ]
 
 

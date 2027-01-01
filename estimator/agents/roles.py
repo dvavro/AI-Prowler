@@ -8,7 +8,7 @@ Every role starts Off, so nothing runs (or costs anything) until the owner choos
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from estimator.agents import providers
 from estimator.context import RequestContext
@@ -46,6 +46,10 @@ ROLES = {
                               "mismatches - with the building type (residential or nonresidential) it assumed and "
                               "why. It never changes tax settings or line prices."},
 }
+PICTURE_ROLES = ("llm_takeoff", "plan_reader", "takeoff")      # they look at plans and photos (AI design and quick estimates too)
+# Written work that stays on the API key while an AI on this PC is switched on (2026-12-31, the owner's yes): the real Qwen4 agreed with 42 of
+# Claude's 64 inspection verdicts and missed a subpanel that was never priced. With no key in use the AI on this PC does it.
+KEY_ROLES = ("inspector",)
 CONFIG_ROLES = ("owner", "manager", "staff")
 DEFAULT_BUDGET = {"daily_cents": 200, "monthly_cents": 2000}
 
@@ -54,17 +58,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def on_key(role: str) -> bool:
+    """Does this agent's work go to the API key, also while the AI on this PC is switched on?"""
+    return role in PICTURE_ROLES or (role in KEY_ROLES and providers.ready(providers.in_use("claude_api", pictures=True))[0])
+
+
 def _shape(role: str, row, chosen: bool = False) -> dict:
     """chosen: for the settings screen, which shows and saves the owner's choice. Everything else gets the provider that
     does the work now: the one whose key is in use (2026-12-27)."""
     meta = ROLES[role]
     provider = row["provider"] if row else "off"
     fallback = row["fallback_provider"] if row else None
-    now = providers.in_use(provider)
+    pics = on_key(role)
+    now = providers.in_use(provider, pics)
     ok, why = providers.ready(now)
     if not chosen:
         provider = now
-        fallback = providers.in_use(fallback) if fallback else None
+        fallback = providers.in_use(fallback, pics) if fallback else None
         fallback = None if fallback == provider else fallback
     out = {"role": role, "label": meta["label"], "does": meta["does"], "works_now": meta["works_now"],
            "provider": provider, "provider_label": providers.PROVIDER_LABELS[provider],
@@ -93,13 +103,17 @@ def get_budget(conn, company_id: str) -> dict:
 
 
 def spent(conn, company_id: str, now: datetime | None = None) -> dict:
-    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    day, month = now.strftime("%Y-%m-%d"), now.strftime("%Y-%m")
+    """Today and this month on this PC's calendar; the calls are stored in UTC (2026-12-31: the day's limit started over in the evening)."""
+    now = (now or datetime.now(timezone.utc)).astimezone()
+    utc = lambda *ymd: datetime(*ymd).astimezone().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")  # noqa: E731
+    after = now.date() + timedelta(days=1)
+    day = (utc(now.year, now.month, now.day), utc(after.year, after.month, after.day))
+    month = (utc(now.year, now.month, 1), utc(now.year + now.month // 12, now.month % 12 + 1, 1))
 
-    def total(prefix):
+    def total(span):
         r = conn.execute("SELECT COALESCE(SUM(cost_micros), 0), COUNT(*), COALESCE(SUM(input_tokens), 0),"
-                         " COALESCE(SUM(output_tokens), 0) FROM agent_usage WHERE company_id = ? AND at LIKE ?",
-                         (company_id, prefix + "%")).fetchone()
+                         " COALESCE(SUM(output_tokens), 0) FROM agent_usage WHERE company_id = ? AND at >= ? AND at < ?",
+                         (company_id, *span)).fetchone()
         return {"micros": r[0], "cents": round(r[0] / 10_000, 2), "calls": r[1], "input_tokens": r[2],
                 "output_tokens": r[3]}
     return {"today": total(day), "this_month": total(month)}
@@ -114,9 +128,10 @@ def limits_off() -> bool:
         return False
 
 
-def budget_left(conn, company_id: str, now: datetime | None = None) -> tuple[bool, str]:
-    """(True, '') while both limits have room, else (False, which limit was reached)."""
-    if limits_off():
+def budget_left(conn, company_id: str, now: datetime | None = None, provider: str | None = None) -> tuple[bool, str]:
+    """(True, '') while both limits have room, else (False, which limit was reached). provider: who would do the work - the AI on this PC
+    is free, so money spent on the API key never stops it (2026-12-31)."""
+    if provider == providers.LOCAL or limits_off():
         return True, ""
     b, s = get_budget(conn, company_id), spent(conn, company_id, now)
     if s["this_month"]["micros"] >= b["monthly_cents"] * 10_000:
@@ -130,7 +145,7 @@ def overview(conn, company_id: str) -> dict:
     rows = {r["role"]: r for r in conn.execute("SELECT * FROM agent_roles WHERE company_id = ?", (company_id,))}
     roles = [_shape(r, rows.get(r), chosen=True) for r in ROLES]
     b, s = get_budget(conn, company_id), spent(conn, company_id)
-    keys = {p: providers.ready(p)[0] for p in providers.API_PROVIDERS}
+    keys = {p: providers.ready(p)[0] for p in providers.KEY_PROVIDERS}
     return {"ok": True, "roles": roles, "budget": b, "spent": s, "api_keys_saved": keys, "budget_off": limits_off(),
             "providers": list(providers.PROVIDERS),
             "where_keys_go": "🔑 Agent API Key at the top of AI-Prowler's Small Business tab"}
@@ -177,8 +192,8 @@ def update_role(conn, ctx: RequestContext, role: str, changes: dict, *, confirm:
         new["model"] = m or None
     if "fallback_provider" in changes:
         f = changes["fallback_provider"] or None
-        if f is not None and f not in providers.API_PROVIDERS:
-            raise InvalidInput(f"fallback_provider must be one of {providers.API_PROVIDERS} or empty",
+        if f is not None and f not in providers.KEY_PROVIDERS:
+            raise InvalidInput(f"fallback_provider must be one of {providers.KEY_PROVIDERS} or empty",
                                field="fallback_provider")
         new["fallback_provider"] = f
     if new["fallback_provider"] and new["fallback_provider"] == new["provider"]:

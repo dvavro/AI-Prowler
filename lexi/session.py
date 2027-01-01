@@ -31,7 +31,7 @@ from .contracts import (BARE_YES, AuditEntry, NavigationIntent,
 from .actions import PHASE, OperateEngine, sanitize_user_text
 from .audit import AuditStore
 from .setup_engine import SetupEngine, is_start_request, parse_command
-from .summaries import SummaryEngine, parse_summary_request
+from .summaries import FILLER, KINDS, SummaryEngine, only_about, parse_summary_request
 from .settings import SettingsStore
 from .speech import stt_status, tts_status
 from . import answers, app_pages, debug_log, howto, howto_form, key_help, language, manual, navigation, page_help, policy, server_limits, spending
@@ -258,7 +258,7 @@ def help_spoken(lang="en") -> str:
 
 def provider_status() -> dict:
     """Which reasoning providers have a key configured (never the key)."""
-    status = {"claude": False, "grok": False, "muse": False,
+    status = {"claude": False, "grok": False, "muse": False, "open": False,
               "selected": "claude", "ready": False}
     try:
         import desk_agent_providers as prov
@@ -278,7 +278,8 @@ def provider_status() -> dict:
     has = key_help.which({"provider": status["selected"]})      # any saved key will do, not only the chosen one's (2026-12-27)
     status["selected"] = has or status["selected"]
     status["ready"] = bool(has)
-    status["note"] = "An AI key is saved." if has else "I can still show you around and tell you what's pending without one."
+    status["open"] = has == "open"
+    status["note"] = "The AI on this PC answers, without a key." if has == "open" else "An AI key is saved." if has else "I can still show you around and tell you what's pending without one."
     return status
 
 
@@ -344,6 +345,18 @@ CAMERA_WORDS = ("Tap the camera button beside the box where you type, and take t
                 "Then tell me what to do with it: save it to a job, save it to a folder, or ask me about it.")
 
 
+SETUP_WORDS = FILLER | frozenset("""set setup install installed installing installation get getting started start ai prowler program software app
+ apps check done finished finish left next step steps help everything working ready properly correctly status review walk through guide continue
+ resume configure begin wizard server""".split())
+HELP_WORDS = FILLER | frozenset("""help helping assist assistance lexi today business work ai prowler app here things thing stuff more else something
+ someone use you your yourself able capable skills features list commands say ask examples example getting started start""".split())
+WHERE_WORDS = FILLER | frozenset("page screen app tab looking open which currently".split())
+ONBOARD_WORDS = FILLER | frozenset("onboard onboarding business learn start".split())
+DID_WORDS = FILLER | frozenset("today done so far just audit log yesterday this morning afternoon week lately recently".split())
+WHICH_AI_WORDS = FILLER | frozenset("""ai provider providers api key keys model models claude grok muse qwen qwen4 using use uses used running run
+ runs saved selected set configured connected working lexis ais now this pc local open agent current currently""".split())
+
+
 class LexiSession:
     """The one logical Lexi for one authenticated user (LEX-040)."""
 
@@ -355,6 +368,7 @@ class LexiSession:
         self.store = store or SettingsStore()
         self.created_at = time.time()
         self.turns = []
+        self.voice_told = ""        # what she said about her voice last (tell_about_voice)
         self.mode = None            # session-owned (spec 9.5)
         self.avatar_state = "idle"
         self.task = None            # current setup step / task plan
@@ -765,6 +779,8 @@ class LexiSession:
         question. Single-flight in lexi.manual; never blocks greet."""
         try:
             if self.settings().get("enabled", True):
+                if key_help.which() == "open":               # it wakes up and reads who she is, before the first question
+                    threading.Thread(target=self._operate().warm, args=(self,), daemon=True, name="lexi-local-warm").start()
                 return self._manual().prewarm(self, reason=reason)
         except Exception:
             pass
@@ -1288,7 +1304,7 @@ class LexiSession:
     # lexi_* local tool; actions returns {"local": kind}).
     def _repeat_last_reply(self):
         last = next((t for t in reversed(self.turns[:-1])
-                     if t.get("role") == "lexi"), None)
+                     if t.get("role") == "lexi" and not t.get("notice")), None)
         if last:
             full = last.get("text") or ""
             if last.get("private"):
@@ -1330,10 +1346,19 @@ class LexiSession:
             return got if got is not None else self._reply(
                 f"I don't know a page called {where or 'that'}. I can go to {self.places(surface_id)}. "
                 "For example: \"go to the Customers tab in the CRM\".")
-        if kind == "howto":
+        if kind == "pending":
+            want = str((result.get("args") or {}).get("kind") or "pending")
+            return self.summary_action(want if want in KINDS else "pending", surface_id=surface_id)
+        if kind == "howto":                                            # her walk-through when there is one, else the guide
             question = str(result.get("question") or text)
-            return self._howto_reply(question, "en", surface_id)
+            app, server = (self.location or {}).get("app") or "", server_limits.on_server(self.identity)
+            g = howto.match(question, app, server)
+            return self._howto_ask(g, surface_id) if g else self._howto_reply(question, "en", surface_id)
         return self._reply(result.get("text") or "Done.")
+
+    def _ai_answers(self) -> bool:
+        """Is there an AI to ask: a key in use, or the AI on this PC switched on, and budget left?"""
+        return bool(provider_status()["ready"]) and not spending.why_not(self.identity)
 
     def _howto_reply(self, text, howto_lang, surface_id=None):
         self.avatar_state = "thinking"
@@ -1472,8 +1497,13 @@ class LexiSession:
             return self._operate_reply(text, surface_id)
         if s["mode"] is not None and not self.pending and TAKE_PICTURE.match(low):
             return self._reply(CAMERA_WORDS)
+        # 2026-12-31 (the owner: "when the AI model is local, installed, selected, I would think all questions should just go to the Local AI
+        # ... when there is an API key ... should all questions just go to the API key"): with an AI ready, a real question is the AI's, and
+        # it can use the fixed answers itself (actions.LOCAL_TOOLS). Without one they answer as before. Approvals, secrets, plain commands
+        # ("stop", "repeat that", "open Jobs") and a question about nothing but one of her lists never need the AI.
+        ai = self._ai_answers()
         help_lang = parse_help_request(text)
-        if help_lang:
+        if help_lang and (not ai or only_about(text, HELP_WORDS)):
             return self._help_reply(help_lang)
         # Repeat last message (2026-12-19): deterministic, never the
         # model. Speaks the FULL last Lexi message cleanly; caption
@@ -1519,7 +1549,7 @@ class LexiSession:
             return _go
         # "How do I add a customer?", "show me", "take me to the Customers tab" (2026-12-26): her own walk-throughs, no AI.
         # Before a waiting card's words: "how do I send ..." is not "send it".
-        _howto = self._howto(text, surface_id)
+        _howto = self._howto(text, surface_id, ai)
         if _howto is not None:
             return _howto
         # Pending card by voice/text: decline means decline; an
@@ -1577,7 +1607,7 @@ class LexiSession:
                                   "what are you looking at",
                                   "which app", "what screen",
                                   "donde estoy", "dónde estoy",
-                                  "donde estas", "dónde estás")):
+                                  "donde estas", "dónde estás")) and (not ai or only_about(text, WHERE_WORDS)):
             return self._reply(describe_location(self.location))
         # "What do I do next?" on the open page (2026-12-23, David): the
         # Director's own answer, no AI. In the AI-Prowler window a setup in
@@ -1590,7 +1620,7 @@ class LexiSession:
             return self._reply(spending.words(self.identity))
         m = re.search(r"\bthis (estimate|job|customer|ticket|invoice|"
                       r"employee|record)\b", low)
-        if m:
+        if m and not ai:                       # the AI knows what was said before, and the page that is open
             rec = self.location.get("record")
             if not (rec and (rec["type"] == m.group(1) or not rec["type"])):
                 return self._reply(
@@ -1620,7 +1650,7 @@ class LexiSession:
                     due, surface_id=surface_id, scheduled=True)
             return events
         if any(p in low for p in ("onboard", "get to know my business",
-                                  "know my business")):
+                                  "know my business")) and (not ai or only_about(text, ONBOARD_WORDS)):
             return self._reply(CANNED["onboarding_opener"],
                                clip="onboarding_opener")
         if low.strip(".!") in ("undo", "undo that"):
@@ -1640,7 +1670,7 @@ class LexiSession:
                       "log_path": diag["log_path"],
                       "last": diag.get("last")})
         if any(p in low for p in ("what did you do", "what have you done",
-                                  "audit log", "your audit")):
+                                  "audit log", "your audit")) and (not ai or only_about(text, DID_WORDS)):
             return self.operate_action("audit_today",
                                        surface_id=surface_id)
         low_clean = low.strip(".!")
@@ -1671,7 +1701,7 @@ class LexiSession:
         # Printed, Voice, and Text+Voice; voice lease already claimed
         # by the acting surface above.
         cmd = parse_command(text)
-        if is_start_request(text) or "help me set" in low:
+        if (is_start_request(text) or "help me set" in low) and (not ai or only_about(text, SETUP_WORDS)):
             if "check my setup" in low or "setup status" in low:
                 return self.setup_action("check", surface_id=surface_id)
             if "review setup" in low:
@@ -1679,19 +1709,18 @@ class LexiSession:
             return self.setup_action("start", surface_id=surface_id)
         if cmd and (cmd in ("resume",) or self._in_setup()):
             return self.setup_action(cmd, surface_id=surface_id)
+        # Each only when the question is about nothing else: "how much to install a gate" and "the model of the pump" are for the AI (2026-12-31).
         if server_limits.can_setup(self.identity) and not self._in_an_app() and any(
                 w in low for w in ("set up", "setup", "install",
-                                   "get started")):
+                                   "get started")) and only_about(text, SETUP_WORDS):
             return self.setup_action("check", surface_id=surface_id)
-        if any(w in low for w in ("what needs", "pending", "today",
-                                  "summary")):
-            return self.summary_action("pending",
-                                       surface_id=surface_id)
-        if any(w in low for w in ("provider", "api key", "which ai", "model")):
+        if any(w in low for w in ("provider", "api key", "which ai", "model")) and only_about(text, WHICH_AI_WORDS):
             p = provider_status()
             if not (server_limits.can_setup(self.identity)):
                 return self._reply(server_limits.provider_words(p["ready"]))
             have = [k for k in ("claude", "grok", "muse") if p[k]]
+            if p["open"]:
+                return self._reply(key_help.local_words(), card={"type": "provider_status", "provider": p})
             return self._reply(
                 ("Agent API Key configured for: " + ", ".join(have) +
                  f". Selected provider: {p['selected']}. " if have else
@@ -1711,7 +1740,7 @@ class LexiSession:
             return self._reply(result["text"],
                                card=result.get("pending"))
         howto_lang = manual.parse_howto_request(text)
-        if howto_lang:
+        if howto_lang and not ai:
             return self._howto_reply(text, howto_lang, surface_id)
         # Phase 4 smart Lexi (Sprint 5): multi-step goals become a
         # visible task plan; questions get grounded cited answers.
@@ -1773,8 +1802,8 @@ class LexiSession:
             self._message_lock.release()
 
     # ---- "How do I ...?": do it, show it, explain it (howto.py, howto_form.py, 2026-12-26) ----
-    def _howto(self, text, surface_id=None):
-        """Events, or None when it isn't about this."""
+    def _howto(self, text, surface_id=None, ai=False):
+        """Events, or None when it isn't about this. ai: an AI is ready, so it decides if a question wants a walk-through."""
         offer, now = self.howto_offer, time.time()
         if offer and now - offer[1] > 600:
             offer = self.howto_offer = None
@@ -1788,7 +1817,8 @@ class LexiSession:
             self.there = ("", 0)
             return self._go(go, surface_id)
         app = (self.location or {}).get("app") or ""
-        g = howto.match(text, app, server_limits.on_server(self.identity))
+        # The AI on this PC needs 6 to 40 seconds for what is written ahead: her walk-through answers at once (the owner's yes, 2026-12-31).
+        g = None if ai and key_help.which() != "open" else howto.match(text, app, server_limits.on_server(self.identity))
         return self._howto_ask(g, surface_id) if g else None
 
     def _beside_window(self, surface_id) -> bool:
@@ -1844,6 +1874,8 @@ class LexiSession:
         why = howto.not_for(self.identity, g)
         if why:
             return self._howto_say(why, surface_id)
+        if g["app"] == "lexi":                                    # done on the phone, in her own settings: in words
+            return self._howto_say(f"{first}\n{howto.explain(g)}".strip(), surface_id)
         where = howto.APP_NAME[g["app"]]
         if ":assistant-" in str(surface_id or ""):              # Hey Siri: no screen of hers to show it on
             return self._howto_say(f"{first}\n{howto.explain(g)}".strip(), surface_id)
@@ -2090,6 +2122,12 @@ class LexiSession:
         shown = " ".join(t.get("text") or "" for t in self.turns[-30:] if t.get("private"))
         return bool(shown) and bool(set(_FACT.findall(shown)) & set(_FACT.findall(text)))
 
+    def notice(self, text):
+        """A line in the chat that nobody asked for. It isn't spoken, and it doesn't touch an answer she is working on."""
+        self.turns.append({"role": "lexi", "text": text, "spoken_text": text, "caption_text": text, "notice": True})
+        del self.turns[:-MAX_TURNS]
+        return self._emit("transcript", role="lexi", text=text, spoken_text=text, caption_text=text, quiet=True)
+
     def _reply(self, text, card=None, clip=None, spoken=None,
                **event_extra):
         # Confirmation / needs-you lines jump the client speech
@@ -2266,6 +2304,26 @@ def anyone_uses(predicate, now=None, phones=True) -> bool:
             except Exception:  # noqa: BLE001 - a broken store never keeps the GPU busy
                 continue
     return False
+
+
+def tell_about_voice(about: str, words: str, back: str, predicate, now=None):
+    """Everyone who has her open and hears her is told once why her voice changed, and once that it's back (room.py, 2026-12-31).
+    "chosen" is the owner's own choice in Settings: nothing to tell."""
+    now = time.time() if now is None else now
+    with _lock:
+        live = [s for s in _sessions.values() if not s.locked]
+    for sess in live:
+        told = sess.voice_told
+        if about == told:
+            continue
+        devices = {str(e.get("device_class") or "") for e in list(sess.surfaces.values()) if in_use.until(e) > now}
+        if not any(predicate(sess.settings(d)) for d in devices if d):
+            continue
+        sess.voice_told = about
+        if about and about != "chosen":
+            sess.notice(words)
+        elif not about and told.startswith("aside"):
+            sess.notice(back)
 
 
 def reset_sessions_for_tests():

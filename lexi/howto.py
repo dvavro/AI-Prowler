@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from . import app_pages, navigation, server_limits
+from . import app_pages, howto_more, navigation, server_limits
 from .howto_apps import APPS, G, look, press, you
 
 def _nav(k):
@@ -51,7 +51,7 @@ JOBS = {
         you(SAVE, "When it's filled in, press Create. That one is yours to press; I never save for you here."),
         who="staff", do="customer", says="add the customer for you"),
     "edit_customer": G(
-        "change a customer's details", ("change edit update correct fix rename inactive deactivate delete remove", "customer customers client clients customer's",
+        "change a customer's details", ("change edit update correct fix rename inactive deactivate", "customer customers client clients customer's",
                                         "-job -quote -invoice -add"),
         DB, _sheet("Customers", "Then the Customers tab.", ".sheet-row-edit-btn[data-sheet=Customers]"),
         you(".sheet-row-edit-btn[data-sheet=Customers]", "Find the customer in the list and press Edit on that row. I'll wait.", _col("Phone"),
@@ -147,7 +147,7 @@ JOBS = {
         who="manager", example="Add a service: exterior windows, 150 dollars, code WIN-EXT"),
     # ---- the day
     "clock": G(
-        "clock in and out", ("clock punch hours time timer", "in out start stop track log enter my", "-start-time -schedule -move -day"),
+        "clock in and out", ("clock punch hours time timer", "in out start stop track log enter see", "-start-time -schedule -move -day"),
         press(_nav("clock"), "First, the Clock page.", "#clockJobSelect"),
         look("#clockJobSelect", "Pick the job you're at."),
         look("#clockInBtn", "Press Clock In when you start."),
@@ -185,7 +185,7 @@ JOBS = {
         you("#sendSmsBtn", "Then press Send. That one is yours, because it goes out right away. Their answers show below."),
         example="Text Jane Smith that I'm 15 minutes away"),
     "trip": G(
-        "log business miles", ("log add enter track record put", "mile miles mileage trip trips driving drive"),
+        "log business miles", ("log add enter track record put", "mile miles mileage trip trips driving drive", "-fix -wrong -correct -missing -export -lock -cancelled -canceled"),
         press(_nav("mileage"), "First, the Mileage page.", "#screen-mileage.active"),
         press("[data-testid=mi-add]", "Add trip opens an empty trip.", "#miF_to", "Mileage tracking is switched off here. It's turned on in Database, Settings."),
         look("#miF_to", "Where you went."), look("#miF_purpose", "Why. The tax office wants a real reason, like supplies or an estimate."),
@@ -218,9 +218,12 @@ JOBS = {
         you(SAVE, "Then press Save Changes. That one is yours."),
         who="manager", example="Set the tax rate to 6.5 percent"),
 }
-GUIDES = {k: dict(v, id=k, app=a) for a, some in {"jobs": JOBS, **APPS}.items() for k, v in some.items()}
+JOBS.update(howto_more.JOBS)
+for _a, _some in howto_more.MORE.items():
+    APPS[_a].update(_some)
+GUIDES = {k: dict(v, id=k, app=a) for a, some in {"jobs": JOBS, **APPS, "lexi": howto_more.LEXI}.items() for k, v in some.items()}
 APP_NAME = {"jobs": "the Jobs app", "crm": "the CRM", "desk": "the Service Desk", "estimator": "the Estimator", "hr_admin": "HR Admin", "hr_portal": "the HR Portal",
-            "remote": "the Remote app", "desktop_gui": "the AI-Prowler window"}
+            "remote": "the Remote app", "desktop_gui": "the AI-Prowler window", "lexi": "the Lexi app"}
 # What closes an open form when she goes back a step
 CLOSE = {"jobs": ["[onclick='closeInvoiceForm()']", "#jobFormModal [onclick='closeJobFormModal()']", "[onclick='miCloseSheet()']",
                   "#jobModal [onclick*='closeModalBack()']"],
@@ -239,6 +242,29 @@ def _norm(text) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]", " ", low.replace("'s ", "'s ").replace("’", "'"))).strip()
 
 
+# What a question is about can't be left out: "delete a ticket" isn't "see how tickets are going", and "add a photo to an estimate" isn't about a
+# ticket (2026-12-31). A guide that doesn't know one of these words isn't the answer.
+_MUST = set("delete remove erase restore recover reopen export download import merge lock unlock sign disconnect uninstall print "
+            "estimate ticket invoice quote employee vehicle mileage odometer receipt budget form assistant tax bid route lead payroll training interview "
+            "backup password token carplay siri qwen qwen4 twilio quickbook bluebeam photo".split())
+
+
+def _one(w) -> str:
+    return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+
+
+def _knows(g) -> set:
+    if "knows" not in g:
+        g["knows"] = {_one(w) for part in (*(a for a in g["asks"] if not a.startswith("-")), g["title"].lower().replace("'", " ")) for w in re.findall(r"[a-z0-9]+", part)}
+    return g["knows"]
+
+
+# "How do I restore a backup?" says nothing about whose: then it is the app they are in (2026-12-31).
+_HERE = {"desk": "desk", "estimator": "estimator", "jobs": "job", "crm": "crm", "hr_admin": "hr"}
+_WHOSE = set("desk ticket tickets estimator estimate estimates job jobs customer customers crm hr employee employees learning learnings lexi file files folder "
+             "trip trips mileage index everything".split())
+
+
 def match(text, app="", server=None) -> dict | None:
     """The guide this question asks for, or None. server: on a company server (its own guides only), or not. Pure."""
     low = re.sub(r"\b(i 9|w 2)(s?)\b", lambda m: m[1].replace(" ", "") + m[2], _norm(text))
@@ -250,10 +276,17 @@ def match(text, app="", server=None) -> dict | None:
         return None
     words, best = set(low.split()), None
     words |= {w[:-2] for w in words if w.endswith("'s")}
-    if "back" in words and "win" not in words and "back up" not in low:
+    if "back" in words and not words & {"win", "bring", "put"} and "back up" not in low:
         words.discard("back")
+    if len(re.findall(r"\bdo\b", low)) == 1 and re.search(r"\b(?:how|where) do\b", low):       # the "do" of "how do I" says nothing
+        words.discard("do")
+    if app in _HERE and not words & _WHOSE and (words & {"backup", "backups"} or "back up" in low):
+        words.add(_HERE[app])
+    must = {_one(w) for w in words} & _MUST
     for g in GUIDES.values():
         if server is not None and g["server"] not in (None, server):
+            continue
+        if must - _knows(g):
             continue
         score = 0
         for group in g["asks"]:

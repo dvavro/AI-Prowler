@@ -77,6 +77,29 @@ def agent_db_paths(db: str | None = None, s: dict | None = None) -> list:
     return out
 
 
+# Runs are stored in UTC, and the month is this PC's own (2026-12-31): at 8 PM on Dec 31 in Florida a run is stored as Jan 1, and what it cost
+# went missing from December's total and counted in January's.
+IN_MONTH = "started_at >= ? AND started_at < ?"
+
+
+def local_now(now: dt.datetime | None = None) -> dt.datetime:
+    """now on this PC's clock. A time without a zone is taken as this PC's already."""
+    now = now or dt.datetime.now().astimezone()
+    return now.astimezone() if now.tzinfo else now
+
+
+def local_month(now: dt.datetime | None = None) -> str:
+    """'2026-12' on this PC's calendar."""
+    return local_now(now).strftime("%Y-%m")
+
+
+def month_range(month: str) -> tuple:
+    """(first moment, first moment of the next month) of this PC's month '2026-12', as the UTC text the runs are stored with (IN_MONTH)."""
+    y, m = int(month[:4]), int(month[5:7])
+    return tuple(dt.datetime(*at, 1).astimezone().astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+                 for at in ((y, m), (y + m // 12, m % 12 + 1)))
+
+
 def month_totals(paths: list, month: str) -> dict:
     tot = {"cost": 0.0, "input": 0, "output": 0, "runs": 0}
     for p in paths:
@@ -87,7 +110,7 @@ def month_totals(paths: list, month: str) -> dict:
         try:
             r = con.execute("SELECT COALESCE(SUM(cost_usd), 0), COALESCE(SUM(input_tokens), 0), "
                             "COALESCE(SUM(output_tokens), 0), COUNT(*) FROM agent_runs "
-                            "WHERE substr(started_at, 1, 7) = ?", (month,)).fetchone()
+                            "WHERE " + IN_MONTH, month_range(month)).fetchone()
             tot["cost"] += float(r[0] or 0)
             tot["input"] += int(r[1] or 0)
             tot["output"] += int(r[2] or 0)
@@ -164,13 +187,13 @@ def current(edition: str | None = None, now: dt.datetime | None = None) -> dict:
     import desk_agent_providers as prov
     import desk_agent_settings as das
     import desk_db
-    now = now or dt.datetime.now().astimezone()
+    now = local_now(now)
     db = desk_db.default_db_path()
     desk_db.init_db(db)
     s = desk_db.get_settings(db)
     provider = das.effective_provider(s, edition)
     f = forecast(float(s.get("agent_monthly_budget_usd") or 0) if budget_on(s) else 0.0,
-                 month_totals(agent_db_paths(db, s), now.strftime("%Y-%m")), now, prov.model_for(provider))
+                 month_totals(agent_db_paths(db, s), local_month(now)), now, prov.model_for(provider))
     f["alert_pct"] = int(s.get("agent_budget_alert_pct", 80) or 0)
     f["off"] = not budget_on(s)
     f["text"] = forecast_text(f)
@@ -240,12 +263,12 @@ def check_and_alert(s: dict, *, edition: str | None, db: str | None = None, now:
     """Alert the owner once a month at the warn-at % and once at 100 %. Returns the thresholds alerted."""
     import desk_agent_providers as prov
     import desk_agent_settings as das
-    now = now or dt.datetime.now().astimezone()
+    now = local_now(now)
     budget = float(s.get("agent_monthly_budget_usd") or 0)
     pct = int(s.get("agent_budget_alert_pct", 80) or 0)
     if budget <= 0 or pct <= 0 or not budget_on(s):
         return []
-    month = now.strftime("%Y-%m")
+    month = local_month(now)
     totals = month_totals(agent_db_paths(db, s), month)
     used = 100 * totals["cost"] / budget
     crossed = [m for m in sorted({min(pct, 100), 100}) if used >= m]
@@ -354,7 +377,7 @@ def per_agent(paths: list, month: str) -> list:
             continue
         con.row_factory = sqlite3.Row
         try:
-            for r in con.execute("SELECT * FROM agent_runs WHERE substr(started_at, 1, 7) = ?", (month,)):
+            for r in con.execute("SELECT * FROM agent_runs WHERE " + IN_MONTH, month_range(month)):
                 r = dict(r)
                 ti, to, cost = int(r.get("input_tokens") or 0), int(r.get("output_tokens") or 0), float(r.get("cost_usd") or 0)
                 if ti + to <= 0 and cost <= 0:
@@ -386,8 +409,8 @@ def per_model(paths: list, month: str) -> list:
         try:
             for m, items, cost, ti, to in con.execute(
                     "SELECT model, COALESCE(SUM(items), 0), COALESCE(SUM(cost_usd), 0), COALESCE(SUM(input_tokens), 0), "
-                    "COALESCE(SUM(output_tokens), 0) FROM agent_runs WHERE substr(started_at, 1, 7) = ? GROUP BY model",
-                    (month,)):
+                    "COALESCE(SUM(output_tokens), 0) FROM agent_runs WHERE " + IN_MONTH + " GROUP BY model",
+                    month_range(month)):
                 a = agg.setdefault(m or "?", {"model": m or "?", "items": 0, "cost": 0.0, "input": 0, "output": 0})
                 a["items"] += int(items); a["cost"] += float(cost); a["input"] += int(ti); a["output"] += int(to)
         except sqlite3.Error:
@@ -410,8 +433,8 @@ def complex_share(paths: list, month: str):
         except sqlite3.Error:
             continue
         try:
-            for kind, stage in con.execute("SELECT kind, stage FROM agent_queue WHERE substr(created_at, 1, 7) = ?",
-                                           (month,)):
+            for kind, stage in con.execute("SELECT kind, stage FROM agent_queue WHERE created_at >= ? AND created_at < ?",
+                                           month_range(month)):
                 n += 1
                 c += 1 if prov.uses_strong_model(kind, stage) else 0
         except sqlite3.Error:
@@ -580,8 +603,8 @@ def analysis(edition: str | None = None, now: dt.datetime | None = None, *, path
              measured: dict | None = None) -> dict:
     """Everything the cost popup shows. Free — read from the agents' own records, no AI call."""
     import desk_agent_providers as prov
-    now = now or dt.datetime.now().astimezone()
-    month = now.strftime("%Y-%m")
+    now = local_now(now)
+    month = local_month(now)
     try:
         f = current(edition, now)
     except Exception:  # noqa: BLE001

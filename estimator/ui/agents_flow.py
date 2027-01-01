@@ -12,13 +12,14 @@ can be tested without a window.
 from __future__ import annotations
 
 from estimator.agents import providers
+from estimator.agents.roles import KEY_ROLES, PICTURE_ROLES, on_key
 
 MODES = (("off", "Off"), ("chat_only", "From chat only"), ("on", "Suggest (a person approves)"))
 MODE_HELP = {
     "off": "Off — this step doesn't run; a person does it.",
     "chat_only": "From chat only — it runs when you ask your AI in chat (Claude, Grok or Muse); nothing runs on its own "
                  "and the API key isn't used.",
-    "on": "Suggest — it runs on the agents' AI (the API key), within the budget below. Everything it makes is a "
+    "on": "Suggest — it runs on the agents' AI (the API key, or the AI on this PC for written work), within the budget below. Everything it makes is a "
           "proposal or a draft: a person approves measurements, prices and bids, and sends anything that goes out.",
 }
 # The Estimator's steps in flow order: (role, short label, which flow state it works on, group steps for the model).
@@ -56,6 +57,7 @@ STEP_HELP = {
     "follow_up": "Drafts a short follow-up email for quotes that are due one; a person sends it. A customer message: "
                  "always the stronger model.",
 }
+PICTURE_LABELS = {"takeoff": "Measuring"}      # "Measuring agents" is wider than its box
 STATES = ("Plans", "Takeoff", "Estimate", "Review", "Bid", "Follow-up")
 STATE_LABELS = {"Takeoff": "Measure"}  # the picture's column words; the state id stays "Takeoff"
 FLOW_W, FLOW_H = 560, 250
@@ -97,13 +99,33 @@ def model_choices(runner: str) -> list[tuple[str, str]]:
         return list(_FALLBACK_MODELS.get(runner, ()))
 
 
-def model_line(role: str, runner: str, pinned: str | None = None) -> str:
-    """'complex step → Claude Opus 5.5' for one role on one runner; '... (set for this agent)' when it was chosen."""
+def local_ai() -> str:
+    """'Qwen4' while an AI on this PC does the written work, else ''."""
+    if providers.in_use("claude_api") != providers.LOCAL:
+        return ""
+    try:
+        import open_model
+        return open_model.nice_name().split("-")[0] or "AI on this PC"
+    except Exception:  # noqa: BLE001
+        return "AI on this PC"
+
+
+def on_this_pc(role: str, local: str) -> bool:
+    """Is this agent's work done by the AI on this PC? What looks at plans and photos never is, nor the Inspector while a key is in use."""
+    return bool(local) and not on_key(role)
+
+
+def model_line(role: str, runner: str, pinned: str | None = None, local: str = "") -> str:
+    """'complex step → Claude Opus 5.5' for one role on one runner; '... (set for this agent)' when it was chosen. local: the AI on this PC
+    that does the written work now (2026-12-31, the owner: "it still has agent setting with claude even though we install Qwen4")."""
     group = providers.step_group(role)
     if runner not in providers.API_PROVIDERS:
         return providers.GROUP_LABELS[group]
+    if on_this_pc(role, local):
+        return f"written work → {local} on this PC, free"
     own = providers.fits(runner, pinned)
-    return (f"{providers.GROUP_LABELS[group]} → {_nice(providers.model_for_step(runner, role, None, pinned))}"
+    what = providers.GROUP_LABELS[group] if not local else "checks the building codes" if role in KEY_ROLES else "looks at plans"
+    return (f"{what} → {_nice(providers.model_for_step(runner, role, None, pinned))}"
             + (" (set for this agent)" if own else ""))
 
 
@@ -114,7 +136,7 @@ def _nice(model: str) -> str:
     return names.get(model, model or "AI-Prowler's choice")
 
 
-def flow(modes: dict, works_now: dict | None = None, runner: str = "claude_api", pinned: dict | None = None) -> dict:
+def flow(modes: dict, works_now: dict | None = None, runner: str = "claude_api", pinned: dict | None = None, local: str = "") -> dict:
     """The picture: the job's states left to right, each agent step above (or below) the state it works on, coloured
     by its own mode. A state lights up when a step that works on it is on."""
     works_now = works_now or {}
@@ -124,10 +146,10 @@ def flow(modes: dict, works_now: dict | None = None, runner: str = "claude_api",
         shown = mode if works_now.get(role, True) or mode == "off" else "waiting"
         color = COLORS[shown]
         x, y = _STEP_XY[role]
-        steps.append({"id": role, "label": short, "mode": "off" if shown in ("off", "waiting") else "auto",
+        steps.append({"id": role, "label": PICTURE_LABELS.get(role, short), "mode": "off" if shown in ("off", "waiting") else "auto",
                       "practice": False, "color": color, "tint": TINTS[color], "word": WORDS[shown],
                       "help": STEP_HELP[role] + "\n\n" + MODE_HELP[mode] + "\n\nModel: "
-                              + model_line(role, runner, (pinned or {}).get(role)),
+                              + model_line(role, runner, (pinned or {}).get(role), local),
                       "x": x, "y": y, "w": _AW, "h": _AH})
         sx = _STATE_X[state] + _SW / 2
         top = y > _STATE_Y
@@ -149,11 +171,14 @@ def flow(modes: dict, works_now: dict | None = None, runner: str = "claude_api",
     for a, b in zip(STATES, STATES[1:]):
         edges.append({"x1": _STATE_X[a] + _SW, "y1": _STATE_Y + _SH / 2, "x2": _STATE_X[b], "y2": _STATE_Y + _SH / 2,
                       "kind": "state", "color": "#94a3b8", "dash": False, "both": False})
-    on = [short for role, short, _ in STEPS if modes.get(role) == "on" and works_now.get(role, True)]
+    on = [short for role, short, _ in STEPS if modes.get(role) == "on" and works_now.get(role, True) and not on_this_pc(role, local)]
+    here = [short for role, short, _ in STEPS if modes.get(role) == "on" and works_now.get(role, True) and on_this_pc(role, local)]
     chat = [short for role, short, _ in STEPS if modes.get(role) == "chat_only"]
     parts = []
+    if here:
+        parts.append(f"Runs on {local} on this PC, free (a person approves): " + ", ".join(here) + ".")
     if on:
-        parts.append("Runs on the agents' AI (a person approves): " + ", ".join(on) + ".")
+        parts.append(("Runs on the API key (a person approves): " if local else "Runs on the agents' AI (a person approves): ") + ", ".join(on) + ".")
     if chat:
         parts.append("From chat only: " + ", ".join(chat) + ".")
     summary = " ".join(parts) or "Every step is Off — nothing runs and nothing costs money."

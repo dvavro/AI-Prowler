@@ -26311,6 +26311,19 @@ or from the Help menu."""
                         self._apply_startup_integrity_result()
                     except Exception:
                         pass
+                    # 2026-12-30: after an update that improves how text is cut for
+                    # search, a new index is built in the background and switched to
+                    # when it is complete. Progress shows in the status bar.
+                    if not getattr(self, '_index_upgrade_started', False):
+                        self._index_upgrade_started = True
+                        try:
+                            import index_upgrade as _ixu
+                            import rag_preprocessor as _rp_ixu
+                            _ixu.start_in_background(
+                                _rp_ixu.DEFAULT_CHROMA_DB_PATH,
+                                on_text=lambda t: self.output_queue.put(('status', t)))
+                        except Exception as _ixe:
+                            _slog.warn(f"index upgrade not started: {_ixe}")
 
                 elif msg_type == 'embedding_ready_error':
                     # Model download failed — re-enable buttons so user can

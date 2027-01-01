@@ -177,13 +177,13 @@ CRM = {
         _crm("bids", "The Public bids tab: work that cities and schools put out.", "#crgAreaZip"),
         look("#crgAreaZip", "First your ZIP code, and how many miles you'd go."),
         look(_t("crg-area-trades-change"), "Then the trades you do."),
-        press(_t("crg-sub-sites"), "Bid sites. She only searches the ones you allow.", _t("crg-sites-find")),
+        press(_t("crg-sub-sites"), "Bid sites. She only searches the ones you allow.", _t("crg-sites-find"), nav=True),
         look(_t("crg-sites-find"), "This finds sites near you. Approving each one is yours."),
         press(_t("crg-sub-bids"), "Back to Bids.", _t("crg-scout-run")),
         look(_t("crg-scout-run"), "And this looks for bids now. After that the Bid Scout can look by itself every morning."),
         who="staff", example="Are there new public bids for me?"),
     "crm_sources": G(
-        "set up where new customers come from", ("set turn add track use see", "source sources nextdoor yelp thumbtack", "-new"),
+        "set up my lead sources", ("set turn add track use see", "source sources nextdoor yelp thumbtack", "-new"),
         _crm("sources", "The Lead sources tab.", _t("crls-plan")),
         look(_t("crls-plan"), "What works for you so far, and what to try next."),
         look(_t("crls-request"), "Your own page where people ask for a price. Turning it on is yours."),
@@ -229,7 +229,7 @@ DESK = {
         you("#msgGo", "Then press Add. That one is yours."),
         example="Add a note to ticket T-0012: parts are ordered"),
     "desk_close": G(
-        "move or close a ticket", ("close finish move change resolve hold reopen", "ticket tickets state status"),
+        "move or close a ticket", ("close finish move change resolve hold", "ticket tickets state status", "-link -customer"),
         _desk("open", "First, Open."), _TICKET,
         look("#resEdit", "Write what you did. It's kept with the ticket."),
         you("[data-move]", "These buttons move it along, up to Closed. Those are yours to press."),
@@ -299,7 +299,7 @@ ESTIMATOR = {
         you("#plan-upload", "Then press Upload and read. That one is yours. She reads the sheets and their scales."),
         who="staff", example="Tap + here and add the plans"),
     "est_measure": G(
-        "measure from the plans", ("measure takeoff count scale", "plan plans drawing drawings takeoff length area pipe scale sheet"),
+        "measure from the plans", ("measure takeoff count", "plan plans drawing drawings takeoff length area pipe sheet"),
         *_est("takeoffs", "First, Measure. It lists the projects with plans."),
         look("#main .page-head", "Open a project here. Then check the scale of the sheet, pick Length, Area or Count, and draw on the plan."),
         look("#main .help-link", "Help on that screen shows each tool. Approving a measurement is yours: only approved ones get a price."),
@@ -351,7 +351,7 @@ ESTIMATOR = {
         you("#symlib-new", "If not, press New symbol. That one is yours. After that it's counted on every plan."),
         who="manager", example="Which electrical symbols do we have?"),
     "est_backup": G(
-        "back up the Estimator", ("back backup backups restore", "estimator estimates estimate"),
+        "back up the Estimator", ("back backup backups", "estimator estimates estimate"),
         *_est("settings", "First, Settings.", "#settings-tabs"),
         press("#settings-tabs a[data-tab=data]", "Data and backups.", "#settings-body"),
         look("#settings-body", "Automatic backups and how often, a backup now, and Restore. Those are yours to press."),
@@ -434,7 +434,7 @@ HR_ADMIN = {
         look(_CHIP.format("holidays"), "The list is below. Adding and taking off days is yours. Everyone sees them in the HR Portal."),
         who="manager", server=True, example="Which holidays do we have this year?"),
     "hr_ptorules": G(
-        "set how many vacation days people get", ("set change how", "vacation pto sick days policy", "-request -ask -my -holiday"),
+        "set the number of vacation days", ("set change how", "vacation pto sick days policy", "-request -ask -my -holiday"),
         *_hr("settings", "Then Settings.", "#pp-days"),
         look("#pp-days", "Vacation days a year."), look("#pp-carry", "How many they may take along to next year."), look("#pp-sick", "And sick days."),
         you("[onclick='savePtoPolicy()']", "Then press Save policy. That one is yours."),
@@ -487,7 +487,7 @@ HR_PORTAL = {
         you("[onclick='payOpenEmail()']", "Press Ask HR for a pay stub or W-2, and pick which one. That one is yours."),
         server=True, example="When do I get paid?"),
     "hp_bank": G(
-        "change where my pay goes", ("change set add update", "bank deposit deposits account", "-email"),
+        "change where my pay goes", ("change set add update", "bank deposit deposits account goes", "-email"),
         *_hp("deposits", "First, Deposits.", "[onclick='openBankModal()']"),
         you("[onclick='openBankModal()']", "Press Update Bank Account. That one is yours. Type the numbers only in that form, never to me."),
         server=True, example="Who do I ask about my pay?"),
@@ -514,7 +514,7 @@ HR_PORTAL = {
         look("#dir-search", "Type a name or a job here."),
         server=True, example="What is Sam's phone number?"),
     "hp_paper": G(
-        "find my papers", ("find see get sign read where", "papers paper documents document handbook"),
+        "find my papers", ("find see get where", "papers paper documents document handbook"),
         *_hp("docs", "Documents: your papers from HR."),
         look("h1", "What you have to read or sign is marked on this page. Company rules are under HR Handbook.", has="Documents"),
         server=True, example="Is there anything I still have to sign?"),
@@ -530,7 +530,7 @@ REMOTE = {
         you("[onclick='doSearch()']", "Then press Search. That one is yours."),
         server=False, example="Find the warranty for the pressure washer"),
     "rem_file": G(
-        "send a file to my PC", ("send upload put get download move", "file files pc computer home", "-ticket -job -employee -folder"),
+        "send a file to my PC", ("send upload put move", "file files pc computer home", "-ticket -job -employee -folder"),
         press("#navFiles", "Files.", "#fileList"),
         look("#fileList", "Each folder has Upload, to send a file to the PC, and Download, to get one from it. Those are yours to press."),
         server=False, example="Email me the price list"),
@@ -567,7 +567,7 @@ WINDOW = {
         tab("index docs", "▶ Start Indexing Queue", "Then Start Indexing Queue. That one is yours. The first time can take a while."),
         who="owner"),
     "win_update": G(
-        "bring the index up to date", ("update refresh reindex", "index documents folder folders"),
+        "bring the index up to date", ("update refresh reindex bring", "index documents folder folders", "-itself -file"),
         tab("update index", "", "The Update Index tab. It lists the folders AI-Prowler knows."),
         tab("update index", "Update All", "Update All reads new and changed files. That one is yours to press."),
         who="owner"),
@@ -582,7 +582,7 @@ WINDOW = {
         tab("schedule", "✅ Set Schedule", "Or pick a time and days, and press Set Schedule. Those are yours to press."),
         who="owner"),
     "win_types": G(
-        "choose which files are read", ("choose change which set", "types type kinds kind extension extensions", "-work"),
+        "choose which files are read", ("choose change which set", "types type kinds kind extension extensions read", "-work"),
         tab("smart scan", "", "The Smart Scan tab. It works for most people as it is."),
         tab("smart scan", "💾 Save Changes", "Type a file ending, press Add, then Save Changes. That one is yours."),
         who="owner"),
@@ -591,7 +591,7 @@ WINDOW = {
         tab("settings", "@email", "On the Settings tab: Email Configuration. Put in your address and its app password, then test it. Saving is yours. Never tell me the password."),
         who="owner"),
     "win_remote": G(
-        "reach AI-Prowler from my phone", ("reach set setup open use get put connect", "phone remote mobile iphone android", "-call -customer -number -crew"),
+        "reach AI-Prowler from my phone", ("reach set setup open use get put connect", "phone remote mobile iphone android", "-call -customer -number -crew -lexi -assistant"),
         tab("settings", "@remote", "On the Settings tab: Remote Access. It gives your AI-Prowler an address on the internet, with your own sign-in."),
         tab("small business", "📱 Jobs App", "Then the Small Business tab has the link for each app. Open it on your phone and add it to the home screen. That's yours to do."),
         who="owner"),
@@ -601,7 +601,7 @@ WINDOW = {
         tab("links & analysis", "📋  Copy Command", "Then test it: copy this command and paste it into your AI chat."),
         who="owner"),
     "win_key": G(
-        "add an Agent API Key", ("add set put enter save", "key api budget"),
+        "add an Agent API Key", ("add set put enter save", "key api"),
         tab("small business", "🔑 Agent API Key", "On the Small Business tab: Agent API Key. Paste your key here and set a monthly budget next to it. Saving is yours. Never tell me the key."),
         who="owner"),
     "win_crew": G(
@@ -633,12 +633,12 @@ WINDOW = {
         tab("estimator", "🎓 Make a practice project", "And a practice project, to try it safely."),
         who="owner"),
     "win_user": G(
-        "add someone to my team", ("add new create give", "user users team login member someone person token", "-ticket -job"),
+        "add someone to my team", ("add new create give", "user users team login member someone person", "-ticket -job"),
         tab("admin", "➕ Add User", "On the Admin tab, Add User: a name and a role. The role decides what they may see."),
         tab("admin", "📧 Send Token Email", "Then select them and press Send Token Email. That one is yours. It sends them their sign-in."),
         who="owner", server=True),
     "win_desk": G(
-        "change the Service Desk's settings", ("set change turn make who start back use", "queue queues alerts alert booking bookings desk", "-answer -close -assign -file -report -folder -out"),
+        "change the Service Desk's settings", ("set change turn make who start back use", "alerts alert booking bookings desk", "-answer -close -assign -file -report -folder -out"),
         tab("small business", "🎫 Service Desk", "On a company server, the Service Desk's settings are here, on the Small Business tab: alerts, bookings, who gets new tickets, and backups. Saving is yours."),
         who="owner", server=True),
     "win_apps": G(

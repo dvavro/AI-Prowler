@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+import time_machine
 
 from estimator.agents import providers, roles
 from estimator.context import personal_context
@@ -79,6 +80,13 @@ def multi(db):
     return quick.answer(db, CTX, e["id"], "roofing", ROOF, e["rev"])
 
 
+@pytest.mark.parametrize("note, want", [(("", True), ""), (("yours is in use", True), ""), (("a key is highly recommended", False), "a key is highly recommended")])
+def test_an_estimate_warns_when_no_key_is_in_use(call, elec, monkeypatch, note, want):  # 2026-12-31: with an AI on the PC switched on
+    import open_model
+    monkeypatch.setattr(open_model, "estimating_note", lambda: note)
+    assert call("GET", f"{API}/estimates/{elec['id']}/detail").json()["ai_warning"] == want
+
+
 def _on(db, provider="claude_api"):
     return roles.update_role(db, CTX, "inspector", {"provider": provider}, confirm=True)
 
@@ -99,6 +107,11 @@ AFCI_ITEM = {"id": "afci", "description": "AFCI protection on bedroom and living
 
 # ------------------------------------------------------------------ the endpoints
 
+# Florida moves to the 9th Edition code (2023 NEC) on December 31, 2026; these two check the edition before that.
+IN_NOVEMBER = time_machine.travel("2026-11-20 12:00:00 -0500", tick=True)
+
+
+@IN_NOVEMBER
 def test_post_runs_a_review_and_get_returns_it(call, db, elec, fake):
     _on(db)
     fake.replies["claude_api"] = [_reply(GFCI_ITEM)]
@@ -117,6 +130,7 @@ def test_post_runs_a_review_and_get_returns_it(call, db, elec, fake):
     assert got["reviews"][0]["id"] == out["reviews"][0]["id"]
 
 
+@IN_NOVEMBER
 def test_post_reviews_every_trade_and_module_id_reviews_one(call, db, multi, fake):
     _on(db)
     fake.replies["claude_api"] = [_reply(GFCI_ITEM), _reply(ROOF_ITEM)]

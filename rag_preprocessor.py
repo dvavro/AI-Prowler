@@ -310,8 +310,16 @@ COLLECTION_NAME = "documents"
 # literal in the function body) so tests can monkeypatch it to 0 for speed, or to
 # a small nonzero value to assert the delay actually happens.
 _CHROMA_COLD_INIT_SETTLE_SECONDS = 1.5
-CHUNK_SIZE    = 500   # words per chunk
-CHUNK_OVERLAP = 50    # words overlap between chunks
+# Blocks (2026-12-30): the search model reads at most 256 "word pieces" of a text and
+# ignores the rest. Blocks used to be 500 words, so search knew only about a third of
+# each. Now a block is as many words as the model really reads. Measured on a real index,
+# one search: a fact is found 59% of the time instead of 43%. index_upgrade.py moves an existing
+# index over in the background; CHUNK_FORMAT is stamped on every block for that.
+CHUNK_FORMAT  = 2
+CHUNK_PIECES  = 180   # word pieces per block (about 100 words of plain text)
+CHUNK_PIECES_OVERLAP = 35
+CHUNK_SIZE    = 120   # words per chunk, only for chunk_text() without the model
+CHUNK_OVERLAP = 20    # words overlap between chunks
 # Scanned-PDF threshold: if pdfplumber finds fewer chars than this the
 # document is treated as image-only and OCR is run automatically.
 OCR_MIN_CHARS = 150
@@ -861,6 +869,21 @@ _TEST_STATE_DIR = os.environ.get("AIPROWLER_TEST_STATE_DIR", "").strip()
 if _TEST_STATE_DIR:
     CHROMA_DB_PATH = str(Path(_TEST_STATE_DIR) / 'rag_database')
 
+# The index may live in a newer folder beside the default one (index_upgrade.py builds it
+# in the background and switches over when it is complete). _follow_index_switch() moves a
+# running program over without a restart.
+try:
+    import index_upgrade as _index_upgrade
+except Exception:                            # partial update without index_upgrade.py
+    _index_upgrade = None
+DEFAULT_CHROMA_DB_PATH = CHROMA_DB_PATH
+_index_pointer_seen = None
+if _index_upgrade is not None:
+    _index_pointer_seen = _index_upgrade.pointer_stamp(DEFAULT_CHROMA_DB_PATH)
+    CHROMA_DB_PATH = _index_upgrade.active_path(DEFAULT_CHROMA_DB_PATH)
+_followed_db_path = CHROMA_DB_PATH
+_retired_chroma_clients = []                 # still open: a search may be using one
+
 # -- Safe-save helpers (2026-10-19) - defined BEFORE load_config(), which runs at import --
 try:
     import safe_save as _safe_save          # shared crash-safe saves (2026-10-19)
@@ -981,7 +1004,7 @@ def _atomic_write_json(path, data, retries=40, delay=0.05):
 
 def load_config():
     """Load configuration from file"""
-    global OLLAMA_MODEL, OLLAMA_URL, CHUNK_SIZE, CHUNK_OVERLAP, SHOW_SOURCES, GPU_LAYERS, DEBUG_OUTPUT
+    global OLLAMA_MODEL, OLLAMA_URL, SHOW_SOURCES, GPU_LAYERS, DEBUG_OUTPUT
     global ACTIVE_PROVIDER, PROVIDER_API_KEYS, PROVIDER_TIMEOUTS, OCR_DEBUG, OWNER_NAME
     global OWNER_STREET, OWNER_CITY, OWNER_STATE, OWNER_ZIP
 
@@ -994,8 +1017,8 @@ def load_config():
             if config:
                 OLLAMA_MODEL     = config.get('model',           OLLAMA_MODEL)
                 OLLAMA_URL       = config.get('url',             OLLAMA_URL)
-                CHUNK_SIZE       = config.get('chunk_size',      CHUNK_SIZE)
-                CHUNK_OVERLAP    = config.get('chunk_overlap',   CHUNK_OVERLAP)
+                # 'chunk_size' / 'chunk_overlap' from older versions are not used any more:
+                # blocks follow what the search model reads (CHUNK_PIECES).
                 SHOW_SOURCES     = config.get('show_sources',    SHOW_SOURCES)
                 GPU_LAYERS       = config.get('gpu_layers',      GPU_LAYERS)
                 DEBUG_OUTPUT     = config.get('debug_output',    DEBUG_OUTPUT)
@@ -2862,6 +2885,87 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE,
     
     return chunks
 
+
+_block_tokenizer = None
+_block_tokenizer_lock = threading.Lock()
+
+
+def use_tokenizer_of(embedding_func) -> None:
+    """Measure blocks with this search model's own tokenizer. A private copy: the
+    model changes settings on its own one while it is reading."""
+    global _block_tokenizer
+    tok = getattr(getattr(embedding_func, '_model', None), 'tokenizer', None)
+    if tok is None or not callable(tok):
+        return
+    try:
+        import copy as _copy
+        with _block_tokenizer_lock:
+            _block_tokenizer = _copy.deepcopy(tok)
+    except Exception:
+        pass
+
+
+def _word_pieces(words: list) -> list:
+    """How many word pieces the search model makes of each word."""
+    if _block_tokenizer is not None:
+        try:
+            out = []
+            with _block_tokenizer_lock:
+                for a in range(0, len(words), 20000):
+                    got = _block_tokenizer(words[a:a + 20000], add_special_tokens=False,
+                                           truncation=False, padding=False)['input_ids']
+                    out += [len(x) for x in got]
+            if len(out) == len(words):
+                return out
+        except Exception:
+            pass
+    # Without the model: runs of letters or digits count one per 5, every other sign one.
+    return [sum((len(r) + 4) // 5 if r[0].isalnum() else 1
+                for r in re.findall(r'\w+|[^\w\s]', w[:400])) or 1 for w in words]
+
+
+def chunk_spans(words: list, pieces: int = CHUNK_PIECES,
+                overlap: int = CHUNK_PIECES_OVERLAP) -> list:
+    """[(first word, last word + 1), ...]: blocks of whole words the search model can
+    read completely, each repeating a little of the one before it."""
+    size, out, i, n = _word_pieces(words), [], 0, len(words)
+    while i < n:
+        j, s = i, 0
+        while j < n and (j == i or s + size[j] <= pieces):
+            s += size[j]
+            j += 1
+        out.append((i, j))
+        if j >= n:
+            break
+        k, s = j, 0
+        while k > i + 1 and s + size[k - 1] <= overlap:
+            k -= 1
+            s += size[k]
+        i = k
+    return out
+
+
+def chunk_document(text: str) -> List[str]:
+    """Cut a document's text into the blocks that go into the index."""
+    if _block_tokenizer is None and _embedding_func_cache is not None:
+        use_tokenizer_of(_embedding_func_cache)
+    words = text.split()
+    return [' '.join(words[a:b]) for a, b in chunk_spans(words)]
+
+
+_SOURCE_LINE = re.compile(r'\[SOURCE: (.*?) \| chunk \d+/\d+[^\n]*\]\n')
+
+
+def text_for_search_model(text: str) -> str:
+    """What the search model reads of a stored block: the long [SOURCE: ...] line
+    becomes just the folder and file name, which leaves room for the text."""
+    m = _SOURCE_LINE.match(text) if isinstance(text, str) else None
+    if not m:
+        return text
+    folder, _slash, name = m.group(1).rpartition('/')
+    title = re.sub(r'[_\-]+', ' ', f'{folder} {os.path.splitext(name)[0]}').split()
+    return ' '.join(title[:16])[:120] + '\n' + text[m.end():]
+
 # ═══════════════════════════════════════════════════════════
 # DOCUMENT PROVENANCE — Rich Metadata for Agentic RAG
 # ═══════════════════════════════════════════════════════════
@@ -3084,6 +3188,8 @@ def build_rich_metadata(filepath: str, filename: str, chunk_idx: int,
                                                total_chunks, file_modified),
         # ── Server-mode scope tag (new, 2026-07-16) ──
         'scope':            scope,
+        # ── How the text was cut (see CHUNK_FORMAT) ──
+        'chunk_format':     CHUNK_FORMAT,
     }
 
     if extra:
@@ -3403,6 +3509,7 @@ class _SentenceTransformerEmbedding:
     def _encode(self, input):
         """Internal encode — shared by __call__, embed_documents, embed_query."""
         import torch
+        input = [text_for_search_model(t) for t in input] if isinstance(input, (list, tuple)) else input
         try:
             with torch.no_grad():
                 vecs = self._model.encode(
@@ -3774,6 +3881,35 @@ def clear_reindex_marker(db_path=None):
         pass
 
 
+def _follow_index_switch():
+    """Open the new index once index_upgrade has switched to it. One os.stat per
+    call; the search model stays loaded. A search already running keeps the old one."""
+    global CHROMA_DB_PATH, _followed_db_path, _index_pointer_seen, _chroma_client_cache
+    if _index_upgrade is None or CHROMA_DB_PATH != _followed_db_path:
+        return                               # a test or tool chose its own folder
+    stamp = _index_upgrade.pointer_stamp(DEFAULT_CHROMA_DB_PATH)
+    if stamp == _index_pointer_seen:
+        return
+    with _CHROMA_INIT_LOCK:
+        if stamp == _index_pointer_seen or CHROMA_DB_PATH != _followed_db_path:
+            return
+        new = _index_upgrade.active_path(DEFAULT_CHROMA_DB_PATH)
+        if new != CHROMA_DB_PATH:
+            if _chroma_client_cache is not None:
+                try:
+                    client = chromadb.PersistentClient(path=new)
+                    client.list_collections()
+                except Exception as e:       # keep the old one, try again next call
+                    print(f"⚠️  Could not open the new index yet: {e}")
+                    return
+                if _CHROMA_COLD_INIT_SETTLE_SECONDS > 0:
+                    time.sleep(_CHROMA_COLD_INIT_SETTLE_SECONDS)
+                _retired_chroma_clients.append(_chroma_client_cache)
+                _chroma_client_cache = client
+            CHROMA_DB_PATH = _followed_db_path = new
+        _index_pointer_seen = stamp
+
+
 def get_chroma_client():
 
     """
@@ -3824,6 +3960,7 @@ def get_chroma_client():
     """
     global _chroma_client_cache, _embedding_func_cache
 
+    _follow_index_switch()
     if _chroma_client_cache is not None and _embedding_func_cache is not None:
         return _chroma_client_cache, _embedding_func_cache
 
@@ -3868,6 +4005,7 @@ def get_chroma_client():
 
         _chroma_client_cache = client
         _embedding_func_cache = embedding_func
+        use_tokenizer_of(embedding_func)
         return client, embedding_func
 
 def create_or_get_collection(client, embedding_func):
@@ -4258,7 +4396,7 @@ def _index_file_list_impl(file_paths: list, label: str = "",
         if _file_ext in CODE_SCAN_EXTENSIONS:
             chunks = [file_data['content']]
         else:
-            chunks = chunk_text(file_data['content'], CHUNK_SIZE, CHUNK_OVERLAP)
+            chunks = chunk_document(file_data['content'])
         if not chunks:
             print(f"         ⚠️  Empty — skipping")
             # Purge stale chunks for the same reason as above.
@@ -4485,7 +4623,7 @@ def index_email_archive(filepath: str,
 
         print(f"   [{i}/{total}] NEW  {rec['subject'][:60]}  ({words} words)")
 
-        chunks = chunk_text(text, CHUNK_SIZE, CHUNK_OVERLAP)
+        chunks = chunk_document(text)
         if not chunks:
             skipped += 1
             continue
@@ -4715,7 +4853,7 @@ def index_directory(directory: str, recursive: bool = True, quiet: bool = False,
         if _file_ext_d in CODE_SCAN_EXTENSIONS:
             chunks = [file_data['content']]
         else:
-            chunks = chunk_text(file_data['content'], CHUNK_SIZE, CHUNK_OVERLAP)
+            chunks = chunk_document(file_data['content'])
         
         if len(chunks) == 0:
             print(f"         ⚠️  Empty file, skipping\n")
@@ -6111,7 +6249,7 @@ def scan_directory_for_changes(directory, recursive=True, quiet=False):
         dirnames_copy = dirnames.copy()
         for dirname in dirnames_copy:
             if dirname in ['node_modules', '.git', '.svn', '__pycache__', 'venv', 
-                          '.venv', 'build', 'dist', '.idea', '.vscode', 'rag_database'] or dirname.startswith('.'):
+                          '.venv', 'build', 'dist', '.idea', '.vscode', 'rag_database', 'rag_database_v2'] or dirname.startswith('.'):
                 dirnames.remove(dirname)
         
         # Stop if not recursive
@@ -6773,7 +6911,7 @@ def command_update(directory, recursive=True, auto_confirm=False,
             if _file_ext_u in CODE_SCAN_EXTENSIONS:
                 chunks = [file_data['content']]
             else:
-                chunks = chunk_text(file_data['content'], CHUNK_SIZE, CHUNK_OVERLAP)
+                chunks = chunk_document(file_data['content'])
 
             # ── Rich provenance metadata ──────────────────────────────────
             prov = get_file_provenance(filepath, directory)
@@ -7682,8 +7820,8 @@ def command_config(args):
         print()
         print(f"Model: {OLLAMA_MODEL}")
         print(f"Ollama URL: {OLLAMA_URL}")
-        print(f"Chunk size: {CHUNK_SIZE} words")
-        print(f"Chunk overlap: {CHUNK_OVERLAP} words")
+        print(f"Block size: {CHUNK_PIECES} word pieces (about 100 words)")
+        print(f"Block overlap: {CHUNK_PIECES_OVERLAP} word pieces")
         print(f"Context window: {get_model_context_window(OLLAMA_MODEL):,} tokens")
         print(f"Optimal chunks: {calculate_optimal_chunks(OLLAMA_MODEL)}")
         print()

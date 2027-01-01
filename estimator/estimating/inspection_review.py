@@ -353,7 +353,7 @@ def _call(conn, ctx: RequestContext, cfg: dict, est: dict, system: str, user: st
     is written to the AI Log (agents/ai_log.py) - the prompt, the reply (or
     the error), tokens and cost. The caller fills in the parsed result after.
     """
-    ok_budget, why = roles.budget_left(conn, ctx.company_id)
+    ok_budget, why = roles.budget_left(conn, ctx.company_id, provider=cfg["provider"])
     if not ok_budget:
         raise InspectionReviewError(f"the inspection review can't run: {why}")
     errors = []
@@ -366,7 +366,7 @@ def _call(conn, ctx: RequestContext, cfg: dict, est: dict, system: str, user: st
                                          cfg.get("model_pinned") if which == cfg["provider"] else None)
         started = time.monotonic()
         try:
-            text, usage = providers.ask(which, system, user, model)
+            text, usage = providers.ask(which, system, user, model, waiting=True)
         except providers.ProviderError as exc:
             spent = getattr(exc, "usage", None)          # a cut-off answer was still paid for (2026-11-20)
             roles.record_usage(conn, ctx, task_id=None, role=ROLE, provider=which, model=model,

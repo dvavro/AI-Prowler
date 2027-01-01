@@ -18,9 +18,14 @@ from estimator.ui import model  # noqa: E402
 def _tk_root():
     """One Tk for the whole file: on Windows, making a new Tk for every test now and then fails to start Tcl."""
     r = getattr(tk, "_default_root", None)               # the GUI suite's, when it ran before this file: a second Tk often won't start
-    if r is not None:
+    try:
+        alive = r is not None and bool(r.winfo_exists())
+    except tk.TclError:                                  # 2026-12-31: that window was closed already: 32 errors, "NULL main window"
+        alive = False
+    if alive:
         yield r
         return
+    tk._default_root = None                              # so the new window is the default (the clean-up in conftest.py closes one that isn't)
     try:
         r = tk.Tk()
     except tk.TclError:
@@ -701,3 +706,159 @@ def test_agents_flow_colours_each_step_by_its_mode():  # S16-G21
     assert next(s for s in pic["states"] if s["id"] == "Takeoff")["label"] == "Measure"  # the column reads Measure
     assert "AI measuring" in pic["summary"] and "Reviewer" in pic["summary"]
     assert "complex step" in steps["llm_takeoff"]["help"] and "internal step" in steps["reviewer"]["help"]
+
+
+# ---------------------------------------------------------------- Qwen4 in the agents' settings, and save as you go (2026-12-31)
+
+@pytest.fixture
+def qwen4(tmp_path, monkeypatch):
+    """Switch Qwen4 on or off; a Claude key is in use. Nothing is started or asked."""
+    prov = pytest.importorskip("desk_agent_providers")
+    om = pytest.importorskip("open_model")
+    from estimator.agents import providers
+    monkeypatch.setattr(prov, "AGENT_KEY_DIR", tmp_path / "keys")
+    providers.set_provider(None)
+    monkeypatch.setitem(sys.modules, "desk_agent_providers", prov)
+    monkeypatch.setattr(om, "ready", lambda: (True, ""))
+    prov.store_agent_key("sk-test", "anthropic")
+    yield lambda on: om.save(on=on, model="Qwen4-35B-A3B" if on else "", managed=on)
+    providers.set_provider(None)
+
+
+def _shown(w):
+    return w.winfo_manager() != ""
+
+
+def test_the_settings_say_what_qwen4_does(root, db_home, switch, wizard, qwen4):  # S16-G30 (the owner: "it still has agent setting with claude")
+    from estimator.ui.gui_tab import build_estimator_tab
+    model.save_role("reviewer", "claude_api", "claude-opus-5-5")
+    model.save_role("llm_takeoff", "claude_api", "claude-opus-5-5")
+    qwen4(True)
+    app = FakeApp(root)
+    build_estimator_tab(app)
+    tab = app._estimator_tab
+    seen = tab._agents_seen
+    assert seen["who"].cget("text").startswith("✅ Qwen4 on this PC does the written work, free") and "to look at plans and photos, and for web searches" in seen["who"].cget("text")
+    assert "free: Tax Collection, Reviewer, Bid writer and Follow-up. Claude's API key is used only for the Inspector" in seen["who"].cget("text")
+    assert _shown(seen["models"]["inspector"]) and not _shown(seen["pc"]["inspector"])
+    assert seen["rows"]["reviewer"].cget("text") == "written work → Qwen4 on this PC, free"
+    assert _shown(seen["pc"]["reviewer"]) and not _shown(seen["models"]["reviewer"]) and seen["pc"]["reviewer"].get() == "Qwen4 (this PC)"
+    assert seen["rows"]["llm_takeoff"].cget("text") == "looks at plans → Claude Opus 5.5 (set for this agent)"
+    assert _shown(seen["models"]["llm_takeoff"]) and set(seen["pc"]) == {"inspector", "tax_collector", "reviewer", "bid_writer", "follow_up"}
+    assert not _shown(seen["runner_row"])
+    texts = " ".join(_texts(tab.sections["agents"]))
+    assert "no practice mode here" in texts
+    tab._agent_vars["mode_bid_writer"].set("Suggest (a person approves)")
+    tab._agent_save()
+    assert _roles()["reviewer"]["model_pinned"] == "claude-opus-5-5"                    # the model picked for Claude is kept
+
+
+def test_switching_qwen4_off_shows_the_models_again(root, db_home, switch, wizard, qwen4):  # S16-G31
+    from estimator.ui.gui_tab import build_estimator_tab
+    model.save_role("reviewer", "claude_api", "claude-opus-5-5")
+    app = FakeApp(root)
+    build_estimator_tab(app)
+    tab = app._estimator_tab
+    seen = tab._agents_seen
+    assert seen["who"].cget("text") == "" and _shown(seen["runner_row"]) and seen["rows"]["reviewer"].cget("text") == "internal step → Claude Opus 5.5 (set for this agent)"
+    qwen4(True)
+    tab._agents_refresh()                                                              # what opening the tab again does
+    assert _shown(seen["pc"]["reviewer"]) and not _shown(seen["runner_row"])
+    qwen4(False)
+    tab._agents_refresh()
+    assert _shown(seen["models"]["reviewer"]) and not _shown(seen["pc"]["reviewer"]) and _shown(seen["runner_row"])
+    assert tab._agent_vars["model_reviewer"].get() == "Claude Opus 5.5" and _roles()["reviewer"]["model_pinned"] == "claude-opus-5-5"
+
+
+def test_without_a_key_qwen4_does_the_inspections_too(root, db_home, switch, wizard, qwen4):  # S16-G36
+    import desk_agent_providers as prov
+    from estimator.ui.gui_tab import build_estimator_tab
+    prov.delete_agent_key("anthropic")
+    qwen4(True)
+    app = FakeApp(root)
+    build_estimator_tab(app)
+    seen = app._estimator_tab._agents_seen
+    assert "free: Inspector, Tax Collection, Reviewer, Bid writer and Follow-up." in seen["who"].cget("text") and _shown(seen["pc"]["inspector"])
+
+
+def test_it_warns_when_estimating_without_a_key(root, db_home, switch, wizard, qwen4):  # S16-G37 (the owner: "highly recommended ... and warning if not used")
+    import desk_agent_providers as prov
+    from estimator.ui.gui_tab import build_estimator_tab
+    app = FakeApp(root)
+    build_estimator_tab(app)
+    tab = app._estimator_tab
+    who, warn = tab._agents_seen["who"], tab._agents_seen["warn"]
+    assert not _shown(warn)                                                             # Qwen4 is off: nothing to warn about
+    qwen4(True)
+    tab._agents_refresh()
+    assert not _shown(warn) and "highly recommended for estimating, and yours is in use" in who.cget("text")
+    prov.delete_agent_key("anthropic")
+    tab._agents_refresh()
+    assert _shown(warn) and warn.cget("text").startswith("⚠ Estimating without an API key model") and "yours is in use" not in who.cget("text")
+    qwen4(False)
+    tab._agents_refresh()
+    assert not _shown(warn)                                                             # no key and no Qwen4: the agents don't run at all
+
+
+def test_the_picture_names_who_does_what(monkeypatch):  # S16-G32
+    from estimator.agents import providers
+    from estimator.ui import agents_flow as af
+    monkeypatch.setattr(providers, "ready", lambda p: (True, ""))
+    modes = {r: "on" for r, _s, _st in af.STEPS}
+    pic = af.flow(modes, {"plan_reader": False, "takeoff": False}, "claude_api", {}, "Qwen4")
+    assert "Runs on Qwen4 on this PC, free (a person approves): Tax Collection, Reviewer, Bid writer, Follow-up." in pic["summary"]
+    assert "Runs on the API key (a person approves): AI measuring, Inspector." in pic["summary"]
+    steps = {s["id"]: s for s in pic["steps"]}
+    assert "Qwen4 on this PC, free" in steps["bid_writer"]["help"] and "looks at plans" in steps["llm_takeoff"]["help"]
+    assert all(len(s["label"]) <= 14 for s in pic["steps"])                            # fits in its box
+    assert "Qwen4" not in af.flow(modes, {}, "claude_api")["summary"]
+
+
+def test_every_section_saves_as_you_go(root, db_home, switch, wizard):  # S16-G33 (the owner: "make all the setting save as you go")
+    from estimator.ui.gui_tab import build_estimator_tab
+    app = FakeApp(root)
+    app.status_var = tk.StringVar(master=root)
+    build_estimator_tab(app)
+    tab, auto = app._estimator_tab, app._estimator_autosave
+    root.update_idletasks()
+    assert auto.scan() == 5
+    left = [b for b in _walk(tab.parent) if isinstance(b, ttk.Button) and str(b.cget("text")).startswith("💾 Save") and _shown(b)]
+    assert left == []                                                                  # company, trades, agents, Director, the server's address
+
+    def button(section):
+        return _find(tab.sections[section], "💾 Save")
+    tab.company_vars["name"].set("Vavro Roofing")
+    auto.run(button("company"))
+    assert model.profile()["name"] == "Vavro Roofing"
+    tab.dir_vars["follow_up_days"].set("9")
+    auto.run(button("director"))
+    assert model.director_settings()["follow_up_days"] == 9
+    tab.trade_conf_vars["framing"].set("91")
+    auto.run(button("trades"))
+    assert next(t for t in model.trades() if t["module_id"] == "framing")["confidence_threshold"] == 91
+
+
+def test_a_trade_switched_off_still_says_so(root, db_home, switch, wizard):  # S16-G34 (saving after it must not wipe the message)
+    from estimator.ui.gui_tab import build_estimator_tab
+    app = FakeApp(root)
+    build_estimator_tab(app)
+    tab = app._estimator_tab
+    _find(tab.sections["trades"], "Fencing").invoke()
+    _find(tab.sections["trades"], "💾 Save agent settings").invoke()
+    assert any("not quoted" in t for t in _texts(tab.sections["trades"]))
+
+
+def test_the_picture_goes_under_the_table_in_a_narrow_window(root, db_home, switch, wizard, monkeypatch):  # S16-G35 (its right half was cut off)
+    from estimator.ui.gui_tab import build_estimator_tab
+    app = FakeApp(root)
+    build_estimator_tab(app)
+    tab = app._estimator_tab
+    seen = tab._agents_seen
+    root.update_idletasks()
+    need = seen["left"].winfo_reqwidth() + 16 + seen["right"].winfo_reqwidth()
+    monkeypatch.setattr(seen["cols"], "winfo_width", lambda: need - 100)
+    tab._agents_place()
+    assert seen["right"].grid_info()["row"] == 1 and seen["right"].grid_info()["column"] == 0
+    monkeypatch.setattr(seen["cols"], "winfo_width", lambda: need + 10)
+    tab._agents_place()
+    assert seen["right"].grid_info()["row"] == 0 and seen["right"].grid_info()["column"] == 1

@@ -44,6 +44,10 @@ def key_line(cfg: dict) -> tuple:
     try:
         import desk_agent_providers as prov
         name = tqa.PROVIDER_LABELS[tqa.provider_of(cfg)]
+        if tqa.runner(cfg) == prov.LOCAL:
+            import open_model
+            ok, why = open_model.ready()
+            return (f"✔ Every task runs on {open_model.nice_name()} on this PC, free" if ok else f"⚠ {why[:1].upper()}{why[1:]}"), ok
         if not tqa.has_key(cfg):
             if prov.agent_key_off(tqa.runner(cfg)):
                 return f"⚠ The {name} API key is saved but not in use — tick Use beside it in 🔑 Agent API Key", False

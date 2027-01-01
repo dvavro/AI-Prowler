@@ -285,7 +285,7 @@ def _ai_summary(conn, ctx: RequestContext, estimate_id: int, items: list[dict]) 
         return None, "no reviewer agent"
     if cfg["provider"] not in providers.API_PROVIDERS:
         return None, "the Reviewer agent is off"
-    ok, why = roles.budget_left(conn, ctx.company_id)
+    ok, why = roles.budget_left(conn, ctx.company_id, provider=cfg["provider"])
     if not ok:
         return None, why
     system = ("You summarise changes other people made to a construction estimate for someone coming back to it. "

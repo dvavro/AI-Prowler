@@ -66,6 +66,36 @@ if not os.environ.get("LEXI_AUDIT_PATH"):
 # ── Lexi never moves the real browser's tabs in a test (lexi/open_tab.py, 2026-12-27) ──
 os.environ.setdefault("AIPROWLER_LEXI_TABS", "0")
 
+# ── A test window's Tcl is never thrown away by another thread (2026-12-31) ──────────
+# A closed window waits for Python's garbage collector. When that ran in a background thread of a later test, Tcl
+# stopped the whole run ("async handler deleted by the wrong thread", exit code 0x80000003) with no results. Its
+# interpreter is kept until the tests end. (The app itself has one window, open until it closes.)
+TK_KEPT: list = []
+try:
+    import tkinter as _tkinter
+    _tk_init = _tkinter.Tk.__init__
+
+    def _tk_init_kept(self, *a, **k):
+        _tk_init(self, *a, **k)
+        TK_KEPT.append(self.tk)
+
+    if not getattr(_tkinter.Tk, "_kept_for_tests", False):
+        _tkinter.Tk.__init__, _tkinter.Tk._kept_for_tests = _tk_init_kept, True
+        _tkinter.Tk._kept_list = TK_KEPT
+
+        # Its leftover variables and pictures: from another thread each waits a second for the window's loop, then gives up
+        def _only_here(old):
+            def __del__(self):
+                import threading
+                if threading.current_thread() is threading.main_thread():
+                    old(self)
+            return __del__
+
+        for _c in (_tkinter.Variable, _tkinter.Image):
+            _c.__del__ = _only_here(_c.__del__)
+except ImportError:
+    pass
+
 # ── Never touch the real task-queue key / token files (2026-10-12) ───────────
 # The Grok GUI tests had no isolation and overwrote the REAL
 # ~/.ai-prowler/claude_api_key.txt and grok_api_key.txt with test values.
@@ -411,7 +441,13 @@ def isolated_env(tmp_path, rag, monkeypatch):
     # Record the real production database path and its mtime BEFORE the test
     # runs so teardown can assert it was never written to.  This turns a silent
     # corruption event into a loud, immediately-actionable test failure.
+    # The index in use may be rag_database_v2 (index_upgrade.py, 2026-12-30).
     _real_db_path = Path.home() / "AI-Prowler" / "rag_database"
+    try:
+        import index_upgrade as _ixu_guard
+        _real_db_path = Path(_ixu_guard.active_path(_real_db_path))
+    except Exception:
+        pass
     _real_db_mtime_before: float | None = None
     if _real_db_path.exists():
         try:

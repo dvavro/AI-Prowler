@@ -1507,7 +1507,9 @@
                     priority: ev.priority === "confirmation" });
       } else {
         addTurn("lexi", ev.text, ev.seq);
-        if (targetedOther) {
+        if (ev.quiet) {
+          /* a notice, such as why her voice changed: only in the chat (2026-12-31) */
+        } else if (targetedOther) {
           /* One conversation, one voice: silent here. */
           if (!(speechQueue && speechQueue.isBusy()))
             setState("Idle", ev.caption_text || ev.text);
